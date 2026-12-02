@@ -242,3 +242,47 @@ describe('McpConfigTab — Connect/Reconnect error + discovery surfacing (issue 
     expect(screen.getByText('No stored OAuth token — connect above, then check again.')).toBeTruthy()
   })
 })
+
+describe('McpConfigTab — oauth_resource override (issue #2388)', () => {
+  it('renders in the Pre-registered OAuth App block, saves the trimmed value', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    const input = screen.getByTestId('oauth-resource-input')
+    expect(input.closest('.oauth-section').textContent).toContain('Pre-registered OAuth App')
+
+    await fireEvent.update(input, '  https://gateway.example/api  ')
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+
+    expect(apiMock.post.mock.calls[0][1].oauth_resource).toBe('https://gateway.example/api')
+  })
+
+  it('sends null when empty', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+
+    expect(apiMock.post.mock.calls[0][1].oauth_resource).toBeNull()
+  })
+
+  it('loads the stored value when editing', async () => {
+    apiMock.get.mockImplementation((url) => {
+      if (url === '/api/mcp-configs') {
+        return Promise.resolve({
+          configs: [{
+            id: 'cfg-r', name: 'gw', type: 'http', url: 'https://example.com/mcp',
+            oauth_enabled: true, headers: {}, oauth_resource: 'https://gateway.example/api',
+          }],
+        })
+      }
+      if (url.includes('/oauth/status')) return Promise.resolve({ status: 'unauthenticated' })
+      return Promise.resolve({ secrets: [] })
+    })
+    renderWithStores(McpConfigTab)
+    await flush()
+    await fireEvent.click(screen.getByTitle('Edit'))
+
+    expect(screen.getByTestId('oauth-resource-input').value).toBe('https://gateway.example/api')
+  })
+})

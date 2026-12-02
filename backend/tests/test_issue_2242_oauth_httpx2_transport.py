@@ -185,7 +185,8 @@ def test_ac1_start_flow_sends_through_httpx2_async_client():
 
     # Both call sites for create_oauth_metadata_request and the one for
     # create_client_registration_request must be inside that same scope.
-    assert src.count("create_oauth_metadata_request(") == 2
+    # The PRM request is built in the shared _discover_prm helper (issue #2388).
+    assert src.count("create_oauth_metadata_request(") == 1
     assert src.count("create_client_registration_request(") == 1
 
 

@@ -90,6 +90,9 @@ class OAuth2Handler(SecretTypeHandler):
             if client_secret:
                 data["client_secret"] = client_secret
 
+        if r.get("resource"):
+            data["resource"] = r["resource"]
+
         async with httpx.AsyncClient() as client:
             resp = await client.post(token_url, data=data, timeout=30)
             resp.raise_for_status()

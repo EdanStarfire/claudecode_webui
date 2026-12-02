@@ -46,6 +46,7 @@ def _make_prm_mock(scopes: list[str] | None) -> MagicMock:
     """Return a mock ProtectedResourceMetadata with the given scopes_supported."""
     prm = MagicMock()
     prm.authorization_servers = None
+    prm.resource = None
     prm.scopes_supported = scopes
     return prm
 

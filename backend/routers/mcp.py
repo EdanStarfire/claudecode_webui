@@ -52,6 +52,7 @@ def build_router(webui) -> APIRouter:
             oauth_enabled=request.oauth_enabled,
             oauth_client_id=request.oauth_client_id,
             oauth_client_secret=request.oauth_client_secret,
+            oauth_resource=request.oauth_resource,
             oauth_callback_port=request.oauth_callback_port,
             shared_connection=request.shared_connection,
             oauth_custom_callback_path=request.oauth_custom_callback_path,
@@ -140,6 +141,8 @@ def build_router(webui) -> APIRouter:
             sparse_update_kwargs["oauth_client_secret"] = request.oauth_client_secret
         if "oauth_client_id" in request.model_fields_set:
             sparse_update_kwargs["oauth_client_id"] = request.oauth_client_id
+        if "oauth_resource" in request.model_fields_set:
+            sparse_update_kwargs["oauth_resource"] = request.oauth_resource
 
         result = await webui.service.update_mcp_config(
             config_id,

@@ -17,6 +17,7 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlparse
 
@@ -41,8 +42,13 @@ from mcp.shared.auth import (
     OAuthClientMetadata,
     OAuthMetadata,
     OAuthToken,
+    ProtectedResourceMetadata,
 )
-from mcp.shared.auth_utils import calculate_token_expiry
+from mcp.shared.auth_utils import (
+    calculate_token_expiry,
+    check_resource_allowed,
+    resource_url_from_server_url,
+)
 from pydantic import ValidationError
 
 from shared.logging_config import get_logger
@@ -101,6 +107,75 @@ def _normalize_oauth_metadata_document(raw: dict, discovery_url: str) -> dict:
     return normalized
 
 
+class ResourceIndicatorMismatchError(RuntimeError):
+    """The server's published protected-resource `resource` does not cover its URL
+    (issue #2388). A RuntimeError so the MCP initiate route surfaces it like the
+    other user-actionable start_flow() errors."""
+
+
+def _validate_resource_value(value: str, what: str) -> str:
+    """Canonicalize an explicitly supplied RFC 8707 resource (fragment stripped,
+    scheme/host lowercased). Raises ValueError unless it is an absolute http(s) URL
+    without whitespace or fragment."""
+    value = value.strip()
+    parsed = urlparse(value)
+    if (
+        parsed.scheme.lower() not in ("http", "https")
+        or not parsed.netloc
+        or parsed.fragment
+        or any(ch.isspace() for ch in value)
+    ):
+        raise ValueError(
+            f"Invalid {what} {value!r}: must be an absolute http(s) URL without a fragment"
+        )
+    return resource_url_from_server_url(value)
+
+
+def validate_resource_override(value: str) -> str:
+    """Validate and canonicalize an `oauth_resource` override / standalone resource."""
+    return _validate_resource_value(value, "resource indicator")
+
+
+def resolve_resource_indicator(
+    server_url: str,
+    prm_resource: str | None,
+    override: str | None = None,
+    *,
+    server_id: str | None = None,
+) -> str:
+    """Pick the RFC 8707 `resource` value for an MCP server (issue #2388). The only
+    place precedence and validation live.
+
+    1. explicit `override` -> used as-is (canonicalized), no parent check;
+    2. a published PRM `resource` -> must equal or be a parent of the server URL
+       (mcp SDK `check_resource_allowed`), else ResourceIndicatorMismatchError;
+    3. nothing published -> the canonical server URL.
+    """
+    label = server_id or server_url
+    if override and override.strip():
+        value = validate_resource_override(override)
+        logger.warning(
+            "explicit resource override in effect for %s: %s (server publishes %s)",
+            label, value, prm_resource or "none",
+        )
+        return value
+    canonical_url = resource_url_from_server_url(server_url)
+    if prm_resource:
+        published = resource_url_from_server_url(prm_resource)
+        if check_resource_allowed(requested_resource=canonical_url, configured_resource=published):
+            return published
+        logger.warning(
+            "MCP server %s publishes resource %s which does not cover the server URL %s",
+            label, published, canonical_url,
+        )
+        raise ResourceIndicatorMismatchError(
+            f"MCP server {label} publishes resource {published} which does not cover the "
+            f"server URL {canonical_url}. To authorize anyway, set an explicit resource "
+            f"override (oauth_resource) for this server."
+        )
+    return canonical_url
+
+
 class FernetTokenStore:
     """Encrypted per-server token storage using Fernet symmetric encryption.
 
@@ -114,10 +189,12 @@ class FernetTokenStore:
         self._clients_dir = data_dir / "oauth_clients"
         self._expiry_dir = data_dir / "oauth_expiry"
         self._endpoints_dir = data_dir / "oauth_endpoints"
+        self._resources_dir = data_dir / "oauth_resources"
         self._tokens_dir.mkdir(parents=True, exist_ok=True)
         self._clients_dir.mkdir(parents=True, exist_ok=True)
         self._expiry_dir.mkdir(parents=True, exist_ok=True)
         self._endpoints_dir.mkdir(parents=True, exist_ok=True)
+        self._resources_dir.mkdir(parents=True, exist_ok=True)
         self._fernet = Fernet(self._get_or_create_key())
 
     def _get_or_create_key(self) -> bytes:
@@ -230,14 +307,28 @@ class FernetTokenStore:
         text = endpoint_file.read_text().strip()
         return text if text else None
 
+    def set_resource(self, resource: str) -> None:
+        """Persist the RFC 8707 resource indicator sent at authorization (issue #2388;
+        plaintext — not a secret). Refresh reuses it verbatim."""
+        (self._resources_dir / f"{self._server_id}.resource").write_text(resource)
+
+    def get_resource(self) -> str | None:
+        """Return the stored resource indicator, or None (legacy tokens)."""
+        resource_file = self._resources_dir / f"{self._server_id}.resource"
+        if not resource_file.exists():
+            return None
+        text = resource_file.read_text().strip()
+        return text if text else None
+
     async def clear(self) -> None:
-        """Delete all stored data (tokens + client info + expiry + endpoint) for this server."""
+        """Delete all stored data (tokens + client info + expiry + endpoint + resource) for this server."""
         for f in (
             self._tokens_dir / f"{self._server_id}.enc",
             self._clients_dir / f"{self._server_id}.enc",
             self._clients_dir / f"{self._server_id}.origin",
             self._expiry_dir / f"{self._server_id}.expiry",
             self._endpoints_dir / f"{self._server_id}.endpoint",
+            self._resources_dir / f"{self._server_id}.resource",
         ):
             if f.exists():
                 f.unlink()
@@ -253,8 +344,16 @@ class OAuthFlowManager:
     recomputes them.
     """
 
-    def __init__(self, data_dir: Path):
+    def __init__(
+        self,
+        data_dir: Path,
+        server_config_resolver: Callable[[str], Awaitable[tuple[str | None, str | None]]]
+        | None = None,
+    ):
         self._data_dir = data_dir
+        # Issue #2388: server_id -> (server URL, oauth_resource override); only used to
+        # derive the resource indicator for legacy tokens that predate the sidecar.
+        self._server_config_resolver = server_config_resolver
         # Keyed by OAuth `state` token: {server_id, token_endpoint, client_id,
         # code_verifier, redirect_uri, created_at, context}
         self._pending: dict[str, dict] = {}
@@ -362,8 +461,15 @@ class OAuthFlowManager:
         pre_registered_client_id: str | None = None,
         client_secret: str | None = None,
         client_metadata_url: str | None = None,
+        oauth_resource: str | None = None,
     ) -> str:
         """Initiate an OAuth 2.1 authorization code flow.
+
+        RFC 8707 (issue #2388): a `resource` parameter is sent on the authorization
+        request (and later token/refresh requests), chosen by resolve_resource_indicator()
+        from the PRM `resource`, the server URL, or the `oauth_resource` override.
+        Raises ResourceIndicatorMismatchError when the PRM resource does not cover the
+        server URL and no override is set.
 
         If pre_registered_client_id is supplied (from McpServerConfig.oauth_client_id),
         DCR is skipped entirely and the provided client_id is used directly. This is
@@ -414,30 +520,22 @@ class OAuthFlowManager:
         summary: dict = {}
         async with httpx2.AsyncClient() as http:
             # --- Step 1: Protected resource metadata ---
-            prm = None
-            auth_server_url = None
-            for url in build_protected_resource_metadata_discovery_urls(None, server_url):
-                req = create_oauth_metadata_request(url)
-                try:
-                    resp = await http.send(req)
-                    prm = await handle_protected_resource_response(resp)
-                    if prm:
-                        if prm.authorization_servers:
-                            auth_server_url = str(prm.authorization_servers[0])
-                        # A later candidate succeeded after an earlier one failed —
-                        # the error reflected an intermediate attempt, not the step's
-                        # final state, so it must not survive alongside prm_found=True.
-                        summary.pop("prm_error", None)
-                        break
-                except Exception as exc:
-                    logger.error(
-                        "PRM discovery at %s failed: %s: %s", url, exc.__class__.__name__, exc
-                    )
-                    summary["prm_error"] = {"type": exc.__class__.__name__, "message": str(exc)}
-                    continue
+            prm, auth_server_url = await self._discover_prm(http, server_url, summary)
+            prm_resource = str(prm.resource) if prm and prm.resource else None
             summary["prm_found"] = bool(prm)
             debug_logger.info(
                 "PRM discovery result: found=%s auth_server_url=%s", bool(prm), auth_server_url
+            )
+
+            # RFC 8707 resource indicator — resolved before DCR so a mismatch leaves
+            # nothing persisted.
+            resource = resolve_resource_indicator(
+                server_url, prm_resource, oauth_resource, server_id=server_id
+            )
+            summary["resource"] = resource
+            summary["resource_source"] = (
+                "override" if oauth_resource and oauth_resource.strip()
+                else "prm" if prm_resource else "server_url"
             )
 
             # --- Step 2: Authorization server metadata ---
@@ -672,6 +770,7 @@ class OAuthFlowManager:
                 "state": state,
                 "code_challenge": pkce.code_challenge,
                 "code_challenge_method": "S256",
+                "resource": resource,
             }
             if requested_scopes:
                 params["scope"] = " ".join(requested_scopes)
@@ -695,6 +794,7 @@ class OAuthFlowManager:
                 "code_verifier": pkce.code_verifier,
                 "redirect_uri": redirect_uri,
                 "requested_scopes": requested_scopes,
+                "resource": resource,
                 "created_at": time.time(),
                 "context": {"flow_type": "mcp"},
             }
@@ -717,6 +817,7 @@ class OAuthFlowManager:
         scopes: list[str] | None = None,
         persist: bool = False,
         context: dict | None = None,
+        resource: str | None = None,
     ) -> tuple[str, str]:
         """Initiate a no-discovery OAuth 2.1 authorization code flow (issue #1871).
 
@@ -732,7 +833,12 @@ class OAuthFlowManager:
 
         Returns (auth_url, state) — state doubles as the flow_id for standalone
         callers since it's already globally unique (secrets.token_urlsafe(32)).
+
+        `resource` (issue #2388): optional RFC 8707 resource indicator, user-supplied so
+        not checked against anything; canonicalized, sent on authorize and token exchange.
+        Raises ValueError when not an absolute http(s) URL.
         """
+        resource = validate_resource_override(resource) if resource else None
         self._sweep_expired_pending()
         pkce = PKCEParameters.generate()
         state = secrets.token_urlsafe(32)
@@ -747,6 +853,8 @@ class OAuthFlowManager:
         }
         if scopes:
             params["scope"] = " ".join(scopes)
+        if resource:
+            params["resource"] = resource
         if client_secret:
             # Mirrors start_flow()'s confidential-client handling above — needed for
             # providers (e.g. Google) that only issue a refresh_token with these set.
@@ -762,6 +870,7 @@ class OAuthFlowManager:
             "code_verifier": pkce.code_verifier,
             "redirect_uri": redirect_uri,
             "requested_scopes": scopes,
+            "resource": resource,
             "created_at": time.time(),
             "persist": persist,
             "context": context or {},
@@ -811,6 +920,7 @@ class OAuthFlowManager:
         code_verifier: str = pending["code_verifier"]
         redirect_uri: str = pending["redirect_uri"]
         requested_scopes: list[str] | None = pending.get("requested_scopes")
+        resource: str | None = pending.get("resource")
 
         store = None
         if persist:
@@ -847,6 +957,8 @@ class OAuthFlowManager:
         }
         if requested_scopes:
             token_data["scope"] = " ".join(requested_scopes)
+        if resource:
+            token_data["resource"] = resource
         if client_secret:
             token_data["client_secret"] = client_secret
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
@@ -862,11 +974,14 @@ class OAuthFlowManager:
 
         if not persist:
             debug_logger.info("Standalone OAuth flow completed (state=%s…)", state[:8])
-            return token, pending.get("context") or {}
+            return token, {**(pending.get("context") or {}), "resource": resource}
 
         await store.set_tokens(token)
         # Issue #976: Persist token endpoint so refresh_token() can use it later.
         store.set_token_endpoint(token_endpoint)
+        if resource:
+            # Issue #2388: refresh must send exactly what authorization sent.
+            store.set_resource(resource)
         debug_logger.info(
             "OAuth flow complete for MCP server %s (confidential=%s)",
             server_id, bool(client_secret),
@@ -918,6 +1033,9 @@ class OAuthFlowManager:
         }
         if client_info.client_secret:
             refresh_data["client_secret"] = client_info.client_secret
+        resource = store.get_resource() or await self._derive_legacy_resource(server_id, store)
+        if resource:
+            refresh_data["resource"] = resource
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
 
         try:
@@ -952,6 +1070,80 @@ class OAuthFlowManager:
         await store.set_tokens(new_token)
         debug_logger.info("OAuth token refreshed for MCP server %s", server_id)
         return new_token
+
+    async def get_or_derive_resource(self, server_id: str) -> str | None:
+        """The stored resource indicator for a server, deriving (and persisting where
+        safe) one for legacy tokens that predate it."""
+        store = self.get_token_store(server_id)
+        return store.get_resource() or await self._derive_legacy_resource(server_id, store)
+
+    async def _derive_legacy_resource(
+        self, server_id: str, store: FernetTokenStore
+    ) -> str | None:
+        """Issue #2388: resource indicator for tokens issued before it was persisted.
+        Derives it once from the server's PRM (or its URL) and persists it, so legacy
+        tokens keep refreshing without re-authorization. A PRM fetch failure or a
+        mismatch uses the canonical server URL for this attempt only (nothing
+        persisted); no resolver / URL sends nothing (previous behavior)."""
+        if self._server_config_resolver is None:
+            return None
+        try:
+            server_url, override = await self._server_config_resolver(server_id)
+        except Exception as exc:
+            logger.warning("Could not resolve server config for %s: %s", server_id, exc)
+            return None
+        if not server_url:
+            return None
+        prm_resource, prm_fetched = await self._discover_prm_resource(server_url)
+        try:
+            resource = resolve_resource_indicator(
+                server_url, prm_resource, override, server_id=server_id
+            )
+        except ResourceIndicatorMismatchError:
+            # The error belongs at authorization time; working tokens must keep refreshing.
+            return resource_url_from_server_url(server_url)
+        if prm_fetched:
+            store.set_resource(resource)
+        return resource
+
+    async def _discover_prm(
+        self, http: httpx2.AsyncClient, server_url: str, summary: dict
+    ) -> tuple[ProtectedResourceMetadata | None, str | None]:
+        """RFC 9728 protected resource metadata discovery. Returns (prm, first
+        authorization server URL); per-candidate failures are recorded in
+        `summary["prm_error"]` (cleared when a later candidate succeeds)."""
+        for url in build_protected_resource_metadata_discovery_urls(None, server_url):
+            req = create_oauth_metadata_request(url)
+            try:
+                resp = await http.send(req)
+                prm = await handle_protected_resource_response(resp)
+                if prm:
+                    auth_server_url = (
+                        str(prm.authorization_servers[0]) if prm.authorization_servers else None
+                    )
+                    # A later candidate succeeded after an earlier one failed —
+                    # the error reflected an intermediate attempt, not the step's
+                    # final state, so it must not survive alongside prm_found=True.
+                    summary.pop("prm_error", None)
+                    return prm, auth_server_url
+            except Exception as exc:
+                logger.error(
+                    "PRM discovery at %s failed: %s: %s", url, exc.__class__.__name__, exc
+                )
+                summary["prm_error"] = {"type": exc.__class__.__name__, "message": str(exc)}
+        return None, None
+
+    async def _discover_prm_resource(self, server_url: str) -> tuple[str | None, bool]:
+        """Return (published PRM `resource` or None, whether discovery completed
+        without a network error)."""
+        summary: dict = {}
+        try:
+            async with httpx2.AsyncClient() as http:
+                prm, _ = await self._discover_prm(http, server_url, summary)
+        except Exception as exc:
+            logger.warning("PRM discovery for %s failed: %s", server_url, exc)
+            return None, False
+        return (str(prm.resource) if prm and prm.resource else None), "prm_error" not in summary
 
     async def disconnect(self, server_id: str) -> None:
         """Clear stored tokens and client info for a server."""

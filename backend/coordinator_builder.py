@@ -133,7 +133,11 @@ def build_core_managers(
     mcp_config_manager = McpConfigManager(data_dir)
     hook_config_manager = HookConfigManager(data_dir)
     provider_catalog_store = ProviderCatalogStore(data_dir, home_dir=tenant_context.home_dir)
-    oauth_manager = OAuthFlowManager(data_dir)
+    async def _oauth_server_config(server_id: str) -> tuple[str | None, str | None]:
+        config = await mcp_config_manager.get_config(server_id)
+        return (config.url, config.oauth_resource) if config else (None, None)
+
+    oauth_manager = OAuthFlowManager(data_dir, server_config_resolver=_oauth_server_config)
     oauth_refresh_manager = OAuthRefreshManager(oauth_manager)
 
     shared_mcp_manager = SharedMcpConnectionManager(

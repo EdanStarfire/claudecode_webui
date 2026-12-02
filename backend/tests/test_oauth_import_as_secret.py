@@ -103,6 +103,7 @@ def _make_service(tmp_path: Path, mock_config: McpServerConfig | None, store: Fe
 
     # oauth_manager
     coordinator.oauth_manager.get_token_store.return_value = store
+    coordinator.oauth_manager.get_or_derive_resource = AsyncMock(return_value=None)
 
     # credential_vault — use real SecretsVault with mocked keyring
     with (
@@ -928,6 +929,7 @@ def _make_service_with_fake_keyring(
     coordinator.mcp_config_manager.get_config = _get_config
     coordinator.mcp_config_manager.update_config = _update_config
     coordinator.oauth_manager.get_token_store.return_value = store
+    coordinator.oauth_manager.get_or_derive_resource = AsyncMock(return_value=None)
 
     with _patched_keyring(fake):
         vault = SecretsVault(tmp_path)
@@ -1259,3 +1261,30 @@ async def test_issue_2005_reused_reference_deleted_between_check_and_write_raise
 
         with pytest.raises(LookupError, match="404"):
             await service.import_oauth_as_secret(_CONFIG_ID, "jira_oauth")
+
+
+@pytest.mark.asyncio
+async def test_issue_2388_import_carries_resource_and_reconnect_preserves_it(
+    tmp_path: Path, tmp_store: FernetTokenStore, keyring_patch
+):
+    """The authorization-time RFC 8707 resource lands in RefreshSpec.resource; a Reconnect
+    that supplies none keeps the existing value."""
+    await tmp_store.set_tokens(_make_token())
+    tmp_store.set_token_endpoint(_TOKEN_URL)
+    await tmp_store.set_client_info(_make_client_info(), origin="dcr")
+
+    service = _make_service(tmp_path, _make_mcp_config(), tmp_store)
+    manager = service.coordinator.oauth_manager
+    manager.get_or_derive_resource = AsyncMock(return_value="https://r.example/")
+    vault = service.coordinator.credential_vault
+    with (
+        patch("backend.credential_vault.set_secret_value"),
+        patch("backend.credential_vault.get_secret_value", return_value="value"),
+        patch("backend.credential_vault.delete_secret_value"),
+    ):
+        await service.import_oauth_as_secret(_CONFIG_ID, "jira_oauth")
+        assert (await vault.get_secret("jira_oauth"))["refresh"]["resource"] == "https://r.example/"
+
+        manager.get_or_derive_resource = AsyncMock(return_value=None)
+        await service.import_oauth_as_secret(_CONFIG_ID, "jira_oauth", replace=True)
+        assert (await vault.get_secret("jira_oauth"))["refresh"]["resource"] == "https://r.example/"

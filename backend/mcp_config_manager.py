@@ -24,6 +24,16 @@ from .slug_utils import slugify as _slugify
 # Sentinel for "caller did not pass this kwarg" — distinct from None which means "clear the field".
 _UNSET: object = object()
 
+
+def _normalize_oauth_resource(value: str | None) -> str | None:
+    """Strip an `oauth_resource` override to None-or-valid (issue #2388); ValueError if invalid."""
+    if value is None or not value.strip():
+        return None
+    from .oauth_manager import validate_resource_override  # lazy: oauth_manager imports this module
+
+    validate_resource_override(value)
+    return value.strip()
+
 mcp_logger = get_logger('mcp_config', category='MCP_CONFIG')
 logger = logging.getLogger(__name__)
 
@@ -71,6 +81,9 @@ class McpServerConfig:
     # Confidential-client secret (issue #1867) — a ${secret:NAME} vault reference,
     # resolved via secret_resolver.resolve_secret_refs_in_str(), never stored plaintext here.
     oauth_client_secret: str | None = None
+    # Issue #2388: explicit RFC 8707 resource indicator override; bypasses the check that a
+    # server-published resource must cover the server URL.
+    oauth_resource: str | None = None
     oauth_callback_port: int | None = None
     # Issue #1484: route through a single shared upstream connection (opt-in)
     shared_connection: bool = False
@@ -100,6 +113,7 @@ class McpServerConfig:
         data.setdefault('oauth_enabled', False)
         data.setdefault('oauth_client_id', None)
         data.setdefault('oauth_client_secret', None)
+        data.setdefault('oauth_resource', None)
         data.setdefault('oauth_callback_port', None)
         data.setdefault('shared_connection', False)
         data.setdefault('oauth_custom_callback_path', None)
@@ -210,6 +224,7 @@ class McpConfigManager:
         shared_connection: bool = False,
         oauth_custom_callback_path: str | None = None,
         oauth_custom_callback_port: int | None = None,
+        oauth_resource: str | None = None,
         main_app_port: int | None = None,
         litellm_port: int | None = None,
     ) -> McpServerConfig:
@@ -229,6 +244,8 @@ class McpConfigManager:
             if not url:
                 raise ValueError(f"URL is required for {server_type_enum.value} MCP servers")
             url = validate_mcp_server_url(url)
+
+        oauth_resource = _normalize_oauth_resource(oauth_resource)
 
         slug = _slugify(name)
         # Check slug uniqueness
@@ -258,6 +275,7 @@ class McpConfigManager:
             oauth_enabled=oauth_enabled,
             oauth_client_id=oauth_client_id,
             oauth_client_secret=oauth_client_secret,
+            oauth_resource=oauth_resource,
             oauth_callback_port=oauth_callback_port,
             shared_connection=shared_connection,
             oauth_custom_callback_path=oauth_custom_callback_path,
@@ -451,6 +469,7 @@ class McpConfigManager:
         oauth_enabled: bool | None = None,
         oauth_client_id=_UNSET,
         oauth_client_secret=_UNSET,
+        oauth_resource=_UNSET,
         oauth_callback_port=_UNSET,
         shared_connection: bool | None = None,
         oauth_custom_callback_path=_UNSET,
@@ -549,6 +568,9 @@ class McpConfigManager:
             if new_oauth_client_secret != config.oauth_client_secret:
                 oauth_client_identity_changed = True
             config.oauth_client_secret = new_oauth_client_secret
+        if oauth_resource is not _UNSET:
+            # Does not invalidate client info or tokens: it only affects the next Connect.
+            config.oauth_resource = _normalize_oauth_resource(oauth_resource)
         if oauth_client_identity_changed and oauth_manager is not None:
             oauth_manager.invalidate_stored_client_info(config_id)
         if oauth_callback_port is not _UNSET:

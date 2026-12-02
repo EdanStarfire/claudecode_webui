@@ -80,6 +80,8 @@ class RefreshSpec:
     # supplies the Reconnect form's pre-fill value. Not used by the refresh POST
     # itself (refresh only needs token_url).
     authorization_endpoint: str | None = None
+    # Issue #2388: RFC 8707 resource indicator sent on the refresh request (optional).
+    resource: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +95,7 @@ class RefreshSpec:
             "last_refresh_status": self.last_refresh_status,
             "last_refresh_error": self.last_refresh_error,
             "authorization_endpoint": self.authorization_endpoint,
+            "resource": self.resource,
         }
 
     @classmethod
@@ -111,6 +114,7 @@ class RefreshSpec:
             last_refresh_status=data.get("last_refresh_status"),
             last_refresh_error=data.get("last_refresh_error"),
             authorization_endpoint=data.get("authorization_endpoint"),
+            resource=data.get("resource"),
         )
 
 
