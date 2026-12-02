@@ -451,6 +451,7 @@ class McpConfigCreateRequest(BaseModel):
     oauth_enabled: bool = False
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_resource: str | None = None
     oauth_callback_port: int | None = None
     shared_connection: bool = False
     oauth_custom_callback_path: str | None = None
@@ -469,6 +470,7 @@ class McpConfigUpdateRequest(BaseModel):
     oauth_enabled: bool | None = None
     oauth_client_id: str | None = None
     oauth_client_secret: str | None = None
+    oauth_resource: str | None = None
     oauth_callback_port: int | None = None
     shared_connection: bool | None = None
     oauth_custom_callback_path: str | None = None
@@ -584,6 +586,7 @@ class SecretOAuthInitiateRequest(BaseModel):
     scopes: list[str] | None = None
     custom_callback_path: str | None = None
     custom_callback_port: int | None = None
+    resource: str | None = None  # RFC 8707 resource indicator (issue #2388)
 
 
 class SecretOAuthReconnectInitiateRequest(BaseModel):
@@ -596,6 +599,7 @@ class SecretOAuthReconnectInitiateRequest(BaseModel):
     scopes: list[str] | None = None
     custom_callback_path: str | None = None
     custom_callback_port: int | None = None
+    resource: str | None = None  # RFC 8707 resource indicator (issue #2388)
 
 
 class RelayMonitorPatchRequest(BaseModel):

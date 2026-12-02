@@ -332,6 +332,17 @@
               placeholder="${secret:my-google-client-secret}"
             />
           </div>
+          <div class="mb-1">
+            <label class="form-label mb-0">Resource indicator override <span class="text-muted fw-normal">(optional)</span></label>
+            <input
+              type="text"
+              class="form-control form-control-sm"
+              v-model="form.oauth_resource"
+              placeholder="https://mcp.example.com/"
+              data-testid="oauth-resource-input"
+            />
+            <div class="form-text">Only needed when the server publishes a resource that does not cover its URL.</div>
+          </div>
           <div>
             <label class="form-label mb-0">Callback Port</label>
             <input
@@ -554,6 +565,7 @@ const form = reactive({
   oauth_scope: '',
   oauth_client_id: '',
   oauth_client_secret: '',
+  oauth_resource: '',
   oauth_callback_port: null,
   oauth_custom_callback_path: '',
   oauth_custom_callback_port: null,
@@ -887,6 +899,7 @@ function resetForm() {
   form.oauth_scope = ''
   form.oauth_client_id = ''
   form.oauth_client_secret = ''
+  form.oauth_resource = ''
   form.oauth_callback_port = null
   form.oauth_custom_callback_path = ''
   form.oauth_custom_callback_port = null
@@ -920,6 +933,7 @@ function editConfig(config) {
   form.oauth_scope = config.oauth_scope || ''
   form.oauth_client_id = config.oauth_client_id || ''
   form.oauth_client_secret = config.oauth_client_secret || ''
+  form.oauth_resource = config.oauth_resource || ''
   form.oauth_callback_port = config.oauth_callback_port || null
   form.oauth_custom_callback_path = config.oauth_custom_callback_path || ''
   form.oauth_custom_callback_port = config.oauth_custom_callback_port || null
@@ -1002,6 +1016,7 @@ async function performSave() {
       }
       data.oauth_client_id = form.oauth_client_id.trim() || null
       data.oauth_client_secret = form.oauth_client_secret.trim() || null
+      data.oauth_resource = form.oauth_resource.trim() || null
       data.oauth_callback_port = form.oauth_callback_port ? parseInt(form.oauth_callback_port, 10) : null
       data.oauth_custom_callback_path = form.oauth_custom_callback_path.trim() || null
       data.oauth_custom_callback_port = form.oauth_custom_callback_port

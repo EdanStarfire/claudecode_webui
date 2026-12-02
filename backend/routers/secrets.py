@@ -168,6 +168,7 @@ def build_router(webui) -> APIRouter:
                 scopes=request.scopes,
                 custom_callback_path=request.custom_callback_path,
                 custom_callback_port=request.custom_callback_port,
+                resource=request.resource,
             )
         except KeyError as e:
             # Note: str(KeyError(...)) applies repr() to a single-arg message (a
@@ -204,6 +205,7 @@ def build_router(webui) -> APIRouter:
                 scopes=request.scopes,
                 custom_callback_path=request.custom_callback_path,
                 custom_callback_port=request.custom_callback_port,
+                resource=request.resource,
             )
         except LookupError as e:
             msg = str(e)

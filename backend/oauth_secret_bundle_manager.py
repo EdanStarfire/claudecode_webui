@@ -65,6 +65,7 @@ class OAuthSecretBundleManager:
             pre_registered_client_id=config.oauth_client_id or None,
             client_secret=client_secret,
             client_metadata_url=effective_client_metadata_url,
+            oauth_resource=config.oauth_resource,
         )
 
     async def oauth_disconnect(self, config_id: str) -> bool:
@@ -184,6 +185,8 @@ class OAuthSecretBundleManager:
 
         refresh_spec = None
         if tokens.refresh_token and refresh_token_name:
+            # Issue #2388: carry the authorization-time resource (derived for legacy tokens).
+            resource = await self.oauth_manager.get_or_derive_resource(config_id)
             refresh_spec = RefreshSpec(
                 token_url=token_url,
                 client_id=client_id,
@@ -191,6 +194,7 @@ class OAuthSecretBundleManager:
                 client_secret_secret_name=client_secret_name,
                 expires_at=expires_at_dt,
                 buffer_seconds=300,
+                resource=resource,
             )
 
         expires_at_iso = expires_at_dt.isoformat() if expires_at_dt else None
@@ -420,6 +424,8 @@ class OAuthSecretBundleManager:
             primary_record.refresh.client_id = refresh_spec.client_id
             primary_record.refresh.client_secret_secret_name = refresh_spec.client_secret_secret_name
             primary_record.refresh.authorization_endpoint = refresh_spec.authorization_endpoint
+            if refresh_spec.resource:  # keep an existing resource unless a new one is supplied
+                primary_record.refresh.resource = refresh_spec.resource
             primary_record.refresh.expires_at = refresh_spec.expires_at
             primary_record.refresh.last_refresh_at = None
             primary_record.refresh.last_refresh_status = None
@@ -463,6 +469,7 @@ class OAuthSecretBundleManager:
         scopes: list[str] | None = None,
         custom_callback_path: str | None = None,
         custom_callback_port: int | None = None,
+        resource: str | None = None,
     ) -> dict:
         """Start a guided-authorization flow for a brand-new standalone oauth2 secret.
 
@@ -509,6 +516,7 @@ class OAuthSecretBundleManager:
             scopes=scopes,
             persist=False,
             context=context,
+            resource=resource,
         )
         return {
             "auth_url": auth_url,
@@ -528,6 +536,7 @@ class OAuthSecretBundleManager:
         scopes: list[str] | None = None,
         custom_callback_path: str | None = None,
         custom_callback_port: int | None = None,
+        resource: str | None = None,
     ) -> dict:
         """Start Reconnect for an existing guided-flow oauth2 secret.
 
@@ -575,6 +584,7 @@ class OAuthSecretBundleManager:
             scopes=scopes,
             persist=False,
             context=context,
+            resource=resource,
         )
         return {
             "auth_url": auth_url,
@@ -652,6 +662,7 @@ class OAuthSecretBundleManager:
             refresh_token_secret_name=refresh_token_name,
             client_secret_secret_name=client_secret_secret_name,
             authorization_endpoint=authorization_endpoint,
+            resource=context.get("resource"),
             expires_at=expires_at_dt,
             buffer_seconds=300,
         )
