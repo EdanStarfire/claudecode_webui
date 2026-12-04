@@ -35,7 +35,7 @@ case "$*" in
     case "$m" in
       ok) echo '{}' ;;
       real) python3 -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:$port/health',timeout=3)" \
-              && exit 0 || { echo "wget: server returned error: HTTP/1.1 500" >&2; exit 1; } ;;
+              && exit 0 || { echo "wget: can't connect to remote host: Connection refused" >&2; exit 1; } ;;
       http503) echo "wget: server returned error: HTTP/1.1 503 Service Unavailable" >&2; exit 1 ;;
       refused) echo "wget: can't connect to remote host ($addr): Connection refused" >&2; exit 1 ;;
       hang) sleep 30 ;;
