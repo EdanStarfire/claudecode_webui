@@ -151,17 +151,23 @@ async def _check(webui_url: str | None, docker_cli: str, budget: float) -> HostC
     if not ran:
         return HostCheckResult("skipped", reason="host address probe could not run")
 
-    candidates: list[str] = [ip] if ip else []
-    candidates.append(HOST_GATEWAY)
-    gateway = await _bridge_gateway() if remaining() > MIN_STEP_SECONDS else None
-    if gateway:
-        candidates.append(gateway)
-    candidates = list(dict.fromkeys(candidates))
-
+    candidates: list[str] = list(dict.fromkeys([*([ip] if ip else []), HOST_GATEWAY]))
     verdict: HostCheckResult | None = None
-    for addr in candidates:
-        if remaining() < MIN_STEP_SECONDS:
+    tried: set[str] = set()
+    gateway_looked_up = False
+    while True:
+        pending = [c for c in candidates if c not in tried]
+        if not pending and not gateway_looked_up:
+            # Only after the other addresses failed: ask the host for the bridge gateway.
+            gateway_looked_up = True
+            gateway = await _bridge_gateway() if remaining() > MIN_STEP_SECONDS else None
+            if gateway and gateway not in tried:
+                candidates.append(gateway)
+            continue
+        if not pending or remaining() < MIN_STEP_SECONDS:
             break
+        addr = pending[0]
+        tried.add(addr)
         outcome, detail = await _verify(
             docker_cli, addr, port, min(VERIFY_TIMEOUT_SECONDS, remaining())
         )
