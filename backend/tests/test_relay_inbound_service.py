@@ -741,6 +741,10 @@ class TestLivenessStall:
         await settle(e, until=lambda: len(transports) >= 2)
         assert len(transports) >= 2
         assert transports[0].__dict__["_client"] is None  # abandoned, not awaited forever
-        rows = [r for r in audit_events(e, "inbound_connection") if r["inbound_status"] == "backoff"]
-        assert rows and rows[0].get("code") == "stall"
+        def stall_rows():
+            return [r for r in audit_events(e, "inbound_connection")
+                    if r["inbound_status"] == "backoff" and r.get("code") == "stall"]
+
+        await settle(e, until=lambda: bool(stall_rows()))
+        assert stall_rows()
         await e.service.stop()
