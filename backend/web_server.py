@@ -29,6 +29,7 @@ from shared.event_envelope import DEFAULT_BACKEND_ID, QUEUE_AUDIT, QUEUE_SESSION
 from shared.event_queue import EventQueue
 from shared.gzip_request_middleware import GZipRequestMiddleware
 
+from . import docker_sidecar
 from .analytics.audit_writer import AuditWriter
 from .analytics.database import AnalyticsDB
 from .analytics_store import AnalyticsStore
@@ -989,6 +990,20 @@ class BackendApp:
             self._audit_writer = AuditWriter(None)
             self.audit_writer = self._audit_writer
 
+        # Issue #2391: reconcile orphaned claude-proxy sidecars (startup + every 30 min).
+        # Background task, never awaited: startup must not wait on Docker.
+        def _known_proxy_images() -> set[str]:
+            images = {self.tenant_context.load_config().proxy.proxy_image}
+            for info in self.coordinator.session_manager._active_sessions.values():
+                images.add(info.config.get("docker_proxy_image"))
+            return {i for i in images if i}
+
+        self._sidecar_sweeper = docker_sidecar.SidecarSweeper(
+            live_session_ids=lambda: set(self.coordinator._active_sdks),
+            known_images=_known_proxy_images,
+        )
+        self._sidecar_sweeper.start()
+
         self._ready = True
         logger.info("Backend initialized")
 
@@ -1484,6 +1499,10 @@ class BackendApp:
 
     async def cleanup(self):
         """Cleanup resources"""
+        # Issue #2391: stop the periodic sidecar sweep
+        sweeper = getattr(self, "_sidecar_sweeper", None)
+        if sweeper is not None:
+            await sweeper.stop()
         # Issue #1387: Stop vault refresh manager
         await self.coordinator.vault_refresh_manager.stop()
         # Issue #1130: Stop session watchdog service

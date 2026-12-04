@@ -51,7 +51,9 @@ set -euo pipefail
 
 DEFAULT_IMAGE="claude-code:local"
 IMAGE_NAME="${CLAUDE_DOCKER_IMAGE:-$DEFAULT_IMAGE}"
-CONTAINER_NAME="claude-code-$$"
+# Issue #2391: random suffix so a leftover container with the same launcher PID cannot make
+# `docker run --name` fail.
+CONTAINER_NAME="claude-code-$$-$(printf '%04x%04x' $RANDOM $RANDOM)"
 DOCKER_HOME="${CLAUDE_DOCKER_HOME:-/home/claude}"
 
 # Issue #1356: Session ID for container label (enables script schedule lookup)
@@ -182,7 +184,7 @@ RESOURCE_FLAGS="$RESOURCE_FLAGS --shm-size=$SHM_SIZE"
 # Issue #1049: Proxy mode — launch dedicated sidecar, wait for CA cert, wire agent
 PROXY_FLAGS=""
 if [ -n "$PROXY_IMAGE" ]; then
-    PROXY_NAME="claude-proxy-$$"
+    PROXY_NAME="claude-proxy-$$-$(printf '%04x%04x' $RANDOM $RANDOM)"
 
     # Issue #1050: Auto-build default proxy image if missing; fail fast for custom images
     DEFAULT_PROXY_IMAGE="claude-proxy:local"
@@ -224,7 +226,28 @@ if [ -n "$PROXY_IMAGE" ]; then
     # Tear down sidecar and certs when the agent container exits.
     # rm -rf may fail if uid 9999-owned files remain; || true prevents exit-code noise.
     # Issue #1052: Also reap both SSH tmpdirs (key_dir + shared_dir).
-    trap 'docker rm -f "$PROXY_NAME" 2>/dev/null || true; rm -rf "$PROXY_CERTS" "${CLAUDE_DOCKER_SSH_KEY_DIR:-}" "${CLAUDE_DOCKER_SSH_SHARED_DIR:-}" 2>/dev/null || true' EXIT
+
+    # Issue #2391: the EXIT trap below never runs if this launcher is SIGKILLed (SDK close()
+    # escalates terminate -> kill) or Backend dies. Detached watcher: once the launcher PID is
+    # gone, remove the orphaned agent container (nobody reads its stdout) and the sidecar.
+    # Started before `docker run -d` so a kill during sidecar start is covered too.
+    LAUNCHER_PID=$$
+    (
+        exec </dev/null >/dev/null 2>&1
+        while kill -0 "$LAUNCHER_PID" 2>/dev/null; do sleep 2; done
+        docker rm -f "$CONTAINER_NAME" "$PROXY_NAME" >/dev/null 2>&1
+    ) &
+    PROXY_WATCHER_PID=$!
+    # Normal exit: stop the watcher, then the original teardown.
+    trap 'kill "$PROXY_WATCHER_PID" 2>/dev/null || true; docker rm -f "$PROXY_NAME" 2>/dev/null || true; rm -rf "$PROXY_CERTS" "${CLAUDE_DOCKER_SSH_KEY_DIR:-}" "${CLAUDE_DOCKER_SSH_SHARED_DIR:-}" 2>/dev/null || true' EXIT
+
+    # Issue #2391: labels let Backend find this sidecar (distinct keys: cc-webui-session-id
+    # marks the AGENT container and is used for `docker exec` lookups). --rm self-removes
+    # the sidecar when it stops (crash, daemon / VM restart).
+    PROXY_LABEL_FLAGS="--label cc-webui-role=proxy-sidecar"
+    if [ -n "$CLAUDE_SESSION_ID" ]; then
+        PROXY_LABEL_FLAGS="$PROXY_LABEL_FLAGS --label cc-webui-proxy-session-id=$CLAUDE_SESSION_ID"
+    fi
 
     # Issue #1053: Bind-mount dynamic allowlist into sidecar (overrides baked-in /etc/proxy/allowlist.json)
     PROXY_ALLOWLIST_FILE="${CLAUDE_DOCKER_PROXY_ALLOWLIST_FILE:-}"
@@ -285,6 +308,8 @@ if [ -n "$PROXY_IMAGE" ]; then
     fi
 
     docker run -d \
+        --rm \
+        $PROXY_LABEL_FLAGS \
         --name "$PROXY_NAME" \
         --cap-add NET_ADMIN \
         $ADD_HOST_FLAG \
