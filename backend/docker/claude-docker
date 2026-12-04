@@ -231,12 +231,15 @@ if [ -n "$PROXY_IMAGE" ]; then
     # escalates terminate -> kill) or Backend dies. Detached watcher: once the launcher PID is
     # gone, remove the orphaned agent container (nobody reads its stdout) and the sidecar.
     # Started before `docker run -d` so a kill during sidecar start is covered too.
+    # setsid (when present) moves the watcher out of the launcher's process group so a
+    # group-wide kill of the launcher does not take it down too.
     LAUNCHER_PID=$$
-    (
-        exec </dev/null >/dev/null 2>&1
-        while kill -0 "$LAUNCHER_PID" 2>/dev/null; do sleep 2; done
-        docker rm -f "$CONTAINER_NAME" "$PROXY_NAME" >/dev/null 2>&1
-    ) &
+    WATCHER_SETSID=""
+    if command -v setsid >/dev/null 2>&1; then WATCHER_SETSID="setsid"; fi
+    $WATCHER_SETSID bash -c '
+        while kill -0 "$1" 2>/dev/null; do sleep 2; done
+        docker rm -f "$2" "$3" >/dev/null 2>&1
+    ' _ "$LAUNCHER_PID" "$CONTAINER_NAME" "$PROXY_NAME" </dev/null >/dev/null 2>&1 &
     PROXY_WATCHER_PID=$!
     # Normal exit: stop the watcher, then the original teardown.
     trap 'kill "$PROXY_WATCHER_PID" 2>/dev/null || true; docker rm -f "$PROXY_NAME" 2>/dev/null || true; rm -rf "$PROXY_CERTS" "${CLAUDE_DOCKER_SSH_KEY_DIR:-}" "${CLAUDE_DOCKER_SSH_SHARED_DIR:-}" 2>/dev/null || true' EXIT

@@ -41,6 +41,7 @@ REMOVE_CHUNK = 25
 REMOVE_TIMEOUT = 30.0
 REMOVE_BUDGET_SECONDS = 120.0
 REAP_TIMEOUT = 10.0
+UNKNOWN_DAEMON_TIME_GRACE_SECONDS = 3600.0
 
 # (argv after "docker", timeout seconds) -> (returncode, stdout, stderr)
 Runner = Callable[[list[str], float], Awaitable[tuple[int, str, str]]]
@@ -59,11 +60,14 @@ async def default_runner(argv: list[str], timeout: float) -> tuple[int, str, str
         return 127, "", "docker executable not found"
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except TimeoutError:
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        # Also on cancellation (Backend stop): never leave a docker child behind.
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
         with contextlib.suppress(Exception):
             await proc.wait()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return 124, "", f"timed out after {timeout}s"
     return (
         proc.returncode if proc.returncode is not None else 1,
@@ -96,18 +100,27 @@ def _is_daemon_down(rc: int, err: str) -> bool:
     return rc == 127 or "cannot connect to the docker daemon" in err.lower()
 
 
-async def _inspect(runner: Runner, ids: list[str]) -> list[dict]:
-    """`docker inspect` in chunks. Unreadable chunks yield nothing (callers fail safe)."""
+async def _inspect(runner: Runner, ids: list[str]) -> tuple[list[dict], bool]:
+    """`docker inspect` in chunks -> (containers, complete).
+
+    `complete` is False if any chunk timed out or returned unparseable output; callers that
+    need EVERY container (the attachment scan) must abandon the run then, because a missing
+    entry there means a sidecar in use could look unattached.
+    """
     result: list[dict] = []
+    complete = True
     for chunk in _chunks(ids, INSPECT_CHUNK):
-        # rc != 0 still prints the containers that exist (one may have vanished meanwhile).
-        _rc, out, _err = await runner(["inspect", *chunk], INSPECT_TIMEOUT)
+        # rc != 0 with valid JSON is fine (a container may have vanished meanwhile).
+        rc, out, _err = await runner(["inspect", "--type", "container", *chunk], INSPECT_TIMEOUT)
         try:
             parsed = json.loads(out) if out.strip() else []
         except ValueError:
+            complete = False
             continue
+        if rc == 124 or (rc != 0 and not parsed):
+            complete = False
         result.extend(c for c in parsed if isinstance(c, dict))
-    return result
+    return result, complete
 
 
 @dataclass
@@ -204,7 +217,7 @@ class SidecarSweeper:
         if not ids:
             return res
 
-        containers = await _inspect(self._runner, ids)
+        containers, _ = await _inspect(self._runner, ids)  # fewer candidates = fewer deletions
         res.listed = len(containers)
         if not containers:
             return res
@@ -217,7 +230,12 @@ class SidecarSweeper:
             return res
         running_ids = [line.strip() for line in out.splitlines() if line.strip()]
         attached_to: set[str] = set()
-        for c in await _inspect(self._runner, running_ids):
+        running, complete = await _inspect(self._runner, running_ids)
+        if not complete:
+            res.skipped = "attach_scan_failed"
+            logger.warning("Docker sidecar sweep skipped: could not inspect every running container")
+            return res
+        for c in running:
             mode = (c.get("HostConfig") or {}).get("NetworkMode") or ""
             if mode.startswith("container:"):
                 attached_to.add(mode[len("container:"):])
@@ -234,7 +252,9 @@ class SidecarSweeper:
             logger.exception("Docker sidecar sweep skipped: could not read live sessions")
             return res
 
-        now = self._clock()
+        # "Now" comes from the daemon (its clock stamps `Created`; a VM clock behind ours would
+        # make a fresh sidecar look old). Unknown -> a much longer grace instead.
+        now, grace = await self._daemon_now()
         victims: list[tuple[str, str]] = []  # (id, name)
         for c in containers:
             cid = str(c.get("Id") or "")
@@ -261,7 +281,7 @@ class SidecarSweeper:
                 continue
             created = _parse_created(str(c.get("Created") or ""))
             status = state.get("Status")
-            if created is None or now - created < self._grace_s or status in ("created", "restarting"):
+            if created is None or now - created < grace or status in ("created", "restarting"):
                 res.young += 1
                 continue
             victims.append((cid, bare))
@@ -274,6 +294,13 @@ class SidecarSweeper:
                 f"failed={res.failed} deferred={res.deferred})"
             )
         return res
+
+    async def _daemon_now(self) -> tuple[float, float]:
+        rc, out, _err = await self._runner(["info", "--format", "{{.SystemTime}}"], LIST_TIMEOUT)
+        parsed = _parse_created(out.strip()) if rc == 0 else None
+        if parsed is None:
+            return self._clock(), max(self._grace_s, UNKNOWN_DAEMON_TIME_GRACE_SECONDS)
+        return parsed, self._grace_s
 
     async def _remove(self, victims: list[tuple[str, str]], res: SweepResult) -> None:
         deadline = self._clock() + REMOVE_BUDGET_SECONDS
@@ -290,6 +317,9 @@ class SidecarSweeper:
             # settle per container so the count is exact and nothing is retried blindly.
             logger.warning(f"Docker sidecar sweep: rm of {len(chunk)} containers failed: {err.strip()[:200]}")
             for cid in chunk:
+                if self._clock() >= deadline:
+                    res.deferred += 1
+                    continue
                 rc1, _o, e1 = await self._runner(["rm", "-f", cid], REMOVE_TIMEOUT)
                 if rc1 == 0 or "no such container" in e1.lower():
                     res.removed += 1

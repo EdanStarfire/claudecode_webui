@@ -31,6 +31,8 @@ class FakeDocker:
         self.calls: list[list[str]] = []
         self.rm_fail: set[str] = set()
         self.down = False
+        self.no_info = False
+        self.daemon_skew = 0.0  # seconds the daemon clock runs AHEAD of ours
         self._n = 0
 
     def add(self, name, *, image="claude-proxy:local", running=False, age=3600.0,
@@ -76,9 +78,14 @@ class FakeDocker:
                     sel = [c for c in sel if c["Config"]["Labels"].get(k) == v]
             return 0, "\n".join(c["Id"][:12] for c in sel) + "\n", ""
         if cmd == "inspect":
-            found = [self.containers[i] for r in argv[1:] if (i := self._resolve(r))]
-            rc = 0 if len(found) == len(argv) - 1 else 1
+            refs = [a for a in argv[1:] if a not in ("--type", "container")]
+            found = [self.containers[i] for r in refs if (i := self._resolve(r))]
+            rc = 0 if len(found) == len(refs) else 1
             return rc, json.dumps(found), ""
+        if cmd == "info":
+            if self.no_info:
+                return 1, "", "boom"
+            return 0, _iso(-self.daemon_skew) + "\n", ""
         if cmd == "rm":
             refs = [a for a in argv[1:] if not a.startswith("-")]
             bad = [r for r in refs if self._resolve(r) in self.rm_fail]
@@ -219,7 +226,7 @@ async def test_many_leftovers_chunked():
     assert d.names() == {"claude-proxy-9999-deadbeef", "agent"}
     rms = [c for c in d.calls if c[0] == "rm"]
     assert all(len(c) - 2 <= 25 for c in rms)
-    assert all(len(c) - 1 <= 50 for c in d.calls if c[0] == "inspect")
+    assert all(len(c) - 3 <= 50 for c in d.calls if c[0] == "inspect")
 
 
 async def test_time_budget_defers_remainder():
@@ -433,3 +440,51 @@ async def test_teardown_active_sdk_calls_reap_before_removal(coordinator, gracef
         assert await launcher.teardown_active_sdk("s1", graceful=graceful) is True
     assert seen == [("s1", True)]
     assert "s1" not in coordinator._active_sdks
+
+
+async def test_inspect_failure_of_running_chunk_abandons_run():
+    d = FakeDocker()
+    d.add("claude-proxy-90", age=86400, labels={ROLE_LABEL: "proxy-sidecar"})
+    for i in range(60):  # two inspect chunks of running containers
+        d.add(f"other-{i}", running=True)
+    orig = d.__call__
+    n = {"inspect": 0}
+
+    async def flaky(argv, timeout):
+        if argv[0] == "inspect":
+            n["inspect"] += 1
+            if n["inspect"] == 3:  # candidate inspect=1, running chunks=2,3
+                return 124, "", "timed out"
+        return await orig(argv, timeout)
+
+    res = await SidecarSweeper(runner=flaky, clock=lambda: NOW).run_once()
+    assert res.skipped == "attach_scan_failed" and res.removed == 0
+    assert "claude-proxy-90" in d.names()
+
+
+async def test_daemon_clock_behind_does_not_age_fresh_sidecar():
+    d = FakeDocker()
+    # Daemon clock is 1h behind ours: Created (daemon time) looks 1h old to the local clock.
+    d.daemon_skew = -3600.0
+    d.add("claude-proxy-91", running=True, age=5, labels={ROLE_LABEL: "proxy-sidecar"})
+    d.containers[next(iter(d.containers))]["Created"] = _iso(3605)  # 5 s old in daemon time
+    res = await SidecarSweeper(runner=d, clock=lambda: NOW).run_once()
+    assert res.removed == 0 and res.young == 1
+
+
+async def test_unknown_daemon_time_uses_long_grace():
+    d = FakeDocker()
+    d.no_info = True
+    d.add("claude-proxy-92", age=600, labels={ROLE_LABEL: "proxy-sidecar"})
+    d.add("claude-proxy-93", age=7200, labels={ROLE_LABEL: "proxy-sidecar"})
+    res = await sweeper(d).run_once()
+    assert res.removed == 1 and d.names() == {"claude-proxy-92"}
+
+
+async def test_cancel_kills_docker_child():
+    from backend.docker_sidecar import default_runner
+
+    t = asyncio.create_task(default_runner(["--version"], 30))
+    t.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t
