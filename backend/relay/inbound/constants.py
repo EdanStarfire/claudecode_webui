@@ -20,6 +20,14 @@ BACKOFF_MAX_SECONDS = 60.0
 MIN_CONNECT_SPACING_SECONDS = 5.0
 STABLE_CONNECTION_SECONDS = 60.0
 
+# Transport liveness watchdog (issue #2390): a connection with no proof of life (a Slack message or a
+# new SDK pong stamp) for STALL_THRESHOLD_SECONDS is closed and reconnected by the supervisor.
+# Detection <= threshold + one check; the forced close is bounded by CLIENT_CLOSE_TIMEOUT_SECONDS.
+WATCHDOG_INTERVAL_SECONDS = 5.0
+STALL_THRESHOLD_SECONDS = 60.0
+CLIENT_CLOSE_TIMEOUT_SECONDS = 15.0
+SDK_RECONNECTING_SAMPLES = 2  # consecutive "SDK says not connected" checks before `reconnecting`
+
 # Accepted-instruction rate limits (token buckets): per relay and per thread
 RELAY_RATE_PER_MINUTE = 30
 RELAY_BURST = 10

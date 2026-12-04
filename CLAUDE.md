@@ -548,6 +548,20 @@ digests / unread (3c) and the inbound UI / audit view (3d) are later stages. Cod
   (`service.py`) applies backoff 1 -> 60 s with jitter, >= 5 s between attempts, reset after 60 s stable. An auth failure
   (`invalid_auth`, `token_revoked`, ...) -> `auth_failed` and NO retries until credentials change. One Backend per app-level
   token (Slack splits events between connections; documented in the setup guide and the status tooltip).
+- **Liveness watchdog (issue #2390)**: a half-open socket (the SDK's own ping/reconnect task wedged or retrying forever) is
+  detected from outside, with **no network probe** (`inbound/liveness.py::LivenessWatchdog`, driven by `slack_socket.py::_watch`).
+  Proof of life = any received Slack message OR a changed `client.last_ping_pong_time` (compared for change only, aged with the
+  monotonic clock, so wall-clock jumps cannot cause a stall); a quiet but healthy connection keeps getting pongs, so silence alone is
+  never a stall. Checked every `WATCHDOG_INTERVAL_SECONDS` = 5; no proof for `STALL_THRESHOLD_SECONDS` = 60 -> transport emits
+  `stalled` (detection <= 65 s). The service closes the client (`CLIENT_CLOSE_TIMEOUT_SECONDS` = 15, then the client and its wedged
+  SDK tasks are abandoned/cancelled so the supervisor never hangs) and reconnects through the normal spacing/backoff (>= 5 s apart,
+  so at most about one forced reconnect per ~70 s); the reconnect's `hello` runs the existing backfill. **Stall semantics**: status
+  goes `backoff` with detail `stall` (audit `inbound_connection` `inbound_status=backoff code=stall`, distinct from a plain drop);
+  no new status, no frontend change. While the SDK reports itself not connected for 2 consecutive checks the transport emits
+  `reconnecting` (status `connecting`, back to `connected` on recovery), so the `reconnecting_long` attention rule / session chip
+  cover long outages. Auth failures stay no-retry (a stall never yields `auth_failed`). A SDK without `last_ping_pong_time` falls back
+  to messages + `is_connected`; a contract test pins the installed SDK's attributes. Gaps beyond `INSTRUCTION_MAX_AGE_SECONDS`
+  (15 min) still produce "received late" (open question: keep / deliver flagged / poll the self-DM while connected).
 - **Status** (`GET /api/relays/{id}/inbound/status`, also `inbound_status` on the relay record): `disabled` (owner switch off
   or not configured: no app token / user token / owner / self-DM) | `transport_unavailable` | `connecting` | `connected` |
   `backoff` | `auth_failed` | `stopped`. `inbound_enabled` (default true) is the owner's switch (Library -> Relays chip + toggle,

@@ -97,6 +97,9 @@ class FakeSocketTransport:
     def drop(self) -> None:
         self.on_state("dropped")
 
+    def stall(self) -> None:
+        self.on_state("stalled")
+
     def auth_failed(self) -> None:
         self.on_state("auth_failed")
 

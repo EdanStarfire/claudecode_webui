@@ -631,3 +631,120 @@ class TestReviewFixes:
         ts = await send(env, t, "!my-agent go")
         assert env.service.store.find_thread(SELF_DM, ts) is None
         assert not env.service.has_thread_grant(SESSION, SELF_DM, ts)
+
+
+class TestLivenessStall:
+    """Transport liveness watchdog reports (issue #2390)."""
+
+    async def test_stall_reconnects_and_is_audited_as_stall_not_a_plain_drop(self, env):
+        t = await started(env)
+        assert env.service.status == const.STATUS_CONNECTED
+        env.clock.advance(const.STABLE_CONNECTION_SECONDS + 1)
+        t.stall()
+        await settle(env, until=lambda: len(env.transports) >= 2 and env.transports[-1].connected)
+        assert t.disconnect_count == 1 and len(env.transports) == 2
+        await settle(env)
+        rows = [r for r in audit_events(env, "inbound_connection") if r["inbound_status"] == "backoff"]
+        assert [r.get("code") for r in rows] == ["stall"]
+        assert env.service.status == const.STATUS_CONNECTED
+
+    async def test_plain_drop_keeps_no_stall_code(self, env):
+        t = await started(env)
+        t.drop()
+        await settle(env, until=lambda: len(env.transports) >= 2)
+        await settle(env)
+        rows = [r for r in audit_events(env, "inbound_connection") if r["inbound_status"] == "backoff"]
+        assert all(r.get("code") != "stall" for r in rows)
+
+    async def test_sdk_reconnecting_state_is_connecting_not_connected(self, env):
+        t = await started(env)
+        t.on_state("reconnecting")
+        assert env.service.status == const.STATUS_CONNECTING
+        t.on_state("connected")
+        assert env.service.status == const.STATUS_CONNECTED
+
+    async def test_status_leaves_connected_while_stalled_and_hello_backfills_after_reconnect(self, env):
+        starts = []
+        env.service._start_backfill = lambda: starts.append(1)
+        t = await started(env)
+        await t.hello()
+        t.stall()
+        await settle(env, until=lambda: len(env.transports) >= 2 and env.transports[-1].connected)
+        assert t.connected is False
+        await env.transports[-1].hello()
+        assert len(starts) == 2  # the reconnect's hello runs the existing gap backfill
+
+    async def test_repeated_immediate_stalls_obey_spacing_and_backoff(self, tmp_path):
+        transports: list[FakeSocketTransport] = []
+
+        def factory(relay_id):
+            t = FakeSocketTransport()
+            transports.append(t)
+            return t
+
+        e = make_inbound(tmp_path, factory=factory)
+        await e.service.start()
+        for n in range(1, 8):
+            await settle(e, until=lambda n=n: len(transports) >= n and transports[n - 1].connected)
+            transports[n - 1].stall()
+        await settle(e, until=lambda: len(transports) >= 8)
+        # no stable connection in between: delays double (1, 2, 4 ...) and never undercut the spacing
+        assert e.delays[0] == const.BACKOFF_BASE_SECONDS
+        assert {1.0, 2.0, 4.0, 8.0} <= set(e.delays)  # doubling is not reset by a stall
+        assert max(e.delays) <= const.BACKOFF_MAX_SECONDS + const.MIN_CONNECT_SPACING_SECONDS
+        await e.service.stop()
+
+    async def test_auth_failure_after_a_stall_cycle_stops_retrying(self, env):
+        t = await started(env)
+        t.stall()
+        await settle(env, until=lambda: len(env.transports) >= 2 and env.transports[-1].connected)
+        env.transports[-1].auth_failed()
+        await settle(env, until=lambda: env.service.status == const.STATUS_AUTH_FAILED)
+        for _ in range(50):
+            await asyncio.sleep(0)
+        assert len(env.transports) == 2
+
+    async def test_wedged_sdk_with_hanging_close_still_reconnects_through_the_supervisor(self, tmp_path):
+        """Real transport + wedged fake SDK (frozen pong, is_connected True, close() never returns):
+        stall -> bounded close -> supervisor backs off and builds a second transport."""
+        from backend.relay.inbound.slack_socket import SlackSocketTransport
+        from backend.tests.test_relay_inbound_transport import FakeSdkClient
+
+        transports: list = []
+        holder: dict = {}
+
+        class WedgedTransport(SlackSocketTransport):
+            async def connect(self) -> None:
+                client = FakeSdkClient(hang_close=True)
+                client.current_session_monitor = asyncio.get_running_loop().create_task(
+                    asyncio.Event().wait())
+                self._client = client
+                self._fatal = None
+                self._watchdog.reset()
+                self._watch_task = asyncio.get_running_loop().create_task(
+                    self._watch(client))
+
+        def factory(relay_id):
+            clock = holder["e"].clock
+
+            async def sleep(seconds):
+                clock.advance(seconds)
+                await asyncio.sleep(0.001)
+
+            t = WedgedTransport(lambda: "x", mono=clock.mono, sleep=sleep, close_timeout=0.05)
+            transports.append(t)
+            return t
+
+        e = make_inbound(tmp_path, factory=factory)
+        holder["e"] = e
+        await e.service.start()
+        await settle(e, until=lambda: len(transports) >= 2)
+        assert len(transports) >= 2
+        assert transports[0].__dict__["_client"] is None  # abandoned, not awaited forever
+        def stall_rows():
+            return [r for r in audit_events(e, "inbound_connection")
+                    if r["inbound_status"] == "backoff" and r.get("code") == "stall"]
+
+        await settle(e, until=lambda: bool(stall_rows()))
+        assert stall_rows()
+        await e.service.stop()

@@ -397,9 +397,10 @@ class InboundService:
             self._set_status(const.STATUS_CONNECTING, None)
             closed = asyncio.Event()
             auth_code: list[str] = []
+            drop_reason: list[str] = []
 
-            def on_state(state: str, closed=closed, auth_code=auth_code) -> None:
-                self._on_transport_state(state, closed, auth_code)
+            def on_state(state: str, closed=closed, auth_code=auth_code, drop_reason=drop_reason) -> None:
+                self._on_transport_state(state, closed, auth_code, drop_reason)
 
             transport = self._factory(self.relay_id)
             transport.set_handlers(self.on_envelope, on_state)
@@ -441,13 +442,17 @@ class InboundService:
                 return
             if connected_at is not None and self._mono() - connected_at >= const.STABLE_CONNECTION_SECONDS:
                 backoff = const.BACKOFF_BASE_SECONDS
-            if self.status != const.STATUS_BACKOFF:
+            if drop_reason:  # liveness stall (issue #2390): audited as backoff code `stall`
+                self._set_status(const.STATUS_BACKOFF, drop_reason[0])
+            elif self.status != const.STATUS_BACKOFF:
                 self._set_status(const.STATUS_BACKOFF, self.detail)
             delay = min(backoff, const.BACKOFF_MAX_SECONDS) * (0.5 + 0.5 * self._rng())
             await self._sleep(delay)
             backoff = min(backoff * 2, const.BACKOFF_MAX_SECONDS)
 
-    def _on_transport_state(self, state: str, closed: asyncio.Event, auth_code: list[str]) -> None:
+    def _on_transport_state(
+        self, state: str, closed: asyncio.Event, auth_code: list[str], drop_reason: list[str],
+    ) -> None:
         if state == "connected":
             self._set_status(const.STATUS_CONNECTED, None)
         elif state == "reconnecting":
@@ -456,6 +461,9 @@ class InboundService:
             auth_code.append("invalid_auth")
             closed.set()
         elif state == "dropped":
+            closed.set()
+        elif state == "stalled":
+            drop_reason.append("stall")
             closed.set()
 
     # -------------------------------------------------------------- envelopes
