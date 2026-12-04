@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,14 +26,20 @@ logger = logging.getLogger(__name__)
 
 HOST_ALIAS = "cc-webui.internal"
 HOST_GATEWAY = "host-gateway"
-DEFAULT_BUDGET_SECONDS = 8.0
+DEFAULT_BUDGET_SECONDS = 10.0  # verification stage; the host-address resolve has its own cap
 RESOLVE_TIMEOUT_SECONDS = 4.0
-VERIFY_TIMEOUT_SECONDS = 6.0
-MIN_STEP_SECONDS = 0.5
+VERIFY_TIMEOUT_SECONDS = 5.0
+# A step given less than this is never trusted to produce a negative (container start alone
+# can take seconds on Docker Desktop / WSL2), and is not started below MIN_STEP_SECONDS.
+MIN_STEP_SECONDS = 3.0
+FULL_STEP_SLACK = 0.5
+# Upper bound for the whole check: resolve + verification + bridge lookup + kill slack.
+TOTAL_TIMEOUT_SECONDS = RESOLVE_TIMEOUT_SECONDS + DEFAULT_BUDGET_SECONDS + 5.0
 OK_TTL_SECONDS = 30.0
 FAILURE_TTL_SECONDS = 10.0
 
-_RESOLVE_SCRIPT = "getent hosts host.docker.internal 2>/dev/null | awk 'NR==1{print $1}'"
+_IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+_RESOLVE_SCRIPT = "getent hosts host.docker.internal 2>/dev/null | awk '{print $1}'"
 
 # Outcomes of one verification attempt.
 _OK = "ok"
@@ -59,7 +66,7 @@ async def _run(args: list[str], timeout: float) -> tuple[int, str, str] | None:
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=max(timeout, 0.1))
-    except TimeoutError:
+    except (TimeoutError, asyncio.CancelledError) as exc:
         try:
             proc.kill()
         except ProcessLookupError:
@@ -68,6 +75,8 @@ async def _run(args: list[str], timeout: float) -> tuple[int, str, str] | None:
             await asyncio.wait_for(proc.wait(), timeout=2)
         except Exception:
             pass
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return None
     return (
         proc.returncode if proc.returncode is not None else -1,
@@ -81,9 +90,13 @@ def _classify_wget(rc: int, stderr: str) -> str:
         return _OK
     low = stderr.lower()
     # docker itself failed (125 daemon error, 126/127 command not invokable / not found).
-    if rc in (125, 126, 127) or "not found" in low or "unable to find image" in low:
+    if rc in (125, 126, 127) or "wget: not found" in low or "unable to find image" in low:
         return _INCONCLUSIVE
-    if "refused" in low or "server returned error" in low:
+    # Any HTTP status (404/503/...) proves something answered at the address, but not that it
+    # is our Backend (or that it is healthy): neither a failure nor a verified address.
+    if "server returned error" in low:
+        return _INCONCLUSIVE
+    if "refused" in low:
         return _REFUSED
     if rc == 1:
         return _NEGATIVE
@@ -95,7 +108,11 @@ async def _verify(docker_cli: str, address: str, port: int, timeout: float) -> t
     try:
         res = await _run(
             [
-                docker_cli, "run", "--rm", f"--add-host={HOST_ALIAS}:{address}", "alpine",
+                docker_cli, "run", "--rm", f"--add-host={HOST_ALIAS}:{address}",
+                # A Docker-config proxy would be injected into the container and wget
+                # honours it; the Backend callback must be probed directly.
+                "-e", "http_proxy=", "-e", "HTTP_PROXY=", "-e", "https_proxy=",
+                "-e", "HTTPS_PROXY=", "-e", "no_proxy=*", "-e", "NO_PROXY=*", "alpine",
                 "wget", "-q", "-T3", "-O-", f"http://{HOST_ALIAS}:{port}/health",
             ],
             timeout,
@@ -103,6 +120,9 @@ async def _verify(docker_cli: str, address: str, port: int, timeout: float) -> t
     except OSError as exc:
         return _INCONCLUSIVE, f"docker unavailable: {exc}"
     if res is None:
+        if timeout < VERIFY_TIMEOUT_SECONDS - FULL_STEP_SLACK:
+            # Truncated step: slow container start, not evidence of a dead route.
+            return _INCONCLUSIVE, f"step cut short at {timeout:.1f}s"
         return _NEGATIVE, f"no answer within {timeout:.1f}s"
     rc, _out, err = res
     return _classify_wget(rc, err), (err.splitlines()[-1] if err else f"exit {rc}")
@@ -119,7 +139,11 @@ async def _resolve_host_ip(docker_cli: str, timeout: float) -> tuple[bool, str |
         return False, None
     if res is None or res[0] != 0:
         return False, None
-    return True, (res[1].splitlines()[0].strip() if res[1] else None) or None
+    # getent may list IPv6 first; only a plain IPv4 is usable for the pin (else: fallbacks).
+    for line in res[1].splitlines():
+        if _IPV4.match(line.strip()):
+            return True, line.strip()
+    return True, None
 
 
 async def _bridge_gateway() -> str | None:
@@ -139,17 +163,19 @@ async def _check(webui_url: str | None, docker_cli: str, budget: float) -> HostC
         port = parsed.port
     except ValueError:
         return HostCheckResult("skipped", reason="WEBUI_BASE_URL unparseable")
-    if parsed.hostname != HOST_ALIAS or not port:
-        return HostCheckResult("skipped", reason="WEBUI_BASE_URL is not the cc-webui.internal alias")
+    if parsed.scheme != "http" or parsed.hostname != HOST_ALIAS or not port:
+        return HostCheckResult("skipped", reason="WEBUI_BASE_URL is not http://cc-webui.internal:<port>")
 
+    ran, ip = await _resolve_host_ip(docker_cli, RESOLVE_TIMEOUT_SECONDS)
+    if not ran:
+        return HostCheckResult("skipped", reason="host address probe could not run")
+
+    # The budget covers verification only, so a slow resolve cannot starve the verify steps.
     deadline = time.monotonic() + budget
 
     def remaining() -> float:
         return deadline - time.monotonic()
 
-    ran, ip = await _resolve_host_ip(docker_cli, min(RESOLVE_TIMEOUT_SECONDS, remaining()))
-    if not ran:
-        return HostCheckResult("skipped", reason="host address probe could not run")
 
     candidates: list[str] = list(dict.fromkeys([*([ip] if ip else []), HOST_GATEWAY]))
     verdict: HostCheckResult | None = None

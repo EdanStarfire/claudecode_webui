@@ -980,7 +980,7 @@ class SessionLauncher:
                     try:
                         _host_check = await asyncio.wait_for(
                             docker_preflight.check_container_host_reachable(_webui_url),
-                            timeout=docker_preflight.DEFAULT_BUDGET_SECONDS + 2,
+                            timeout=docker_preflight.TOTAL_TIMEOUT_SECONDS,
                         )
                     except Exception as _exc:  # incl. wait_for timeout: inconclusive
                         coord_logger.warning(f"Docker host preflight skipped for {session_id}: {_exc!r}")

@@ -36,6 +36,7 @@ case "$*" in
       ok) echo '{}' ;;
       real) python3 -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:$port/health',timeout=3)" \
               && exit 0 || { echo "wget: server returned error: HTTP/1.1 500" >&2; exit 1; } ;;
+      http503) echo "wget: server returned error: HTTP/1.1 503 Service Unavailable" >&2; exit 1 ;;
       refused) echo "wget: can't connect to remote host ($addr): Connection refused" >&2; exit 1 ;;
       hang) sleep 30 ;;
       missing) echo "sh: wget: not found" >&2; exit 127 ;;
@@ -96,10 +97,10 @@ async def test_reachable_ok_two_docker_calls(shim, cache):
 async def test_unreachable_fails_within_budget(shim, cache):
     shim.set("wget", "hang")
     t = time.monotonic()
-    r = await check(cache, budget=3.0)
+    r = await check(cache, budget=5.0)
     assert r.status == "unreachable"
     assert r.address == "192.168.5.2"
-    assert time.monotonic() - t < 5
+    assert time.monotonic() - t < 9
 
 
 @pytest.mark.asyncio
@@ -131,9 +132,9 @@ async def test_all_bad_bounded_by_budget(shim, cache):
     shim.set("wget", "hang")
     shim.set("bridge", "172.17.0.1")
     t = time.monotonic()
-    r = await check(cache, budget=3.0)
+    r = await check(cache, budget=5.0)
     assert r.status == "unreachable"
-    assert time.monotonic() - t < 6
+    assert time.monotonic() - t < 10
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -207,7 +208,7 @@ async def test_docker_missing_is_skipped(tmp_path, monkeypatch, cache):
 
 @pytest.mark.asyncio
 async def test_unset_or_foreign_url_makes_no_docker_calls(shim, cache):
-    for url in (None, "http://127.0.0.1:8000", "garbage"):
+    for url in (None, "http://127.0.0.1:8000", "garbage", "https://cc-webui.internal:8123"):
         r = await dp.check_container_host_reachable(url, cache=cache)
         assert r.status == "skipped"
     assert shim.calls() == []
@@ -228,6 +229,51 @@ async def test_single_flight_and_ttl(shim):
     shim.set("wget", "ok")
     now[0] += dp.FAILURE_TTL_SECONDS + 1
     assert (await check(cache)).status == "ok"
+
+
+@pytest.mark.asyncio
+async def test_http_error_status_is_not_a_failure(shim, cache):
+    shim.set("wget", "http503")
+    assert (await check(cache)).status == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_truncated_step_timeout_is_inconclusive(shim, cache):
+    shim.set("wget", "hang")
+    t = time.monotonic()
+    r = await check(cache, budget=3.5)  # step cut to 3.5 s: slow start, not a verdict
+    assert r.status == "skipped"
+    assert time.monotonic() - t < 8
+
+
+@pytest.mark.asyncio
+async def test_ipv4_preferred_over_ipv6(shim, cache):
+    shim.set("resolve", "::1\n192.168.5.2")
+    shim.set("wget", "ok")
+    assert (await check(cache)).address == "192.168.5.2"
+    shim.set("resolve", "fe80::1")
+    r = await check(dp._HostCheckCache())
+    assert r.address == "host-gateway"
+
+
+@pytest.mark.asyncio
+async def test_verify_clears_proxy_env(shim, cache):
+    shim.set("wget", "ok")
+    await check(cache)
+    wget_call = next(c for c in shim.calls() if "wget" in c)
+    assert "-e http_proxy=" in wget_call and "-e no_proxy=*" in wget_call
+
+
+@pytest.mark.asyncio
+async def test_cancel_kills_child(shim):
+    shim.set("resolve", "hang")
+    task = asyncio.create_task(dp._run([str(shim.dir / "docker"), "x", "getent"], 20))
+    await asyncio.sleep(0.5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert subprocess.run(["pgrep", "-f", f"{shim.dir}/docker x getent"],
+                          capture_output=True).returncode != 0
 
 
 def test_failure_ttl_shorter_than_ok_ttl():
