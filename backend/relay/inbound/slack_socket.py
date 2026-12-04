@@ -121,32 +121,35 @@ class SlackSocketTransport:
         forever without reporting anything, so this loop judges the connection from outside."""
         bad = 0
         degraded = False
-        while self._client is client:
+        while self._client is client and self._fatal is None:
             await self._sleep(const.WATCHDOG_INTERVAL_SECONDS)
-            if self._client is not client:
-                return
-            self._watchdog.observe_pong(getattr(client, "last_ping_pong_time", None))
+            if self._client is not client or self._fatal is not None:
+                return  # closed, or already reported as dropped / auth_failed: never a stall
             try:
-                sdk_ok = bool(await client.is_connected())
-            except Exception:
-                sdk_ok = False
-            if self._watchdog.stalled():
-                logger.warning(
-                    "Socket Mode connection stalled (no proof of life for %.0f s)",
-                    self._watchdog.idle_seconds(),
-                )
-                self._emit("stalled")
-                return
-            if sdk_ok:
-                bad = 0
-                if degraded:
-                    degraded = False
-                    self._emit("connected")
-            else:
-                bad += 1
-                if bad >= const.SDK_RECONNECTING_SAMPLES and not degraded:
-                    degraded = True
-                    self._emit("reconnecting")
+                self._watchdog.observe_pong(getattr(client, "last_ping_pong_time", None))
+                try:
+                    sdk_ok = bool(await client.is_connected())
+                except Exception:
+                    sdk_ok = False
+                if self._watchdog.stalled():
+                    logger.warning(
+                        "Socket Mode connection stalled (no proof of life for %.0f s)",
+                        self._watchdog.idle_seconds(),
+                    )
+                    self._emit("stalled")
+                    return  # one `stalled` per transport instance; the supervisor builds a new one
+                if sdk_ok:
+                    bad = 0
+                    if degraded:
+                        degraded = False
+                        self._emit("connected")
+                else:
+                    bad += 1
+                    if bad >= const.SDK_RECONNECTING_SAMPLES and not degraded:
+                        degraded = True
+                        self._emit("reconnecting")
+            except Exception:  # a dead watchdog would silently disable detection: keep sampling
+                logger.exception("Socket Mode liveness check failed")
 
     def _fail(self, code: str) -> None:
         self._fatal = code
@@ -178,6 +181,7 @@ class SlackSocketTransport:
         task, self._watch_task = self._watch_task, None
         if task is not None and task is not asyncio.current_task():
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)  # joined: no sampler outlives the close
         if client is None:
             return
         try:
@@ -187,8 +191,12 @@ class SlackSocketTransport:
             # the client, cancelling its tasks (a wedged monitor included) ourselves.
             logger.warning("Socket client close timed out; abandoning the connection")
             self._abandon(client)
+        except asyncio.CancelledError:
+            self._abandon(client)  # stop() cancelled us mid-close: still release the SDK tasks
+            raise
         except Exception:
             logger.debug("Socket client close failed", exc_info=True)
+            self._abandon(client)  # SDK close() raised before cancelling its own tasks
 
     def _abandon(self, client: Any) -> None:
         for name in ("current_session_monitor", "message_receiver", "message_processor"):

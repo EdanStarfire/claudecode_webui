@@ -690,7 +690,7 @@ class TestLivenessStall:
         await settle(e, until=lambda: len(transports) >= 8)
         # no stable connection in between: delays double (1, 2, 4 ...) and never undercut the spacing
         assert e.delays[0] == const.BACKOFF_BASE_SECONDS
-        assert e.delays[1] >= const.MIN_CONNECT_SPACING_SECONDS - const.BACKOFF_BASE_SECONDS
+        assert {1.0, 2.0, 4.0, 8.0} <= set(e.delays)  # doubling is not reset by a stall
         assert max(e.delays) <= const.BACKOFF_MAX_SECONDS + const.MIN_CONNECT_SPACING_SECONDS
         await e.service.stop()
 
@@ -703,3 +703,44 @@ class TestLivenessStall:
         for _ in range(50):
             await asyncio.sleep(0)
         assert len(env.transports) == 2
+
+    async def test_wedged_sdk_with_hanging_close_still_reconnects_through_the_supervisor(self, tmp_path):
+        """Real transport + wedged fake SDK (frozen pong, is_connected True, close() never returns):
+        stall -> bounded close -> supervisor backs off and builds a second transport."""
+        from backend.relay.inbound.slack_socket import SlackSocketTransport
+        from backend.tests.test_relay_inbound_transport import FakeSdkClient
+
+        transports: list = []
+        holder: dict = {}
+
+        class WedgedTransport(SlackSocketTransport):
+            async def connect(self) -> None:
+                client = FakeSdkClient(hang_close=True)
+                client.current_session_monitor = asyncio.get_running_loop().create_task(
+                    asyncio.Event().wait())
+                self._client = client
+                self._fatal = None
+                self._watchdog.reset()
+                self._watch_task = asyncio.get_running_loop().create_task(
+                    self._watch(client))
+
+        def factory(relay_id):
+            clock = holder["e"].clock
+
+            async def sleep(seconds):
+                clock.advance(seconds)
+                await asyncio.sleep(0.001)
+
+            t = WedgedTransport(lambda: "x", mono=clock.mono, sleep=sleep, close_timeout=0.05)
+            transports.append(t)
+            return t
+
+        e = make_inbound(tmp_path, factory=factory)
+        holder["e"] = e
+        await e.service.start()
+        await settle(e, until=lambda: len(transports) >= 2)
+        assert len(transports) >= 2
+        assert transports[0].__dict__["_client"] is None  # abandoned, not awaited forever
+        rows = [r for r in audit_events(e, "inbound_connection") if r["inbound_status"] == "backoff"]
+        assert rows and rows[0].get("code") == "stall"
+        await e.service.stop()

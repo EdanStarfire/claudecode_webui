@@ -2,7 +2,8 @@
 
 Proof of life is anything that shows the transport is still moving: a Slack message received, or the
 SDK's ``last_ping_pong_time`` taking a NEW value (the SDK stamps it only when a pong arrives, apart
-from the first ping after a connect / a stale reset). Ageing uses only the injected monotonic clock:
+from the first ping after a connect / a stale reset: residual, a reconnect loop that keeps succeeding without any message could re-stamp it, but a
+real reconnect delivers ``hello``, itself proof). Ageing uses only the injected monotonic clock:
 the SDK's wall-clock value is compared for change, never for age, so clock jumps cannot fake a stall.
 """
 

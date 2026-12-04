@@ -198,8 +198,10 @@ async def test_frozen_pong_and_no_events_stalls_once_and_close_is_bounded():
         if states and stalled_at is None:
             stalled_at = rig.t
     assert states.count("stalled") == 1
-    assert stalled_at <= const.STALL_THRESHOLD_SECONDS + const.WATCHDOG_INTERVAL_SECONDS
-    assert stalled_at >= const.STALL_THRESHOLD_SECONDS
+    # the first tick registers the initial pong stamp as proof (t=5), so the stall lands at 5 + 60
+    assert const.STALL_THRESHOLD_SECONDS <= stalled_at <= (
+        const.STALL_THRESHOLD_SECONDS + 2 * const.WATCHDOG_INTERVAL_SECONDS)
+    assert t._watch_task is None or t._watch_task.done()
     await asyncio.wait_for(t.disconnect(), 2)  # hung close() is abandoned, not awaited forever
     assert client.closed_calls == 1 and t._client is None
 
@@ -263,3 +265,33 @@ async def test_installed_sdk_exposes_the_attributes_the_watchdog_reads():
     await c.aiohttp_client_session.close()
     assert inspect.iscoroutinefunction(SocketModeClient.is_connected)
     assert inspect.iscoroutinefunction(SocketModeClient.close)
+
+
+async def test_disconnect_joins_the_watch_task_and_auth_failure_is_not_a_stall():
+    rig, client = Rig(), FakeSdkClient()
+    t, states = await rig_transport(client, rig)
+    task = t._watch_task
+    t._fail("invalid_auth")  # reported as auth_failed; the sampler must not turn it into a stall
+    for _ in range(30):
+        await run_ticks(rig, 1)
+    assert states == ["auth_failed"]
+    await t.disconnect()
+    assert task.done() and t._watch_task is None
+
+
+async def test_watch_task_joined_on_plain_disconnect():
+    rig, client = Rig(), FakeSdkClient()
+    t, _ = await rig_transport(client, rig)
+    task = t._watch_task
+    await t.disconnect()
+    assert task.done() and client.closed_calls == 1
+
+
+async def test_watch_survives_a_failing_check():
+    rig, client = Rig(), FakeSdkClient()
+    t, states = await rig_transport(client, rig)
+    client.last_ping_pong_time = "garbage"  # observe_pong must not kill the sampler
+    t._watchdog.observe_pong = lambda v: (_ for _ in ()).throw(ValueError("boom"))
+    await run_ticks(rig, 3)
+    assert not t._watch_task.done()
+    await t.disconnect()
