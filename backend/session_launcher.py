@@ -38,6 +38,7 @@ from backend.models.archive_models import DisposalMetadata
 from backend.template_variables import build_variables, resolve_path, resolve_path_list
 from shared.logging_config import get_logger
 
+from . import docker_sidecar
 from .claude_sdk import ClaudeSDK
 from .config_resolution import resolve_effective_config
 from .data_storage import DataStorageManager
@@ -1535,6 +1536,10 @@ class SessionLauncher:
         if after_op is not None:
             await after_op()
 
+        # Issue #2391: the launcher's EXIT trap does not run when it is SIGKILLed, so
+        # reap this session's claude-proxy sidecar here (idempotent, never raises).
+        await self._reap_docker_sidecars(session_id)
+
         if settle_seconds:
             await asyncio.sleep(settle_seconds)
 
@@ -1546,6 +1551,16 @@ class SessionLauncher:
         self._background_tasks.pop(session_id, None)
 
         return True
+
+    async def _reap_docker_sidecars(self, session_id: str) -> None:
+        """Issue #2391: remove leftover proxy sidecars of a Docker session; failures are swallowed."""
+        try:
+            info = await self.session_manager.get_session_info(session_id)
+            if not (info and info.config.get("docker_enabled")):
+                return
+            await docker_sidecar.reap_session_sidecars(session_id)
+        except Exception:
+            logger.exception(f"Docker sidecar reap failed for session {session_id}")
 
     async def restart_session(self, session_id: str, permission_callback: Callable | None = None) -> bool:
         """

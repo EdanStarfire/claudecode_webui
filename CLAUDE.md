@@ -972,6 +972,29 @@ Secret references are the primary path; OAuth needs an https or localhost redire
 
 Slack's 2026 API terms (retention, Marketplace distribution) are still to be reviewed before release.
 
+## Docker proxy sidecar lifecycle (issue #2391)
+
+Each Docker session with the proxy enabled runs one `claude-proxy-<launcher pid>-<8 hex>` sidecar
+(`backend/docker/claude-docker`); the agent container is `claude-code-<pid>-<8 hex>` (unique suffix, so a
+leftover can never make `docker run --name` fail). The EXIT trap does not run when the launcher is SIGKILLed,
+so removal is layered:
+
+- **Launcher**: sidecar starts with `--rm` and labels `cc-webui-role=proxy-sidecar` +
+  `cc-webui-proxy-session-id=<sid>` (deliberately NOT `cc-webui-session-id`, which marks the agent container and
+  is what `find_session_container` returns). A detached watcher (own session via `setsid` when available, so a group kill of the launcher spares it) polls the launcher PID and, once it is gone,
+  `docker rm -f`s the orphaned agent and sidecar (~2 s); the trap kills the watcher on normal exit.
+- **Session teardown** (`SessionLauncher.teardown_active_sdk`, so terminate/restart/reset/delete):
+  `docker_sidecar.reap_session_sidecars` removes containers labelled with that session (Docker sessions only; never raises).
+- **Sweep** (`backend/docker_sidecar.py::SidecarSweeper`, started in `BackendApp.initialize` as a background task,
+  stopped in `cleanup`): runs at startup then every 30 min, single-flight. A container is removed only if ALL hold:
+  name matches `^/claude-proxy-\d+(-[0-9a-f]{8})?$`; ours (label `cc-webui-role=proxy-sidecar`, or legacy unlabelled with
+  `Config.Image` in {`claude-proxy:local`, app `proxy.proxy_image`, any session `docker_proxy_image`}); no RUNNING
+  container has `NetworkMode == container:<name|id>`; if running, its session label is not in `_active_sdks`;
+  and it is older than the 180 s grace, measured on the DAEMON clock (`docker info` SystemTime; unknown -> 1 h grace), so a
+  mid-launch sidecar is never touched. A failed `docker ps` / running-container listing or any timed-out / unparseable
+  inspect chunk of the running set abandons the run (nothing removed). Removal is chunked (25), 120 s budget, failures counted.
+  Log line: `Docker sidecar sweep: removed N of M ...`.
+
 ## Verifying Configuration
 
 The injected env dict is logged at debug level by `claude_sdk.py` when `--debug-sdk` is enabled.
