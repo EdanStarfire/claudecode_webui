@@ -299,9 +299,15 @@ if [ -n "$PROXY_IMAGE" ]; then
     # pin it as cc-webui.internal via --add-host.
     # Issue #1266: Do NOT use `timeout` — it is GNU coreutils and unavailable on macOS,
     # causing the probe to fail silently on the platform where it is most needed.
-    _PROBE_IP=$(docker run --rm --pull=missing alpine \
-        sh -c "getent hosts host.docker.internal 2>/dev/null | awk 'NR==1{print \$1}'" \
-        2>/dev/null || true)
+    # Issue #2392: the Backend verifies the address before launch and hands it over in
+    # CLAUDE_DOCKER_HOST_IP; when set, skip the throwaway probe container.
+    if [ -n "${CLAUDE_DOCKER_HOST_IP:-}" ]; then
+        _PROBE_IP="$CLAUDE_DOCKER_HOST_IP"
+    else
+        _PROBE_IP=$(docker run --rm --pull=missing alpine \
+            sh -c "getent hosts host.docker.internal 2>/dev/null | awk 'NR==1{print \$1}'" \
+            2>/dev/null || true)
+    fi
     if [ -n "$_PROBE_IP" ]; then
         echo "[claude-docker] Host IP probe: cc-webui.internal -> $_PROBE_IP" >&2
         ADD_HOST_FLAG="--add-host=cc-webui.internal:$_PROBE_IP"
