@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..adapter import RelayError
 from ..safety import safe_error_code
+from . import constants as const
+from .liveness import LivenessWatchdog
 from .transport import (
     EnvelopeHandler,
     RawEnvelope,
@@ -35,7 +38,16 @@ AUTH_ERROR_CODES = frozenset({
 
 
 class SlackSocketTransport:
-    def __init__(self, token_provider: Callable[[], str]) -> None:
+    def __init__(
+        self, token_provider: Callable[[], str], *,
+        mono: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        close_timeout: float = const.CLIENT_CLOSE_TIMEOUT_SECONDS,
+    ) -> None:
+        self._mono, self._sleep, self._close_timeout = mono, sleep, close_timeout
+        self._watchdog = LivenessWatchdog(mono, const.STALL_THRESHOLD_SECONDS)
+        self._watch_task: asyncio.Task | None = None
+        self._cleanup_tasks: set[asyncio.Task] = set()
         self._token_provider = token_provider  # sync; runs in a thread (keyring can block)
         self._on_envelope: EnvelopeHandler | None = None
         self._on_state: StateHandler | None = None
@@ -97,12 +109,51 @@ class SlackSocketTransport:
             if code in AUTH_ERROR_CODES:
                 raise TransportAuthError(code)
             raise TransportUnavailableError(code)
+        self._watchdog.reset()
+        self._watch_task = asyncio.get_running_loop().create_task(
+            self._watch(client), name="inbound-liveness-watchdog",
+        )
+
+    async def _watch(self, client: Any) -> None:
+        """Liveness watchdog (issue #2390): no network calls, only the SDK's own transport state.
+
+        The SDK's recovery (ping, reconnect) all runs in one task of its own that can wedge or retry
+        forever without reporting anything, so this loop judges the connection from outside."""
+        bad = 0
+        degraded = False
+        while self._client is client:
+            await self._sleep(const.WATCHDOG_INTERVAL_SECONDS)
+            if self._client is not client:
+                return
+            self._watchdog.observe_pong(getattr(client, "last_ping_pong_time", None))
+            try:
+                sdk_ok = bool(await client.is_connected())
+            except Exception:
+                sdk_ok = False
+            if self._watchdog.stalled():
+                logger.warning(
+                    "Socket Mode connection stalled (no proof of life for %.0f s)",
+                    self._watchdog.idle_seconds(),
+                )
+                self._emit("stalled")
+                return
+            if sdk_ok:
+                bad = 0
+                if degraded:
+                    degraded = False
+                    self._emit("connected")
+            else:
+                bad += 1
+                if bad >= const.SDK_RECONNECTING_SAMPLES and not degraded:
+                    degraded = True
+                    self._emit("reconnecting")
 
     def _fail(self, code: str) -> None:
         self._fatal = code
         self._emit("auth_failed" if code in AUTH_ERROR_CODES else "dropped")
 
     async def _listener(self, client: Any, message: dict, raw: str) -> None:
+        self._watchdog.proof()  # any received Slack message proves the transport is alive
         handler = self._on_envelope
         if handler is None:
             return
@@ -124,11 +175,37 @@ class SlackSocketTransport:
 
     async def _close_client(self) -> None:
         client, self._client = self._client, None
-        if client is not None:
-            try:
-                await client.close()
-            except Exception:
-                logger.debug("Socket client close failed", exc_info=True)
+        task, self._watch_task = self._watch_task, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+        if client is None:
+            return
+        try:
+            await asyncio.wait_for(client.close(), self._close_timeout)
+        except TimeoutError:
+            # SDK close() can hang on a dead peer and never reaches its own task cancellation: abandon
+            # the client, cancelling its tasks (a wedged monitor included) ourselves.
+            logger.warning("Socket client close timed out; abandoning the connection")
+            self._abandon(client)
+        except Exception:
+            logger.debug("Socket client close failed", exc_info=True)
+
+    def _abandon(self, client: Any) -> None:
+        for name in ("current_session_monitor", "message_receiver", "message_processor"):
+            sdk_task = getattr(client, name, None)
+            if sdk_task is not None:
+                sdk_task.cancel()
+        http = getattr(client, "aiohttp_client_session", None)
+        if http is not None:
+            cleanup = asyncio.get_running_loop().create_task(self._close_http(http))
+            self._cleanup_tasks.add(cleanup)
+            cleanup.add_done_callback(self._cleanup_tasks.discard)
+
+    async def _close_http(self, http: Any) -> None:
+        try:
+            await asyncio.wait_for(http.close(), self._close_timeout)
+        except Exception:
+            logger.debug("Abandoned aiohttp session close failed", exc_info=True)
 
     async def disconnect(self) -> None:
         await self._close_client()

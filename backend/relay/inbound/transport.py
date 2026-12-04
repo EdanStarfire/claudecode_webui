@@ -33,7 +33,9 @@ class RawEnvelope:
 
 
 EnvelopeHandler = Callable[[RawEnvelope], Awaitable[None]]
-# states reported by a transport: connected | reconnecting | dropped | auth_failed
+# states reported by a transport: connected | reconnecting | dropped | auth_failed | stalled
+# (stalled: the liveness watchdog saw no proof of life for too long, issue #2390; handled like dropped
+# but recorded as reason `stall`)
 StateHandler = Callable[[str], None]
 
 
