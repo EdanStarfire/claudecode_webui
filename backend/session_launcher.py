@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 from backend.docker_utils import (
     cleanup_session_tmp,
@@ -968,6 +969,41 @@ class SessionLauncher:
                     # non-default ports (e.g. test instances on 8001).
                     proxy_webui_url=os.environ.get("WEBUI_BASE_URL") or None,
                 )
+                # Issue #2392: proxy sidecars call back to the Backend through the
+                # cc-webui.internal host alias; fail fast when that address is dead
+                # instead of hanging until the SDK initialize timeout. Fails only on a
+                # positive negative; inconclusive results keep the script's own probe.
+                if effective_config.docker_proxy_enabled:
+                    from backend import docker_preflight
+
+                    _webui_url = os.environ.get("WEBUI_BASE_URL") or None
+                    try:
+                        _host_check = await asyncio.wait_for(
+                            docker_preflight.check_container_host_reachable(_webui_url),
+                            timeout=docker_preflight.TOTAL_TIMEOUT_SECONDS,
+                        )
+                    except Exception as _exc:  # incl. wait_for timeout: inconclusive
+                        coord_logger.warning(f"Docker host preflight skipped for {session_id}: {_exc!r}")
+                        _host_check = docker_preflight.HostCheckResult("skipped", reason="error")
+                    if _host_check.status == "unreachable":
+                        _port = urlparse(_webui_url or "").port
+                        error_message = (
+                            "Docker container networking to the backend appears down: "
+                            f"host address {_host_check.address} "
+                            f"({docker_preflight.HOST_ALIAS} -> :{_port}) is unreachable "
+                            "from containers. Check the container runtime "
+                            "(Docker Desktop/Rancher VM networking) and retry."
+                        )
+                        coord_logger.warning(
+                            f"Docker host preflight failed for {session_id}: "
+                            f"address={_host_check.address} reason={_host_check.reason} "
+                            f"detail={_host_check.detail}"
+                        )
+                        await self._callbacks.transition_to_error(session_id, error_message)
+                        await self._callbacks.send_session_failure_message(session_id, error_message)
+                        return False
+                    if _host_check.status == "ok" and _host_check.address:
+                        docker_env_vars["CLAUDE_DOCKER_HOST_IP"] = _host_check.address
                 # Issue #1052: Tell claude-docker where the two SSH tmpdirs live.
                 # key_dir  → proxy-only mount at /run/ssh-private:ro
                 # shared_dir → both containers at /run/ssh (rw on proxy, ro on agent)
