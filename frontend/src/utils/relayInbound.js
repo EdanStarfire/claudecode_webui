@@ -22,6 +22,8 @@ export const ATTENTION_COPY = {
   backfill_gap_24h: ['gap', 'Some messages from a disconnected period could not be fetched again. Details in the audit.'],
   backfill_cap_24h: ['catch-up capped', 'A catch-up hit its limits, so older messages were skipped. Details in the audit.'],
   instruction_delivery_failed_24h: ['instruction failed', 'An instruction from Slack could not be delivered to its session.'],
+  multiple_connections: ['multiple connections', 'Slack reports more than one open connection for this app, so events are split between them. Check for another process using the app-level token; a lingering connection from this Backend can also cause it.'],
+  safety_net_recoveries_24h: ['missed events recovered', 'Slack events were missed by the live connection and recovered by the self-DM poll. Details in the audit.'],
   monitors_channel_blocked: ['blocked', 'Paused by policy. They resume by themselves when the channel is readable again.'],
   monitors_disposed: ['disposed', 'Their session was disposed. They resume when it is started again.'],
   monitors_session_inactive: ['session inactive', 'Their session cannot receive messages. They resume by themselves when it can.'],

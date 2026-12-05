@@ -39,6 +39,7 @@ _FIELDS = (
     "old_policy", "source", "tier", "tier_id", "tier_name",
     "inbound_status", "count", "reason_counts",
     "monitor_id", "monitor_kind", "envelope_id", "omitted", "retry", "retry_at",
+    "via", "connection_count", "reconnect_reason",
 )
 QUERY_PREVIEW_LEN = 40
 

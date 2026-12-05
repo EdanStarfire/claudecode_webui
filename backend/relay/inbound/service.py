@@ -50,6 +50,7 @@ from .normalize import Drop, event_from_message, normalize_event
 from .ratelimit import KeyedBuckets, TokenBucket
 from .responder import InboundResponder
 from .router import KIND_IGNORE, KIND_INSTRUCTION, KIND_REPLY, classify
+from .safety_net import SafetyNet
 from .search_limiter import SearchLimiter
 from .state import InboundState, ts_key
 from .store import ACTIVE, SUSPENDED, JsonSubscriptionStore
@@ -136,6 +137,7 @@ class InboundService:
         attention_sleep: Callable[[float], Awaitable[None]] | None = None,
         digest_sleep: Callable[[float], Awaitable[None]] | None = None,
         api_sleep: Callable[[float], Awaitable[None]] | None = None,
+        safety_net_sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
         self.relay_id = relay_id
         self._manager = relay_manager
@@ -167,6 +169,11 @@ class InboundService:
         self.started_at = now()
         self.status_changed_at: float | None = None  # last status change in THIS process (health)
         self.last_backfill: dict[str, Any] | None = None  # live only: lost on restart (health)
+        # Slack's `num_connections` from the newest hello (None = unknown / not connected), issue #2396
+        self.connection_count: int | None = None
+        self.connection_count_at: float | None = None
+        self._live_closed: asyncio.Event | None = None  # the running connection's close signal
+        self._live_drop_reason: list[str] | None = None
         # --- monitors (stage 3b-i)
         self.port = port or _NullPort()
         self._names = names
@@ -194,6 +201,7 @@ class InboundService:
         self._digest_sleep = digest_sleep or asyncio.sleep
         self.api_limiter = SearchLimiter(mono, api_sleep or asyncio.sleep, const.API_MIN_SPACING_SECONDS)
         self.digest = DigestScheduler(self)
+        self.safety_net = SafetyNet(self, sleep=safety_net_sleep or asyncio.sleep)
         self.list_cache = ConversationListCache(mono)  # 3c-ii: shared by unread monitors and DM digests
         self.info_cache = ConversationInfoCache(mono)
         self.owner_tz: str | None = None  # the owner's Slack timezone, cached by ``resolve_owner_tz``
@@ -238,6 +246,7 @@ class InboundService:
             loop.create_task(self._housekeeping_loop(), name=f"inbound-housekeeping-{self.relay_id}"),
         ]
         self.digest.start()
+        self.safety_net.start()
         if self.store.monitors():  # policies / attachments may have changed while the Backend was down
             self._spawn(self.reevaluate_all())
             self.refresh_monitor_sessions()  # summaries were computed before the store was loaded
@@ -253,6 +262,7 @@ class InboundService:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.safety_net.stop()
         await self.digest.stop()  # a run in progress is cancelled: nothing enqueued, cursors untouched
         await self.coalescer.stop()  # buffers are dropped without enqueue; cursors stay durable
         await self.watcher.stop()
@@ -285,16 +295,20 @@ class InboundService:
         if status != self.status and not (status in spell and self.status in spell):
             self.status_changed_at = self._now()
         self.status, self.detail = status, detail
+        refresh_count = False
         if status == const.STATUS_CONNECTED:
             if self.connected_at is None:
                 self.connected_at = self._now()
         else:
             self.connected_at = None
+            if self.connection_count is not None:  # a disconnected relay makes no claim about Slack's count
+                self.connection_count = self.connection_count_at = None
+                refresh_count = True
         if changed and audit and not self._stopping:
             self._spawn(self._audit.record(
                 self.relay_id, event="inbound_connection", inbound_status=status, code=detail,
             ))
-        if changed and relevant and not self._stopping:
+        if changed and (relevant or refresh_count) and not self._stopping:
             self.refresh_monitor_sessions()  # the session chips' attention follows the connection
             if new_spell:  # "reconnecting for too long" starts without any further status change
                 if self._reconnect_task is not None:
@@ -324,6 +338,7 @@ class InboundService:
             "attention": attention_for_session(
                 monitors, status=self.status, detail=self.detail, status_since=since, now=self._now(),
                 digest_eligible=self.digest_eligibility() is None,
+                connection_count=self.connection_count,
             ),
         }
 
@@ -340,7 +355,8 @@ class InboundService:
     def status_dict(self) -> dict[str, Any]:
         return {
             "status": self.status, "detail": self.detail, "connected_at": self.connected_at,
-            "inflight": len(self.state.inflight),
+            "inflight": len(self.state.inflight), "connection_count": self.connection_count,
+            "connection_count_at": self.connection_count_at,
         }
 
     async def health(self) -> dict[str, Any]:
@@ -402,6 +418,7 @@ class InboundService:
             def on_state(state: str, closed=closed, auth_code=auth_code, drop_reason=drop_reason) -> None:
                 self._on_transport_state(state, closed, auth_code, drop_reason)
 
+            self._live_closed, self._live_drop_reason = closed, drop_reason
             transport = self._factory(self.relay_id)
             transport.set_handlers(self.on_envelope, on_state)
             self._transport = transport
@@ -434,6 +451,7 @@ class InboundService:
             except Exception:
                 logger.debug("Inbound transport disconnect failed", exc_info=True)
             self._transport = None
+            self._live_closed = self._live_drop_reason = None
             if self._stopping:
                 return
             if auth_code:
@@ -442,7 +460,7 @@ class InboundService:
                 return
             if connected_at is not None and self._mono() - connected_at >= const.STABLE_CONNECTION_SECONDS:
                 backoff = const.BACKOFF_BASE_SECONDS
-            if drop_reason:  # liveness stall (issue #2390): audited as backoff code `stall`
+            if drop_reason:  # liveness stall (#2390) / safety-net recovery (#2396): backoff code `stall` / `safety_net`
                 self._set_status(const.STATUS_BACKOFF, drop_reason[0])
             elif self.status != const.STATUS_BACKOFF:
                 self._set_status(const.STATUS_BACKOFF, self.detail)
@@ -471,6 +489,7 @@ class InboundService:
     async def on_envelope(self, env: RawEnvelope) -> None:
         """Transport handler; its return is the ack point. Local work only (no Slack, no session)."""
         if env.type == "hello":
+            self._record_hello(env.payload)
             self._start_backfill()
             return
         if env.type != "events_api":
@@ -482,17 +501,52 @@ class InboundService:
             return
         await self.accept_event(result)
 
+    def _record_hello(self, payload: dict[str, Any]) -> None:
+        """Slack's hello carries `num_connections` (open connections for this app): record it, audit it,
+        and refresh the chips when the multiple-connections state changed. Unknown -> None."""
+        count = parse_connection_count(payload)
+        was_multiple = (self.connection_count or 0) > 1
+        self.connection_count = count
+        self.connection_count_at = self._now() if count is not None else None
+        self.spawn_audit(
+            event="inbound_connection", inbound_status=const.STATUS_CONNECTED, code="hello",
+            connection_count=count,
+            reconnect_reason=self.safety_net.pop_reconnect_reason(),
+        )
+        if was_multiple != ((count or 0) > 1):
+            self.refresh_monitor_sessions()
+
+    def force_reconnect(self, reason: str) -> bool:
+        """Close the live connection through the supervisor's normal tail (bounded close, status
+        ``backoff`` with code ``reason``, spaced / jittered reconnect, hello backfill). A no-op unless
+        the status is ``connected`` and the service is running: during connecting / backoff the next
+        hello backfill and the poll already cover it. Returns whether a close was requested."""
+        closed, drop = self._live_closed, self._live_drop_reason
+        if self._stopping or self.status != const.STATUS_CONNECTED or closed is None or drop is None:
+            return False
+        if closed.is_set():
+            return False
+        drop.append(reason)
+        closed.set()
+        return True
+
     def _drop(self, reason: str) -> None:
         self._drops[reason] += 1
 
-    async def accept_event(self, event: RelayEvent) -> bool:
+    async def accept_event(self, event: RelayEvent, via: str | None = None) -> bool:
         """Dedupe + classify + persist-before-ack. True when queued as an instruction/refusal.
 
         Ring discipline (stage 3b-i, M2): user-token events arrive for EVERY message of every channel
         the owner is in, so the dedupe ring is marked only for instruction candidates (below) and for
         events that match a monitor. An unmatched event is never remembered, so a flood of unrelated
         traffic cannot evict instruction keys (a replayed old instruction would otherwise get a
-        second "received late" reply); its twin is classified again and dropped again, harmlessly."""
+        second "received late" reply); its twin is classified again and dropped again, harmlessly.
+
+        The self-DM cursor is NOT advanced here (issue #2396): a live event newer than a missed one
+        would otherwise hide the missed one from the poll and the hello backfill. Only history reads
+        (``_ingest_self_dm``) advance it; the ring absorbs the re-read of delivered messages. There is
+        no await between ``seen`` and ``mark_seen``, so live / poll / backfill racing on one message
+        produce exactly one in-flight entry. ``via`` tags the entry (``safety_net``) for the audit."""
         if self.state.seen(event.channel, event.ts):
             self._drop("deduped")
             return False
@@ -501,8 +555,6 @@ class InboundService:
         try:
             record = self.record
             self_dm = record.self_dm_channel_id if record else None
-            if self_dm and event.channel == self_dm:
-                self.state.advance_cursor(self_dm, event.ts)
             decision = classify(
                 event, self_dm=self_dm, owner=record.owner_user_id if record else None,
                 find_thread=self._find_thread,
@@ -521,13 +573,12 @@ class InboundService:
                         # an owner self-DM message that passed the trust rule but is not an
                         # instruction: remembered, like in 3a, so it is never re-classified later
                         self.state.mark_seen(event.channel, event.ts)
-                    if self_dm and event.channel == self_dm:
-                        self.state.schedule_flush()  # the self-DM cursor moved; nothing else needs a write
                 return False
             self.state.mark_seen(event.channel, event.ts)
             self.state.inflight[key] = {
                 "key": key, "event": event.to_dict(), "decision": decision.to_dict(),
                 "reply_done": False, "accepted_at": self._now(),
+                **({"via": via} if via else {}),
             }
             await self.state.flush(strict=True)  # durable before the ack, or no ack at all
         except BaseException:
@@ -648,7 +699,7 @@ class InboundService:
         event = RelayEvent.from_dict(entry["event"])
         d = entry["decision"]
         await self._retract_ack(entry, event, d)
-        await self._audit_instruction(event, d, "error", "internal_error")
+        await self._audit_instruction(event, d, "error", "internal_error", via=entry.get("via"))
         await self._reply_once(entry, event, d.get("thread_ts") or event.ts, "delivery_failed")
 
     async def _reply_once(
@@ -666,10 +717,11 @@ class InboundService:
         )
 
     async def _audit_instruction(
-        self, event: RelayEvent, d: dict[str, Any], outcome: str, code: str | None = None
+        self, event: RelayEvent, d: dict[str, Any], outcome: str, code: str | None = None,
+        *, via: str | None = None,
     ) -> None:
         await self._audit.record(
-            self.relay_id, event="inbound_instruction", outcome=outcome, code=code,
+            self.relay_id, event="inbound_instruction", outcome=outcome, code=code, via=via,
             session_id=d.get("session_id"), handle=d.get("handle"), channel_id=event.channel,
             thread_ts=d.get("thread_ts"), message_ts=event.ts,
             envelope_id=comm_id_for(self.relay_id, event.channel, event.ts), **text_fields(event.text),
@@ -701,12 +753,12 @@ class InboundService:
         except ValueError:
             age = 0.0
         if age > const.INSTRUCTION_MAX_AGE_SECONDS:
-            await self._audit_instruction(event, d, "late", "received_late")
+            await self._audit_instruction(event, d, "late", "received_late", via=entry.get("via"))
             if self._relay_bucket.allow():
                 await self._reply_once(entry, event, thread_ts, "received_late")
             return
         if d["kind"] == KIND_REPLY:
-            await self._audit_instruction(event, d, "refused", d.get("reason"))
+            await self._audit_instruction(event, d, "refused", d.get("reason"), via=entry.get("via"))
             await self._reply_once(entry, event, thread_ts, d["reason"])
             return
         # rate limit accepted instructions: over the limit -> drop, audit once per window, no reply
@@ -715,19 +767,19 @@ class InboundService:
         ):
             if self._mono() - self._rate_audit_at > 60:
                 self._rate_audit_at = self._mono()
-                await self._audit_instruction(event, d, "rate_limited", "rate_limited")
+                await self._audit_instruction(event, d, "rate_limited", "rate_limited", via=entry.get("via"))
             return
         session_id = d["session_id"]
         record = self.store.find_thread(event.channel, thread_ts) if not d.get("top_level") else None
         if record is not None and record.get("status") == SUSPENDED:
-            await self._audit_instruction(event, d, "refused", "session_inactive")
+            await self._audit_instruction(event, d, "refused", "session_inactive", via=entry.get("via"))
             if not record.get("notified_inactive"):
                 await self.store.update(self.relay_id, record["id"], notified_inactive=True)
                 await self._reply_once(entry, event, thread_ts, "session_inactive")
             return
         code = await self._check_session(session_id)
         if code:
-            await self._audit_instruction(event, d, "refused", code)
+            await self._audit_instruction(event, d, "refused", code, via=entry.get("via"))
             await self._reply_once(entry, event, thread_ts, code)
             return
         created = False
@@ -762,7 +814,7 @@ class InboundService:
             if created and record is not None:  # no thread (and no reply exemption) without delivery
                 await self.store.remove(self.relay_id, record["id"])
             await self._retract_ack(entry, event, d)
-            await self._audit_instruction(event, d, "refused", "delivery_failed")
+            await self._audit_instruction(event, d, "refused", "delivery_failed", via=entry.get("via"))
             await self._reply_once(entry, event, thread_ts, "delivery_failed")
             return
         self._ack_tasks.pop(entry["key"], None)
@@ -780,7 +832,8 @@ class InboundService:
                 record["id"], last_seen_ts=event.ts if event.ts != thread_ts else None
             )
         await self._audit_instruction(
-            event, d, "deduped" if outcome.status == "already_delivered" else "delivered"
+            event, d, "deduped" if outcome.status == "already_delivered" else "delivered",
+            via=entry.get("via"),
         )
 
     # ------------------------------------------------- received reaction (issue #2364)
@@ -918,29 +971,58 @@ class InboundService:
             self.state.schedule_flush()
             return
         adapter = self._manager.adapter_for(self.relay_id)
-        messages = []
+        messages, truncated = await self._read_self_dm_since(adapter, channel, cursor)
+        if truncated:
+            await self._audit.record(
+                self.relay_id, event="inbound_housekeeping", outcome="truncated",
+                code="backfill_truncated", channel_id=channel, count=len(messages),
+            )
+        await self._ingest_self_dm(messages, channel)
+        for thread in await self.store.list(self.relay_id):
+            if thread.get("kind") != const.THREAD_KIND or thread.get("status") != ACTIVE:
+                continue
+            await self._backfill_thread(adapter, thread)
+
+    async def _read_self_dm_since(
+        self, adapter, channel: str, cursor: str, *, retry: bool = True,
+        pace: Callable[[], Awaitable[None]] | None = None,
+    ) -> tuple[list, bool]:
+        """Self-DM history newer than ``cursor`` (paged, 3 pages max); ``truncated`` when pages remain."""
+        messages: list = []
         page_cursor: str | None = None
         truncated = False
         for page_no in range(const.BACKFILL_MAX_PAGES):
+            if pace is not None:
+                await pace()
             page = await adapter.read_history(
-                channel, limit=const.BACKFILL_PAGE_SIZE, oldest=cursor, cursor=page_cursor
+                channel, limit=const.BACKFILL_PAGE_SIZE, oldest=cursor, cursor=page_cursor,
+                retry=retry,
             )
             messages.extend(page.messages)
             page_cursor = page.next_cursor
             if not page_cursor:
                 break
             truncated = page_no == const.BACKFILL_MAX_PAGES - 1
-        if truncated:
-            await self._audit.record(
-                self.relay_id, event="inbound_housekeeping", outcome="truncated",
-                code="backfill_truncated", channel_id=channel, count=len(messages),
-            )
+        return messages, truncated
+
+    async def _ingest_self_dm(
+        self, messages: list, channel: str, *, via_for: Callable[[Any], str | None] | None = None,
+    ) -> list[tuple[Any, str | None]]:
+        """Feed history messages through the normal pipeline (oldest first), then advance the durable
+        cursor to the newest ts read ("everything at or before this was read"). Returns
+        ``[(message, via)]`` for the messages newly accepted as instructions / refusals."""
+        accepted: list[tuple[Any, str | None]] = []
+        newest: str | None = None
         for msg in sorted(messages, key=lambda m: _tsf(m.ts)):
-            await self._accept_backfilled(msg, channel)
-        for thread in await self.store.list(self.relay_id):
-            if thread.get("kind") != const.THREAD_KIND or thread.get("status") != ACTIVE:
-                continue
-            await self._backfill_thread(adapter, thread)
+            via = via_for(msg) if via_for is not None else None
+            if await self._accept_backfilled(msg, channel, via=via):
+                accepted.append((msg, via))
+            if msg.ts and (newest is None or _tsf(msg.ts) > _tsf(newest)):
+                newest = msg.ts
+        if newest is not None:
+            self.state.advance_cursor(channel, newest)
+            self.state.schedule_flush()
+        return accepted
 
     async def _backfill_thread(self, adapter, thread: dict[str, Any]) -> None:
         last = thread.get("last_seen_ts") or thread["thread_ts"]
@@ -961,12 +1043,12 @@ class InboundService:
                 msg.thread_ts = thread["thread_ts"]
             await self._accept_backfilled(msg, thread["channel"])
 
-    async def _accept_backfilled(self, msg, channel: str) -> None:
+    async def _accept_backfilled(self, msg, channel: str, via: str | None = None) -> bool:
         event = event_from_message(self.relay_id, msg, channel)
         if isinstance(event, Drop):
             self._drop(event.reason)
-            return
-        await self.accept_event(event)
+            return False
+        return await self.accept_event(event, via=via)
 
     # ------------------------------------------------------------ housekeeping
 
@@ -1918,7 +2000,18 @@ _CANCELLING_REASONS = frozenset({
 
 # Ignore reasons of events that DID pass the instruction trust rule (owner, self-DM, no agent marker):
 # these are remembered in the dedupe ring (3a behavior); everything else is not (stage 3b-i, M2).
-_CANDIDATE_IGNORES = frozenset({"no_handle", "unowned_thread", "empty"})
+# `unowned_thread` is deliberately NOT remembered (issue #2396): a reply that outruns its thread record
+# (the top-level instruction was missed by the stream and is only recovered later) must stay recoverable.
+_CANDIDATE_IGNORES = frozenset({"no_handle", "empty"})
+
+
+def parse_connection_count(payload: Any) -> int | None:
+    """`num_connections` of a Socket Mode hello: an int in 1..MAX_PLAUSIBLE_CONNECTIONS, else None
+    (missing / malformed is unknown, never an attention item)."""
+    value = payload.get("num_connections") if isinstance(payload, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= const.MAX_PLAUSIBLE_CONNECTIONS else None
 
 
 def _tsf(ts: str | None) -> float:
