@@ -32,7 +32,7 @@ DIGEST_OVERDUE_SECONDS = 600  # an active scheduled monitor this far past its sl
 HEALTH_EVENTS = [
     "inbound_connection", "inbound_instruction", "inbound_housekeeping",
     "monitor_delivered", "monitor_delivery_failed", "monitor_flood", "monitor_backfill",
-    "monitor_suspended", "monitor_paused", "monitor_digest",
+    "monitor_suspended", "monitor_paused", "monitor_digest", "inbound_safety_net",
 ]
 # ``monitor_digest`` codes that mean Slack rate limited a scheduled slot
 DIGEST_RATE_LIMIT_CODES = ("rate_limited_rescheduled", "rate_limited_gave_up")
@@ -70,17 +70,19 @@ ATTENTION_CODES: dict[str, str] = {
     "backfill_gap_24h": ATTENTION,
     "backfill_cap_24h": ATTENTION,
     "instruction_delivery_failed_24h": ATTENTION,
+    "multiple_connections": ATTENTION,
     "monitors_paused": INFO,
     "monitors_expiring": INFO,
     "digest_ran_late": INFO,
     "digest_deferred": INFO,
+    "safety_net_recoveries_24h": INFO,
     **{code: sev for code, sev, _events in SUSPENSION_RULES.values()},
 }
 
 
 def connection_codes(
     status: str, detail: str | None, status_since: float | None, now: float, *,
-    has_live_monitors: bool, has_scheduled_monitors: bool = False,
+    has_live_monitors: bool, has_scheduled_monitors: bool = False, connection_count: int | None = None,
 ) -> list[str]:
     """Attention-level connection codes (shared by ``build_health`` and the per-session summary, so the
     Library tab and the session chip cannot disagree).
@@ -101,6 +103,8 @@ def connection_codes(
             and now - status_since > RECONNECTING_LONG_SECONDS
         ):
             codes.append("reconnecting_long")
+        if status == const.STATUS_CONNECTED and connection_count is not None and connection_count > 1:
+            codes.append("multiple_connections")  # Slack splits events between connections (issue #2396)
     if status == const.STATUS_DISABLED and (
         (has_live_monitors and detail in OFF_DETAILS)
         or (has_scheduled_monitors and detail in SCHEDULED_OFF_DETAILS)
@@ -165,6 +169,7 @@ def monitor_summary_counts(monitors: list[dict[str, Any]]) -> dict[str, int]:
 def attention_for_session(
     monitors: list[dict[str, Any]], *, status: str, detail: str | None,
     status_since: float | None, now: float, digest_eligible: bool = True,
+    connection_count: int | None = None,
 ) -> bool:
     """The session chip's dot: only a session WITH monitors can be lit, by one of its own monitors or
     by an attention-level connection (same rules as the Inbound tab)."""
@@ -181,6 +186,7 @@ def attention_for_session(
         status, detail, status_since, now,
         has_live_monitors=any(not _is_scheduled(m) for m in running),
         has_scheduled_monitors=any(_is_scheduled(m) for m in running),
+        connection_count=connection_count,
     ))
 
 
@@ -262,6 +268,7 @@ def _window(scan: AuditScan) -> dict[str, Any]:
         "digest_empty": scan.rows_for("monitor_digest", outcome="empty"),
         "rate_limited_runs": scan.rows_for("monitor_digest", outcome="rate_limited"),
         "late_runs": scan.rows_for("monitor_digest", code="late"),
+        "safety_net_recoveries": scan.rows_for("inbound_safety_net", outcome="recovered"),
     }
 
 
@@ -276,7 +283,8 @@ def build_health(
     *, relay_id: str, enabled: bool, status: str, detail: str | None,
     status_since: float | None, connected_at: float | None, inflight: int,
     monitors: list[dict[str, Any]], last_backfill: dict[str, Any] | None, scan: AuditScan, now: float,
-    digest_eligible: bool = False,
+    digest_eligible: bool = False, connection_count: int | None = None,
+    connection_count_at: float | None = None,
 ) -> dict[str, Any]:
     counts = _monitor_counts(monitors)
     window = _window(scan)
@@ -289,12 +297,16 @@ def build_health(
     scheduled_running = len(running) - live
     for code in connection_codes(
         status, detail, status_since, now, has_live_monitors=bool(live),
-        has_scheduled_monitors=bool(scheduled_running),
+        has_scheduled_monitors=bool(scheduled_running), connection_count=connection_count,
     ):
         if code == "inbound_off_with_monitors":
             off_count = live + (scheduled_running if detail in SCHEDULED_OFF_DETAILS else 0)
         else:
             off_count = 1
+        if code == "multiple_connections":  # count = Slack's number of open connections
+            attention.append(_item(
+                code, iso(connection_count_at) or since_iso, connection_count or 0, ["inbound_connection"]))
+            continue
         attention.append(_item(code, since_iso, off_count, ["inbound_connection"]))
 
     # ---- suspended monitors, by reason
@@ -379,6 +391,11 @@ def build_health(
             "digest_ran_late", scan.newest_for("monitor_digest", code="late"), window["late_runs"],
             ["monitor_digest"],
         ))
+    if window["safety_net_recoveries"]:
+        attention.append(_item(
+            "safety_net_recoveries_24h", scan.newest_for("inbound_safety_net", outcome="recovered"),
+            window["safety_net_recoveries"], ["inbound_safety_net"],
+        ))
     deferred = [m for m in monitors if monitor_is_deferred(m)]
     if deferred:
         attention.append(_item(
@@ -426,5 +443,6 @@ async def collect_health(
         relay_id=relay_id, enabled=enabled, status=status["status"], detail=status.get("detail"),
         status_since=since, connected_at=status.get("connected_at"), inflight=status.get("inflight", 0),
         monitors=monitors, last_backfill=last_backfill, scan=scan, now=now,
-        digest_eligible=digest_eligible,
+        digest_eligible=digest_eligible, connection_count=status.get("connection_count"),
+        connection_count_at=status.get("connection_count_at"),
     )

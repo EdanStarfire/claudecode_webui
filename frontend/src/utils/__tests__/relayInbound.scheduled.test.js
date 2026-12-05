@@ -107,9 +107,13 @@ describe('health lines and copy', () => {
       .toBe('digests 5 delivered · 2 empty · rate limited ×1 · ran late ×1')
   })
   it('copy exists for every new code', () => {
-    for (const c of ['digest_failures', 'digest_rate_limited_24h', 'digest_overdue', 'digest_ran_late', 'digest_deferred']) {
+    for (const c of ['digest_failures', 'digest_rate_limited_24h', 'digest_overdue', 'digest_ran_late', 'digest_deferred', 'multiple_connections', 'safety_net_recoveries_24h']) {
       expect(ATTENTION_COPY[c]).toHaveLength(2)
     }
+  })
+  it('multiple_connections label carries the count', async () => {
+    const { attentionLabel } = await import('../relayInbound.js')
+    expect(attentionLabel({ code: 'multiple_connections', count: 2 })).toBe('multiple connections ×2')
   })
   it('empty / accepted digest rows are not problems; deferred / refused are', () => {
     expect([{ outcome: 'empty' }, { outcome: 'accepted' }, { outcome: 'delivered' }].some(isProblem)).toBe(false)

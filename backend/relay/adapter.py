@@ -33,6 +33,8 @@ class RelayMessage:
     permalink: str | None = None
     subtype: str | None = None
     file_count: int = 0
+    latest_reply: str | None = None  # thread parents in conversations.history
+    reply_count: int = 0
 
 
 @dataclass
@@ -127,11 +129,12 @@ class RelayAdapter(Protocol):
     async def read_thread(
         self, channel: str, thread_ts: str, limit: int = 100, cursor: str | None = None,
         oldest: str | None = None, latest: str | None = None, inclusive: bool = False,
+        retry: bool = True,
     ) -> ThreadPage: ...
 
     async def read_history(
         self, channel: str, limit: int = 100, oldest: str | None = None, cursor: str | None = None,
-        latest: str | None = None, inclusive: bool = False,
+        latest: str | None = None, inclusive: bool = False, retry: bool = True,
     ) -> ThreadPage: ...
 
     async def search(

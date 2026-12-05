@@ -84,6 +84,8 @@ def _parse_message(raw: dict, channel: str | None = None) -> RelayMessage:
         permalink=raw.get("permalink"),
         subtype=raw.get("subtype") if isinstance(raw.get("subtype"), str) else None,
         file_count=len(raw["files"]) if isinstance(raw.get("files"), list) else 0,
+        latest_reply=raw.get("latest_reply") if isinstance(raw.get("latest_reply"), str) else None,
+        reply_count=raw["reply_count"] if isinstance(raw.get("reply_count"), int) else 0,
     )
 
 
@@ -199,14 +201,14 @@ class SlackAdapter:
 
     async def _paginate(
         self, method: str, params: dict[str, Any], items_key: str, limit: int,
-        max_pages: int = _MAX_PAGES,
+        max_pages: int = _MAX_PAGES, retry: bool = True,
     ) -> tuple[list[dict], str | None]:
         """Collect up to *limit* items following ``response_metadata.next_cursor``."""
         items: list[dict] = []
         cursor = params.get("cursor")
         for _ in range(max_pages):
             page_params = {**params, "cursor": cursor, "limit": min(limit - len(items), 200)}
-            data = await self._call(method, page_params)
+            data = await self._call(method, page_params, retry=retry)
             items.extend(data.get(items_key) or [])
             cursor = (data.get("response_metadata") or {}).get("next_cursor") or None
             if len(items) >= limit or not cursor:
@@ -243,19 +245,20 @@ class SlackAdapter:
     async def read_thread(
         self, channel: str, thread_ts: str, limit: int = 100, cursor: str | None = None,
         oldest: str | None = None, latest: str | None = None, inclusive: bool = False,
+        retry: bool = True,
     ) -> ThreadPage:
         items, next_cursor = await self._paginate(
             "conversations.replies",
             {"channel": channel, "ts": thread_ts, "include_all_metadata": "true", "cursor": cursor,
              "oldest": oldest, "latest": latest, "inclusive": "true" if inclusive else None},
             "messages",
-            limit,
+            limit, retry=retry,
         )
         return ThreadPage([_parse_message(m, channel) for m in items], next_cursor)
 
     async def read_history(
         self, channel: str, limit: int = 100, oldest: str | None = None, cursor: str | None = None,
-        latest: str | None = None, inclusive: bool = False,
+        latest: str | None = None, inclusive: bool = False, retry: bool = True,
     ) -> ThreadPage:
         items, next_cursor = await self._paginate(
             "conversations.history",
@@ -263,7 +266,7 @@ class SlackAdapter:
              "inclusive": "true" if inclusive else None, "include_all_metadata": "true",
              "cursor": cursor},
             "messages",
-            limit,
+            limit, retry=retry,
         )
         return ThreadPage([_parse_message(m, channel) for m in items], next_cursor)
 

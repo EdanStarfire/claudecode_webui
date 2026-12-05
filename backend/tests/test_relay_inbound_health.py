@@ -65,11 +65,12 @@ def test_every_rule_code_is_frozen_with_its_severity():
         "auth_failed", "transport_unavailable", "reconnecting_long", "inbound_off_with_monitors",
         "monitors_flood", "monitors_delivery_failed", "monitors_policy_unset", "monitor_error",
         "backfill_gap_24h", "backfill_cap_24h", "instruction_delivery_failed_24h",
-        "digest_failures", "digest_rate_limited_24h", "digest_overdue",
+        "digest_failures", "digest_rate_limited_24h", "digest_overdue", "multiple_connections",
     }
     assert {c for c, s in ATTENTION_CODES.items() if s == INFO} == {
         "monitors_channel_blocked", "monitors_disposed", "monitors_session_inactive",
         "monitors_paused", "monitors_expiring", "digest_ran_late", "digest_deferred",
+        "safety_net_recoveries_24h",
     }
 
 

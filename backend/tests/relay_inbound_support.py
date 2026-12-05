@@ -90,9 +90,9 @@ class FakeSocketTransport:
             self.acked.append(env.envelope_id)
         return True
 
-    async def hello(self) -> None:
+    async def hello(self, payload: dict | None = None) -> None:
         self.on_state("connected")
-        await self.emit(RawEnvelope("", "hello", {}))
+        await self.emit(RawEnvelope("", "hello", payload or {}))
 
     def drop(self) -> None:
         self.on_state("dropped")
@@ -193,19 +193,22 @@ class FakeAdapter:
             return False
         return not (latest is not None and not (ts <= float(latest) if inclusive else ts < float(latest)))
 
-    async def read_history(self, channel, limit=100, oldest=None, cursor=None, latest=None, inclusive=False):
+    async def read_history(self, channel, limit=100, oldest=None, cursor=None, latest=None, inclusive=False,
+                           retry=True):
         self.history_calls.append({"channel": channel, "oldest": oldest, "cursor": cursor,
-                                   "latest": latest, "inclusive": inclusive})
+                                   "latest": latest, "inclusive": inclusive, "retry": retry})
         self.call_log.append(("history", channel))
         self._maybe_fail("read_history")
         source = self.histories.get(channel, self.history)
         msgs = [m for m in source if self._in_range(m, oldest, latest, inclusive)]
+        if cursor is None and oldest is None:  # Slack: the NEWEST `limit` messages
+            msgs = sorted(msgs, key=lambda m: float(m.ts), reverse=True)[:limit]
         return ThreadPage(msgs if cursor is None else [], self.history_next.get(cursor))
 
     async def read_thread(self, channel, thread_ts, limit=100, cursor=None, oldest=None, latest=None,
-                          inclusive=False):
+                          inclusive=False, retry=True):
         self.thread_calls.append({"channel": channel, "thread_ts": thread_ts, "oldest": oldest,
-                                  "latest": latest, "inclusive": inclusive})
+                                  "latest": latest, "inclusive": inclusive, "retry": retry})
         self.call_log.append(("thread", channel))
         self._maybe_fail("read_thread")
         msgs = [m for m in self.threads.get(thread_ts, []) if self._in_range(m, oldest, latest, inclusive)]

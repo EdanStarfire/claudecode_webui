@@ -561,7 +561,7 @@ digests / unread (3c) and the inbound UI / audit view (3d) are later stages. Cod
   `reconnecting` (status `connecting`, back to `connected` on recovery), so the `reconnecting_long` attention rule / session chip
   cover long outages. Auth failures stay no-retry (a stall never yields `auth_failed`). A SDK without `last_ping_pong_time` falls back
   to messages + `is_connected`; a contract test pins the installed SDK's attributes. Gaps beyond `INSTRUCTION_MAX_AGE_SECONDS`
-  (15 min) still produce "received late" (open question: keep / deliver flagged / poll the self-DM while connected).
+  (15 min) still produce "received late" (the self-DM safety-net poll, issue #2396 below, now delivers what the stream missed).
 - **Status** (`GET /api/relays/{id}/inbound/status`, also `inbound_status` on the relay record): `disabled` (owner switch off
   or not configured: no app token / user token / owner / self-DM) | `transport_unavailable` | `connecting` | `connected` |
   `backoff` | `auth_failed` | `stopped`. `inbound_enabled` (default true) is the owner's switch (Library -> Relays chip + toggle,
@@ -959,6 +959,48 @@ rules and the owner **Run now**. Code: `relay/inbound/{public,health}.py`, `dige
   `digest_delivered`, `digest_empty`, `rate_limited_runs`, `late_runs` (from `monitor_digest` rows, same scan / cache / cap). `relay_summary.monitors`
   gains `scheduled`; every run finish / failure refreshes the summary (`_monitors_changed`, broadcast only on change).
 - **Test-only seeding** (`backend/tests/relay_inbound_demo.py`) also creates scheduled monitors in every state with their `monitor_digest` audit rows.
+
+### Relay inbound: self-DM safety net and connection count (issue #2396)
+
+A Socket Mode connection can stay alive (pings answered, so the #2390 watchdog is quiet) while Slack delivers no, or only some, events
+to it. Code: `relay/inbound/safety_net.py` (`SafetyNet`, owned by `InboundService`, own injected sleep), `service.py`
+(`accept_event(..., via)`, `_read_self_dm_since`, `_ingest_self_dm`, `force_reconnect`, `_record_hello`), `health.py`.
+
+- **Poll**: every `SAFETY_NET_INTERVAL_SECONDS` = 45 (first tick one interval after start) one `conversations.history` of the self-DM
+  (newest 100, `retry=False`, shared Tier-3 `api_limiter`); more than a page since the cursor falls back to the paged `oldest=cursor`
+  read (3 pages, `backfill_truncated` audited). Messages newer than the cursor go through the SAME pipeline as live events
+  (`_accept_backfilled` -> `accept_event` -> worker `_handle`: trust rule, age window, rate limits, received reaction, sink); no parallel path.
+  No-op (no Slack call, no audit) unless inbound is on, a user token, owner and self-DM exist and the status is not `disabled` / `stopped`;
+  it does NOT need the socket (it is the net during outages too).
+- **Cursor semantics changed**: live events no longer advance `state.cursors[self_dm]` (a newer live message used to hide a missed older one from
+  the poll and the hello backfill). Only history reads advance it (to the newest ts read), so it means "everything at or before this was read".
+  The dedupe ring absorbs the re-read of delivered messages; non-instruction messages are re-classified at most once more and dropped.
+- **Exactly-once**: the ring is the arbiter and `accept_event` has no await between `seen()` and `mark_seen()`, so a live event, the poll and the
+  hello backfill racing on one message yield one in-flight entry (one reaction, one enqueue by deterministic `comm_id`, one reply). A stale
+  message (> 15 min) gets the existing single "received late" reply.
+- **Recovery**: a message accepted by the poll, at least `SAFETY_NET_RECOVERY_GRACE_SECONDS` (20) old AND newer than the current connection's start
+  (`connected_at`; older ones are the hello backfill's) proves the stream missed it. The entry carries `via=safety_net` (persisted; added to
+  every `inbound_instruction` row), one `inbound_safety_net outcome=recovered code=top_level|thread count=N` row is written per tick and ONE
+  forced reconnect is requested. Stale messages count as recoveries too (never as deliveries).
+- **Forced reconnect**: `InboundService.force_reconnect(reason)` sets the running iteration's close event; the supervisor's normal tail runs
+  (bounded close, status `backoff` code `safety_net`, jittered backoff, >= 5 s spacing, hello backfill). No-op unless status is `connected` and not stopping.
+  At most one per `SAFETY_NET_RECONNECT_MIN_INTERVAL_SECONDS` (10 min, monotonic); a later recovery is still delivered and audited
+  `reconnect_suppressed code=bounded`. The next hello row carries `reconnect_reason`. `LivenessWatchdog` is untouched.
+- **Threads**: the history window's thread parents carry `latest_reply`; for ACTIVE owned `instruction_thread` records whose parent is in the window and
+  `latest_reply` is newer than the in-memory `thread_latest_seen` (first sight: the record's `last_seen_ts`, else the parent ts), `conversations.replies`
+  is read (`oldest=<seen>`, <= 5 per tick, `retry=False`, `api_limiter`). Our own agent replies bump `latest_reply` (one extra read, classified away).
+  Threads whose parent is past the newest 100 top-level messages rely on the hello backfill (residual).
+- **Errors**: `ratelimited` / `http_429` or any `RelayError` backs the poll off (x2 up to 300 s, reset by a clean tick), audited
+  `inbound_safety_net outcome=rate_limited|error` (errors once per code per 10 min); the live connection and status are never touched; an unexpected exception is logged and the loop continues.
+- **Connection count**: Slack's hello carries `num_connections` (verified against the installed slack-sdk: it does not special-case hello, the raw dict reaches
+  `SlackSocketTransport._listener`; a contract test pins this; not yet confirmed against a recorded production hello). `parse_connection_count` accepts an int in
+  1..1000, else unknown (`null`, never attention). Stored on the service (cleared when the status leaves `connected`), audited as `inbound_connection code=hello
+  connection_count=N`, and fed to `connection_codes` -> attention `multiple_connections` (attention level, `count` = N) on the Library tab and, only for sessions with
+  LIVE (non-scheduled) monitors, the session chip (same helper, parity test has a count dimension). It is NOT suppressed after our own forced reconnect (a ghost of our
+  abandoned connection is a legitimate cause; it clears at the next hello reporting 1). Info item `safety_net_recoveries_24h` (Library only, audit-derived).
+- **Accepted residuals**: more than 300 self-DM messages since the cursor (3 newest-first pages) lose the oldest ones (audited `backfill_truncated`; same as the reconnect backfill); the poll also runs while the status is `auth_failed` / `transport_unavailable` / `backoff` (it needs only the user token) and then delivers but never reconnects; `num_connections` is a hello-time snapshot (cleared at the next hello or when the status leaves `connected`); a thread reply that outruns its (missed) instruction is not remembered (`unowned_thread` is no longer ring-marked) so the thread poll can still deliver it.
+- Adapter: `read_history` / `read_thread` take `retry` (False = raise `ratelimited` at once instead of sleeping); `RelayMessage` gained `latest_reply` / `reply_count`.
+- Sessions need no restart. Constants are in `inbound/constants.py` (not configuration).
 
 #### Relay setup (owner walkthrough)
 

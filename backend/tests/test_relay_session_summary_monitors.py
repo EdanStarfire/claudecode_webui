@@ -121,21 +121,22 @@ MONITOR_SETS = [
 ]
 
 
+@pytest.mark.parametrize("count", [None, 1, 2], ids=lambda c: f"count-{c}")
 @pytest.mark.parametrize("conn", CONNECTIONS, ids=lambda c: f"{c['status']}-{c['detail']}-{c['since']}")
 @pytest.mark.parametrize("monitors", MONITOR_SETS, ids=lambda m: "+".join(
     f"{x['status']}:{x['suspended_reason']}:{x['paused']}:{x['failures']}" for x in m) or "none")
-def test_session_attention_agrees_with_library_health(conn, monitors):
+def test_session_attention_agrees_with_library_health(conn, monitors, count):
     """One session holding every monitor of the relay: the chip dot is lit exactly when the Library
     tab reports an attention-level monitor / connection item (the 24 h audit items are audit-only)."""
     health = build_health(
         relay_id="r1", enabled=True, status=conn["status"], detail=conn["detail"],
         status_since=NOW + conn["since"], connected_at=None, inflight=0, monitors=list(monitors),
-        last_backfill=None, scan=scan(), now=NOW,
+        last_backfill=None, scan=scan(), now=NOW, connection_count=count,
     )
     library = [a for a in health["attention"] if a["severity"] == ATTENTION]
     expected = bool(monitors) and bool(library)
     assert att(monitors, status=conn["status"], detail=conn["detail"],
-               status_since=NOW + conn["since"]) is expected
+               status_since=NOW + conn["since"], connection_count=count) is expected
 
 
 def test_every_attention_code_is_covered_by_a_session_rule_or_is_audit_only():
@@ -145,7 +146,7 @@ def test_every_attention_code_is_covered_by_a_session_rule_or_is_audit_only():
     assert {c for c, s in ATTENTION_CODES.items() if s == ATTENTION} - audit_only == {
         "auth_failed", "transport_unavailable", "reconnecting_long", "inbound_off_with_monitors",
         "monitor_error", "monitors_flood", "monitors_delivery_failed", "monitors_policy_unset",
-        "digest_failures", "digest_overdue",
+        "digest_failures", "digest_overdue", "multiple_connections",
     }
 
 

@@ -151,3 +151,16 @@ UNREAD_MAX_EXCLUDE = 30
 UNREAD_NOTIFIED_MAX = 100
 INFO_CACHE_SECONDS = 60.0
 LIST_CACHE_SECONDS = 600.0
+
+# ------------------------------------------------- self-DM safety net (issue #2396)
+# A connected Socket Mode stream can stop delivering events while still answering pings; this poll of the
+# self-DM history is the net under it. A message found only by the poll (older than the grace) proves the
+# stream missed it: it is delivered through the normal pipeline and ONE bounded reconnect is requested.
+SAFETY_NET_INTERVAL_SECONDS = 45.0
+SAFETY_NET_RECOVERY_GRACE_SECONDS = 20.0
+SAFETY_NET_BACKOFF_MAX_SECONDS = 300.0
+SAFETY_NET_RECONNECT_MIN_INTERVAL_SECONDS = 600.0
+SAFETY_NET_THREAD_READS_PER_TICK = 5
+SAFETY_NET_HISTORY_LIMIT = 100
+SAFETY_NET_ERROR_AUDIT_SECONDS = 600.0  # one audit row per distinct error code per this window
+MAX_PLAUSIBLE_CONNECTIONS = 1000  # a hello `num_connections` outside 1..this is treated as unknown
