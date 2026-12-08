@@ -288,6 +288,42 @@
           </div>
         </div>
 
+        <div class="mb-2">
+          <label class="form-label" for="mcp-user-agent">User-Agent</label>
+          <input
+            id="mcp-user-agent"
+            type="text"
+            class="form-control form-control-sm"
+            :class="{ 'is-invalid': !!userAgentError }"
+            data-testid="mcp-user-agent-input"
+            v-model="form.user_agent"
+            :maxlength="MAX_USER_AGENT_LENGTH"
+            placeholder="claude-cli/{claude_code_version} (webui)"
+          />
+          <div v-if="userAgentError" class="invalid-feedback" data-testid="mcp-user-agent-error">{{ userAgentError }}</div>
+          <div v-if="userAgentPreview && !userAgentError" class="form-text small mt-1" data-testid="mcp-user-agent-preview">
+            Sent as: <code class="text-break">{{ userAgentPreview }}</code>
+          </div>
+          <div v-if="userAgentHeaderConflict" class="alert alert-warning py-1 small mt-1 mb-0" data-testid="mcp-user-agent-warning">
+            A <code>User-Agent</code> header is also configured above; this setting overrides it.
+          </div>
+          <div class="form-text small text-muted mt-1" data-testid="mcp-user-agent-help">
+            Applies to the Backend's own requests to this server: shared connections, test/discovery
+            connections and OAuth requests. Sessions' own CLI connections always send the CLI's
+            User-Agent. A change applies to new connections and OAuth requests; an already-open
+            shared connection keeps its previous value until it reconnects.
+            Variables: <code>{claude_code_version}</code> (the Claude Code CLI version the Backend
+            launches sessions with by default, the SDK's bundled CLI{{ cliVersionHint }}; a session
+            using a custom CLI path or a Docker image CLI may report a different version) and
+            <code>{webui_version}</code> (this WebUI's version). Braces are reserved; secrets
+            (<code>${secret:&hellip;}</code>) are not supported.
+          </div>
+          <div v-if="!form.shared_connection" class="form-text small text-muted" data-testid="mcp-user-agent-nonshared">
+            This server is not a shared connection: the value affects only its test/discovery and
+            OAuth requests, not the tools your sessions call.
+          </div>
+        </div>
+
         <!-- OAuth 2.1 section (HTTP/SSE only) -->
         <div class="mb-2 border rounded p-2 oauth-section">
           <div class="form-check mb-1">
@@ -436,7 +472,7 @@
       <div v-if="formError && !urlFieldInvalid" class="alert alert-danger py-1 small mb-2">{{ formError }}</div>
 
       <div class="d-flex gap-2">
-        <button class="btn btn-primary btn-sm" @click="saveForm" :disabled="saving">
+        <button class="btn btn-primary btn-sm" @click="saveForm" :disabled="saving || (form.type !== 'stdio' && !!userAgentError)">
           {{ saving ? 'Saving...' : (editingId ? 'Update' : 'Create') }}
         </button>
         <button class="btn btn-secondary btn-sm" @click="cancelForm">Cancel</button>
@@ -560,6 +596,12 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useMcpConfigStore, OAUTH_STATUS } from '@/stores/mcpConfig'
 import { useSecretsStore } from '@/stores/secrets'
 import McpToolList from '@/components/session/McpToolList.vue'
+import {
+  MAX_USER_AGENT_LENGTH,
+  validateUserAgent,
+  resolveUserAgent,
+  hasUserAgentHeader,
+} from '@/utils/mcpUserAgent'
 
 const configStore = useMcpConfigStore()
 const secretsStore = useSecretsStore()
@@ -593,6 +635,20 @@ const form = reactive({
   oauth_custom_callback_path: '',
   oauth_custom_callback_port: null,
   oauth_additional_redirect_uris: '',
+  user_agent: '',
+})
+
+// Issue #2400: User-Agent field helpers (the Backend validates authoritatively).
+const userAgentError = computed(() => validateUserAgent(form.user_agent))
+const userAgentPreview = computed(() =>
+  form.user_agent.trim() ? resolveUserAgent(form.user_agent, configStore.userAgentVariables) : ''
+)
+const userAgentHeaderConflict = computed(
+  () => !!form.user_agent.trim() && hasUserAgentHeader(form.headers)
+)
+const cliVersionHint = computed(() => {
+  const v = configStore.userAgentVariables?.claude_code_version
+  return v ? `, currently ${v}` : ''
 })
 
 // Issue #2248 (AC2): anchor the generic save-error banner to the URL field
@@ -777,6 +833,7 @@ async function doImport() {
 }
 
 onMounted(async () => {
+  configStore.fetchUserAgentVariables()
   await configStore.fetchConfigs()
   // Load OAuth status for all oauth-enabled HTTP/SSE servers
   for (const cfg of configStore.configList()) {
@@ -936,6 +993,7 @@ function resetForm() {
   form.oauth_custom_callback_path = ''
   form.oauth_custom_callback_port = null
   form.oauth_additional_redirect_uris = ''
+  form.user_agent = ''
   editingId.value = null
   formError.value = null
   newEnvKey.value = ''
@@ -971,6 +1029,7 @@ function editConfig(config) {
   form.oauth_custom_callback_path = config.oauth_custom_callback_path || ''
   form.oauth_custom_callback_port = config.oauth_custom_callback_port || null
   form.oauth_additional_redirect_uris = (config.oauth_additional_redirect_uris || []).join('\n')
+  form.user_agent = config.user_agent || ''
   formError.value = null
   showForm.value = true
 }
@@ -1011,6 +1070,7 @@ function pendingStagingKey() {
 const pendingDiscardWarning = computed(() => saveBlockedByPending.value && !!pendingStagingKey())
 
 function saveForm() {
+  if (form.type !== 'stdio' && userAgentError.value) return
   if (pendingStagingKey()) {
     saveBlockedByPending.value = true
     return
@@ -1060,6 +1120,7 @@ async function performSave() {
         .split(/\r?\n/)
         .map(line => line.trim())
         .filter(Boolean)
+      data.user_agent = form.user_agent.trim() || null
     }
 
     if (editingId.value) {

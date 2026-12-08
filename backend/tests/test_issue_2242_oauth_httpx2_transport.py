@@ -179,7 +179,7 @@ def test_ac1_start_flow_sends_through_httpx2_async_client():
 
     src = inspect.getsource(OAuthFlowManager.start_flow)
 
-    match = re.search(r"async with (\w+)\.AsyncClient\(\) as http:", src)
+    match = re.search(r"async with (\w+)\.AsyncClient\([^()]*\) as http:", src)
     assert match is not None, "start_flow must open an `async with ...AsyncClient() as http:` scope"
     assert match.group(1) == "httpx2"
 

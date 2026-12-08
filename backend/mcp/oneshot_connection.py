@@ -39,6 +39,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from shared.logging_config import get_logger
 
 from .shared_connection_manager import _describe_open_failure
+from .user_agent import apply_user_agent, log_user_agent, user_agent_for
 
 _logger = get_logger("mcp_oneshot", category="MCP_ONESHOT")
 
@@ -205,4 +206,8 @@ class McpOneshotConnector:
             token = await self._oauth_manager.get_stored_token(cfg.id)
             if token:
                 headers["Authorization"] = f"Bearer {token.access_token}"
+        # Issue #2400: configured User-Agent wins over a `User-Agent` entry in `headers`.
+        ua = user_agent_for(cfg)
+        log_user_agent("oneshot", cfg.id, ua)
+        headers = apply_user_agent(headers, ua) or {}
         return headers or None

@@ -57,6 +57,7 @@ from mcp.types import (
 from shared.logging_config import get_logger
 
 from ..task_utils import task_done_log_exception
+from .user_agent import apply_user_agent, log_user_agent, user_agent_for
 
 _logger = get_logger("mcp_shared", category="MCP_SHARED")
 
@@ -721,6 +722,10 @@ class SharedMcpConnectionManager:
             token = await self._oauth_manager.get_stored_token(cfg.id)
             if token:
                 headers["Authorization"] = f"Bearer {token.access_token}"
+        # Issue #2400: configured User-Agent wins over a `User-Agent` entry in `headers`.
+        ua = user_agent_for(cfg)
+        log_user_agent("shared", cfg.id, ua)
+        headers = apply_user_agent(headers, ua) or {}
         return headers or None
 
     async def _lookup_cfg(self, server_id: str):
