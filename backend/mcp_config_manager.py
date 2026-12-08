@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from shared.logging_config import get_logger
 
@@ -33,6 +33,85 @@ def _normalize_oauth_resource(value: str | None) -> str | None:
 
     validate_resource_override(value)
     return value.strip()
+
+
+MAX_ADDITIONAL_REDIRECT_URIS = 10
+MAX_REDIRECT_URI_LENGTH = 2048
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def canonicalize_redirect_uri(uri: str) -> str:
+    """Canonical form of a redirect URI for comparison (issue #2399): lowercase
+    scheme/host, default port stripped, empty path -> "/", path/query kept."""
+    parts = urlsplit(uri.strip())
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if port is not None and not (
+        (scheme == "https" and port == 443) or (scheme == "http" and port == 80)
+    ):
+        host = f"{host}:{port}"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{scheme}://{host}{parts.path or '/'}{query}"
+
+
+def normalize_additional_redirect_uris(values: list[str] | None) -> list[str]:
+    """Validate the additional OAuth redirect URIs (issue #2399); ValueError naming the
+    offending entry. Returns the stripped originals, order preserved."""
+    if values is None:
+        return []
+    if not isinstance(values, list):
+        raise ValueError("oauth_additional_redirect_uris must be a list of strings")
+    if len(values) > MAX_ADDITIONAL_REDIRECT_URIS:
+        raise ValueError(
+            f"At most {MAX_ADDITIONAL_REDIRECT_URIS} additional redirect URIs are allowed"
+        )
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("Additional redirect URIs must not be blank")
+        uri = raw.strip()
+        if len(uri) > MAX_REDIRECT_URI_LENGTH:
+            raise ValueError(
+                f"Redirect URI is longer than {MAX_REDIRECT_URI_LENGTH} characters: {uri[:60]}..."
+            )
+        if any(c.isspace() or ord(c) < 32 for c in uri):
+            raise ValueError(f"Redirect URI must not contain whitespace or control characters: {uri[:60]!r}")
+        try:
+            parts = urlsplit(uri)
+            host = parts.hostname
+            port = parts.port  # raises ValueError on an invalid port
+        except ValueError:
+            raise ValueError(f"Invalid redirect URI: {uri}") from None
+        if port == 0:
+            raise ValueError(f"Invalid redirect URI port: {uri}")
+        if not parts.scheme or not host:
+            raise ValueError(f"Redirect URI must be an absolute URL with a host: {uri}")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError(f"Redirect URI must not contain credentials: {uri}")
+        if parts.fragment or "#" in uri:
+            raise ValueError(f"Redirect URI must not contain a fragment: {uri}")
+        scheme = parts.scheme.lower()
+        if scheme == "http":
+            if host.lower() not in _LOOPBACK_HOSTS:
+                raise ValueError(
+                    f"http redirect URIs are only allowed for localhost/127.0.0.1/[::1]: {uri}"
+                )
+        elif scheme != "https":
+            raise ValueError(f"Redirect URI must use https (or http on loopback): {uri}")
+        canonical = canonicalize_redirect_uri(uri)
+        if canonical in seen:
+            raise ValueError(f"Duplicate redirect URI: {uri}")
+        seen.add(canonical)
+        result.append(uri)
+    return result
+
 
 mcp_logger = get_logger('mcp_config', category='MCP_CONFIG')
 logger = logging.getLogger(__name__)
@@ -93,6 +172,8 @@ class McpServerConfig:
     # route helpers, and only take effect when shared_connection=True.
     oauth_custom_callback_path: str | None = None
     oauth_custom_callback_port: int | None = None
+    # Issue #2399: extra redirect URIs registered with the DCR client (login still uses the flow URI).
+    oauth_additional_redirect_uris: list[str] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -118,6 +199,7 @@ class McpServerConfig:
         data.setdefault('shared_connection', False)
         data.setdefault('oauth_custom_callback_path', None)
         data.setdefault('oauth_custom_callback_port', None)
+        data.setdefault('oauth_additional_redirect_uris', [])
         if 'type' in data and isinstance(data['type'], str):
             data['type'] = McpServerType(data['type'])
         if isinstance(data.get('created_at'), str):
@@ -225,6 +307,7 @@ class McpConfigManager:
         oauth_custom_callback_path: str | None = None,
         oauth_custom_callback_port: int | None = None,
         oauth_resource: str | None = None,
+        oauth_additional_redirect_uris: list[str] | None = None,
         main_app_port: int | None = None,
         litellm_port: int | None = None,
     ) -> McpServerConfig:
@@ -246,6 +329,7 @@ class McpConfigManager:
             url = validate_mcp_server_url(url)
 
         oauth_resource = _normalize_oauth_resource(oauth_resource)
+        additional_redirect_uris = normalize_additional_redirect_uris(oauth_additional_redirect_uris)
 
         slug = _slugify(name)
         # Check slug uniqueness
@@ -280,6 +364,7 @@ class McpConfigManager:
             shared_connection=shared_connection,
             oauth_custom_callback_path=oauth_custom_callback_path,
             oauth_custom_callback_port=oauth_custom_callback_port,
+            oauth_additional_redirect_uris=additional_redirect_uris,
         )
 
         await self._save_config(config)
@@ -474,6 +559,7 @@ class McpConfigManager:
         shared_connection: bool | None = None,
         oauth_custom_callback_path=_UNSET,
         oauth_custom_callback_port=_UNSET,
+        oauth_additional_redirect_uris=_UNSET,
         main_app_port: int | None = None,
         litellm_port: int | None = None,
         shared_mcp_manager=None,
@@ -581,6 +667,11 @@ class McpConfigManager:
             config.oauth_custom_callback_path = oauth_custom_callback_path
         if oauth_custom_callback_port is not _UNSET:
             config.oauth_custom_callback_port = oauth_custom_callback_port
+        if oauth_additional_redirect_uris is not _UNSET:
+            # Does not invalidate client info or tokens: staleness is checked at flow time.
+            config.oauth_additional_redirect_uris = normalize_additional_redirect_uris(
+                oauth_additional_redirect_uris
+            )
 
         config.updated_at = datetime.now(UTC)
 

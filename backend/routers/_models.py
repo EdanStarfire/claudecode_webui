@@ -456,6 +456,7 @@ class McpConfigCreateRequest(BaseModel):
     shared_connection: bool = False
     oauth_custom_callback_path: str | None = None
     oauth_custom_callback_port: int | None = None
+    oauth_additional_redirect_uris: list[str] | None = None
 
 
 class McpConfigUpdateRequest(BaseModel):
@@ -475,6 +476,7 @@ class McpConfigUpdateRequest(BaseModel):
     shared_connection: bool | None = None
     oauth_custom_callback_path: str | None = None
     oauth_custom_callback_port: int | None = None
+    oauth_additional_redirect_uris: list[str] | None = None
 
 
 class McpOAuthInitiateRequest(BaseModel):

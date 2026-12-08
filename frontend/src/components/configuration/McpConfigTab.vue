@@ -356,6 +356,29 @@
           </div>
         </div>
 
+        <!-- Additional OAuth redirect URIs (issue #2399) -->
+        <div class="mb-2 border rounded p-2 oauth-section">
+          <div class="fw-medium mb-1">Additional Redirect URIs <span class="text-muted fw-normal">(optional)</span></div>
+          <textarea
+            class="form-control form-control-sm"
+            rows="3"
+            v-model="form.oauth_additional_redirect_uris"
+            placeholder="https://webui.example.com/oauth/callback"
+            data-testid="oauth-additional-redirects-input"
+          ></textarea>
+          <div class="form-text">
+            One per line, <code>https</code> or <code>http</code> on loopback only. They are registered
+            together with the callback used for login, so one client works from several addresses.
+            Login always returns to this WebUI's default callback (or the custom callback below), never
+            to these. For a pre-registered Client ID, register these at the provider yourself; they are
+            not registered automatically. Does not change the Client ID Metadata Document (CIMD), which
+            stays global.
+          </div>
+          <div class="form-text" data-testid="oauth-default-redirect">
+            This WebUI's callback from this address: <code>{{ defaultRedirectUri }}</code> (always registered)
+          </div>
+        </div>
+
         <!-- Custom web OAuth callback path/port (issue #1789) — Shared MCP servers only -->
         <div v-if="form.shared_connection" class="mb-2 border rounded p-2 oauth-section">
           <div class="fw-medium mb-1">Custom Callback (Web OAuth) <span class="text-muted fw-normal">(optional)</span></div>
@@ -569,6 +592,7 @@ const form = reactive({
   oauth_callback_port: null,
   oauth_custom_callback_path: '',
   oauth_custom_callback_port: null,
+  oauth_additional_redirect_uris: '',
 })
 
 // Issue #2248 (AC2): anchor the generic save-error banner to the URL field
@@ -576,6 +600,14 @@ const form = reactive({
 // about the URL — every backend URL-validation message contains "URL", while
 // unrelated ValueErrors (name-uniqueness, custom-callback conflicts) never do,
 // so checking type alone would mis-attribute those to this field.
+// Issue #2399: the callback the OAuth flow itself uses from this address (always registered).
+const defaultRedirectUri = computed(() =>
+  configStore.buildRedirectUri({
+    oauth_custom_callback_port: form.shared_connection ? form.oauth_custom_callback_port : null,
+    oauth_custom_callback_path: form.shared_connection ? form.oauth_custom_callback_path : null,
+  })
+)
+
 const urlFieldInvalid = computed(() => {
   return !!formError.value
     && (form.type === 'sse' || form.type === 'http')
@@ -903,6 +935,7 @@ function resetForm() {
   form.oauth_callback_port = null
   form.oauth_custom_callback_path = ''
   form.oauth_custom_callback_port = null
+  form.oauth_additional_redirect_uris = ''
   editingId.value = null
   formError.value = null
   newEnvKey.value = ''
@@ -937,6 +970,7 @@ function editConfig(config) {
   form.oauth_callback_port = config.oauth_callback_port || null
   form.oauth_custom_callback_path = config.oauth_custom_callback_path || ''
   form.oauth_custom_callback_port = config.oauth_custom_callback_port || null
+  form.oauth_additional_redirect_uris = (config.oauth_additional_redirect_uris || []).join('\n')
   formError.value = null
   showForm.value = true
 }
@@ -1022,6 +1056,10 @@ async function performSave() {
       data.oauth_custom_callback_port = form.oauth_custom_callback_port
         ? parseInt(form.oauth_custom_callback_port, 10)
         : null
+      data.oauth_additional_redirect_uris = form.oauth_additional_redirect_uris
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
     }
 
     if (editingId.value) {

@@ -66,6 +66,7 @@ class OAuthSecretBundleManager:
             client_secret=client_secret,
             client_metadata_url=effective_client_metadata_url,
             oauth_resource=config.oauth_resource,
+            additional_redirect_uris=getattr(config, "oauth_additional_redirect_uris", None),
         )
 
     async def oauth_disconnect(self, config_id: str) -> bool:

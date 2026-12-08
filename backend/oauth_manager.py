@@ -13,6 +13,8 @@ Token storage uses Fernet symmetric encryption:
 - Per-server client: {data_dir}/oauth_clients/{server_id}.enc
 """
 
+import asyncio
+import functools
 import json
 import logging
 import secrets
@@ -53,7 +55,7 @@ from pydantic import ValidationError
 
 from shared.logging_config import get_logger
 
-from .mcp_config_manager import validate_mcp_server_url
+from .mcp_config_manager import canonicalize_redirect_uri, validate_mcp_server_url
 
 # Dual-logger pattern (see shared/logging_config.py's module docstring): `logger` is for
 # conditions that should always be visible (error.log + console) with no flag required;
@@ -258,7 +260,12 @@ class FernetTokenStore:
             logger.error("Failed to decrypt client info for MCP server %s", self._server_id)
             return None
 
-    async def set_client_info(self, client_info: OAuthClientInformationFull, origin: str) -> None:
+    async def set_client_info(
+        self,
+        client_info: OAuthClientInformationFull,
+        origin: str,
+        requested_redirect_uris: list[str] | None = None,
+    ) -> None:
         """Encrypt and persist OAuthClientInformationFull for this server.
 
         `origin` (issue #2243) names the mechanism that produced this client info
@@ -266,12 +273,36 @@ class FernetTokenStore:
         not a secret, mirrors the existing `.endpoint` sidecar — so a later Connect
         can tell whether the stored client info still matches what discovery would
         select.
+
+        `requested_redirect_uris` (issue #2399) is the set we asked for at registration
+        (plaintext `.redirects` sidecar, JSON list): the provider may return a different
+        set, and staleness is judged against what we requested. Any previous sidecar is
+        removed when it is not given, so it never describes a different registration.
         """
         client_file = self._clients_dir / f"{self._server_id}.enc"
         encrypted = self._fernet.encrypt(client_info.model_dump_json().encode())
         client_file.write_bytes(encrypted)
         origin_file = self._clients_dir / f"{self._server_id}.origin"
         origin_file.write_text(origin)
+        redirects_file = self._clients_dir / f"{self._server_id}.redirects"
+        if requested_redirect_uris is not None:
+            redirects_file.write_text(json.dumps(requested_redirect_uris))
+        elif redirects_file.exists():
+            redirects_file.unlink()
+
+    def get_client_requested_redirects(self) -> list[str] | None:
+        """Return the redirect URIs requested at registration (issue #2399), or None
+        if never recorded (registration predating the sidecar) or unreadable."""
+        redirects_file = self._clients_dir / f"{self._server_id}.redirects"
+        if not redirects_file.exists():
+            return None
+        try:
+            data = json.loads(redirects_file.read_text())
+        except Exception:
+            return None
+        if isinstance(data, list) and all(isinstance(u, str) for u in data):
+            return data
+        return None
 
     def get_client_info_origin(self) -> str | None:
         """Return the stored mechanism origin for this server's client info, or
@@ -290,6 +321,7 @@ class FernetTokenStore:
         for f in (
             self._clients_dir / f"{self._server_id}.enc",
             self._clients_dir / f"{self._server_id}.origin",
+            self._clients_dir / f"{self._server_id}.redirects",
         ):
             if f.exists():
                 f.unlink()
@@ -326,12 +358,27 @@ class FernetTokenStore:
             self._tokens_dir / f"{self._server_id}.enc",
             self._clients_dir / f"{self._server_id}.enc",
             self._clients_dir / f"{self._server_id}.origin",
+            self._clients_dir / f"{self._server_id}.redirects",
             self._expiry_dir / f"{self._server_id}.expiry",
             self._endpoints_dir / f"{self._server_id}.endpoint",
             self._resources_dir / f"{self._server_id}.resource",
         ):
             if f.exists():
                 f.unlink()
+
+
+def _serialized_per_server(fn):
+    """Serialize a flow-start coroutine per server (issue #2399): two concurrent Connects
+    that both find the DCR registration stale would otherwise register twice and leave a
+    pending flow bound to a client_id the store no longer holds."""
+
+    @functools.wraps(fn)
+    async def wrapper(self, server_id, *args, **kwargs):
+        lock = self._flow_locks.setdefault(server_id, asyncio.Lock())
+        async with lock:
+            return await fn(self, server_id, *args, **kwargs)
+
+    return wrapper
 
 
 class OAuthFlowManager:
@@ -357,6 +404,7 @@ class OAuthFlowManager:
         # Keyed by OAuth `state` token: {server_id, token_endpoint, client_id,
         # code_verifier, redirect_uri, created_at, context}
         self._pending: dict[str, dict] = {}
+        self._flow_locks: dict[str, asyncio.Lock] = {}
         # Issue #2240 (AC5): last start_flow() discovery outcome per server_id, for
         # callers to surface alongside the auth URL without changing start_flow()'s
         # own return type.
@@ -452,6 +500,41 @@ class OAuthFlowManager:
             return True, None, False  # Not served at this URL - try the next candidate
         return False, None, False  # Server error or unexpected status, stop trying
 
+    @staticmethod
+    def _provider_error_suffix(exc: Exception) -> str:
+        """` Provider response: <err>` (truncated) for DCR failure messages (issue #2399)."""
+        text = " ".join(str(exc).split())
+        if not text:
+            return ""
+        if len(text) > 300:
+            text = text[:300] + "..."
+        return f" Provider response: {text}"
+
+    @staticmethod
+    def _dcr_registration_current(
+        store: "FernetTokenStore",
+        client_info: OAuthClientInformationFull,
+        desired: list[str],
+        flow_uri: str,
+    ) -> bool:
+        """Whether a cached DCR registration can serve this flow (issue #2399): the
+        provider-returned set must contain the flow URI, and the set we requested then
+        must equal the desired set (a missing sidecar means "requested == returned").
+        Canonicalized and order-insensitive; any doubt means re-register."""
+        returned = {canonicalize_redirect_uri(str(u)) for u in (client_info.redirect_uris or [])}
+        # RFC 7591 lets a provider omit redirect_uris in its response: then only the
+        # requested-set sidecar can speak (re-registering would change client_id each time).
+        if returned and canonicalize_redirect_uri(flow_uri) not in returned:
+            return False
+        requested = store.get_client_requested_redirects()
+        if requested is None and not returned:
+            return True
+        requested_set = (
+            returned if requested is None else {canonicalize_redirect_uri(u) for u in requested}
+        )
+        return requested_set == {canonicalize_redirect_uri(u) for u in desired}
+
+    @_serialized_per_server
     async def start_flow(
         self,
         server_id: str,
@@ -462,8 +545,15 @@ class OAuthFlowManager:
         client_secret: str | None = None,
         client_metadata_url: str | None = None,
         oauth_resource: str | None = None,
+        additional_redirect_uris: list[str] | None = None,
     ) -> str:
         """Initiate an OAuth 2.1 authorization code flow.
+
+        additional_redirect_uris (issue #2399): extra redirect URIs registered together
+        with `redirect_uri` in DCR (and recorded for a pre-registered client). Login
+        itself always uses `redirect_uri`. A cached DCR registration is reused only if it
+        still covers `redirect_uri` and matches the requested set; otherwise it is
+        re-registered.
 
         RFC 8707 (issue #2388): a `resource` parameter is sent on the authorization
         request (and later token/refresh requests), chosen by resolve_resource_indicator()
@@ -603,6 +693,13 @@ class OAuthFlowManager:
             )
 
             # --- Step 3: Dynamic Client Registration ---
+            desired_redirects: list[str] = []
+            _seen_redirects: set[str] = set()
+            for _uri in [redirect_uri, *(additional_redirect_uris or [])]:
+                _canon = canonicalize_redirect_uri(_uri)
+                if _canon not in _seen_redirects:
+                    _seen_redirects.add(_canon)
+                    desired_redirects.append(_uri)
             store = self.get_token_store(server_id)
             has_registration_endpoint = bool(
                 oauth_metadata and oauth_metadata.registration_endpoint
@@ -633,14 +730,21 @@ class OAuthFlowManager:
                 client_info = OAuthClientInformationFull(
                     client_id=pre_registered_client_id,
                     client_secret=client_secret,
-                    redirect_uris=[redirect_uri],  # type: ignore[arg-type]
+                    redirect_uris=desired_redirects,  # type: ignore[arg-type]
                     token_endpoint_auth_method=auth_method,
                 )
                 # Persist so refresh_token() can read client_id/secret back later — previously
                 # only the DCR branch below did this, leaving refresh_token() unable to find
                 # client info for any pre-registered client (issue #1867's latent bug).
-                await store.set_client_info(client_info, origin="pre_registered")
+                await store.set_client_info(
+                    client_info,
+                    origin="pre_registered",
+                    requested_redirect_uris=desired_redirects,
+                )
                 summary["mechanism"] = "pre_registered"
+                if len(desired_redirects) > 1:
+                    # Informational only: the owner registers these at the provider.
+                    summary["additional_redirect_uris"] = desired_redirects[1:]
                 debug_logger.info(
                     "OAuth: using pre-registered client_id for MCP server %s (auth_method=%s)",
                     server_id, auth_method,
@@ -666,9 +770,20 @@ class OAuthFlowManager:
                 client_info = await store.get_client_info()
                 if client_info:
                     stored_origin = store.get_client_info_origin()
-                    if stored_origin == current_mechanism:
+                    if stored_origin == current_mechanism and (
+                        stored_origin != "dcr"
+                        or self._dcr_registration_current(store, client_info, desired_redirects, redirect_uri)
+                    ):
                         summary["mechanism"] = "cached"
                         summary["origin"] = stored_origin
+                    elif stored_origin == current_mechanism:
+                        logger.info(
+                            "Re-registering OAuth client for %s: stored registration does not "
+                            "match the requested redirect URIs",
+                            server_id,
+                        )
+                        summary["redirect_uris_stale"] = True
+                        client_info = None
                     else:
                         logger.info(
                             "Discarding stored OAuth client info for %s: stored via %s, "
@@ -697,7 +812,7 @@ class OAuthFlowManager:
                     )
                 else:
                     client_metadata = OAuthClientMetadata(
-                        redirect_uris=[redirect_uri],  # type: ignore[arg-type]
+                        redirect_uris=desired_redirects,  # type: ignore[arg-type]
                         client_name=client_name,
                         grant_types=["authorization_code", "refresh_token"],
                         response_types=["code"],
@@ -709,7 +824,11 @@ class OAuthFlowManager:
                     try:
                         reg_resp = await http.send(reg_req)
                         client_info = await handle_registration_response(reg_resp)
-                        await store.set_client_info(client_info, origin="dcr")
+                        await store.set_client_info(
+                            client_info,
+                            origin="dcr",
+                            requested_redirect_uris=desired_redirects,
+                        )
                         summary["mechanism"] = "dcr"
                         debug_logger.info("DCR succeeded for MCP server %s", server_id)
                     except Exception as exc:
@@ -755,7 +874,23 @@ class OAuthFlowManager:
                             f"OAuth Dynamic Client Registration failed for MCP server {server_id!r} "
                             f"and no oauth_client_id is configured. Set 'oauth_client_id' in the "
                             f"MCP server config to use a pre-registered app."
+                            f"{self._provider_error_suffix(exc)}"
                         ) from exc
+
+                    # Issue #2399: a provider may trim/rewrite the registered set; failing
+                    # before the redirect beats an opaque redirect_uri mismatch at login.
+                    returned = [str(u) for u in (client_info.redirect_uris or [])]
+                    if returned and canonicalize_redirect_uri(redirect_uri) not in {
+                        canonicalize_redirect_uri(u) for u in returned
+                    }:
+                        store.clear_client_info()
+                        raise RuntimeError(
+                            f"The authorization server for MCP server {server_id!r} registered "
+                            f"{returned} but not {redirect_uri!r}, the callback this WebUI uses "
+                            f"from this address. Add this callback to the server's additional "
+                            f"redirect URIs or open the WebUI from an address the provider "
+                            f"accepts, then retry (or clear the stored client info)."
+                        )
 
             client_id = client_info.client_id
 

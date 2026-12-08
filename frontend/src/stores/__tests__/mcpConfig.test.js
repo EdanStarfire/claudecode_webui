@@ -90,6 +90,19 @@ describe('mcpConfig store — buildRedirectUri (issue #1789)', () => {
       client_metadata_url: 'https://example.com/oauth/client-metadata.json',
     })
   })
+
+  it('initiateOAuth ignores oauth_additional_redirect_uris (issue #2399)', async () => {
+    apiMock.post.mockResolvedValue({ auth_url: 'https://provider.example/authorize' })
+    const store = await getStore()
+    store.configs.set('cfg-1', {
+      id: 'cfg-1',
+      oauth_additional_redirect_uris: ['https://lan.example.org/oauth/callback'],
+    })
+
+    await store.initiateOAuth('cfg-1')
+
+    expect(apiMock.post.mock.calls[0][1].redirect_uri).toBe('https://example.com/oauth/callback')
+  })
 })
 
 describe('mcpConfig store — buildClientMetadataUrl (issue #2231)', () => {
