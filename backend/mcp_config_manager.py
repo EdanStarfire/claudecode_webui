@@ -35,6 +35,13 @@ def _normalize_oauth_resource(value: str | None) -> str | None:
     return value.strip()
 
 
+def _normalize_user_agent(value: str | None) -> str | None:
+    """Strip/validate a `user_agent` template to None-or-valid (issue #2400); ValueError if invalid."""
+    from .mcp.user_agent import validate_user_agent  # lazy: backend.mcp imports this module
+
+    return validate_user_agent(value)
+
+
 MAX_ADDITIONAL_REDIRECT_URIS = 10
 MAX_REDIRECT_URI_LENGTH = 2048
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -174,6 +181,8 @@ class McpServerConfig:
     oauth_custom_callback_port: int | None = None
     # Issue #2399: extra redirect URIs registered with the DCR client (login still uses the flow URI).
     oauth_additional_redirect_uris: list[str] = field(default_factory=list)
+    # Issue #2400: User-Agent template for the Backend's own MCP HTTP traffic (sse/http only).
+    user_agent: str | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -200,6 +209,7 @@ class McpServerConfig:
         data.setdefault('oauth_custom_callback_path', None)
         data.setdefault('oauth_custom_callback_port', None)
         data.setdefault('oauth_additional_redirect_uris', [])
+        data.setdefault('user_agent', None)
         if 'type' in data and isinstance(data['type'], str):
             data['type'] = McpServerType(data['type'])
         if isinstance(data.get('created_at'), str):
@@ -308,6 +318,7 @@ class McpConfigManager:
         oauth_custom_callback_port: int | None = None,
         oauth_resource: str | None = None,
         oauth_additional_redirect_uris: list[str] | None = None,
+        user_agent: str | None = None,
         main_app_port: int | None = None,
         litellm_port: int | None = None,
     ) -> McpServerConfig:
@@ -330,6 +341,7 @@ class McpConfigManager:
 
         oauth_resource = _normalize_oauth_resource(oauth_resource)
         additional_redirect_uris = normalize_additional_redirect_uris(oauth_additional_redirect_uris)
+        user_agent = _normalize_user_agent(user_agent)
 
         slug = _slugify(name)
         # Check slug uniqueness
@@ -365,6 +377,7 @@ class McpConfigManager:
             oauth_custom_callback_path=oauth_custom_callback_path,
             oauth_custom_callback_port=oauth_custom_callback_port,
             oauth_additional_redirect_uris=additional_redirect_uris,
+            user_agent=user_agent,
         )
 
         await self._save_config(config)
@@ -505,6 +518,7 @@ class McpConfigManager:
                             enabled=server_data.get("enabled", True),
                             oauth_client_id=oauth_client_id,
                             oauth_callback_port=oauth_callback_port,
+                            user_agent=server_data.get("user_agent"),
                         )
                     else:
                         config = await self.update_config(
@@ -520,6 +534,7 @@ class McpConfigManager:
                             enabled=server_data.get("enabled", True),
                             oauth_client_id=oauth_client_id,
                             oauth_callback_port=oauth_callback_port,
+                            user_agent=server_data.get("user_agent", _UNSET),
                         )
                     entry["result"] = config.to_dict()
                     imported.append(config.to_dict())
@@ -560,6 +575,7 @@ class McpConfigManager:
         oauth_custom_callback_path=_UNSET,
         oauth_custom_callback_port=_UNSET,
         oauth_additional_redirect_uris=_UNSET,
+        user_agent=_UNSET,
         main_app_port: int | None = None,
         litellm_port: int | None = None,
         shared_mcp_manager=None,
@@ -571,6 +587,8 @@ class McpConfigManager:
             raise ValueError(f"MCP config {config_id} not found")
 
         old_slug = config.slug
+        # Validate before any mutation so a bad value leaves the config untouched.
+        new_user_agent = _normalize_user_agent(user_agent) if user_agent is not _UNSET else _UNSET
 
         effective_path = (
             config.oauth_custom_callback_path
@@ -672,6 +690,9 @@ class McpConfigManager:
             config.oauth_additional_redirect_uris = normalize_additional_redirect_uris(
                 oauth_additional_redirect_uris
             )
+        if user_agent is not _UNSET:
+            # Applies to new connections / requests only (issue #2400).
+            config.user_agent = new_user_agent
 
         config.updated_at = datetime.now(UTC)
 

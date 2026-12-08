@@ -358,3 +358,85 @@ describe('McpConfigTab — additional redirect URIs (issue #2399)', () => {
     expect(screen.getByText(/Invalid redirect URI: bad/)).toBeTruthy()
   })
 })
+
+describe('McpConfigTab — per-server User-Agent (issue #2400)', () => {
+  const VARS = { claude_code_version: '2.1.309', webui_version: '1.6.0', max_length: 512, variables: [] }
+
+  beforeEach(() => {
+    apiMock.get.mockImplementation((url) => {
+      if (url === '/api/mcp-configs/user-agent-variables') return Promise.resolve(VARS)
+      return Promise.resolve({ configs: [], secrets: [] })
+    })
+  })
+
+  it('is hidden for stdio and shown for sse/http', async () => {
+    await openCreateForm()
+    expect(screen.queryByTestId('mcp-user-agent-input')).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    expect(screen.getByTestId('mcp-user-agent-input')).toBeTruthy()
+    expect(screen.getByTestId('mcp-user-agent-help').textContent).toMatch(/shared connections/)
+    expect(screen.getByTestId('mcp-user-agent-nonshared')).toBeTruthy()
+  })
+
+  it('previews the resolved value and sends it trimmed; null when empty', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.update(screen.getByPlaceholderText('https://...'), 'https://example.com/mcp')
+    await fireEvent.update(screen.getByTestId('mcp-user-agent-input'), '  claude-cli/{claude_code_version} (webui)  ')
+    expect(screen.getByTestId('mcp-user-agent-preview').textContent).toContain('claude-cli/2.1.309 (webui)')
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+    expect(apiMock.post.mock.calls[0][1].user_agent).toBe('claude-cli/{claude_code_version} (webui)')
+  })
+
+  it('sends null when the field is empty', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.update(screen.getByPlaceholderText('https://...'), 'https://example.com/mcp')
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+    expect(apiMock.post.mock.calls[0][1].user_agent).toBeNull()
+  })
+
+  it('blocks save on an unknown variable', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.update(screen.getByTestId('mcp-user-agent-input'), 'x/{nope}')
+    expect(screen.getByTestId('mcp-user-agent-error').textContent).toMatch(/Unknown variable \{nope\}/)
+    expect(screen.queryByTestId('mcp-user-agent-preview')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Create' }).disabled).toBe(true)
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(apiMock.post).not.toHaveBeenCalled()
+  })
+
+  it('warns only when both a User-Agent header and the setting exist', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.update(screen.getByPlaceholderText('Header'), 'user-agent')
+    const valueInputs = screen.getAllByPlaceholderText('value')
+    await fireEvent.update(valueInputs[valueInputs.length - 1], 'X')
+    await fireEvent.click(screen.getByRole('button', { name: '+' }))
+    expect(screen.queryByTestId('mcp-user-agent-warning')).toBeNull()
+    await fireEvent.update(screen.getByTestId('mcp-user-agent-input'), 'Mine/1')
+    expect(screen.getByTestId('mcp-user-agent-warning')).toBeTruthy()
+  })
+
+  it('loads the stored value when editing; shared connection hides the non-shared note', async () => {
+    apiMock.get.mockImplementation((url) => {
+      if (url === '/api/mcp-configs') {
+        return Promise.resolve({
+          configs: [{ id: 'c', name: 'gw', type: 'http', url: 'https://example.com/mcp', headers: {},
+            shared_connection: true, user_agent: 'Org/{webui_version}' }],
+        })
+      }
+      if (url === '/api/mcp-configs/user-agent-variables') return Promise.resolve(VARS)
+      return Promise.resolve({ secrets: [] })
+    })
+    renderWithStores(McpConfigTab)
+    await flush()
+    await fireEvent.click(screen.getByTitle('Edit'))
+    expect(screen.getByTestId('mcp-user-agent-input').value).toBe('Org/{webui_version}')
+    expect(screen.getByTestId('mcp-user-agent-preview').textContent).toContain('Org/1.6.0')
+    expect(screen.queryByTestId('mcp-user-agent-nonshared')).toBeNull()
+  })
+})

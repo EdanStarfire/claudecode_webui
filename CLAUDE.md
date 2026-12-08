@@ -1014,6 +1014,16 @@ Secret references are the primary path; OAuth needs an https or localhost redire
 
 Slack's 2026 API terms (retention, Marketplace distribution) are still to be reviewed before release.
 
+## MCP per-server User-Agent (issue #2400)
+
+`McpServerConfig.user_agent` (sse/http only; stdio ignores it) is a template with `{claude_code_version}` (SDK-bundled CLI
+version, bare) and `{webui_version}` (pyproject version); unresolvable -> `unknown`. `backend/mcp/user_agent.py` validates
+(ASCII, no control chars, <= 512, no `${secret:`, unknown variable / stray brace -> 400 on save) and applies it to the Backend's
+own traffic only: shared + one-shot `_build_headers` (replaces any `User-Agent` in `headers`, case-insensitive) and the OAuth
+requests (`OAuthFlowManager(user_agent_resolver=...)`: PRM/AS/DCR set per prebuilt request because httpx `send()` ignores
+client-level headers; token exchange, refresh, legacy PRM). Per-session CLI connections are untouched. An open shared connection
+keeps its old value until it reconnects. `GET /api/mcp-configs/user-agent-variables` feeds the form preview.
+
 ## Docker proxy sidecar lifecycle (issue #2391)
 
 Each Docker session with the proxy enabled runs one `claude-proxy-<launcher pid>-<8 hex>` sidecar

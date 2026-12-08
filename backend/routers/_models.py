@@ -457,6 +457,7 @@ class McpConfigCreateRequest(BaseModel):
     oauth_custom_callback_path: str | None = None
     oauth_custom_callback_port: int | None = None
     oauth_additional_redirect_uris: list[str] | None = None
+    user_agent: str | None = None
 
 
 class McpConfigUpdateRequest(BaseModel):
@@ -477,6 +478,7 @@ class McpConfigUpdateRequest(BaseModel):
     oauth_custom_callback_path: str | None = None
     oauth_custom_callback_port: int | None = None
     oauth_additional_redirect_uris: list[str] | None = None
+    user_agent: str | None = None
 
 
 class McpOAuthInitiateRequest(BaseModel):

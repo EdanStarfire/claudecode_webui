@@ -58,6 +58,7 @@ def build_router(webui) -> APIRouter:
             oauth_custom_callback_path=request.oauth_custom_callback_path,
             oauth_custom_callback_port=request.oauth_custom_callback_port,
             oauth_additional_redirect_uris=request.oauth_additional_redirect_uris,
+            user_agent=request.user_agent,
         )
         # Issue #1789: wire the custom callback route/listener synchronously with the write.
         config_obj = await webui.service.get_mcp_config_object(result["id"])
@@ -82,6 +83,8 @@ def build_router(webui) -> APIRouter:
                 entry["url"] = c.url
                 if c.headers:
                     entry["headers"] = c.headers
+                if c.user_agent:
+                    entry["user_agent"] = c.user_agent
                 if c.oauth_client_id or c.oauth_callback_port:
                     oauth: dict = {}
                     if c.oauth_client_id:
@@ -99,6 +102,18 @@ def build_router(webui) -> APIRouter:
         return await webui.service.import_mcp_configs(
             servers=request.servers, dry_run=request.dry_run
         )
+
+    @router.get("/api/mcp-configs/user-agent-variables")
+    @handle_exceptions("get MCP User-Agent variables")
+    async def get_mcp_user_agent_variables():
+        """Values of the User-Agent template variables, for the config form's preview (issue #2400)"""
+        from ..mcp.user_agent import KNOWN_VARIABLES, MAX_USER_AGENT_LENGTH, variable_values
+
+        return {
+            **variable_values(),
+            "max_length": MAX_USER_AGENT_LENGTH,
+            "variables": list(KNOWN_VARIABLES),
+        }
 
     @router.get("/api/mcp-configs/{config_id}")
     @handle_exceptions("get MCP config")
@@ -148,6 +163,8 @@ def build_router(webui) -> APIRouter:
             sparse_update_kwargs["oauth_additional_redirect_uris"] = (
                 request.oauth_additional_redirect_uris
             )
+        if "user_agent" in request.model_fields_set:
+            sparse_update_kwargs["user_agent"] = request.user_agent
 
         result = await webui.service.update_mcp_config(
             config_id,

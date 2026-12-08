@@ -53,6 +53,19 @@ export const useMcpConfigStore = defineStore('mcpConfig', () => {
     }
   }
 
+  // Issue #2400: values of the User-Agent template variables, for the form's preview.
+  const userAgentVariables = ref(null)
+
+  async function fetchUserAgentVariables() {
+    if (userAgentVariables.value) return userAgentVariables.value
+    try {
+      userAgentVariables.value = await api.get('/api/mcp-configs/user-agent-variables')
+    } catch (error) {
+      console.error('Failed to fetch MCP User-Agent variables:', error)
+    }
+    return userAgentVariables.value
+  }
+
   async function createConfig(configData) {
     try {
       const config = await api.post('/api/mcp-configs', configData)
@@ -254,6 +267,8 @@ export const useMcpConfigStore = defineStore('mcpConfig', () => {
     pendingReconnect,
     toolsByConfigId,
     checkingToolsIds,
+    userAgentVariables,
+    fetchUserAgentVariables,
     configList,
     getConfig,
     fetchConfigs,

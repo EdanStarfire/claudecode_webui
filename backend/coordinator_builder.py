@@ -37,6 +37,7 @@ from backend.template_manager import TemplateManager
 from .data_storage import DataStorageManager
 from .legion_system import LegionSystem
 from .mcp.relay_mcp_tools import RelayMCPTools
+from .mcp.user_agent import user_agent_for
 from .message_parser import MessageParser, MessageProcessor
 from .oauth_refresh_manager import OAuthRefreshManager
 from .oauth_secret_bundle_manager import OAuthSecretBundleManager
@@ -137,7 +138,14 @@ def build_core_managers(
         config = await mcp_config_manager.get_config(server_id)
         return (config.url, config.oauth_resource) if config else (None, None)
 
-    oauth_manager = OAuthFlowManager(data_dir, server_config_resolver=_oauth_server_config)
+    async def _oauth_user_agent(server_id: str) -> str | None:
+        return user_agent_for(await mcp_config_manager.get_config(server_id))
+
+    oauth_manager = OAuthFlowManager(
+        data_dir,
+        server_config_resolver=_oauth_server_config,
+        user_agent_resolver=_oauth_user_agent,
+    )
     oauth_refresh_manager = OAuthRefreshManager(oauth_manager)
 
     shared_mcp_manager = SharedMcpConnectionManager(

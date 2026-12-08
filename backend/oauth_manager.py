@@ -396,8 +396,12 @@ class OAuthFlowManager:
         data_dir: Path,
         server_config_resolver: Callable[[str], Awaitable[tuple[str | None, str | None]]]
         | None = None,
+        user_agent_resolver: Callable[[str], Awaitable[str | None]] | None = None,
     ):
         self._data_dir = data_dir
+        # Issue #2400: server_id -> resolved User-Agent (None = none configured), sent on
+        # every OAuth request made for an MCP server.
+        self._user_agent_resolver = user_agent_resolver
         # Issue #2388: server_id -> (server URL, oauth_resource override); only used to
         # derive the resource indicator for legacy tokens that predate the sidecar.
         self._server_config_resolver = server_config_resolver
@@ -409,6 +413,15 @@ class OAuthFlowManager:
         # callers to surface alongside the auth URL without changing start_flow()'s
         # own return type.
         self._discovery_summaries: dict[str, dict] = {}
+
+    async def _user_agent(self, server_id: str | None) -> str | None:
+        if self._user_agent_resolver is None or server_id is None:
+            return None
+        try:
+            return await self._user_agent_resolver(server_id)
+        except Exception as exc:
+            logger.warning("Could not resolve User-Agent for %s: %s", server_id, exc)
+            return None
 
     def get_token_store(self, server_id: str) -> FernetTokenStore:
         """Return a FernetTokenStore for the given server_id."""
@@ -608,9 +621,16 @@ class OAuthFlowManager:
         except ValueError as exc:
             raise ValueError(f"Invalid MCP server URL {server_url!r}: {exc}") from exc
         summary: dict = {}
-        async with httpx2.AsyncClient() as http:
+        user_agent = await self._user_agent(server_id)
+        # Issue #2400: `http.send(prebuilt request)` ignores client-level headers, so the
+        # User-Agent is also set on each prebuilt request below.
+        async with httpx2.AsyncClient(
+            headers={"User-Agent": user_agent} if user_agent else None
+        ) as http:
             # --- Step 1: Protected resource metadata ---
-            prm, auth_server_url = await self._discover_prm(http, server_url, summary)
+            prm, auth_server_url = await self._discover_prm(
+                http, server_url, summary, user_agent=user_agent
+            )
             prm_resource = str(prm.resource) if prm and prm.resource else None
             summary["prm_found"] = bool(prm)
             debug_logger.info(
@@ -636,6 +656,8 @@ class OAuthFlowManager:
                 auth_server_url, server_url
             ):
                 req = create_oauth_metadata_request(url)
+                if user_agent:
+                    req.headers["User-Agent"] = user_agent
                 try:
                     resp = await http.send(req)
                     ok, meta, normalized = await self._fetch_as_metadata(resp, url)
@@ -821,6 +843,8 @@ class OAuthFlowManager:
                     reg_req = create_client_registration_request(
                         oauth_metadata, client_metadata, auth_endpoint
                     )
+                    if user_agent:
+                        reg_req.headers["User-Agent"] = user_agent
                     try:
                         reg_resp = await http.send(reg_req)
                         client_info = await handle_registration_response(reg_resp)
@@ -1097,6 +1121,9 @@ class OAuthFlowManager:
         if client_secret:
             token_data["client_secret"] = client_secret
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        if persist:
+            if user_agent := await self._user_agent(server_id):
+                headers["User-Agent"] = user_agent
 
         async with httpx.AsyncClient() as http:
             resp = await http.post(token_endpoint, data=token_data, headers=headers)
@@ -1172,6 +1199,8 @@ class OAuthFlowManager:
         if resource:
             refresh_data["resource"] = resource
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        if user_agent := await self._user_agent(server_id):
+            headers["User-Agent"] = user_agent
 
         try:
             async with httpx.AsyncClient() as http:
@@ -1229,7 +1258,9 @@ class OAuthFlowManager:
             return None
         if not server_url:
             return None
-        prm_resource, prm_fetched = await self._discover_prm_resource(server_url)
+        prm_resource, prm_fetched = await self._discover_prm_resource(
+            server_url, user_agent=await self._user_agent(server_id)
+        )
         try:
             resource = resolve_resource_indicator(
                 server_url, prm_resource, override, server_id=server_id
@@ -1242,13 +1273,19 @@ class OAuthFlowManager:
         return resource
 
     async def _discover_prm(
-        self, http: httpx2.AsyncClient, server_url: str, summary: dict
+        self,
+        http: httpx2.AsyncClient,
+        server_url: str,
+        summary: dict,
+        user_agent: str | None = None,
     ) -> tuple[ProtectedResourceMetadata | None, str | None]:
         """RFC 9728 protected resource metadata discovery. Returns (prm, first
         authorization server URL); per-candidate failures are recorded in
         `summary["prm_error"]` (cleared when a later candidate succeeds)."""
         for url in build_protected_resource_metadata_discovery_urls(None, server_url):
             req = create_oauth_metadata_request(url)
+            if user_agent:
+                req.headers["User-Agent"] = user_agent
             try:
                 resp = await http.send(req)
                 prm = await handle_protected_resource_response(resp)
@@ -1268,13 +1305,17 @@ class OAuthFlowManager:
                 summary["prm_error"] = {"type": exc.__class__.__name__, "message": str(exc)}
         return None, None
 
-    async def _discover_prm_resource(self, server_url: str) -> tuple[str | None, bool]:
+    async def _discover_prm_resource(
+        self, server_url: str, user_agent: str | None = None
+    ) -> tuple[str | None, bool]:
         """Return (published PRM `resource` or None, whether discovery completed
         without a network error)."""
         summary: dict = {}
         try:
             async with httpx2.AsyncClient() as http:
-                prm, _ = await self._discover_prm(http, server_url, summary)
+                prm, _ = await self._discover_prm(
+                    http, server_url, summary, user_agent=user_agent
+                )
         except Exception as exc:
             logger.warning("PRM discovery for %s failed: %s", server_url, exc)
             return None, False
