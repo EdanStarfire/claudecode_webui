@@ -286,3 +286,75 @@ describe('McpConfigTab — oauth_resource override (issue #2388)', () => {
     expect(screen.getByTestId('oauth-resource-input').value).toBe('https://gateway.example/api')
   })
 })
+
+describe('McpConfigTab — additional redirect URIs (issue #2399)', () => {
+  it('renders its own block with the pre-registered and CIMD notes', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    const input = screen.getByTestId('oauth-additional-redirects-input')
+    const block = input.closest('.oauth-section')
+    expect(block.textContent).toContain('Additional Redirect URIs')
+    expect(block.textContent).toContain('register these at the provider yourself')
+    expect(block.textContent).toContain('CIMD')
+    expect(screen.getByTestId('oauth-default-redirect').textContent).toContain('/oauth/callback')
+  })
+
+  it('saves a trimmed, blank-dropped array', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.update(
+      screen.getByTestId('oauth-additional-redirects-input'),
+      '  https://a.example/cb \n\n   \r\nhttp://localhost:9000/cb\n'
+    )
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+
+    expect(apiMock.post.mock.calls[0][1].oauth_additional_redirect_uris).toEqual([
+      'https://a.example/cb',
+      'http://localhost:9000/cb',
+    ])
+  })
+
+  it('sends [] when empty', async () => {
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+
+    expect(apiMock.post.mock.calls[0][1].oauth_additional_redirect_uris).toEqual([])
+  })
+
+  it('loads the stored list one per line when editing', async () => {
+    apiMock.get.mockImplementation((url) => {
+      if (url === '/api/mcp-configs') {
+        return Promise.resolve({
+          configs: [{
+            id: 'cfg-r', name: 'gw', type: 'http', url: 'https://example.com/mcp',
+            oauth_enabled: true, headers: {},
+            oauth_additional_redirect_uris: ['https://a.example/cb', 'https://b.example/cb'],
+          }],
+        })
+      }
+      if (url.includes('/oauth/status')) return Promise.resolve({ status: 'unauthenticated' })
+      return Promise.resolve({ secrets: [] })
+    })
+    renderWithStores(McpConfigTab)
+    await flush()
+    await fireEvent.click(screen.getByTitle('Edit'))
+
+    expect(screen.getByTestId('oauth-additional-redirects-input').value).toBe(
+      'https://a.example/cb\nhttps://b.example/cb'
+    )
+  })
+
+  it('shows the server 400 detail in the form error', async () => {
+    apiMock.post.mockRejectedValue(Object.assign(new Error('Invalid redirect URI: bad'), { status: 400 }))
+    await openCreateForm()
+    await fireEvent.click(screen.getByRole('button', { name: 'SSE' }))
+    await fireEvent.update(screen.getByTestId('oauth-additional-redirects-input'), 'bad')
+    await fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    await flush()
+
+    expect(screen.getByText(/Invalid redirect URI: bad/)).toBeTruthy()
+  })
+})

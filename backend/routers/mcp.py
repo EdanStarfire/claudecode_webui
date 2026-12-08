@@ -57,6 +57,7 @@ def build_router(webui) -> APIRouter:
             shared_connection=request.shared_connection,
             oauth_custom_callback_path=request.oauth_custom_callback_path,
             oauth_custom_callback_port=request.oauth_custom_callback_port,
+            oauth_additional_redirect_uris=request.oauth_additional_redirect_uris,
         )
         # Issue #1789: wire the custom callback route/listener synchronously with the write.
         config_obj = await webui.service.get_mcp_config_object(result["id"])
@@ -143,6 +144,10 @@ def build_router(webui) -> APIRouter:
             sparse_update_kwargs["oauth_client_id"] = request.oauth_client_id
         if "oauth_resource" in request.model_fields_set:
             sparse_update_kwargs["oauth_resource"] = request.oauth_resource
+        if "oauth_additional_redirect_uris" in request.model_fields_set:
+            sparse_update_kwargs["oauth_additional_redirect_uris"] = (
+                request.oauth_additional_redirect_uris
+            )
 
         result = await webui.service.update_mcp_config(
             config_id,

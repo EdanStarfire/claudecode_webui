@@ -891,6 +891,7 @@ class ApplicationService:
         oauth_custom_callback_path: str | None = None,
         oauth_custom_callback_port: int | None = None,
         oauth_resource: str | None = None,
+        oauth_additional_redirect_uris: list[str] | None = None,
     ) -> dict:
         config = await self.coordinator.mcp_config_manager.create_config(
             name=name,
@@ -909,6 +910,7 @@ class ApplicationService:
             oauth_custom_callback_path=oauth_custom_callback_path,
             oauth_custom_callback_port=oauth_custom_callback_port,
             oauth_resource=oauth_resource,
+            oauth_additional_redirect_uris=oauth_additional_redirect_uris,
             main_app_port=self.coordinator.port,
             litellm_port=self._litellm_port(),
         )
