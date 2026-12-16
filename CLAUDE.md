@@ -1056,15 +1056,21 @@ so removal is layered:
   inspect chunk of the running set abandons the run (nothing removed). Removal is chunked (25), 120 s budget, failures counted.
   Log line: `Docker sidecar sweep: removed N of M ...`.
 
-## Docker proxy large routed bodies (issue #2405)
+## Docker proxy large routed bodies (issues #2405, #2409)
 
-mitmproxy's built-in `stream_large_bodies=1m` streams any request body over 1 MiB **or of unknown length**
-(chunked); a streamed body bypassed the addon's model rewrite, so LiteLLM got the raw model name (400 "Invalid
-model name"). The option stays global (non-routed uploads remain streamed); `ProxyAddon.requestheaders`
-(`backend/docker/proxy/addon.py`) sets `flow.request.stream = False` per request for LiteLLM-routed flows (built-in
-addons run before script addons; pinned by tests), so `request()` always sees the whole body (decoded by mitmproxy
-per Content-Encoding; the rewrite is re-encoded).
+mitmproxy decides streaming inside its HTTP layer: a request body over `stream_large_bodies` (checked from Content-Length
+before the header hooks and again after every received chunk, so chunked bodies too) is streamed, and a streamed body
+bypasses the addon's model rewrite (LiteLLM answers 400 "Invalid model name"). The late check cannot be overridden from a
+hook, so #2405's per-request `flow.request.stream = False` did not work for bodies over 1 MiB. Design since #2409:
 
+- `entrypoint.sh` sets `stream_large_bodies` to the routed cap (`PROXY_ROUTED_MAX_BODY_BYTES`, default 64 MiB, same variable
+  as `addon.py`) and sets **no** `body_size_limit` (it also rejects large non-routed downloads/uploads). Every request body up
+  to the cap is buffered, so a LiteLLM-routed request always reaches `request()` whole and is rewritten. The addon never
+  touches the stream flag of a routed flow (only `_fail_rewrite` clears it before a preset response).
+- **Non-routed traffic keeps streaming**: `requestheaders` sets `stream = True` for a non-routed request over 1 MiB or of
+  unknown length (the #1400 chunk filter still replaces it when secrets match the host); `responseheaders` streams a response
+  over 1 MiB, or of unknown length unless textual (`text/*`, `application/json`, `*+json`), before the #1400/#1428 scrub-filter
+  wiring (which still overrides it). `LARGE_BODY_BYTES` (1 MiB) is only this boundary and the slot threshold.
 - **Mandatory rewrite, JSON scope rule**: for a routed request with a body whose DECLARED Content-Type is JSON
   (`application/json[; params]` or `+json`) the proxy answers instead of forwarding an unrewritten name:
   415 `unsupported_encoding`, 400 `invalid_json` (also non-object JSON), 400 `model_missing` (absent / empty /
@@ -1072,23 +1078,40 @@ per Content-Encoding; the rewrite is re-encoded).
   (no body content, no secrets), logged to `diag.log` + `access.log` (`rewrite_failed`). Non-JSON or undeclared
   content types are forwarded untouched (still buffered) with one diag line; content is never sniffed. Empty bodies
   and routing without `default_model` are forwarded (diag line for the latter). `passthrough_models` pass.
-- **Bounds**: per-request cap `PROXY_ROUTED_MAX_BODY_BYTES` (default 64 MiB): Content-Length above it -> 413
-  `body_too_large` (answered from the header phase); `entrypoint.sh` derives mitmproxy `body_size_limit` from the same variable for chunked bodies.
-  Routed requests over 1 MiB or of unknown length take one of `PROXY_ROUTED_BUFFER_CONCURRENCY` (default 4) slots,
-  waiting `PROXY_ROUTED_BUFFER_WAIT_SECONDS` (default 120), then 503 `buffer_capacity`; released in `request()`,
-  `response()` and `error()` (per-flow token, idempotent). Peak is about 3 copies x cap x slots (768 MiB at defaults);
-  no Docker `--memory` limit is set on the sidecar. `claude-docker` passes the three variables through to the sidecar
-  when set in the Backend's environment; restart the session to apply.
-- **Rebuild required**: the addon lives in the image. Run `docker build -t claude-proxy:local backend/docker/proxy`
-  (the launcher only auto-builds a missing image; rebuild a custom `proxy_image` too); running sessions keep the old
-  sidecar until restarted.
-- **Owner verification**: rebuild; run a LiteLLM-routed Docker session (single, then tier mode); drive a request over
-  1 MB (paste a ~2 MB file) and ~10 MB; expect success, `buffering routed request` and `model rewrite: <raw> -> <alias>`
-  in the proxy log / `diag.log`, the alias in the LiteLLM log; from the agent container POST invalid JSON to
-  `https://api.anthropic.com/v1/messages` with `content-type: application/json` -> 400 `invalid_json` and a diag line;
-  a >1 MB upload to a non-routed host shows no `buffering routed request` line; `docker stats` stays in bound.
-- Tests use stubs (`backend/tests/test_proxy_addon_routed_large_2405.py`); one real-mitmproxy test runs only where
-  mitmproxy is installed (`uv run --with mitmproxy pytest ...`).
+- **Bounds**: Content-Length above the cap -> 413 `body_too_large` from the header phase. Routed requests over 1 MiB or of
+  unknown length take one of `PROXY_ROUTED_BUFFER_CONCURRENCY` (default 4) slots, waiting `PROXY_ROUTED_BUFFER_WAIT_SECONDS`
+  (default 120), then 503 `buffer_capacity`; released in `request()`, `response()`, `error()` and on refusal
+  (per-flow token, idempotent). A buffered body is held about 3x (as received, decoded, re-serialised): 768 MiB at defaults
+  for routed requests. **Non-routed** uploads between 1 MiB and the cap are streamed, so only non-routed bodies the addon
+  does not stream (small ones) are buffered; no slot bounds non-routed traffic. No Docker `--memory` limit is set on the
+  sidecar. `claude-docker` passes the three variables through to the sidecar when set in the Backend's environment.
+- **Documented residuals**: (1) a routed request of **unknown length (chunked) over the cap** streams unrewritten (LiteLLM
+  then returns its own 400 "Invalid model name"; the proxy logs `Streaming request` for a routed flow); bounding it needs a
+  global `body_size_limit`, which breaks large non-routed transfers. Claude Code sends Content-Length, so this needs a >64 MiB
+  chunked client body. (2) A non-routed chunked **text/JSON response over 1 MiB** is buffered up to the cap (kept buffered so
+  the scrub / `update_on_change` capture works for small chunked JSON) and streams after it. (3) `store_streamed_bodies=true`
+  in `entrypoint.sh` is a no-op on 11.0.2 (the option exists from 12.x; mitmdump silently accepts the unknown `--set`).
+- **Pinned mitmproxy**: the Dockerfile installs `mitmproxy==11.0.2`, the last release supporting bookworm's system Python
+  3.11 (>= 11.1 needs Python >= 3.12; moving means a base-image bump). 11.0.2 does not install on the dev Python (3.14), so
+  it is tested through a subprocess.
+- **Rebuild required**: the addon and the pin live in the image. Run `docker build -t claude-proxy:local backend/docker/proxy`
+  (the launcher only auto-builds a missing image; rebuild a custom `proxy_image` too); running sessions keep the old sidecar
+  until restarted.
+- **Tests**: `backend/tests/test_proxy_mitmproxy_outcome_2409.py` (`@pytest.mark.slow`, 300 s timeout) starts a real
+  `mitmdump` via `uv run --no-project --python 3.11 --with mitmproxy==<pin parsed from the Dockerfile>`, with the `--set`
+  options parsed from `entrypoint.sh`, loads the real `addon.py` and drives routed (single + tier) and non-routed traffic
+  against stub upstreams (rewrite at 0.5 / 3 MiB, chunked, over-cap 413, non-routed streaming with first-byte timing and
+  `Streaming request/response` log lines, download above the cap, slot busy / release / abort). It needs `uv`, PyPI access
+  (first run) and uv-provided Python 3.11; otherwise it skips with a reason, and **fails when `PROXY_E2E_REQUIRED=1`**
+  (set it in the full sweep). `PROXY_E2E_ADDON` / `PROXY_E2E_ENTRYPOINT` point it at other files (it fails on the PR #2407
+  files). Stub tests: `test_proxy_addon_routed_large_2405.py`.
+- **Owner verification** (cannot run in CI, needs Docker): rebuild the image; restart a LiteLLM-routed Docker session (single,
+  then tier mode); paste a ~3 MB file / send a ~3 MB request; expect success, `buffering routed request` and
+  `model rewrite: <raw> -> <alias>` in the proxy log / `diag.log`, no `Streaming request` line for that flow and the alias in
+  the LiteLLM log; with `PROXY_ROUTED_MAX_BODY_BYTES=2097152` a ~3 MB request returns a clear 413 `body_too_large`; a >1 MB
+  upload to a non-routed host shows no `buffering routed request` and a large (> 64 MiB) download works; `docker stats` of
+  the sidecar stays within memory (about 3x body per large routed request); invalid JSON POSTed to
+  `https://api.anthropic.com/v1/messages` with `content-type: application/json` -> 400 `invalid_json` and a diag line.
 
 ## Verifying Configuration
 

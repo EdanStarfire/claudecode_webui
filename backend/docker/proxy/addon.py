@@ -10,21 +10,27 @@ Replaces the static credentials.json model with a REST-fetch approach:
   - request(): body-only injection (when flow.request.content is buffered). Under
                mitmproxy stream_large_bodies, content may be None for NON-routed flows —
                body injection no-ops in that case (companion issue tracks streamed-body scrub).
-               LiteLLM-routed flows are never streamed (issue #2405): requestheaders() forces
-               ``flow.request.stream = False`` so the whole body is buffered and the mandatory
-               model rewrite always sees it.
+               LiteLLM-routed flows are buffered (issues #2405/#2409): mitmproxy streams only bodies
+               over ``stream_large_bodies`` (= the routed cap), so the mandatory model rewrite
+               always sees the whole body.
   - response(): scrubs raw values from inbound responses (defense-in-depth,
                 all types); writes back captured tokens via session-scoped PATCH.
 
-Large routed bodies (issue #2405). mitmproxy's built-in ``stream_large_bodies=1m`` addon marks
-a request for streaming when its body is over 1 MiB or of unknown length (chunked). A streamed
-body reaches LiteLLM with the raw client model name ("Invalid model name"). The global option
-stays (it keeps non-routed uploads streamed); for routed flows requestheaders() overrides it per
-request (built-in addons run before this script addon: pinned by tests). Bounds:
+Large routed bodies (issues #2405, #2409). mitmproxy decides streaming inside its HTTP layer: it
+sets ``request.stream`` when the body is over ``stream_large_bodies`` (checked from Content-Length
+before the header hooks and again after every received chunk), and a hook cannot undo the late
+check. entrypoint.sh therefore sets ``stream_large_bodies`` to the routed cap (same variable as
+below) and no ``body_size_limit``: every request body up to the cap is buffered, so a routed one
+always reaches request() whole. This module re-creates the 1 MiB streaming behavior for
+NON-routed flows: requestheaders() streams a non-routed request over 1 MiB or of unknown length,
+responseheaders() streams a response over 1 MiB, or of unknown length unless textual
+(text/*, JSON). Residual: a non-routed chunked text/JSON response over 1 MiB is buffered up to the
+cap. Residual: a routed request of unknown length (chunked) over the cap streams unrewritten and
+LiteLLM answers its own 400 "Invalid model name" (log: ``Streaming request`` for a routed flow).
+Bounds:
   - per request: ``PROXY_ROUTED_MAX_BODY_BYTES`` (default 64 MiB). A Content-Length above it is
-    answered 413 at the header phase (before any buffering); entrypoint.sh derives mitmproxy's ``body_size_limit``
-    from the same variable for chunked bodies. A buffered body is held about 3x transiently
-    (as received, decoded, re-serialised).
+    answered 413 at the header phase (before any buffering). A buffered body is held about 3x
+    transiently (as received, decoded, re-serialised).
   - concurrency: ``PROXY_ROUTED_BUFFER_CONCURRENCY`` (default 4) slots for routed requests whose
     body is over 1 MiB or of unknown length, waited for at most
     ``PROXY_ROUTED_BUFFER_WAIT_SECONDS`` (default 120), then 503. Worst case with the defaults
@@ -80,8 +86,29 @@ _BINARY_CONTENT_TYPES = frozenset({
 # ensure "opusplan" does NOT match "opus" and "claude-opus-4-7" does match.
 _TIER_REGEX = re.compile(r"\b(haiku|sonnet|opus)\b", re.IGNORECASE)
 
-# Issue #2405: routed (LiteLLM) request bodies are buffered so the model rewrite always runs.
-STREAM_THRESHOLD_BYTES = 1024 * 1024  # mitmproxy stream_large_bodies=1m (entrypoint.sh)
+# Issues #2405/#2409: "large" body boundary (1 MiB). Non-routed bodies above it stream; routed
+# requests above it take a buffer slot. Not mitmproxy's threshold (that is the routed cap).
+LARGE_BODY_BYTES = 1024 * 1024
+
+
+def _should_stream_request(flow) -> bool:
+    """Non-routed request body over 1 MiB or of unknown length (mitmproxy's former 1m rule)."""
+    size = _content_length(flow.request.headers)
+    if size is not None:
+        return size > LARGE_BODY_BYTES
+    return bool(flow.request.headers.get("transfer-encoding", ""))
+
+
+def _should_stream_response(flow) -> bool:
+    """Response over 1 MiB, or of unknown length unless textual (kept buffered for scrub/capture)."""
+    size = _content_length(flow.response.headers)
+    if size is not None:
+        return size > LARGE_BODY_BYTES
+    ct = flow.response.headers.get("content-type", "").split(";")[0].strip().lower()
+    if ct == "text/event-stream":
+        return True  # long-lived: never hold it back until the cap
+    textual = ct.startswith("text/") or ct == "application/json" or ct.endswith("+json")
+    return not textual
 
 
 def _env_number(name: str, default, cast, minimum):
@@ -742,16 +769,24 @@ class ProxyAddon:
         # Header-side substitution above already covers headers/query; this covers
         # bodies that mitmproxy streams (flow.request.content will be None in
         # request() under stream_large_bodies).
+        # Routed flows are never touched: mitmproxy buffers them up to the cap (#2409), and
+        # request() injects into the buffered body.
         request_pairs = _build_request_pairs(self._records, host)
-        if request_pairs and not _is_encoded_request(flow):
-            flow.request.stream = _make_chunk_filter(request_pairs)
-
-        # Issue #2405: routed requests are never streamed. This comes AFTER the chunk-filter
-        # assignment above and after mitmproxy's built-in stream_large_bodies hook (which runs
-        # first), so it wins; request() then always sees the whole body for the model rewrite.
-        if flow.metadata.get("routed_via_litellm") and (
+        # A routed flow is only "buffered" when there is something to rewrite or inject; any
+        # other flow keeps the pre-#2409 streaming rule.
+        buffered_routed = bool(flow.metadata.get("routed_via_litellm")) and bool(
             self._routing.get("default_model") or request_pairs
-        ):
+        )
+        if request_pairs and not buffered_routed and not _is_encoded_request(flow):
+            flow.request.stream = _make_chunk_filter(request_pairs)
+        elif not buffered_routed and not request_pairs and _should_stream_request(flow):
+            # stream_large_bodies equals the routed cap, so non-routed bodies between 1 MiB and
+            # the cap would be buffered; stream them here as before (#2409). With secret records
+            # an encoded body stays buffered so request() can still inject into it.
+            flow.request.stream = True
+
+        # Issue #2405: size cap and buffer slot for routed requests.
+        if buffered_routed:
             await self._buffer_routed_request(flow)
 
     async def request(self, flow: http.HTTPFlow) -> None:
@@ -778,7 +813,7 @@ class ProxyAddon:
             self._maybe_drop_temperature(flow)
 
     async def _buffer_routed_request(self, flow: http.HTTPFlow) -> None:
-        """Issue #2405: size cap, buffer slot and the per-request stream override (routed only)."""
+        """Issues #2405/#2409: size cap and buffer slot (routed only; mitmproxy buffers the body)."""
         size = _content_length(flow.request.headers)
         if size is not None and size > ROUTED_MAX_BODY_BYTES:
             self._fail_rewrite(
@@ -795,7 +830,7 @@ class ProxyAddon:
             and not flow.request.headers.get("transfer-encoding", "")
             and flow.request.method.upper() in ("GET", "HEAD", "DELETE", "OPTIONS")
         )
-        if not bodiless and (size is None or size > STREAM_THRESHOLD_BYTES):
+        if not bodiless and (size is None or size > LARGE_BODY_BYTES):
             if self._buffer_slots is None:
                 self._buffer_slots = asyncio.Semaphore(ROUTED_BUFFER_CONCURRENCY)
             try:
@@ -811,7 +846,6 @@ class ProxyAddon:
                 )
                 return
             flow.metadata["buffer_slot"] = True
-        flow.request.stream = False
         ctx.log.info(
             f"[proxy] buffering routed request (size={'unknown' if size is None else size})"
         )
@@ -831,8 +865,8 @@ class ProxyAddon:
         The message names the cause only: no body content, no credentials.
         """
         self._release_buffer_slot(flow)
-        # mitmproxy refuses a preset response together with streaming (the built-in
-        # stream_large_bodies hook may already have set it for a big or chunked body).
+        # mitmproxy refuses a preset response together with streaming (it set stream for a
+        # Content-Length over the cap, #2409).
         flow.request.stream = False
         flow.metadata["rewrite_failed"] = code
         flow.response = http.Response.make(
@@ -883,13 +917,23 @@ class ProxyAddon:
         """
         if flow.metadata.get("denied"):
             return
+        response_pairs = _build_response_pairs(
+            self._records, flow.request.pretty_host
+        )
+        # stream_large_bodies equals the routed cap (#2409): keep streaming large responses
+        # here. The scrub-filter wiring below still overrides this with the filter. An encoded
+        # unknown-length response on a host with secret records stays buffered (as before below
+        # 1 MiB) so response() can scrub its decoded body.
+        if _should_stream_response(flow) and not (
+            response_pairs
+            and _is_encoded_response(flow)
+            and _content_length(flow.response.headers) is None
+        ):
+            flow.response.stream = True
         if _is_binary_response(flow):
             return
         if _is_encoded_response(flow):
             return
-        response_pairs = _build_response_pairs(
-            self._records, flow.request.pretty_host
-        )
         if not response_pairs:
             return
         # Issue #1425: SSE responses must not buffer carry bytes — use unbuffered filter.

@@ -263,10 +263,14 @@ fi
 # the existing transparent HTTP/HTTPS listener. SSH uses SOCKS5; HTTP/HTTPS
 # continues through transparent DNAT. The addon.py tcp_start hook enforces the
 # allowlist for SOCKS5 connections (IP literals rejected; hostnames checked).
-# Issue #2405: stream_large_bodies=1m is intentionally GLOBAL (non-routed uploads stay streamed);
-# LiteLLM-routed requests override it per request in addon.py (they must be buffered so the model
-# rewrite always runs). body_size_limit caps buffered (i.e. routed) bodies, chunked ones included;
-# it is derived from the same variable addon.py uses for its Content-Length check (default 64 MiB).
+# Issues #2405/#2409: stream_large_bodies is the routed cap (same variable addon.py uses, default
+# 64 MiB), so every request body up to the cap is buffered and a LiteLLM-routed one always reaches
+# the addon's model rewrite whole. mitmproxy's late size check (after each received chunk) cannot be
+# overridden from a hook, which is why a per-request override failed. addon.py streams NON-routed
+# bodies over 1 MiB itself (requestheaders / responseheaders). There is deliberately NO
+# body_size_limit: it also rejects large non-routed downloads/uploads. A Content-Length above the cap
+# is answered 413 by the addon. store_streamed_bodies is a no-op on mitmproxy 11.0.2 (option added
+# in 12.x; the unknown --set is accepted silently), kept for a later bump.
 ROUTED_MAX_BODY_BYTES="${PROXY_ROUTED_MAX_BODY_BYTES:-67108864}"
 case "$ROUTED_MAX_BODY_BYTES" in
     ''|*[!0-9]*|0) ROUTED_MAX_BODY_BYTES=67108864 ;;
@@ -279,8 +283,7 @@ PYTHONUNBUFFERED=1 setpriv --reuid=9999 --regid=9999 --clear-groups \
     --ssl-insecure \
     -s /etc/proxy/addon.py \
     --set block_global=false \
-    --set stream_large_bodies=1m \
-    --set body_size_limit="$ROUTED_MAX_BODY_BYTES" \
+    --set stream_large_bodies="$ROUTED_MAX_BODY_BYTES" \
     --set store_streamed_bodies=true \
     --set connection_strategy=lazy \
     $MITM_EXTRA_ARGS &

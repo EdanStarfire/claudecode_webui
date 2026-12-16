@@ -22,7 +22,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # httpx is required by addon.py for REST-fetch secret resolution (issue #1134)
 ENV PIPX_HOME=/opt/pipx
 ENV PIPX_BIN_DIR=/usr/local/bin
-RUN pipx install mitmproxy && pipx inject mitmproxy httpx
+# Issue #2409: pinned to 11.0.2, the last release supporting bookworm's system Python 3.11
+# (mitmproxy >= 11.1 needs Python >= 3.12). Moving to a newer mitmproxy means a base-image bump.
+# backend/tests/test_proxy_mitmproxy_outcome_2409.py parses this pin and runs the addon on it.
+RUN pipx install mitmproxy==11.0.2 && pipx inject mitmproxy httpx
 
 # Dedicated non-root user for mitmdump; UID 9999 used in iptables owner match
 # to exclude mitmdump's upstream connections from TPROXY re-interception loop.
