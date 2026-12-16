@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,13 @@ from shared.logging_config import get_logger
 legion_logger = get_logger("legion", category="PROVIDER_CATALOG")
 
 _SECRET_PLACEHOLDER_RE = re.compile(r"\$\{secret:([^}]+)\}")
+
+MAX_FAVORITES = 1000
+
+
+def _empty_favorites() -> dict[str, Any]:
+    return {"providers": [], "models": {}}
+
 
 def _legacy_config_file(home_dir: Path) -> Path:
     """Issue #2268 AC1: a function, not a module constant — see TenantContext."""
@@ -97,10 +105,14 @@ class ProviderCatalogStore:
 
     def __init__(self, data_dir: Path, home_dir: Path):
         self.providers_file = data_dir / "providers.json"
+        # Issue #2403: display-only favorites live in their own file so toggling a star never
+        # touches providers.json or pending_changes.
+        self.favorites_file = data_dir / "provider_favorites.json"
         self._home_dir = home_dir
         self._entries: list[ProviderCatalogEntry] = []
         self._litellm_port: int | None = None
         self._pending_changes: bool = False
+        self._favorites: dict[str, Any] = _empty_favorites()
 
     @property
     def entries(self) -> list[ProviderCatalogEntry]:
@@ -114,8 +126,16 @@ class ProviderCatalogStore:
     def pending_changes(self) -> bool:
         return self._pending_changes
 
+    @property
+    def favorites(self) -> dict[str, Any]:
+        return self._favorites
+
     async def load(self) -> None:
         """Read providers.json, or migrate from legacy config.json on first run."""
+        await self._load_catalog()
+        self._load_favorites()
+
+    async def _load_catalog(self) -> None:
         if self.providers_file.exists():
             data = json.loads(self.providers_file.read_text(encoding="utf-8"))
             self._entries = [ProviderCatalogEntry.from_dict(e) for e in data.get("entries", [])]
@@ -161,6 +181,60 @@ class ProviderCatalogStore:
     async def set_pending_changes(self, value: bool) -> None:
         self._pending_changes = value
         await self._save()
+
+    # -- Favorites (issue #2403) ------------------------------------------
+
+    def _load_favorites(self) -> None:
+        """Load data/provider_favorites.json; missing or corrupt -> empty (file left in place)."""
+        self._favorites = _empty_favorites()
+        if not self.favorites_file.exists():
+            return
+        try:
+            raw = json.loads(self.favorites_file.read_text(encoding="utf-8"))
+            self._favorites = self._prune_document(raw)
+        except Exception as e:
+            legion_logger.warning("Ignoring unreadable %s: %s", self.favorites_file, e)
+
+    def _prune_document(self, doc: Any) -> dict[str, Any]:
+        """Normalise a favorites document and drop ids that are not in the catalog."""
+        if not isinstance(doc, dict):
+            return _empty_favorites()
+        models_by_provider = {e.id: {m.id for m in e.models} for e in self._entries}
+        providers: list[str] = []
+        for pid in doc.get("providers") or []:
+            if isinstance(pid, str) and pid in models_by_provider and pid not in providers:
+                providers.append(pid)
+        models: dict[str, list[str]] = {}
+        raw_models = doc.get("models")
+        for pid, mids in raw_models.items() if isinstance(raw_models, dict) else []:
+            if pid not in models_by_provider or not isinstance(mids, list):
+                continue
+            kept: list[str] = []
+            for mid in mids:
+                if isinstance(mid, str) and mid in models_by_provider[pid] and mid not in kept:
+                    kept.append(mid)
+            if kept:
+                models[pid] = kept
+        return {"providers": providers, "models": models}
+
+    def _save_favorites(self) -> None:
+        tmp = self.favorites_file.with_suffix(".json.tmp")
+        write_alphabetized_json(tmp, self._favorites)
+        os.replace(tmp, self.favorites_file)
+
+    async def set_favorites(self, doc: dict) -> dict[str, Any]:
+        """Replace the favorites document (pruned against current entries). Display-only:
+        never touches providers.json or pending_changes."""
+        self._favorites = self._prune_document(doc)
+        self._save_favorites()
+        return self._favorites
+
+    async def prune_favorites(self) -> None:
+        """Drop stars of removed providers / model ids; writes only if something changed."""
+        pruned = self._prune_document(self._favorites)
+        if pruned != self._favorites:
+            self._favorites = pruned
+            self._save_favorites()
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +282,7 @@ class ProviderCatalogManager:
                 entries[i] = _dict_to_entry(entry_data)
                 await self._store.set_entries(entries)
                 await self._store.set_pending_changes(True)
+                await self._store.prune_favorites()
                 return entry_data
         raise KeyError(f"Entry '{entry_id}' not found")
 
@@ -217,6 +292,34 @@ class ProviderCatalogManager:
         new_entries = [e for e in self._store.entries if e.id != entry_id]
         await self._store.set_entries(new_entries)
         await self._store.set_pending_changes(True)
+        await self._store.prune_favorites()
+
+    async def get_favorites(self) -> dict[str, Any]:
+        fav = self._store.favorites
+        return {
+            "providers": list(fav["providers"]),
+            "models": {k: list(v) for k, v in fav["models"].items()},
+        }
+
+    async def set_favorites(self, doc: dict) -> dict[str, Any]:
+        """Issue #2403: validate and store favorites. Display preference only: no pending flag."""
+        providers = doc.get("providers", [])
+        models = doc.get("models", {})
+        if not isinstance(providers, list) or not isinstance(models, dict):
+            raise ValueError("favorites must be {providers: [...], models: {provider: [...]}}")
+        total = len(providers)
+        for mids in models.values():
+            if not isinstance(mids, list):
+                raise ValueError("favorites.models values must be lists")
+            total += len(mids)
+            if not all(isinstance(m, str) and m for m in mids):
+                raise ValueError("favorites model ids must be non-empty strings")
+        if not all(isinstance(p, str) and p for p in providers):
+            raise ValueError("favorites provider ids must be non-empty strings")
+        if total > MAX_FAVORITES:
+            raise ValueError(f"too many favorites (max {MAX_FAVORITES})")
+        await self._store.set_favorites(doc)
+        return await self.get_favorites()
 
     async def clear_pending_changes(self) -> None:
         await self._store.set_pending_changes(False)

@@ -14,6 +14,7 @@
         v-for="opt in catalogOptions"
         :key="opt.alias"
         :value="opt.alias"
+        :title="opt.title"
       >
         {{ opt.label }}
       </option>
@@ -36,20 +37,10 @@ const props = defineProps({
 
 defineEmits(['update:value'])
 
-// Must match MODEL_ALIAS_SEP in backend/litellm_proxy_manager.py
-const MODEL_ALIAS_SEP = '--'
-
 const store = useProviderCatalogStore()
 const listId = `classifier-model-list-${Math.random().toString(36).slice(2, 8)}`
 
-const catalogOptions = computed(() =>
-  store.entries.flatMap(entry =>
-    (entry.models || []).map(model => ({
-      alias: `${entry.id}${MODEL_ALIAS_SEP}${model.id}`,
-      label: `${entry.name || entry.id}: ${model.litellm_model || model.id}`,
-    }))
-  )
-)
+const catalogOptions = computed(() => store.classifierOptions)
 
 const isCatalogAlias = computed(() =>
   catalogOptions.value.some(opt => opt.alias === props.value)

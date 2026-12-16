@@ -1024,6 +1024,15 @@ requests (`OAuthFlowManager(user_agent_resolver=...)`: PRM/AS/DCR set per prebui
 client-level headers; token exchange, refresh, legacy PRM). Per-session CLI connections are untouched. An open shared connection
 keeps its old value until it reconnects. `GET /api/mcp-configs/user-agent-variables` feeds the form preview.
 
+## Provider favorites (issue #2403)
+
+Providers and models are starred in Settings -> Providers; every picker (provider select, model select, Model Tuning, classifier
+datalist) lists favorites first, then alphabetical (case-insensitive, numeric-aware), labelled by the configured model ID
+(`litellm_model` only as title). Stars are a display preference stored in `data/provider_favorites.json`
+(`ProviderCatalogStore.favorites`), never in `providers.json`: toggling never sets `pending_changes`, never rebuilds the proxy and
+needs no restart. Deleting a provider prunes its stars; changing a provider so a model id disappears (renaming an id) drops that model's star.
+Stale ids are pruned on load; a corrupt file loads empty and is left in place. Routes: `GET`/`PUT /api/provider-catalog/favorites`.
+
 ## Docker proxy sidecar lifecycle (issue #2391)
 
 Each Docker session with the proxy enabled runs one `claude-proxy-<launcher pid>-<8 hex>` sidecar

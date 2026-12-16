@@ -64,6 +64,8 @@ def _make_catalog_mgr(
     mgr.update_entry.return_value = _ENTRY
     mgr.delete_entry.return_value = None
     mgr.clear_pending_changes.return_value = None
+    mgr.get_favorites.return_value = {"providers": [], "models": {}}
+    mgr.set_favorites.side_effect = lambda doc: doc
     mgr.pending_changes = pending_changes
     return mgr
 
@@ -392,3 +394,37 @@ async def test_create_entry_model_without_drop_params_defaults_false():
     assert resp.status_code == 201
     call_data = catalog.create_entry.call_args[0][0]
     assert call_data["models"][0]["drop_params"] is False
+
+
+# ---------------------------------------------------------------------------
+# Favorites (issue #2403)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_issue_2403_list_includes_favorites_and_routes_precede_entry_id():
+    catalog = _make_catalog_mgr()
+    catalog.get_favorites.return_value = {"providers": ["prov-a"], "models": {"prov-a": ["m1"]}}
+    webui = _make_webui(catalog_mgr=catalog)
+    async with await _client(webui) as client:
+        listed = await client.get("/api/provider-catalog")
+        got = await client.get("/api/provider-catalog/favorites")
+        put = await client.put(
+            "/api/provider-catalog/favorites", json={"providers": ["prov-a"], "models": {}}
+        )
+    assert listed.json()["favorites"] == {"providers": ["prov-a"], "models": {"prov-a": ["m1"]}}
+    assert got.status_code == 200
+    assert put.status_code == 200
+    catalog.update_entry.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_issue_2403_put_favorites_rejects_bad_shape_and_value_error_is_400():
+    catalog = _make_catalog_mgr()
+    catalog.set_favorites.side_effect = ValueError("too many favorites")
+    webui = _make_webui(catalog_mgr=catalog)
+    async with await _client(webui) as client:
+        bad = await client.put("/api/provider-catalog/favorites", json={"providers": "x"})
+        too_many = await client.put("/api/provider-catalog/favorites", json={"providers": ["a"]})
+    assert bad.status_code == 422
+    assert too_many.status_code == 400

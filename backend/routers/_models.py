@@ -648,6 +648,12 @@ class ProviderCatalogEntryRequest(BaseModel):
         extra = "allow"  # forward-compat for new provider-specific fields
 
 
+class ProviderFavoritesRequest(BaseModel):
+    """Issue #2403: display-only favorites (stars) for the provider catalog."""
+    providers: list[str] = Field(default_factory=list)
+    models: dict[str, list[str]] = Field(default_factory=dict)
+
+
 class FleetSnapshotRecordRequest(BaseModel):
     """Issue #2159 (stage 6c): merge newly-halted session ids into a project's
     persisted fleet snapshot — used by Stop Selected, which halts sessions
