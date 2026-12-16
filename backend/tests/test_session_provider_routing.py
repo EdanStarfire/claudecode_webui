@@ -643,3 +643,73 @@ async def test_proxy_running_still_starts_session_normally(coordinator):
 
     session_info = await coordinator.session_manager.get_session_info(session_id)
     assert session_info.state != SessionState.ERROR
+
+
+# ── Issue #2411: routing pins in the --settings payload ──────────────────────
+
+
+@pytest.mark.asyncio
+async def test_issue_2411_non_docker_routed_passes_pins(coordinator):
+    coordinator.litellm_proxy_manager = _make_proxy_manager(port=4000)
+    session_id = await _create_session(
+        coordinator, SessionConfig(provider_catalog_id="cat", provider_model_id="mod")
+    )
+    factory, _ = _make_sdk_factory()
+    coordinator.set_sdk_factory(factory)
+    await coordinator.start_session(session_id)
+
+    pins = factory.call_args.kwargs["routing_settings"]
+    assert pins["apiKeyHelper"] == ""
+    assert pins["env"]["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:4000/"
+    assert pins["env"]["ANTHROPIC_API_KEY"] == "lc-test-virtual-key"
+    assert pins["env"]["ANTHROPIC_AUTH_TOKEN"] == ""
+
+
+@pytest.mark.asyncio
+async def test_issue_2411_pins_reapplied_on_restart(coordinator):
+    coordinator.litellm_proxy_manager = _make_proxy_manager(port=4000)
+    session_id = await _create_session(
+        coordinator, SessionConfig(provider_catalog_id="cat", provider_model_id="mod")
+    )
+    factory, _ = _make_sdk_factory()
+    coordinator.set_sdk_factory(factory)
+    await coordinator.start_session(session_id)
+    await coordinator.terminate_session(session_id)
+    await coordinator.start_session(session_id)
+
+    assert factory.call_count == 2
+    for call in factory.call_args_list:
+        assert call.kwargs["routing_settings"]["env"]["ANTHROPIC_API_KEY"] == "lc-test-virtual-key"
+
+
+@pytest.mark.asyncio
+async def test_issue_2411_docker_routed_pins_carry_no_key(coordinator):
+    coordinator.litellm_proxy_manager = _make_proxy_manager(port=4000)
+    session_id = await _create_session(
+        coordinator,
+        SessionConfig(
+            provider_catalog_id="cat", provider_model_id="mod",
+            docker_enabled=True, cli_path="/usr/bin/claude",
+        ),
+    )
+    factory, _ = _make_sdk_factory()
+    coordinator.set_sdk_factory(factory)
+    await coordinator.start_session(session_id)
+
+    pins = factory.call_args.kwargs["routing_settings"]
+    assert pins["env"] == {
+        "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
+        "ANTHROPIC_AUTH_TOKEN": "",
+    }
+    assert pins["apiKeyHelper"] == ""
+    assert "lc-test-virtual-key" not in str(pins)
+
+
+@pytest.mark.asyncio
+async def test_issue_2411_native_session_gets_no_pins(coordinator):
+    coordinator.litellm_proxy_manager = _make_proxy_manager()
+    session_id = await _create_session(coordinator, SessionConfig())
+    factory, _ = _make_sdk_factory()
+    coordinator.set_sdk_factory(factory)
+    await coordinator.start_session(session_id)
+    assert factory.call_args.kwargs["routing_settings"] is None

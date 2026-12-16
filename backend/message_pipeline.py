@@ -39,6 +39,7 @@ from .background_tasks import (
 from .claude_sdk import ResultError
 from .config_resolution import resolve_effective_config
 from .models.messages import _message_dict_to_record
+from .settings_conflicts import format_conflicts
 from .task_registry import TASK_LIFECYCLE_SUBTYPES
 from .timestamp_utils import get_unix_timestamp, parse_rate_limit_reset_time
 
@@ -1013,6 +1014,37 @@ class MessagePipeline:
             )
         except Exception:
             logger.exception(f"Failed to send MCP degraded message for {session_id}")
+
+    async def send_routing_conflict_message(self, session_id: str, conflicts: list) -> None:
+        """Send a system message naming managed-policy settings that outrank the routing pin.
+
+        Issue #2411: same delivery path and once-per-start cadence as the #1982
+        mcp_server_degraded message. Names layer, file and key only, never values.
+        """
+        try:
+            message_data = {
+                "type": "system",
+                "subtype": "routing_conflict",
+                "is_error": False,
+                "content": format_conflicts(conflicts),
+                "session_id": session_id,
+                "timestamp": get_unix_timestamp(),
+                "sdk_message_type": "SystemMessage",
+            }
+            try:
+                await self._store_processed_message(session_id, message_data)
+            except Exception:
+                pass
+
+            callback = self.create_message_callback(session_id)
+            await callback(message_data)
+
+            coord_logger.info(
+                f"Routing conflict message sent for session {session_id}: "
+                f"{[c.key for c in conflicts]}"
+            )
+        except Exception:
+            logger.exception(f"Failed to send routing conflict message for {session_id}")
 
     async def send_client_launched_message(self, session_id: str):
         """Send a system message indicating the Claude SDK client was launched/resumed"""
