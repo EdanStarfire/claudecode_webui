@@ -335,6 +335,9 @@ Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3
 #### `hierarchyUtils.js` — Tree traversal utilities
 - Depth-first traversal utilities for walking and flattening hierarchical node structures
 
+#### `inheritedProfileConfig.js` — Bound-profile merge (issue #2404)
+- `mergeBoundProfiles(profileIds, getProfile)` mirrors the launcher's profile step (all areas, `profile_ids` order). Model Tuning uses it so the cross-area `docker_enabled` gate (tier routing) honors Docker inherited from an isolation profile, plus the unsaved Isolation draft (allowlisted to `docker_enabled`). Display only: save paths never read the merged config. Profile mode has no isolation context, so the tier toggle stays hidden there.
+
 #### `profileAreas.js` — Profile area key constants
 - Profile area key constants (model, permissions, system_prompt, mcp, isolation, features); mirrors backend `PROFILE_AREAS`
 

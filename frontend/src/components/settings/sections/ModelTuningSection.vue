@@ -73,6 +73,7 @@ import { FIELD_RESET } from '@/composables/fieldResetSentinel.js'
 import { useScheduleStore } from '@/stores/schedule'
 import { useScheduleSectionSave } from '@/composables/useScheduleSectionSave'
 import { useRestartRequired } from '@/composables/useRestartRequired'
+import { mergeBoundProfiles } from '@/utils/inheritedProfileConfig'
 
 const PROFILE_AREA = 'model'
 const SECTION_KEY  = 'model-tuning'
@@ -141,9 +142,22 @@ const boundProfileId = computed(() => {
 })
 const boundProfile = computed(() => boundProfileId.value ? profileStore.getProfile(boundProfileId.value) : null)
 
-const profileBase = computed(() => {
-  if (isSessionMode.value || isTemplateMode.value) return boundProfile.value?.config || {}
-  return {}
+// #2404: cross-area gates (docker_enabled, an isolation-area key) can come from ANY profile bound to the
+// template, so the display base merges all of them like the launcher does. Profile mode intentionally has
+// no isolation context (a model profile cannot hold docker_enabled): tier routing stays hidden there.
+const boundProfileIds = computed(() => {
+  if (isSessionMode.value) return boundTemplate.value?.profile_ids
+  if (isTemplateMode.value) return entity.value?.profile_ids
+  return null
+})
+const profileBase = computed(() => mergeBoundProfiles(boundProfileIds.value, profileStore.getProfile))
+
+// Unsaved Isolation-section draft (literal of IsolationSection's SECTION_KEY), allowlisted to the gate keys.
+const _CROSS_AREA_GATE_KEYS = ['docker_enabled']
+const isolationDraft = computed(() => {
+  if (isProfileMode.value) return {}
+  const prefix = isSessionMode.value ? 'session' : isTemplateMode.value ? 'template' : 'schedule'
+  return settingsStore.getDraft(`${prefix}:${entityId.value}:isolation`) || {}
 })
 
 const _TIER_FIELDS = [
@@ -162,7 +176,15 @@ const mergedConfig = computed(() => {
   const resetKeys = new Set(draftEntries.filter(([, v]) => v === FIELD_RESET).map(([k]) => k))
   const cleanDraft = Object.fromEntries(draftEntries.filter(([, v]) => v !== FIELD_RESET))
   const cleanBase = Object.fromEntries(Object.entries(baseConfig.value || {}).filter(([k]) => !resetKeys.has(k)))
-  const merged = { ...profileBase.value, ...templateBase.value, ...cleanBase, ...cleanDraft }
+  // Isolation-area draft (allowlisted gate keys): a value overrides, FIELD_RESET drops only the own tier's value
+  const isoDraft = isolationDraft.value
+  const isoGate = {}
+  for (const k of _CROSS_AREA_GATE_KEYS) {
+    if (!(k in isoDraft)) continue
+    if (isoDraft[k] === FIELD_RESET) delete cleanBase[k]
+    else isoGate[k] = isoDraft[k]
+  }
+  const merged = { ...profileBase.value, ...templateBase.value, ...cleanBase, ...isoGate, ...cleanDraft }
   // Derive pseudo-field from actual tier fields unless the draft has explicitly set it
   if (!('provider_tier_routing_enabled' in cleanDraft)) {
     merged.provider_tier_routing_enabled = _allTierFieldsSet(merged)
