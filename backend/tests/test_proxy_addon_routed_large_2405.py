@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
-import sys
 import zlib
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -160,8 +159,8 @@ def diag_lines(addon):
     return [json.loads(c.args[0])["msg"] for c in addon._diag_log_file.write.call_args_list]
 
 
-async def send(addon, flow, *, builtin_streams=True):
-    """requestheaders then request, simulating the built-in stream_large_bodies addon first."""
+async def send(addon, flow, *, builtin_streams=False):
+    """requestheaders then request; builtin_streams simulates mitmproxy streaming a body over the cap."""
     if builtin_streams:
         flow.request.stream = True
     await addon.requestheaders(flow)
@@ -197,22 +196,10 @@ async def test_issue_2405_routed_body_buffered_and_rewritten(size, chunked):
     addon = make_addon()
     f = make_flow(payload(size), chunked=chunked, content_length=None if chunked else "auto")
     await send(addon, f)
-    assert f.request.stream is False
+    assert not f.request.stream  # buffered: mitmproxy streams only above the cap (#2409)
     assert f.response is None
     assert model_of(f) == ALIAS
     assert f.metadata["model_rewrite"] == (RAW, ALIAS)
-
-
-@pytest.mark.asyncio
-async def test_issue_2405_streaming_without_override_leaks_raw_model():
-    """Negative: if the stream flag survived (pre-fix), content would be None -> explicit 502."""
-    addon = make_addon()
-    f = make_flow(payload(100), chunked=True, content_length=None)
-    f.request.raw = None  # what a streamed body looks like in request()
-    f.metadata["routed_via_litellm"] = True
-    await addon.request(f)
-    assert f.response.status_code == 502
-    assert err(f)["code"] == "body_unavailable"
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +229,7 @@ async def test_issue_2405_passthrough_model_untouched_large_body():
     f = await send(addon, make_flow(body))
     assert f.response is None
     assert model_of(f) == "claude-haiku-4-5"
-    assert f.request.stream is False
+    assert not f.request.stream  # buffered: mitmproxy streams only above the cap (#2409)
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +282,7 @@ async def test_issue_2405_body_injection_with_buffered_routed_body():
     body = payload(2 * MIB)
     body["extra"] = "PLACEHOLDER-1"
     f = await send(addon, make_flow(body))
-    assert f.request.stream is False  # not the chunk filter that request_pairs installed
+    assert not f.request.stream  # buffered: mitmproxy streams only above the cap (#2409)
     out = json.loads(f.request.content)
     assert out["model"] == ALIAS
     assert out["extra"] == "REAL-SECRET"
@@ -365,7 +352,7 @@ async def test_issue_2405_non_json_body_forwarded_untouched_with_diag(ctype):
     f = await send(addon, make_flow(raw=raw, ctype=ctype))
     assert f.response is None
     assert f.request.raw == raw
-    assert f.request.stream is False  # still buffered
+    assert not f.request.stream  # buffered: mitmproxy streams only above the cap (#2409)
     lines = [m for m in diag_lines(addon) if "routed non-JSON body forwarded without rewrite" in m]
     assert len(lines) == 1
 
@@ -467,7 +454,7 @@ async def test_issue_2405_semaphore_limits_large_routed_flows(monkeypatch):
     small = make_flow(payload(100))
     await asyncio.wait_for(addon.requestheaders(small), 1)
     assert "buffer_slot" not in small.metadata
-    assert small.request.stream is False
+    assert not small.request.stream
 
 
 @pytest.mark.asyncio
@@ -552,23 +539,105 @@ async def test_issue_2405_large_body_uses_one_routing_snapshot():
 
 
 @pytest.mark.asyncio
-async def test_issue_2405_hook_overrides_builtin_stream_flag_for_routed_only():
+async def test_issue_2409_routed_flow_stream_flag_untouched_non_routed_streams():
     addon = make_addon()
     routed = make_flow(payload(10))
-    routed.request.stream = True
     await addon.requestheaders(routed)
-    assert routed.request.stream is False
+    assert routed.request.stream is None  # the addon never forces the flag on routed flows
+    big = make_flow(payload(2 * MIB))
+    await addon.requestheaders(big)
+    assert big.request.stream is None  # mitmproxy (threshold = cap) buffers it; no addon streaming
     other = make_flow(payload(10), host="files.example.com")
-    other.request.stream = True
     await addon.requestheaders(other)
-    assert other.request.stream is True
+    assert other.request.stream is None  # small non-routed: buffered as before
 
 
-def test_issue_2405_entrypoint_keeps_global_stream_and_adds_body_limit():
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chunked,size", [(False, 3 * MIB), (True, 100)])
+async def test_issue_2409_non_routed_large_or_chunked_request_streams(chunked, size):
+    addon = make_addon()
+    f = make_flow(payload(size), host="files.example.com", chunked=chunked,
+                  content_length=None if chunked else "auto")
+    await addon.requestheaders(f)
+    assert f.request.stream is True
+
+
+@pytest.mark.asyncio
+async def test_issue_2409_chunk_filter_only_for_non_routed():
+    rec = {
+        "name": "tok", "type": "generic", "value": "REAL-SECRET", "placeholder": "PLACEHOLDER-1",
+        "target_hosts": ["cc-webui.internal", "files.example.com", "api.anthropic.com"],
+        "injection": {"body": True}, "scrub": {},
+    }
+    addon = make_addon(records={"PLACEHOLDER-1": rec})
+    routed = make_flow(payload(2 * MIB))
+    await addon.requestheaders(routed)
+    assert not callable(routed.request.stream) and not routed.request.stream
+    other = make_flow(payload(2 * MIB), host="files.example.com")
+    await addon.requestheaders(other)
+    assert callable(other.request.stream)
+
+
+@pytest.mark.parametrize("length,ctype,expected", [
+    ("12582912", "application/octet-stream", True),
+    ("500000", "application/octet-stream", False),
+    (None, "application/octet-stream", True),
+    (None, "image/png", True),
+    (None, "application/json", False),
+    (None, "application/problem+json; charset=utf-8", False),
+    (None, "text/html", False),
+    ("500000", "application/json", False),
+    ("12582912", "application/json", True),
+    (None, "text/event-stream", True),
+])
+def test_issue_2409_response_streaming_rule(length, ctype, expected):
+    addon = make_addon()
+    headers = {"content-type": ctype}
+    if length:
+        headers["content-length"] = length
+    flow = MagicMock()
+    flow.metadata = {}
+    flow.request.pretty_host = "files.example.com"
+    flow.response.headers = _Headers(headers)
+    flow.response.stream = None
+    addon.responseheaders(flow)
+    assert (flow.response.stream is True) == expected
+
+
+@pytest.mark.asyncio
+async def test_issue_2409_routed_flow_without_rewrite_keeps_streaming_rule():
+    """Routed but nothing to rewrite (no default_model): behaves like non-routed (streams > 1 MiB)."""
+    addon = make_addon(routing(default_model=None))
+    f = make_flow(payload(3 * MIB))
+    await addon.requestheaders(f)
+    assert f.request.stream is True
+    assert addon._buffer_slots is None
+
+
+@pytest.mark.asyncio
+async def test_issue_2409_small_encoded_chunked_request_with_secrets_stays_buffered():
+    rec = {
+        "name": "tok", "type": "generic", "value": "REAL-SECRET", "placeholder": "PLACEHOLDER-1",
+        "target_hosts": ["files.example.com"], "injection": {"body": True}, "scrub": {},
+    }
+    addon = make_addon(records={"PLACEHOLDER-1": rec})
+    f = make_flow(payload(100), host="files.example.com", chunked=True, content_length=None,
+                  enc="gzip")
+    await addon.requestheaders(f)
+    assert not f.request.stream
+
+
+def test_issue_2409_entrypoint_stream_threshold_is_the_cap_and_no_body_size_limit():
     text = (Path(__file__).parents[1] / "docker" / "proxy" / "entrypoint.sh").read_text()
-    assert "--set stream_large_bodies=1m" in text
-    assert '--set body_size_limit="$ROUTED_MAX_BODY_BYTES"' in text
+    assert '--set stream_large_bodies="$ROUTED_MAX_BODY_BYTES"' in text
+    assert "--set stream_large_bodies=1m" not in text
+    assert "--set body_size_limit" not in text
     assert "PROXY_ROUTED_MAX_BODY_BYTES" in text
+
+
+def test_issue_2409_dockerfile_pins_mitmproxy_for_python_311():
+    text = (Path(__file__).parents[1] / "docker" / "proxy" / "Dockerfile").read_text()
+    assert "pipx install mitmproxy==11.0.2" in text
 
 
 def test_issue_2405_launcher_passes_env_through_to_sidecar():
@@ -602,46 +671,6 @@ def test_issue_2405_env_parsing_falls_back_on_bad_values(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Real mitmproxy (skipped where it is not installed, e.g. this venv)
-# ---------------------------------------------------------------------------
-
-
-def test_issue_2405_real_mitmproxy_ordering_and_decode():
-    pytest.importorskip("mitmproxy")
-    # Only meaningful with a genuine mitmproxy: the module-level stubs must not be active.
-    if not hasattr(sys.modules["mitmproxy"], "__path__") or isinstance(
-        sys.modules["mitmproxy.http"].HTTPFlow, type
-    ) and sys.modules["mitmproxy.http"].HTTPFlow.__module__.startswith("backend.tests"):
-        pytest.skip("mitmproxy stubs active in this process")
-    from mitmproxy.addons.stream_large_bodies import StreamLargeBodies
-    from mitmproxy.test import taddons, tflow
-
-    async def run():
-        addon_mod = make_addon()._mod
-        pa = addon_mod.ProxyAddon.__new__(addon_mod.ProxyAddon)
-        pa.allowed_domains = {"api.anthropic.com", "cc-webui.internal"}
-        pa._records, pa._refresh_locks = {}, {}
-        pa._routing = routing()
-        pa._session_id, pa._session_token = "s", "t"
-        pa._log_file = pa._socks5_log_file = pa._diag_log_file = None
-        pa.logger = MagicMock()
-        sl = StreamLargeBodies()
-        with taddons.context(sl, pa) as tctx:
-            tctx.configure(sl, stream_large_bodies="1m")
-            f = tflow.tflow()
-            f.request.host = "api.anthropic.com"
-            f.request.headers["content-length"] = str(5 * MIB)
-            f.request.headers["content-type"] = "application/json"
-            await tctx.cycle(sl, f) if False else None
-            sl.requestheaders(f)
-            assert f.request.stream is True
-            await pa.requestheaders(f)
-            assert f.request.stream is False
-
-    asyncio.run(run())
-
-
-# ---------------------------------------------------------------------------
 # Review follow-ups
 # ---------------------------------------------------------------------------
 
@@ -655,7 +684,7 @@ async def test_issue_2405_refusal_clears_stream_flag(monkeypatch):
     f.request.stream = True  # set by the built-in addon
     await addon.requestheaders(f)
     assert f.response.status_code == 413
-    assert f.request.stream is False
+    assert not f.request.stream  # buffered: mitmproxy streams only above the cap (#2409)
 
 
 @pytest.mark.asyncio
@@ -665,7 +694,7 @@ async def test_issue_2405_bodiless_routed_request_takes_no_slot():
     f.request.method = "GET"
     await addon.requestheaders(f)
     assert "buffer_slot" not in f.metadata
-    assert f.request.stream is False
+    assert not f.request.stream  # buffered: mitmproxy streams only above the cap (#2409)
 
 
 @pytest.mark.asyncio

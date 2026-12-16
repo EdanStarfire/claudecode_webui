@@ -432,7 +432,8 @@ class TestResponseheadersHook:
         }])
         f = _flow(host="api.anthropic.com", response_headers={"content-type": "image/png"})
         addon.responseheaders(f)
-        assert f.response.stream is None
+        # No scrub filter; an unknown-length binary response streams unmodified (#2409).
+        assert f.response.stream is True
 
     def test_no_stream_when_no_matching_records(self):
         addon = _make_addon([])
@@ -675,8 +676,7 @@ class TestIssue1425SSEUnbufferedFilter:
         )
 
         addon.responseheaders(f)
-
-        assert f.response.stream is None
+        assert f.response.stream is True  # no filter; plain streaming (#2409)
 
     def test_issue_1425_c5_sse_responseheaders_installs_unbuffered_filter(self):
         """C5: SSE response with matching records → responseheaders installs unbuffered filter;
