@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Coroutine
@@ -19,6 +21,7 @@ from .message_parser import MessageParser, MessageProcessor
 from .models.messages import MessageRecord
 from .models.permission_mode import PermissionMode
 from .session_config import SessionConfig
+from .settings_conflicts import merge_routing_pins
 from .task_utils import task_done_log_exception
 
 # Import SDK components
@@ -144,6 +147,44 @@ def _normalize_ignore_violations(raw: Any) -> dict[str, list[str]]:
     return result
 
 
+_SECRET_KEY_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH", re.IGNORECASE)
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            k: "***" if isinstance(k, str) and _SECRET_KEY_RE.search(k) and v else _redact_value(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [_redact_value(v) for v in value]
+    return value
+
+
+def _redact_options_for_log(options_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Copy of the SDK options with secret-looking values masked (issue #2411).
+
+    Masks every non-empty value whose key looks like a credential, at any depth (``env`` is the
+    main carrier: ``ANTHROPIC_API_KEY`` holds the LiteLLM virtual key).
+    """
+    return _redact_value(options_kwargs)
+
+
+def _routing_secret_values(routing_settings: dict[str, Any] | None) -> list[str]:
+    """Literal secret strings in the routing pins, scrubbed from any rendered text."""
+    env = (routing_settings or {}).get("env") or {}
+    return [
+        v for k, v in env.items()
+        if isinstance(v, str) and len(v) >= 4 and _SECRET_KEY_RE.search(k)
+    ]
+
+
+def _redact_text(text: str, secrets: list[str]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, "***")
+    return text
+
+
 def _schedule_coro(coro: Coroutine) -> None:
     """Schedule a coroutine as a task and attach error logging done callback."""
     task = asyncio.ensure_future(coro)
@@ -238,6 +279,7 @@ class ClaudeSDK:
         resume_session_id: str | None = None,
         mcp_servers: list[Any] | None = None,
         hooks_settings: dict[str, Any] | None = None,
+        routing_settings: dict[str, Any] | None = None,
         experimental: bool = False,
         stderr_callback: Callable[[str], Any] | None = None,
         extra_env: dict[str, str] | None = None,
@@ -318,6 +360,8 @@ class ClaudeSDK:
         self.phase_callback = phase_callback
         self.mcp_servers = mcp_servers if mcp_servers is not None else []
         self.hooks_settings = hooks_settings
+        # Issue #2411: LiteLLM routing pins for the --settings payload (None = direct session).
+        self.routing_settings = routing_settings
         self.pre_tool_hooks = pre_tool_hooks or []
         self.sandbox_enabled = config.sandbox_enabled
         self.sandbox_config = config.sandbox_config
@@ -796,6 +840,9 @@ class ClaudeSDK:
         except Exception:
             logger.exception(f"Failed to disconnect SDK session {self.session_id}")
             return False
+        finally:
+            # Issue #2411: the file may hold the routing key; never outlive the SDK epoch.
+            self._cleanup_settings_temp_file()
 
     async def _message_processing_loop(self):
         """
@@ -1048,6 +1095,7 @@ class ClaudeSDK:
         finally:
             cleanup_time = time.time()
             self._sdk_client = None
+            self._cleanup_settings_temp_file()  # Issue #2411
             sdk_logger.info(f"Message processing loop cleanup at {cleanup_time}")
             sdk_logger.info(f"Total loop runtime: {cleanup_time - loop_start_time:.3f}s")
             sdk_logger.info("Message processing loop ENDED")
@@ -1238,6 +1286,9 @@ class ClaudeSDK:
         # block the CLI would ignore anyway. setting_sources is never touched by this.
         if self.hooks_settings and not self.bare_mode:
             settings_payload.update(self.hooks_settings)
+        if self.routing_settings:
+            # Issue #2411: merged last so no other source can displace the pins.
+            merge_routing_pins(settings_payload, self.routing_settings)
         if settings_payload:
             self._settings_temp_file = self._create_settings_temp_file(settings_payload)
             options_kwargs["settings"] = self._settings_temp_file
@@ -1374,8 +1425,18 @@ class ClaudeSDK:
         sdk_logger.debug(f"mcp_servers included: {'mcp_servers' in options_kwargs}")
         sdk_logger.debug(f"sandbox included: {'sandbox' in options_kwargs}")
         sdk_logger.debug(f"stderr callback included: {'stderr' in options_kwargs}")
-        sdk_logger.debug(f"ClaudeAgentOptions: {options_kwargs}")
-        return ClaudeAgentOptions(**options_kwargs)
+        sdk_logger.debug(
+            "ClaudeAgentOptions: "
+            + _redact_text(
+                str(_redact_options_for_log(options_kwargs)),
+                _routing_secret_values(self.routing_settings),
+            )
+        )
+        try:
+            return ClaudeAgentOptions(**options_kwargs)
+        except BaseException:
+            self._cleanup_settings_temp_file()  # Issue #2411: do not strand the key file
+            raise
 
     def _resolve_env_vars(self) -> dict[str, str]:
         """Build the env dict for ClaudeAgentOptions.
@@ -2097,6 +2158,7 @@ class ClaudeSDK:
             logger.exception("Error terminating SDK session")
             # Cleanup SDK error detection handler even on error
             self._cleanup_sdk_error_detection()
+            self._cleanup_settings_temp_file()  # Issue #2411: may hold the routing key
             return False
 
     def get_queue_size(self) -> int:
@@ -2486,10 +2548,16 @@ class ClaudeSDK:
         """
         try:
             fd, path = tempfile.mkstemp(prefix=f"claude_settings_{self.session_id[:8]}_", suffix=".json")
-            with Path(path).open("w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            import os
-            os.close(fd)
+            try:
+                # Issue #2411: the file may carry the routing key; assert 0600 before writing
+                # and write through the same fd (no second open, no permission race).
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(payload, f)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    Path(path).unlink()
+                raise
             sdk_logger.debug(f"Created settings temp file: {path}")
             return path
         except Exception:

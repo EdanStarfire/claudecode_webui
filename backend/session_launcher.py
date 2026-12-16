@@ -59,6 +59,7 @@ from .restart_required import single_alias as config_single_alias
 from .session_lifecycle import is_restartable
 from .session_manager import SessionState
 from .session_recorder import SessionRecorder
+from .settings_conflicts import LAYER_MANAGED, build_routing_pins, detect_routing_conflicts
 
 if TYPE_CHECKING:
     from .models.messages import ToolCall
@@ -266,6 +267,34 @@ class SessionLauncher:
         """Default factory that strips session_name before calling ClaudeSDK."""
         kwargs.pop("session_name", None)
         return ClaudeSDK(session_id=session_id, working_directory=working_directory, **kwargs)
+
+    @staticmethod
+    def _report_routing_conflicts(
+        session_id: str, working_directory: str, docker: bool = False, home: Path | None = None
+    ) -> list:
+        """Log routing keys found in CLI settings files; return the managed-layer ones.
+
+        user/project/local keys are overridden by the --settings pin (INFO only); managed
+        policy outranks it, so those are returned for a transcript message. Never raises
+        into the caller's launch path beyond what the call site already wraps.
+        """
+        # A Docker session's CLI runs in the container: host managed policy does not apply.
+        conflicts = detect_routing_conflicts(
+            working_directory, managed_paths=[] if docker else None, home=home
+        )
+        managed = [c for c in conflicts if c.layer == LAYER_MANAGED]
+        for c in conflicts:
+            if c.layer != LAYER_MANAGED:
+                coord_logger.info(
+                    f"Session {session_id}: {c.layer} settings {c.file} sets {c.key}; "
+                    "overridden by the routing pin"
+                )
+        for c in managed:
+            coord_logger.warning(
+                f"Session {session_id}: managed settings {c.file} sets {c.key}; "
+                "it outranks the routing pin and may bypass LiteLLM routing"
+            )
+        return managed
 
     def set_sdk_factory(self, factory):
         """Set custom SDK factory for testing (e.g., MockClaudeSDK)."""
@@ -1035,6 +1064,7 @@ class SessionLauncher:
                 )
 
             litellm_env: dict[str, str] = {}
+            routing_settings: dict | None = None  # Issue #2411: --settings pins (routed only)
             catalog_model_update: dict = {}
             _proxy_mgr = self.litellm_proxy_manager
 
@@ -1130,6 +1160,7 @@ class SessionLauncher:
                             _extra["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(_win)
                         _launch_compact_window = _win
                     docker_env_vars["CLAUDE_DOCKER_EXTRA_ENV"] = json.dumps(_extra)
+                    routing_settings = build_routing_pins(docker=True)
                 else:
                     # Non-Docker: tier breakout not available; single-model alias override only
                     if tier_active:
@@ -1150,6 +1181,9 @@ class SessionLauncher:
                         "ANTHROPIC_API_KEY": virtual_key,
                         "CLAUDE_CODE_ATTRIBUTION_HEADER": "0",
                     }
+                    routing_settings = build_routing_pins(
+                        docker=False, base_url=base_url, virtual_key=virtual_key
+                    )
                     if _wants_compact_window:
                         _win = await _resolve_auto_compact_window(
                             _proxy_mgr, [model_alias], session_id
@@ -1197,6 +1231,21 @@ class SessionLauncher:
             if litellm_env:
                 _merged_extra_env.update(litellm_env)
 
+            # Issue #2411: managed (policy) settings outrank the --settings pins; report them.
+            routing_conflicts: list = []
+            if routing_settings:
+                try:
+                    # Blocking file reads: keep them off the event loop.
+                    routing_conflicts = await asyncio.to_thread(
+                        self._report_routing_conflicts,
+                        session_id,
+                        session_info.working_directory,
+                        bool(effective_config.docker_enabled),
+                        self.tenant_context.home_dir,
+                    )
+                except Exception:
+                    coord_logger.debug("routing conflict detection failed", exc_info=True)
+
             # Issue #2353: a record-only PreToolUse hook, only for relay tools (spec-derived
             # matcher), lets a handler-raised approval prompt find its own tool card.
             _factory_extras: dict[str, Any] = {}
@@ -1220,6 +1269,7 @@ class SessionLauncher:
                 resume_session_id=resume_sdk_session,
                 mcp_servers=mcp_servers if mcp_servers else None,
                 hooks_settings=hooks_settings,
+                routing_settings=routing_settings,
                 experimental=self.experimental,
                 stderr_callback=self._callbacks.create_stderr_callback(session_id),
                 extra_env=_merged_extra_env,
@@ -1332,6 +1382,15 @@ class SessionLauncher:
             # unavailable at start — the server itself stayed attached regardless.
             if unavailable_mcp_servers:
                 await self._callbacks.send_mcp_degraded_message(session_id, unavailable_mcp_servers)
+
+            # Issue #2411: surface managed-policy routing conflicts in the transcript.
+            if routing_conflicts:
+                try:
+                    await self._coordinator._message_pipeline.send_routing_conflict_message(
+                        session_id, routing_conflicts
+                    )
+                except Exception:
+                    coord_logger.debug("routing conflict message failed", exc_info=True)
 
             coord_logger.info(f"Session {session_id} SDK task started - state will update to ACTIVE when SDK is ready")
             return True

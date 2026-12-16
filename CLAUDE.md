@@ -1114,6 +1114,42 @@ per Content-Encoding; the rewrite is re-encoded).
 - Tests use stubs (`backend/tests/test_proxy_addon_routed_large_2405.py`); one real-mitmproxy test runs only where
   mitmproxy is installed (`uv run --with mitmproxy pytest ...`).
 
+## LiteLLM routing settings pins (issue #2411)
+
+The CLI lets `env` in user/project/local settings override the process env, so a user's own `ANTHROPIC_BASE_URL`,
+`ANTHROPIC_AUTH_TOKEN` or `apiKeyHelper` could displace a routed session. LiteLLM-routed sessions therefore pin their
+routing in the per-session `--settings` temp file (`backend/settings_conflicts.py::build_routing_pins`, passed as
+`ClaudeSDK(routing_settings=...)`, merged last in `_get_sdk_options`; the process env values stay as belt and braces):
+
+- Non-Docker: `env.ANTHROPIC_BASE_URL` = local proxy, `env.ANTHROPIC_API_KEY` = virtual key, `env.CLAUDE_CODE_ATTRIBUTION_HEADER=0`.
+- Docker: `env.ANTHROPIC_BASE_URL=https://api.anthropic.com` only; **no key in the file** (the sidecar addon injects the credential).
+- Both: `env.ANTHROPIC_AUTH_TOKEN=""` and `apiKeyHelper=""` neutralize a user's token/helper, which otherwise add an
+  `Authorization: Bearer` header next to `x-api-key`. Empty string is the mechanism; a non-empty helper path is not a neutralizer.
+- Direct (non-routed) sessions carry no pins. Resets/restarts re-run the launcher, so pins are reapplied each launch.
+
+Verified live on CLI 2.1.309 with recording servers (`env -i`, temp `CLAUDE_CONFIG_DIR`, `claude -p`): process-env base URL is
+overridden by user/project/local `env` (the bug); `--settings` `env` beats user, project and local `env`; `--settings`
+`apiKeyHelper` beats theirs; pinning URL + key alone still sends the user's `Authorization: Bearer` (token or helper);
+`apiKeyHelper:""` + `env.ANTHROPIC_AUTH_TOKEN:""` remove it; deleting the settings file after init did not change later-turn
+routing. **Not live-verified**: the managed (policy) layer (needs root; `CLAUDE_CODE_MANAGED_SETTINGS_PATH` was ignored in the
+test build). Managed-over-command-line is documented CLI behavior only. Re-audit all of this on every SDK/CLI upgrade; `bare_mode`
+honoring of `--settings` is unverified.
+
+**Secrets**: the temp file is `fchmod 0600` before the payload is written (through the same fd) and keeps the #1884 lifecycle
+(removed after the init message and on terminate). The `ClaudeAgentOptions` debug dump in `claude_sdk.py` goes through
+`_redact_options_for_log` (masks any non-empty value whose key matches KEY/TOKEN/SECRET/PASSWORD/CREDENTIAL/AUTH at any depth, and
+scrubs the literal pinned key from the rendered text); the settings payload itself is never logged.
+
+**Detector** (`detect_routing_conflicts`, called from `SessionLauncher._report_routing_conflicts` for routed sessions only, wrapped so
+it never blocks or crashes a launch): scans user (`$CLAUDE_CONFIG_DIR` or `~/.claude`), project and local settings plus the managed
+files (`managed-settings.json` and `managed-settings.d/*.json` under `/etc/claude-code`, `/Library/Application Support/ClaudeCode`,
+`C:\Program Files\ClaudeCode`, and `CLAUDE_CODE_MANAGED_SETTINGS_PATH`) for `env.ANTHROPIC_BASE_URL|AUTH_TOKEN|API_KEY` and
+`apiKeyHelper`. Read errors and malformed JSON are skipped (DEBUG). Only layer, file and key are reported, never values.
+user/project/local conflicts are INFO-logged only (the pin overrides them; a banner would be a permanent false alarm for anyone with
+their own gateway). **Deviation from the literal AC8 text**, by decision. Managed conflicts log a WARNING and add a
+`routing_conflict` system message to the transcript (`MessagePipeline.send_routing_conflict_message`, the #1982 pattern, no frontend
+change), once per start/restart/reset. Not checked: Windows registry policy, macOS MDM profiles, server-delivered managed settings.
+
 ## Verifying Configuration
 
 The injected env dict is logged at debug level by `claude_sdk.py` when `--debug-sdk` is enabled.
