@@ -707,6 +707,12 @@ class ApplicationService:
     async def delete_catalog_entry(self, entry_id: str) -> None:
         await self.coordinator.provider_catalog_manager.delete_entry(entry_id)
 
+    async def get_catalog_favorites(self) -> dict:
+        return await self.coordinator.provider_catalog_manager.get_favorites()
+
+    async def set_catalog_favorites(self, doc: dict) -> dict:
+        return await self.coordinator.provider_catalog_manager.set_favorites(doc)
+
     async def rebuild_litellm_proxy(self) -> None:
         await self.coordinator.litellm_proxy_manager.rebuild()
 

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from shared.exception_handlers import handle_exceptions
 
-from ._models import ProviderCatalogEntryRequest
+from ._models import ProviderCatalogEntryRequest, ProviderFavoritesRequest
 
 
 def build_router(webui) -> APIRouter:
@@ -21,7 +21,19 @@ def build_router(webui) -> APIRouter:
         return {
             "entries": entries,
             "pending_changes": webui.service.get_catalog_pending_changes(),
+            "favorites": await webui.service.get_catalog_favorites(),
         }
+
+    # Registered before the /{entry_id} routes (a provider id could be "favorites").
+    @router.get("/api/provider-catalog/favorites")
+    @handle_exceptions("get provider favorites")
+    async def get_favorites():
+        return await webui.service.get_catalog_favorites()
+
+    @router.put("/api/provider-catalog/favorites")
+    @handle_exceptions("set provider favorites", value_error_status=400)
+    async def set_favorites(request: ProviderFavoritesRequest):
+        return await webui.service.set_catalog_favorites(request.model_dump())
 
     @router.post("/api/provider-catalog", status_code=201)
     @handle_exceptions("create provider catalog entry", value_error_status=400)

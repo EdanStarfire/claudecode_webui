@@ -7,8 +7,8 @@
       @change="handleChange"
     >
       <option value="">— Use default (Anthropic) —</option>
-      <option v-for="entry in store.entries" :key="entry.id" :value="entry.id">
-        {{ entry.id }}
+      <option v-for="entry in store.sortedEntries" :key="entry.id" :value="entry.id">
+        {{ store.isFavoriteProvider(entry.id) ? '★ ' : '' }}{{ entry.id }}
       </option>
       <!-- Deleted entry: show disabled option for orphaned id -->
       <option

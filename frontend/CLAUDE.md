@@ -160,6 +160,7 @@ Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3
 
 #### `providerCatalog.js` — Provider model catalog
 - Provider model catalog entries and provider status including pending changes and restart tracking
+- Issue #2403: `favorites {providers, models}` (display-only stars, from `GET /api/provider-catalog`; absent key = none). Getters `sortedEntries`, `sortedModelsForEntry(id)` (`[{model, origIndex, favorite}]`), `classifierOptions`; every picker and the Providers tab consume order ONLY through these (pure helper `utils/providerOrder.js`: favorites first, then case-insensitive numeric-aware alphabetical). Model label = `model.id`, `litellm_model` is title/secondary only. `toggleFavoriteProvider/Model` are optimistic, serialised, whole-document `PUT /api/provider-catalog/favorites` with rollback; they never refetch or touch `pending_changes`. Star buttons exist only in `ProvidersTab.vue` (which keeps the ORIGINAL model index for edit/delete); pickers show a `★ ` text prefix.
 
 #### `secrets.js` — Host-level secrets vault
 - Secrets CRUD with backend status, OAuth2 token health tracking, and refresh event handlers

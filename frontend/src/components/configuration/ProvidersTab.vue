@@ -65,12 +65,14 @@
         </div>
       </div>
 
+      <div v-if="favoriteError" class="form-error-banner" role="alert">{{ favoriteError }}</div>
+
       <div v-if="store.entries.length === 0 && !showAddProvider" class="empty-state">
         No provider entries configured. Click <strong>+ Add Provider</strong> to expose alternative LLM backends.
       </div>
 
       <!-- Provider groups -->
-      <div v-for="entry in store.entries" :key="entry.id" class="category-block">
+      <div v-for="entry in store.sortedEntries" :key="entry.id" class="category-block">
 
         <!-- Provider heading -->
         <div
@@ -88,6 +90,25 @@
           </template>
           <template v-else>
             <div class="provider-heading">
+              <button
+                type="button"
+                class="star-btn"
+                :class="{ 'is-on': store.isFavoriteProvider(entry.id) }"
+                :aria-pressed="store.isFavoriteProvider(entry.id) ? 'true' : 'false'"
+                :aria-label="`Favorite provider ${entry.id}`"
+                :title="`Favorite provider ${entry.id}`"
+                @click="toggleProvider(entry.id)"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path
+                    d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z"
+                    :fill="store.isFavoriteProvider(entry.id) ? 'currentColor' : 'none'"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
               <span class="category-label">{{ entry.id }}</span>
               <span class="provider-type-tag">{{ entry.provider_type }}</span>
             </div>
@@ -144,7 +165,8 @@
         </div>
 
         <!-- Model rows -->
-        <template v-for="(model, idx) in entry.models" :key="model.id">
+        <!-- Sorted for display; idx stays the ORIGINAL index in entry.models (edit/delete use it) -->
+        <template v-for="{ model, origIndex: idx, favorite } in store.sortedModelsForEntry(entry.id)" :key="model.id">
           <!-- Edit Model inline form -->
           <div
             v-if="editingModelKey && editingModelKey.providerId === entry.id && editingModelKey.idx === idx"
@@ -212,8 +234,27 @@
 
           <!-- Normal model row -->
           <div v-else class="model-row">
-            <span class="model-name">{{ model.id }}</span>
-            <span class="model-litellm font-monospace">{{ model.litellm_model }}</span>
+            <button
+              type="button"
+              class="star-btn"
+              :class="{ 'is-on': favorite }"
+              :aria-pressed="favorite ? 'true' : 'false'"
+              :aria-label="`Favorite model ${model.id}`"
+              :title="`Favorite model ${model.id}`"
+              @click="toggleModel(entry.id, model.id)"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                <path
+                  d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z"
+                  :fill="favorite ? 'currentColor' : 'none'"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <span class="model-name" :title="model.id">{{ model.id }}</span>
+            <span class="model-litellm font-monospace" :title="model.litellm_model">{{ model.litellm_model }}</span>
             <span v-if="model.drop_params" class="badge bg-secondary ms-1">drop_params</span>
             <span v-if="model.context_window" class="badge bg-secondary ms-1">{{ model.context_window }} ctx</span>
             <div class="row-actions">
@@ -601,6 +642,21 @@ function closeAllForms() {
   pendingDeleteModel.value = null
 }
 
+// Issue #2403: stars are a display preference; failures roll back in the store, we only report.
+const favoriteError = ref('')
+
+async function runToggle(fn) {
+  favoriteError.value = ''
+  try {
+    await fn()
+  } catch (e) {
+    favoriteError.value = `Could not save favorite: ${e?.message || e}`
+  }
+}
+
+const toggleProvider = (id) => runToggle(() => store.toggleFavoriteProvider(id))
+const toggleModel = (providerId, modelId) => runToggle(() => store.toggleFavoriteModel(providerId, modelId))
+
 onMounted(() => store.fetchIfEmpty())
 </script>
 
@@ -707,6 +763,35 @@ onMounted(() => store.fetchIfEmpty())
   text-overflow: ellipsis;
 }
 
+.star-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -6px -8px -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bs-secondary-color);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.star-btn.is-on {
+  color: var(--bs-warning, #f5a524);
+}
+.star-btn:hover {
+  color: var(--bs-emphasis-color);
+}
+.star-btn.is-on:hover {
+  color: var(--bs-warning, #f5a524);
+}
+.star-btn:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
 .provider-type-tag {
   font-size: 10px;
   padding: 1px 6px;
@@ -779,12 +864,12 @@ onMounted(() => store.fetchIfEmpty())
 
 .model-name {
   font-weight: 500;
+  flex: 0 1 auto;
   color: var(--bs-emphasis-color);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  min-width: 80px;
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .model-litellm {
@@ -804,6 +889,15 @@ onMounted(() => store.fetchIfEmpty())
   flex-shrink: 0;
   opacity: 0;
   transition: opacity 0.12s;
+}
+
+@media (max-width: 600px) {
+  .model-row { flex-wrap: wrap; margin-left: 0; }
+  .model-name { max-width: calc(100% - 60px); }
+  .model-litellm { flex: 1 1 100%; }
+  .row-actions { opacity: 1; }
+  .category-header { flex-wrap: wrap; }
+  .provider-heading { flex: 1 1 100%; }
 }
 
 .row-action-btn {

@@ -9,12 +9,15 @@
       {{ placeholderLabel }}
     </option>
     <option
-      v-for="model in models"
+      v-for="{ model, favorite } in sortedModels"
       :key="model.id"
       :value="model.id"
+      :title="model.litellm_model"
     >
-      {{ model.litellm_model }}
+      {{ favorite ? '★ ' : '' }}{{ model.id }}
     </option>
+    <!-- Selected value no longer in this provider's models: keep it visible -->
+    <option v-if="isUnknown" :value="value" disabled>(unknown) {{ value }}</option>
   </select>
 </template>
 
@@ -32,7 +35,12 @@ const emit = defineEmits(['update:value'])
 
 const store = useProviderCatalogStore()
 
-const models = computed(() => store.modelsForEntry(props.providerId))
+const sortedModels = computed(() => store.sortedModelsForEntry(props.providerId))
+const models = computed(() => sortedModels.value.map(x => x.model))
+
+const isUnknown = computed(() =>
+  !!props.value && !!props.providerId && store.loaded &&
+  !models.value.some(m => m.id === props.value))
 
 const placeholderLabel = computed(() => {
   if (!props.providerId) return 'Select a Provider first'
