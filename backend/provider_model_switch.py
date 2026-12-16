@@ -112,13 +112,17 @@ class ProviderModelSwitch:
             # Issue #2410: Docker also tells the CLI (its launch model is the alias), so it sees
             # a model change; routing was swapped first so the new alias never meets old routing.
             ok = await asyncio.wait_for(sdk.set_model(alias), PROVIDER_SWITCH_TIMEOUT_SECONDS)
-        except TimeoutError as e:
+        except BaseException as e:
+            # Includes CancelledError: never leave routing swapped without the CLI following.
             self._restore_routing(proxy, session_id, previous_routing)
-            raise ValueError("Timed out switching the model on the running session") from e
-        except Exception as e:
-            logger.exception(f"Failed to switch provider model for session {session_id}")
-            self._restore_routing(proxy, session_id, previous_routing)
-            raise ValueError(str(e)) from e
+            if isinstance(e, TimeoutError):
+                await self._rollback_cli_model(sdk, session_id, previous_alias)
+                raise ValueError("Timed out switching the model on the running session") from e
+            if isinstance(e, Exception):
+                logger.exception(f"Failed to switch provider model for session {session_id}")
+                await self._rollback_cli_model(sdk, session_id, previous_alias)
+                raise ValueError(str(e)) from e
+            raise
         if not ok:
             self._restore_routing(proxy, session_id, previous_routing)
             raise ValueError("The running session did not accept the model switch")
@@ -132,17 +136,23 @@ class ProviderModelSwitch:
         if not await self._persist_provider_model(session_id, catalog_id, model_id, alias, raise_on_fail=False):
             # AC6: never leave the config claiming a model that is not in use — undo the live apply.
             self._restore_routing(proxy, session_id, previous_routing)
-            if previous_alias:
-                try:
-                    await asyncio.wait_for(sdk.set_model(previous_alias), PROVIDER_SWITCH_TIMEOUT_SECONDS)
-                except Exception:
-                    logger.exception(f"Failed to roll back provider model for session {session_id}")
+            await self._rollback_cli_model(sdk, session_id, previous_alias)
             raise ValueError("Failed to save the model change; it was not applied")
 
         snap.live_alias = alias
         coord_logger.info(f"Provider model set to '{alias}' for session {session_id} (live)")
         reasons = await self._refresh(session_id)
         return {"model": alias, "applied": True, "restart_required": reasons}
+
+    @staticmethod
+    async def _rollback_cli_model(sdk, session_id: str, previous_alias: str | None) -> None:
+        """Best effort: the CLI may have applied a switch whose acknowledgement was lost."""
+        if not previous_alias:
+            return
+        try:
+            await asyncio.wait_for(sdk.set_model(previous_alias), PROVIDER_SWITCH_TIMEOUT_SECONDS)
+        except Exception:
+            logger.exception(f"Failed to roll back provider model for session {session_id}")
 
     @staticmethod
     def _restore_routing(proxy, session_id: str, previous_routing: dict | None) -> None:

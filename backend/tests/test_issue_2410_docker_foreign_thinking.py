@@ -243,6 +243,31 @@ async def test_docker_set_model_failure_restores_routing(coordinator, mode, monk
     cfg = session(coordinator, sid).config
     assert cfg["provider_catalog_id"] == "catA" and not cfg.get("model")
     assert coordinator._launch_snapshots[sid].live_alias == "catA--m1"
+    # a lost acknowledgement may still have applied the switch: the CLI is set back (best effort)
+    assert _models(sdk) == (["catB--m1"] if mode == "false" else ["catB--m1", "catA--m1"])
+
+
+@pytest.mark.asyncio
+async def test_docker_cancelled_switch_restores_routing(coordinator):
+    import asyncio
+
+    proxy = make_proxy()
+    coordinator.litellm_proxy_manager = proxy
+    sdk = make_sdk()
+    sid, _ = await make_session(coordinator, SessionConfig(**DOCKER), sdk=sdk)
+    started = asyncio.Event()
+
+    async def hang(_alias):
+        started.set()
+        await asyncio.sleep(30)
+
+    sdk.set_model.side_effect = hang
+    task = asyncio.create_task(coordinator.set_provider_model(sid, "catB", "m1"))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert proxy.get_session_routing(sid)["default_model"] == "catA--m1"
 
 
 @pytest.mark.asyncio
