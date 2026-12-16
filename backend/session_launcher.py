@@ -95,6 +95,12 @@ _SECRET_REF_RE = re.compile(r"\$\{secret:([^}]+)\}")
 # still succeed in time for the session's first tool call.
 STARTUP_ATTACH_TIMEOUT_SECONDS = 8.0
 
+# Issue #2410: CLI env var (internal codename) controlling whether earlier thinking blocks of
+# another model are kept in the request. Routed Docker sessions set it to "none" so a switch
+# to a non-Anthropic model does not fail on preserved thinking. Guarded by the AC7 test.
+FOREIGN_THINKING_ENV = "CLAUDE_CODE_RUSTLING_PIXEL"
+FOREIGN_THINKING_DISABLED = "none"
+
 
 async def _vet_classifier_model(config, proxy_mgr, litellm_routed: bool, session_id: str):
     """Issue #2285: validate auto_mode_classifier_model against LiteLLM routing.
@@ -1080,8 +1086,12 @@ class SessionLauncher:
                     if tier_active:
                         model_map = _build_model_map(effective_config)
                         default_alias = model_map["default"]
-                        # Short alias for CLI baseline so the SDK starts with the right tier
-                        catalog_model_update["model"] = effective_config.provider_default_tier
+                        # Issue #2410: the CLI must see the catalog alias (not a Claude short
+                        # name), SDK copy only; config["model"] is never written.
+                        catalog_model_update["model"] = default_alias
+                        # The CLI's own alias must reach LiteLLM untouched: _TIER_REGEX could
+                        # match a tier word inside it and misroute.
+                        _passthrough = [*classifier_passthrough, default_alias]
                     else:
                         single_alias = make_model_alias(
                             effective_config.provider_catalog_id,
@@ -1089,13 +1099,15 @@ class SessionLauncher:
                         )
                         model_map = {}
                         default_alias = single_alias
-                        # NOTE: catalog_model_update["model"] intentionally NOT set —
-                        # proxy rewrites the body; SDK model left unset (R1 behavior change)
+                        # Issue #2410: launch with the alias (SDK copy only) so the CLI sees
+                        # a model change on a live switch; the addon rewrite is a no-op.
+                        catalog_model_update["model"] = single_alias
+                        _passthrough = classifier_passthrough
 
                     _proxy_mgr.register_session_routing(
                         session_id, virtual_key, base_url,
                         model_map=model_map, default_model=default_alias,
-                        passthrough_models=classifier_passthrough,
+                        passthrough_models=_passthrough,
                     )
                     # Inject CLAUDE_CODE_ATTRIBUTION_HEADER=0 into the agent container so
                     # the billing header doesn't cache-bust 3rd-party / local LLM APIs.
@@ -1103,6 +1115,8 @@ class SessionLauncher:
                     # _merged_extra_env only reaches the wrapper process, not the container.
                     _extra = json.loads(docker_env_vars.get("CLAUDE_DOCKER_EXTRA_ENV", "{}"))
                     _extra["CLAUDE_CODE_ATTRIBUTION_HEADER"] = "0"
+                    if FOREIGN_THINKING_ENV not in (effective_config.extra_env or {}):
+                        _extra[FOREIGN_THINKING_ENV] = FOREIGN_THINKING_DISABLED
                     if _wants_compact_window:
                         _aliases = (
                             list(dict.fromkeys(
