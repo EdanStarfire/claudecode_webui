@@ -265,7 +265,9 @@ session's model without a restart, mirroring #1673 but never touching `config["m
 `SessionManager.update_model`). Non-Docker: `sdk.set_model("{catalog}--{model}")` — the single proxy holds every
 entry's credentials, so a cross-catalog switch needs no key/route re-issue. Docker: the backend swaps the session's
 `LiteLLMProxyManager` routing entry (`update_session_routing_model`, versioned, other fields preserved) and the
-sidecar addon re-reads `/routing` (<= once per second, 1 s timeout, keeps last good) before each model rewrite.
+sidecar addon re-reads `/routing` (<= once per second, 1 s timeout, keeps last good) before each model rewrite;
+since #2410 Docker then also calls `sdk.set_model(alias)` (routing swapped first; a `set_model` failure restores the
+routing, a persist failure restores routing and the previous CLI model).
 Apply happens first, persistence after; a failure leaves config untouched. A session's launch-bound settings
 (provider<->direct / tier routing, Docker, classifier model, auto-compact window drift, alias missing from the
 running router) are diffed against a launch snapshot (`backend/restart_required.py`) into the runtime
@@ -1033,6 +1035,28 @@ datalist) lists favorites first, then alphabetical (case-insensitive, numeric-aw
 needs no restart. Deleting a provider prunes its stars; changing a provider so a model id disappears (renaming an id) drops that model's star.
 Stale ids are pruned on load; a corrupt file loads empty and is left in place. Routes: `GET`/`PUT /api/provider-catalog/favorites`.
 
+## Docker foreign-thinking (issue #2410)
+
+Switching a routed Docker session from a Claude-backed model to a non-Anthropic one used to fail with
+"Preserved thinking is supported only on explicit Anthropic models": the CLI kept earlier thinking blocks in the history.
+The CLI's `CLAUDE_CODE_RUSTLING_PIXEL` (internal codename; values `all` | `upgrade` | `none`, other values act as
+`upgrade`; verified in the bundled CLI 2.1.309) controls that. It already resolves to `none` when `ANTHROPIC_BASE_URL`
+is custom (non-Docker routed sessions); Docker sessions leave the base URL unset, so it defaulted to `all`.
+
+- The launcher adds `CLAUDE_CODE_RUSTLING_PIXEL=none` to `CLAUDE_DOCKER_EXTRA_ENV` for LiteLLM-routed **Docker** sessions
+  only (`session_launcher.FOREIGN_THINKING_ENV`). A user `extra_env` value for the key wins.
+- The CLI must also see a model change on a live switch, so the launch model is the catalog alias (single mode) or the
+  default-tier alias (tier mode) on the SDK copy only; `config["model"]` is never written.
+- Tier mode registers the default-tier alias in `passthrough_models` so the addon forwards the CLI's own alias untouched
+  (`_TIER_REGEX` could otherwise match a tier word inside the alias and misroute). Claude-named requests (subagents)
+  still tier-route.
+- Claude -> Claude switches drop earlier thinking blocks (accepted).
+- **Not implemented (documented escape hatch, "AC8")**: if a future CLI drops the variable, add a per-catalog-model flag
+  and strip signed `thinking` / `redacted_thinking` blocks (and the `thinking` param) in the addon's
+  `_rewrite_model_in_body`, keyed on the flag, never on the provider prefix.
+- `test_issue_2410_docker_foreign_thinking.py` fails when the bundled CLI binary no longer contains the variable and when
+  the Dockerfiles' `CLAUDE_CODE_VERSION` differs from the bundled CLI (the Docker CLI is what reads the variable).
+
 ## Docker proxy sidecar lifecycle (issue #2391)
 
 Each Docker session with the proxy enabled runs one `claude-proxy-<launcher pid>-<8 hex>` sidecar
@@ -1103,6 +1127,10 @@ When upgrading `claude-agent-sdk`, check for new env vars by:
 2. Checking the bundled CLI binary for new `CLAUDE_CODE_DISABLE_*` flags.
 3. Updating `_BACKGROUND_CALL_ENV_MAP` in `backend/claude_sdk.py` and `BackgroundCallsConfig` in `backend/config_manager.py`.
    (Opt-in cascade fields, see issue #2287, are not background-call suppressions and stay out of that map.)
+4. Confirming `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI and re-checking its values, default and
+   base-URL gate (issue #2410; the guard test fails if the variable disappears).
+5. Keeping the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both
+   `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI is the one that reads the variable).
 
 # Frontend Architecture - Vue 3 + Pinia + Vite (PRODUCTION)
 

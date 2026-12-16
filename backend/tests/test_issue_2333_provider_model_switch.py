@@ -294,7 +294,7 @@ DOCKER = dict(**SINGLE, docker_enabled=True, cli_path="/usr/bin/claude")
 
 
 @pytest.mark.asyncio
-async def test_issue_2333_docker_switch_updates_registry_not_sdk(coordinator):
+async def test_issue_2333_docker_switch_updates_registry_and_sdk(coordinator):
     proxy = make_proxy()
     coordinator.litellm_proxy_manager = proxy
     sid, sdk = await make_session(coordinator, SessionConfig(**DOCKER))
@@ -305,7 +305,8 @@ async def test_issue_2333_docker_switch_updates_registry_not_sdk(coordinator):
     result = await coordinator.set_provider_model(sid, "catB", "m1")
 
     assert result["applied"] is True
-    sdk.set_model.assert_not_called()  # SDK model is unset on Docker; the sidecar rewrites
+    # Issue #2410: the CLI is told too (its launch model is the alias)
+    assert [c.args[0] for c in sdk.set_model.await_args_list] == ["catB--m1"]
     new = proxy.get_session_routing(sid)
     assert new["default_model"] == "catB--m1"
     assert (new["virtual_key"], new["base_url"]) == (key, base)
@@ -317,10 +318,12 @@ async def test_issue_2333_docker_switch_updates_registry_not_sdk(coordinator):
 async def test_docker_persist_failure_restores_registry(coordinator):
     proxy = make_proxy()
     coordinator.litellm_proxy_manager = proxy
-    sid, _ = await make_session(coordinator, SessionConfig(**DOCKER))
+    sid, sdk = await make_session(coordinator, SessionConfig(**DOCKER))
     coordinator.session_manager.update_provider_model = AsyncMock(return_value=False)
     with pytest.raises(ValueError):
         await coordinator.set_provider_model(sid, "catB", "m1")
+    # Issue #2410: the CLI model is rolled back together with the routing
+    assert [c.args[0] for c in sdk.set_model.await_args_list] == ["catB--m1", "catA--m1"]
     restored = proxy.get_session_routing(sid)
     assert restored["default_model"] == "catA--m1"
     assert restored["version"] > 2  # newer than the failed swap so a caching addon re-adopts it

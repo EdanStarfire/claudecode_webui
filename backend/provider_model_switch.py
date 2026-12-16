@@ -63,9 +63,9 @@ class ProviderModelSwitch:
 
         Stopped session: persist only (applies at next start, as before). Active single-model
         session: apply live FIRST (SDK set_model for non-Docker — the LiteLLM proxy routes the
-        alias with the catalog entry's own credentials; routing-registry swap for Docker, which
-        the sidecar addon re-reads), then persist. A failure leaves config/registry untouched
-        (ValueError). A change that cannot be live (not single-model routed, alias missing from
+        alias with the catalog entry's own credentials; for Docker the routing-registry swap, which
+        the sidecar addon re-reads, then the same SDK set_model, issue #2410), then persist. A
+        failure leaves config/registry untouched (ValueError). A change that cannot be live (not single-model routed, alias missing from
         the running router) is persisted and reported through ``restart_required``.
 
         Deliberately not session_manager.update_model(): that is the plain Model field (#1673).
@@ -108,16 +108,20 @@ class ProviderModelSwitch:
             previous_routing = proxy.update_session_routing_model(session_id, alias)
             if previous_routing is None:
                 raise ValueError("Docker routing is not registered for this session")
-        else:
-            try:
-                ok = await asyncio.wait_for(sdk.set_model(alias), PROVIDER_SWITCH_TIMEOUT_SECONDS)
-            except TimeoutError as e:
-                raise ValueError("Timed out switching the model on the running session") from e
-            except Exception as e:
-                logger.exception(f"Failed to switch provider model for session {session_id}")
-                raise ValueError(str(e)) from e
-            if not ok:
-                raise ValueError("The running session did not accept the model switch")
+        try:
+            # Issue #2410: Docker also tells the CLI (its launch model is the alias), so it sees
+            # a model change; routing was swapped first so the new alias never meets old routing.
+            ok = await asyncio.wait_for(sdk.set_model(alias), PROVIDER_SWITCH_TIMEOUT_SECONDS)
+        except TimeoutError as e:
+            self._restore_routing(proxy, session_id, previous_routing)
+            raise ValueError("Timed out switching the model on the running session") from e
+        except Exception as e:
+            logger.exception(f"Failed to switch provider model for session {session_id}")
+            self._restore_routing(proxy, session_id, previous_routing)
+            raise ValueError(str(e)) from e
+        if not ok:
+            self._restore_routing(proxy, session_id, previous_routing)
+            raise ValueError("The running session did not accept the model switch")
 
         if self.launch_snapshots.get(session_id) is not snap:
             # The session was stopped/restarted while the switch was in flight: the new process
@@ -127,9 +131,8 @@ class ProviderModelSwitch:
 
         if not await self._persist_provider_model(session_id, catalog_id, model_id, alias, raise_on_fail=False):
             # AC6: never leave the config claiming a model that is not in use — undo the live apply.
-            if previous_routing is not None:
-                proxy.restore_session_routing(session_id, previous_routing)
-            elif previous_alias:
+            self._restore_routing(proxy, session_id, previous_routing)
+            if previous_alias:
                 try:
                     await asyncio.wait_for(sdk.set_model(previous_alias), PROVIDER_SWITCH_TIMEOUT_SECONDS)
                 except Exception:
@@ -140,6 +143,11 @@ class ProviderModelSwitch:
         coord_logger.info(f"Provider model set to '{alias}' for session {session_id} (live)")
         reasons = await self._refresh(session_id)
         return {"model": alias, "applied": True, "restart_required": reasons}
+
+    @staticmethod
+    def _restore_routing(proxy, session_id: str, previous_routing: dict | None) -> None:
+        if previous_routing is not None:
+            proxy.restore_session_routing(session_id, previous_routing)
 
     async def _persist_provider_model(
         self, session_id: str, catalog_id: str, model_id: str, current_model: str | None,

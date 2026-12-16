@@ -313,9 +313,10 @@ async def test_docker_catalog_routes_via_registry_not_env(coordinator):
 
 @pytest.mark.asyncio
 async def test_issue_1469_docker_single_model_sdk_model_unset(coordinator):
-    """Docker single-provider: ClaudeAgentOptions.model must NOT be set to the alias.
+    """Docker single-provider: the SDK copy launches with the catalog alias (issue #2410).
 
-    R1 backward-compat risk: proxy rewrites the body; SDK model left unset.
+    Supersedes the #1469 "model unset" behavior: the CLI must see the alias so a live switch
+    is a real model change. The stored session config["model"] is still never written.
     """
     proxy = _make_proxy_manager(port=4000)
     coordinator.litellm_proxy_manager = proxy
@@ -334,8 +335,9 @@ async def test_issue_1469_docker_single_model_sdk_model_unset(coordinator):
     await coordinator.start_session(session_id)
 
     sdk_config = factory.call_args.kwargs["config"]
-    # model must NOT be set to the alias — proxy body rewrite handles it
-    assert sdk_config.model is None or sdk_config.model not in ("bedrock--claude-sonnet",)
+    assert sdk_config.model == "bedrock--claude-sonnet"
+    stored = await coordinator.session_manager.get_session_info(session_id)
+    assert not stored.config.get("model")
 
 
 @pytest.mark.asyncio
@@ -382,7 +384,10 @@ def _tier_config(docker_enabled=True):
 
 @pytest.mark.asyncio
 async def test_issue_1469_docker_tier_sdk_model_is_short_alias(coordinator):
-    """Docker tier breakout: SDK model set to short alias for default tier."""
+    """Docker tier breakout: SDK model is the default-tier catalog alias (issue #2410).
+
+    Supersedes the #1469 short tier name ("sonnet"); the name is historical.
+    """
     proxy = _make_proxy_manager(port=4000)
     coordinator.litellm_proxy_manager = proxy
 
@@ -394,8 +399,7 @@ async def test_issue_1469_docker_tier_sdk_model_is_short_alias(coordinator):
     await coordinator.start_session(session_id)
 
     sdk_config = factory.call_args.kwargs["config"]
-    # SDK model = short alias for default tier ("sonnet")
-    assert sdk_config.model == "sonnet"
+    assert sdk_config.model == "bedrock--sonnet-balanced"
 
 
 @pytest.mark.asyncio
@@ -418,6 +422,8 @@ async def test_issue_1469_docker_tier_register_routing_has_model_map(coordinator
     assert model_map["opus"] == "bedrock--opus-power"
     assert model_map["default"] == "bedrock--sonnet-balanced"
     assert call_kwargs["default_model"] == "bedrock--sonnet-balanced"
+    # Issue #2410: the CLI's own alias is passed through untouched (no _TIER_REGEX misroute)
+    assert call_kwargs["passthrough_models"] == ["bedrock--sonnet-balanced"]
 
 
 # ── Issue #1469: Non-Docker + tier breakout → warning + fallback ──────────────
