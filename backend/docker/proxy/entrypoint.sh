@@ -263,6 +263,14 @@ fi
 # the existing transparent HTTP/HTTPS listener. SSH uses SOCKS5; HTTP/HTTPS
 # continues through transparent DNAT. The addon.py tcp_start hook enforces the
 # allowlist for SOCKS5 connections (IP literals rejected; hostnames checked).
+# Issue #2405: stream_large_bodies=1m is intentionally GLOBAL (non-routed uploads stay streamed);
+# LiteLLM-routed requests override it per request in addon.py (they must be buffered so the model
+# rewrite always runs). body_size_limit caps buffered (i.e. routed) bodies, chunked ones included;
+# it is derived from the same variable addon.py uses for its Content-Length check (default 64 MiB).
+ROUTED_MAX_BODY_BYTES="${PROXY_ROUTED_MAX_BODY_BYTES:-67108864}"
+case "$ROUTED_MAX_BODY_BYTES" in
+    ''|*[!0-9]*|0) ROUTED_MAX_BODY_BYTES=67108864 ;;
+esac
 PYTHONUNBUFFERED=1 setpriv --reuid=9999 --regid=9999 --clear-groups \
     --inh-caps +net_admin --ambient-caps +net_admin -- \
     mitmdump --mode transparent --mode "socks5@127.0.0.1:1080" --showhost -v \
@@ -272,6 +280,7 @@ PYTHONUNBUFFERED=1 setpriv --reuid=9999 --regid=9999 --clear-groups \
     -s /etc/proxy/addon.py \
     --set block_global=false \
     --set stream_large_bodies=1m \
+    --set body_size_limit="$ROUTED_MAX_BODY_BYTES" \
     --set store_streamed_bodies=true \
     --set connection_strategy=lazy \
     $MITM_EXTRA_ARGS &

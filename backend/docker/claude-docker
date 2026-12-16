@@ -285,6 +285,14 @@ if [ -n "$PROXY_IMAGE" ]; then
     fi
 
     # Pass the WebUI callback URL into the proxy so it reaches the correct port.
+    # Issue #2405: pass the routed-body tuning knobs through to the sidecar when set in the
+    # launcher environment (unset = addon/entrypoint defaults). Values are validated there.
+    PROXY_ROUTED_FLAGS=""
+    for _v in PROXY_ROUTED_MAX_BODY_BYTES PROXY_ROUTED_BUFFER_CONCURRENCY PROXY_ROUTED_BUFFER_WAIT_SECONDS; do
+        if [ -n "${!_v:-}" ]; then
+            PROXY_ROUTED_FLAGS="$PROXY_ROUTED_FLAGS -e $_v=${!_v}"
+        fi
+    done
     PROXY_WEBUI_URL_FLAG=""
     if [ -n "${CLAUDE_DOCKER_PROXY_WEBUI_URL:-}" ]; then
         PROXY_WEBUI_URL_FLAG="-e WEBUI_BASE_URL=${CLAUDE_DOCKER_PROXY_WEBUI_URL}"
@@ -330,6 +338,7 @@ if [ -n "$PROXY_IMAGE" ]; then
         $SSH_PROXY_MOUNTS \
         $PROXY_EXTRA_MOUNT_FLAGS \
         $PROXY_WEBUI_URL_FLAG \
+        $PROXY_ROUTED_FLAGS \
         "$PROXY_IMAGE" >/dev/null
 
     # Wait up to 30s for the proxy to be fully ready.

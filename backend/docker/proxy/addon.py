@@ -8,10 +8,34 @@ Replaces the static credentials.json model with a REST-fetch approach:
                       Enforces allowlist, refreshes expiring OAuth2 tokens, and
                       injects placeholder → real-value for all header/query locations.
   - request(): body-only injection (when flow.request.content is buffered). Under
-               mitmproxy stream_large_bodies, content may be None — body injection
-               no-ops in that case (companion issue tracks streamed-body scrub).
+               mitmproxy stream_large_bodies, content may be None for NON-routed flows —
+               body injection no-ops in that case (companion issue tracks streamed-body scrub).
+               LiteLLM-routed flows are never streamed (issue #2405): requestheaders() forces
+               ``flow.request.stream = False`` so the whole body is buffered and the mandatory
+               model rewrite always sees it.
   - response(): scrubs raw values from inbound responses (defense-in-depth,
                 all types); writes back captured tokens via session-scoped PATCH.
+
+Large routed bodies (issue #2405). mitmproxy's built-in ``stream_large_bodies=1m`` addon marks
+a request for streaming when its body is over 1 MiB or of unknown length (chunked). A streamed
+body reaches LiteLLM with the raw client model name ("Invalid model name"). The global option
+stays (it keeps non-routed uploads streamed); for routed flows requestheaders() overrides it per
+request (built-in addons run before this script addon: pinned by tests). Bounds:
+  - per request: ``PROXY_ROUTED_MAX_BODY_BYTES`` (default 64 MiB). A Content-Length above it is
+    answered 413 at the header phase (before any buffering); entrypoint.sh derives mitmproxy's ``body_size_limit``
+    from the same variable for chunked bodies. A buffered body is held about 3x transiently
+    (as received, decoded, re-serialised).
+  - concurrency: ``PROXY_ROUTED_BUFFER_CONCURRENCY`` (default 4) slots for routed requests whose
+    body is over 1 MiB or of unknown length, waited for at most
+    ``PROXY_ROUTED_BUFFER_WAIT_SECONDS`` (default 120), then 503. Worst case with the defaults
+    is about 3 x 64 MiB x 4 = 768 MiB transient. Small routed requests never wait.
+JSON scope rule: for a routed request with a body whose DECLARED Content-Type is JSON
+(``application/json`` with optional parameters, or a ``+json`` suffix) the model rewrite is
+mandatory and strict: undecodable / unknown Content-Encoding -> 415, invalid JSON, non-object
+JSON, missing / empty / non-string ``model`` -> 400, body unavailable -> 502; the synthetic
+response replaces the upstream call, so a raw model name never reaches LiteLLM. A body of any
+other (or absent) declared type is forwarded untouched with one diag line; content is never
+sniffed. Models in ``passthrough_models`` pass.
 
 Typed injection/scrub handlers are inlined (addon.py must be self-contained
 inside the Docker image — it cannot import from the host src/ tree).
@@ -55,6 +79,32 @@ _BINARY_CONTENT_TYPES = frozenset({
 # Matches haiku/sonnet/opus as whole words (case-insensitive). Word boundaries on hyphens
 # ensure "opusplan" does NOT match "opus" and "claude-opus-4-7" does match.
 _TIER_REGEX = re.compile(r"\b(haiku|sonnet|opus)\b", re.IGNORECASE)
+
+# Issue #2405: routed (LiteLLM) request bodies are buffered so the model rewrite always runs.
+STREAM_THRESHOLD_BYTES = 1024 * 1024  # mitmproxy stream_large_bodies=1m (entrypoint.sh)
+
+
+def _env_number(name: str, default, cast, minimum):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        if cast is int and not raw.isdigit():
+            raise ValueError(raw)
+        value = cast(raw.strip())
+    except ValueError:
+        value = None
+    if value is None or value < minimum:
+        logging.getLogger("proxy.addon").warning(
+            "ignoring invalid %s=%r, using default %s", name, raw[:32], default
+        )
+        return default
+    return value
+
+
+ROUTED_MAX_BODY_BYTES = _env_number("PROXY_ROUTED_MAX_BODY_BYTES", 64 * 1024 * 1024, int, 1)
+ROUTED_BUFFER_CONCURRENCY = _env_number("PROXY_ROUTED_BUFFER_CONCURRENCY", 4, int, 1)
+ROUTED_BUFFER_WAIT_SECONDS = _env_number("PROXY_ROUTED_BUFFER_WAIT_SECONDS", 120.0, float, 0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +268,21 @@ def _is_encoded_response(flow: http.HTTPFlow) -> bool:
 
 def _is_encoded_request(flow: http.HTTPFlow) -> bool:
     return _get_content_encoding(flow.request.headers) not in ("", "identity")
+
+
+def _content_length(headers) -> int | None:
+    """Declared Content-Length, or None when absent/unparseable (unknown, e.g. chunked)."""
+    raw = headers.get("content-length", "")
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def _is_json_content_type(headers) -> bool:
+    media = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    return media == "application/json" or media.endswith("+json")
 
 
 def _scrub_response_headers(flow: http.HTTPFlow, value: str, placeholder: str) -> bool:
@@ -507,6 +572,7 @@ class ProxyAddon:
     _routing_refresh_warned: bool = False
     _routing_refresh_lock: asyncio.Lock | None = None
     _diag_log_file = None
+    _buffer_slots: asyncio.Semaphore | None = None  # issue #2405 (created lazily on the loop)
 
     def __init__(self):
         self._session_token: str = ""
@@ -680,9 +746,19 @@ class ProxyAddon:
         if request_pairs and not _is_encoded_request(flow):
             flow.request.stream = _make_chunk_filter(request_pairs)
 
+        # Issue #2405: routed requests are never streamed. This comes AFTER the chunk-filter
+        # assignment above and after mitmproxy's built-in stream_large_bodies hook (which runs
+        # first), so it wins; request() then always sees the whole body for the model rewrite.
+        if flow.metadata.get("routed_via_litellm") and (
+            self._routing.get("default_model") or request_pairs
+        ):
+            await self._buffer_routed_request(flow)
+
     async def request(self, flow: http.HTTPFlow) -> None:
         """Body-only injection phase. Allowlist and OAuth refresh already handled in requestheaders()."""
-        if flow.metadata.get("denied"):
+        # The body is complete (or the flow is being answered): free the buffer slot first.
+        self._release_buffer_slot(flow)
+        if flow.metadata.get("denied") or flow.metadata.get("rewrite_failed"):
             return
         host = flow.request.pretty_host
         for ph, record in self._records.items():
@@ -695,8 +771,106 @@ class ProxyAddon:
 
         if flow.metadata.get("routed_via_litellm"):
             await self._refresh_routing()
-            self._rewrite_model_in_body(flow)
+            failure = self._rewrite_routed_request(flow)
+            if failure:
+                self._fail_rewrite(flow, *failure)
+                return
             self._maybe_drop_temperature(flow)
+
+    async def _buffer_routed_request(self, flow: http.HTTPFlow) -> None:
+        """Issue #2405: size cap, buffer slot and the per-request stream override (routed only)."""
+        size = _content_length(flow.request.headers)
+        if size is not None and size > ROUTED_MAX_BODY_BYTES:
+            self._fail_rewrite(
+                flow, 413, "body_too_large",
+                f"request body of {size} bytes exceeds the proxy limit of "
+                f"{ROUTED_MAX_BODY_BYTES} bytes for LiteLLM-routed requests; "
+                "raise PROXY_ROUTED_MAX_BODY_BYTES",
+            )
+            return
+        # A request that cannot carry a body (no length, no Transfer-Encoding, bodiless method)
+        # never takes a slot: bounded concurrency is for real uploads only.
+        bodiless = (
+            size is None
+            and not flow.request.headers.get("transfer-encoding", "")
+            and flow.request.method.upper() in ("GET", "HEAD", "DELETE", "OPTIONS")
+        )
+        if not bodiless and (size is None or size > STREAM_THRESHOLD_BYTES):
+            if self._buffer_slots is None:
+                self._buffer_slots = asyncio.Semaphore(ROUTED_BUFFER_CONCURRENCY)
+            try:
+                await asyncio.wait_for(
+                    self._buffer_slots.acquire(), timeout=ROUTED_BUFFER_WAIT_SECONDS
+                )
+            except TimeoutError:
+                self._fail_rewrite(
+                    flow, 503, "buffer_capacity",
+                    "too many concurrent large LiteLLM-routed requests "
+                    f"(limit {ROUTED_BUFFER_CONCURRENCY}); retry shortly or raise "
+                    "PROXY_ROUTED_BUFFER_CONCURRENCY",
+                )
+                return
+            flow.metadata["buffer_slot"] = True
+        flow.request.stream = False
+        ctx.log.info(
+            f"[proxy] buffering routed request (size={'unknown' if size is None else size})"
+        )
+
+    def _release_buffer_slot(self, flow: http.HTTPFlow) -> None:
+        """Idempotent: the per-flow token guarantees one release per acquire."""
+        if flow.metadata.pop("buffer_slot", False) and self._buffer_slots is not None:
+            self._buffer_slots.release()
+
+    def error(self, flow: http.HTTPFlow) -> None:
+        """Flow error (e.g. client disconnected mid-upload): never leak a buffer slot."""
+        self._release_buffer_slot(flow)
+
+    def _fail_rewrite(self, flow: http.HTTPFlow, status: int, code: str, message: str) -> None:
+        """Answer a routed request the proxy cannot forward correctly (never reaches LiteLLM).
+
+        The message names the cause only: no body content, no credentials.
+        """
+        self._release_buffer_slot(flow)
+        # mitmproxy refuses a preset response together with streaming (the built-in
+        # stream_large_bodies hook may already have set it for a big or chunked body).
+        flow.request.stream = False
+        flow.metadata["rewrite_failed"] = code
+        flow.response = http.Response.make(
+            status,
+            json.dumps({
+                "error": "proxy_model_rewrite_failed",
+                "code": code,
+                "message": message,
+                "detail": f"{status} {code}",
+            }),
+            {"Content-Type": "application/json"},
+        )
+        self._write_diag(f"routed request refused: {status} {code}: {message}")
+        ctx.log.warn(f"[proxy] routed request refused: {status} {code}")
+        self._write_access_log(flow, allowed=True)
+
+    def _rewrite_routed_request(self, flow: http.HTTPFlow) -> tuple[int, str, str] | None:
+        """Mandatory model rewrite for routed flows. Returns (status, code, message) on failure."""
+        if not self._routing.get("default_model"):
+            self._write_diag("routed request forwarded without rewrite: routing has no default_model")
+            return None
+        headers = flow.request.headers
+        hinted = (_content_length(headers) or 0) > 0 or bool(headers.get("transfer-encoding", ""))
+        try:
+            content = flow.request.content
+        except ValueError:
+            content, hinted = b"?", True  # undecodable: judged below
+        if content is None:
+            hinted = True  # not buffered although routing now rewrites (refresh race): fail closed
+        if not (hinted or content):
+            return None  # empty body: no model to leak
+        if not _is_json_content_type(headers):
+            self._write_diag(
+                "routed non-JSON body forwarded without rewrite: "
+                f"content-type={headers.get('content-type', '')[:80]!r}"
+            )
+            return None
+        return self._rewrite_model_in_body(flow)
 
     def responseheaders(self, flow: http.HTTPFlow) -> None:
         """Install per-chunk scrub filter for streamed responses (#1400).
@@ -764,44 +938,58 @@ class ProxyAddon:
                 )
             self._routing = fresh
 
-    def _rewrite_model_in_body(self, flow: http.HTTPFlow) -> None:
-        """Rewrite top-level `model` field in JSON body to LiteLLM alias.
+    def _rewrite_model_in_body(self, flow: http.HTTPFlow) -> tuple[int, str, str] | None:
+        """Rewrite top-level `model` field in the JSON body to the LiteLLM alias.
 
         Routes by tier when model_map is populated; rewrites to default_model otherwise.
-        No-op when body is None (streaming) or encoded (gzip) — same limitation as
-        credential injection.
+        Works on mitmproxy's decoded content (Content-Encoding handled by the request object,
+        which re-encodes and fixes Content-Length on assignment). Returns None on success
+        (including pass-through models) or ``(status, code, message)`` when the body cannot be
+        rewritten (issue #2405: the caller answers instead of forwarding the raw name).
         """
         routing = self._routing  # one snapshot per request (issue #2333): never a mix of old/new
         default_model = routing.get("default_model")
         if not default_model:
-            return
-        if flow.request.content is None:
-            return
-        if _is_encoded_request(flow):
-            return
+            return None
         try:
-            body = json.loads(flow.request.content)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return
-        if not isinstance(body, dict) or "model" not in body:
-            return
-        original = body["model"]
+            content = flow.request.content
+        except ValueError:
+            enc = _get_content_encoding(flow.request.headers)[:64]
+            return (415, "unsupported_encoding",
+                    f"request body could not be decoded (content-encoding: {enc!r})")
+        if content is None:
+            return (502, "body_unavailable",
+                    "request body was not buffered by the proxy, so the model cannot be rewritten")
+        try:
+            body = json.loads(content)
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            return (400, "invalid_json", "request body is not valid JSON")
+        if not isinstance(body, dict):
+            return (400, "invalid_json", "request body is not a JSON object")
+        original = body.get("model")
+        if not isinstance(original, str) or not original:
+            return (400, "model_missing",
+                    "request body has no string 'model' field to route")
         # Issue #2285: aliases the session explicitly routes itself (Auto Mode classifier).
         if original in (routing.get("passthrough_models") or []):
-            return
+            return None
         model_map = routing.get("model_map") or {}
         if model_map:
-            match = _TIER_REGEX.search(str(original))
+            match = _TIER_REGEX.search(original)
             tier = match.group(1).lower() if match else None
             rewritten = (model_map.get(tier) if tier else None) or model_map.get("default", default_model)
         else:
             rewritten = default_model
         if not rewritten or rewritten == original:
-            return
+            return None
         body["model"] = rewritten
-        flow.request.content = json.dumps(body).encode()
+        try:
+            flow.request.content = json.dumps(body).encode()
+        except ValueError:
+            return (415, "unsupported_encoding", "request body could not be re-encoded")
         flow.metadata["model_rewrite"] = (original, rewritten)
         ctx.log.info(f"[proxy] model rewrite: {original} -> {rewritten}")
+        return None
 
     def _maybe_drop_temperature(self, flow: http.HTTPFlow) -> None:
         """Drop temperature from requests routed to OpenAI models.
@@ -817,16 +1005,17 @@ class ProxyAddon:
         catalog_id = rewritten.split("--", 1)[0] if "--" in rewritten else ""
         if not catalog_id.startswith("openai"):
             return
-        if flow.request.content is None or _is_encoded_request(flow):
-            return
         try:
-            body = json.loads(flow.request.content)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return
-        if not isinstance(body, dict) or "temperature" not in body:
-            return
-        del body["temperature"]
-        flow.request.content = json.dumps(body).encode()
+            content = flow.request.content
+            if content is None:
+                return
+            body = json.loads(content)
+            if not isinstance(body, dict) or "temperature" not in body:
+                return
+            del body["temperature"]
+            flow.request.content = json.dumps(body).encode()
+        except (ValueError, RecursionError):
+            return  # cosmetic: never fails the request
         self._write_diag(f"temperature dropped for {rewritten}")
 
     def _write_diag(self, message: str) -> None:
@@ -836,8 +1025,9 @@ class ProxyAddon:
         self._diag_log_file.write(json.dumps(entry) + "\n")
 
     async def response(self, flow: http.HTTPFlow) -> None:
-        if flow.metadata.get("denied"):
-            return
+        self._release_buffer_slot(flow)
+        if flow.metadata.get("denied") or flow.metadata.get("rewrite_failed"):
+            return  # synthetic proxy response: nothing to scrub, already logged
 
         for ph, record in self._records.items():
             _modified, captured = _scrub_everywhere(flow, record, ph)
@@ -1014,6 +1204,7 @@ class ProxyAddon:
             "credential_used": credential_used,
             "routed_via_litellm": flow.metadata.get("routed_via_litellm", False),
             "original_host": flow.metadata.get("original_host", flow.request.pretty_host),
+            "rewrite_failed": flow.metadata.get("rewrite_failed"),
         }
         self._log_file.write(json.dumps(entry) + "\n")
 

@@ -7,8 +7,8 @@ Matrix:
 - body {"model": "opusplan"} → default alias (word-boundary regex prevents opus match)
 - body {"model": "claude-sonnet-4-6"} → sonnet alias
 - body with no "model" field → no-op
-- body absent (None content) → no-op
-- body gzip-encoded → no-op
+- body absent (None content) → failure tuple (issue #2405: never silently forwarded)
+- body undecodable gzip → failure tuple (issue #2405; decodable gzip is covered by the 2405 tests)
 - model_map={} + default_model=<alias> → unconditional rewrite to default_model
 - default_model=None → no-op (no catalog routing)
 - routed_via_litellm not set → no-op (request() short-circuits)
@@ -280,40 +280,40 @@ def test_issue_1469_none_content_noop():
     """flow.request.content is None (streaming body) → no-op."""
     addon = _make_addon(routing=ROUTING_WITH_TIERS)
     f = _flow(content_override=None, metadata={"routed_via_litellm": True})
-    # Should not raise, content stays None
-    addon._rewrite_model_in_body(f)
+    # Issue #2405: reported as a failure for the caller to answer, content stays None
+    assert addon._rewrite_model_in_body(f)[1] == "body_unavailable"
     assert f.request.content is None
 
 
 def test_issue_1469_gzip_encoded_noop():
-    """Gzip-encoded body → no-op (accepted limitation)."""
+    """Issue #2405: an undecodable body is reported as a failure, never mutated."""
     addon = _make_addon(routing=ROUTING_WITH_TIERS)
     f = _flow(
         content_override=b"\x1f\x8b...",
         headers={"content-encoding": "gzip", "content-type": "application/json"},
         metadata={"routed_via_litellm": True},
     )
-    addon._rewrite_model_in_body(f)
+    assert addon._rewrite_model_in_body(f)[1] == "invalid_json"  # stub has no decoder
     # Content unchanged, no model_rewrite metadata
     assert f.request.content == b"\x1f\x8b..."
     assert "model_rewrite" not in f.metadata
 
 
 def test_issue_1469_body_no_model_field_noop():
-    """Body without 'model' key → no-op."""
+    """Body without 'model' key → untouched, reported as a failure (issue #2405)."""
     addon = _make_addon(routing=ROUTING_WITH_TIERS)
     original = json.dumps({"messages": [{"role": "user", "content": "hi"}]}).encode()
     f = _flow(content_override=original, metadata={"routed_via_litellm": True})
-    addon._rewrite_model_in_body(f)
+    assert addon._rewrite_model_in_body(f)[1] == "model_missing"
     assert f.request.content == original
     assert "model_rewrite" not in f.metadata
 
 
 def test_issue_1469_invalid_json_body_noop():
-    """Malformed JSON body → no-op."""
+    """Malformed JSON body → untouched, reported as a failure (issue #2405)."""
     addon = _make_addon(routing=ROUTING_WITH_TIERS)
     f = _flow(content_override=b"not-json{", metadata={"routed_via_litellm": True})
-    addon._rewrite_model_in_body(f)
+    assert addon._rewrite_model_in_body(f)[1] == "invalid_json"
     assert f.request.content == b"not-json{"
 
 
