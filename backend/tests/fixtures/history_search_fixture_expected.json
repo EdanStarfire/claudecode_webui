@@ -27,6 +27,100 @@
  ],
  "scale_records": 20000,
  "fixtures": {
+  "compaction_hooks": {
+   "the": {
+    "count": 6,
+    "sha1": "c2de0059a17838c4df6f17a0931247a09efe0ddc"
+   },
+   "tool": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "read": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "error": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "file": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "ab": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "json": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "bash": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "session": {
+    "count": 5,
+    "sha1": "762dcffe60766d96fdb013248821f212a4950eab"
+   },
+   "in": {
+    "count": 6,
+    "sha1": "8e23b4f7d553a959278a19be72ec750118ef6b3c"
+   },
+   "hello": {
+    "count": 1,
+    "sha1": "73e0227bd9aaec2bbdc9932293c8a6512036fc20"
+   },
+   "path": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "true": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "null": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "user": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "content": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "complete": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "toolu": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "permission": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "Café": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "😀": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "\"type\"": {
+    "count": 0,
+    "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+   },
+   "er": {
+    "count": 11,
+    "sha1": "0d93e3a1da36e637013b80abdf0abb7e8d49270b"
+   }
+  },
   "hook_messages": {
    "the": {
     "count": 0,
