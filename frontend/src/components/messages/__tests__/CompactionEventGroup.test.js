@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { ref } from 'vue'
 import { renderWithStores } from '@/test-utils/render'
 import CompactionEventGroup from '@/components/messages/CompactionEventGroup.vue'
+import source from '@/components/messages/CompactionEventGroup.vue?raw'
 import { useResourceStore } from '@/stores/resource'
 import { useSessionStore } from '@/stores/session'
 
@@ -233,5 +234,35 @@ describe('CompactionEventGroup — summary state machine', () => {
 
     expect(wrapper.find('.pill-summary-status.ready').exists()).toBe(true)
     expect(wrapper.find('.pill-summary-status.failed').exists()).toBe(false)
+  })
+})
+
+// Issue #2419: the banner's colours come from theme tokens, never from literals.
+describe('CompactionEventGroup style source guard (issue #2419)', () => {
+  const style = source.slice(source.indexOf('<style scoped>'))
+  // comments may mention colours; declarations may not contain them
+  const css = style.replace(/\/\*[\s\S]*?\*\//g, '')
+
+  it('has no hex, rgb()/rgba()/hsl() or named colour literal except the documented #fff fallback', () => {
+    const hex = css.match(/(?<![\w-])#[0-9a-fA-F]{3,8}\b/g) || []
+    expect(hex).toEqual(['#fff'])
+    expect(css).toMatch(/--cmp-badge-fg: var\(--hook-badge-text, #fff\);/)
+    expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\(/)
+    expect(css).not.toMatch(
+      /(?<![\w-])(?:white|black|red|green|blue|yellow|orange|gray|grey|silver|maroon|navy|teal|purple|lime|aqua|fuchsia|olive|brown|pink)(?![\w-])/i,
+    )
+  })
+
+  it('defines every --cmp-* alias it uses', () => {
+    const used = new Set([...css.matchAll(/var\((--cmp-[\w-]+)/g)].map(m => m[1]))
+    const defined = new Set([...css.matchAll(/^\s*(--cmp-[\w-]+)\s*:/gm)].map(m => m[1]))
+    expect(used.size).toBeGreaterThan(10)
+    expect([...used].filter(name => !defined.has(name))).toEqual([])
+  })
+
+  it('wraps on narrow screens and has a forced-colors block (issue #2424)', () => {
+    expect(css).toMatch(/\.msg-pill\s*{[^}]*flex-wrap:\s*wrap/)
+    expect(css).toMatch(/\.msg-pill\s*{[^}]*max-width:\s*100%/)
+    expect(css).toMatch(/@media \(forced-colors: active\)/)
   })
 })

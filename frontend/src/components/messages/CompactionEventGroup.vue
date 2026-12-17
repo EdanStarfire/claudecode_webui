@@ -9,7 +9,7 @@
     />
     <HookPillStrip v-if="preCompactHooks.length" :hooks="preCompactHooks" align="center" />
   </div>
-  <div v-else class="msg-wrapper msg-system">
+  <div v-else class="msg-wrapper msg-system compaction-root">
     <div class="msg-pill pill-compaction" @click="toggleCollapse" style="cursor: pointer;">
       <span class="pill-icon">&#x1F5DC;&#xFE0F;</span>
       <span class="pill-text">Context Compaction Event</span>
@@ -235,6 +235,31 @@ function formatTokenCount(tokens) {
 </script>
 
 <style scoped>
+/* Issue #2419: every colour comes from the active theme. The --cmp-* aliases are local to the
+   banner and fall back token -> Bootstrap variable -> system colour, so a custom theme that lacks
+   a token still renders readable text. The #fff in --cmp-badge-fg is the only literal (last resort). */
+.compaction-root {
+  --cmp-bg: var(--perm-amber-suggestion-bg, var(--bs-warning-bg-subtle, Canvas));
+  --cmp-border: var(--perm-amber-suggestion-border, var(--bs-warning-border-subtle, ButtonBorder));
+  --cmp-strong: var(--perm-amber-suggestion-strong, var(--bs-warning-text-emphasis, CanvasText));
+  --cmp-muted: var(--bs-secondary-color, GrayText);
+  --cmp-divider: color-mix(in srgb, var(--cmp-border) 50%, transparent);
+  --cmp-badge-bg: var(--hook-badge-mixed-bg, var(--bs-warning, ButtonText));
+  --cmp-badge-fg: var(--hook-badge-text, #fff);
+  --cmp-ok-bg: var(--tool-success-bg, var(--bs-success-bg-subtle, Canvas));
+  --cmp-ok-border: var(--tool-success-border, var(--bs-success-border-subtle, ButtonBorder));
+  --cmp-ok-fg: var(--tool-success-text, var(--bs-success-text-emphasis, CanvasText));
+  --cmp-err-bg: var(--tool-error-bg, var(--bs-danger-bg-subtle, Canvas));
+  --cmp-err-border: var(--tool-error-border, var(--bs-danger-border-subtle, ButtonBorder));
+  --cmp-err-fg: var(--tool-error-text, var(--bs-danger-text-emphasis, CanvasText));
+  --cmp-link-bg: var(--hook-mixed-bg, var(--bs-warning-bg-subtle, Canvas));
+  --cmp-link-border: var(--hook-mixed-border, var(--bs-warning-border-subtle, ButtonBorder));
+  --cmp-link-fg: var(--hook-mixed-text, var(--bs-warning-text-emphasis, CanvasText));
+  --cmp-surface: var(--bs-body-bg, Canvas);
+  --cmp-surface-border: var(--bs-border-color, ButtonBorder);
+  --cmp-text: var(--bs-body-color, CanvasText);
+}
+
 .msg-wrapper {
   padding: 8px 16px;
 }
@@ -245,20 +270,23 @@ function formatTokenCount(tokens) {
   align-items: center;
 }
 
+/* Issue #2424: the pill wraps instead of clipping the timestamp / summary chip on a phone */
 .msg-pill {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 4px 6px;
   padding: 4px 14px;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
+  background: var(--bs-secondary-bg);
+  border: 1px solid var(--bs-border-color);
   border-radius: 20px;
-  max-width: 80%;
+  max-width: 100%;
 }
 
 .pill-compaction {
-  background: #fffbea;
-  border-color: #fde68a;
+  background: var(--cmp-bg);
+  border-color: var(--cmp-border);
 }
 
 .pill-icon {
@@ -267,33 +295,34 @@ function formatTokenCount(tokens) {
 
 .pill-text {
   font-size: 12px;
-  color: #64748b;
+  color: var(--cmp-muted);
   white-space: nowrap;
 }
 
 .pill-badge {
   font-size: 10px;
   font-weight: 600;
-  background: #fbbf24;
-  color: #78350f;
+  background: var(--cmp-badge-bg);
+  color: var(--cmp-badge-fg);
+  border: 1px solid transparent;
   padding: 1px 6px;
   border-radius: 8px;
 }
 
 .pill-sep {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--cmp-muted);
 }
 
 .pill-time {
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--cmp-muted);
   white-space: nowrap;
 }
 
 .pill-chevron {
   font-size: 8px;
-  color: #94a3b8;
+  color: var(--cmp-muted);
   transition: transform 0.2s;
 }
 
@@ -301,35 +330,40 @@ function formatTokenCount(tokens) {
   transform: rotate(90deg);
 }
 
-/* Issue #1628: Summary sub-pill */
+/* Issue #1628: Summary sub-pill. Every state keeps a 1px border so its shape survives forced-colors. */
 .pill-summary-status {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-height: 24px;
   padding: 1px 8px;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
   font-size: 10px;
   font-weight: 600;
 }
 
 .pill-summary-status.ready {
-  background: #16a34a;
-  color: white;
+  background: var(--cmp-ok-bg);
+  border-color: var(--cmp-ok-border);
+  color: var(--cmp-ok-fg);
   cursor: pointer;
 }
 
 .pill-summary-status.ready:hover {
-  background: #15803d;
+  background: color-mix(in srgb, var(--cmp-ok-border) 25%, var(--cmp-ok-bg));
 }
 
 .pill-summary-status.pending {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--bs-secondary-bg);
+  border-color: var(--bs-border-color);
+  color: var(--bs-secondary-color);
 }
 
 .pill-summary-status.failed {
-  background: #fecaca;
-  color: #991b1b;
+  background: var(--cmp-err-bg);
+  border-color: var(--cmp-err-border);
+  color: var(--cmp-err-fg);
 }
 
 /* Spinner */
@@ -337,8 +371,8 @@ function formatTokenCount(tokens) {
   display: inline-block;
   width: 8px;
   height: 8px;
-  border: 1.5px solid rgba(71, 85, 105, 0.3);
-  border-top-color: #475569;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -351,8 +385,8 @@ function formatTokenCount(tokens) {
 .compaction-detail {
   margin-top: 8px;
   padding: 12px 16px;
-  background: #fffbea;
-  border: 1px solid #fde68a;
+  background: var(--cmp-bg);
+  border: 1px solid var(--cmp-border);
   border-radius: 8px;
   max-width: 600px;
   width: 100%;
@@ -363,7 +397,7 @@ function formatTokenCount(tokens) {
   display: flex;
   justify-content: space-between;
   padding: 4px 0;
-  border-bottom: 1px solid rgba(253, 230, 138, 0.5);
+  border-bottom: 1px solid var(--cmp-divider);
 }
 
 .detail-section:last-of-type {
@@ -372,12 +406,12 @@ function formatTokenCount(tokens) {
 
 .detail-label {
   font-weight: 600;
-  color: #78350f;
+  color: var(--cmp-strong);
   font-size: 12px;
 }
 
 .detail-value {
-  color: #92400e;
+  color: var(--cmp-strong);
   font-size: 12px;
 }
 
@@ -385,7 +419,7 @@ function formatTokenCount(tokens) {
 .summary-link-section {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(253, 230, 138, 0.5);
+  border-top: 1px solid var(--cmp-divider);
 }
 
 .summary-link {
@@ -394,10 +428,10 @@ function formatTokenCount(tokens) {
   gap: 6px;
   padding: 6px 12px;
   margin-top: 4px;
-  background: #fef3c7;
-  border: 1px solid #d97706;
+  background: var(--cmp-link-bg);
+  border: 1px solid var(--cmp-link-border);
   border-radius: 6px;
-  color: #78350f;
+  color: var(--cmp-link-fg);
   text-decoration: none;
   font-size: 12px;
   font-weight: 600;
@@ -405,38 +439,39 @@ function formatTokenCount(tokens) {
 }
 
 .summary-link:hover {
-  background: #fde68a;
+  background: color-mix(in srgb, var(--cmp-link-border) 20%, var(--cmp-link-bg));
 }
 
 .summary-empty,
 .summary-failed {
   margin-top: 4px;
   padding: 8px 12px;
-  background: white;
-  border: 1px dashed #cbd5e1;
+  background: var(--cmp-surface);
+  border: 1px dashed var(--cmp-surface-border);
   border-radius: 6px;
-  color: #64748b;
+  color: var(--cmp-muted);
   font-size: 12px;
 }
 
 .summary-failed {
-  border-color: #fca5a5;
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: var(--cmp-err-border);
+  background: var(--cmp-err-bg);
+  color: var(--cmp-err-fg);
 }
 
 .continuation-section {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(253, 230, 138, 0.5);
+  border-top: 1px solid var(--cmp-divider);
 }
 
 .continuation-text {
   margin-top: 4px;
   padding: 8px;
-  background: white;
-  border: 1px solid #e2e8f0;
+  background: var(--cmp-surface);
+  border: 1px solid var(--cmp-surface-border);
   border-radius: 6px;
+  color: var(--cmp-text);
   max-height: 300px;
   overflow-y: auto;
   white-space: pre-wrap;
@@ -444,5 +479,41 @@ function formatTokenCount(tokens) {
   font-size: 12px;
   line-height: 1.4;
   font-family: 'Courier New', monospace;
+}
+
+/* Issue #2424: phone widths. Two-line pill gets a softer radius; the title may wrap. */
+@media (max-width: 600px) {
+  .msg-pill {
+    border-radius: 14px;
+  }
+
+  .pill-text {
+    white-space: normal;
+  }
+
+  /* a dot left dangling at the start of the wrapped line adds nothing */
+  .pill-sep {
+    display: none;
+  }
+}
+
+/* Forced colours: the system supplies the colours, borders keep the shapes. */
+@media (forced-colors: active) {
+  .msg-pill,
+  .pill-badge,
+  .pill-summary-status,
+  .compaction-detail,
+  .summary-link,
+  .summary-empty,
+  .summary-failed,
+  .continuation-text {
+    border: 1px solid CanvasText;
+  }
+
+  .pill-summary-status.ready {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
 }
 </style>
