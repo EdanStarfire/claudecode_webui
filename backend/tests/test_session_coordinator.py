@@ -4182,6 +4182,95 @@ class TestIssue1837StderrCallbackClassification:
         assert len(stderr_messages) == 0
 
 
+class TestIssue2418UnrecognizedModelSuppression:
+    """The CLI's informational `[claude-code:unrecognized_model]` stderr notice is
+    logged at INFO and neither stored nor forwarded (issue #2418)."""
+
+    @staticmethod
+    async def _stored_stderr(coordinator, session_id):
+        messages = await coordinator._storage_managers[session_id].read_messages()
+        return [m for m in messages if m.get("metadata", {}).get("subtype") == "stderr"]
+
+    @pytest.mark.asyncio
+    async def test_notice_suppressed_and_logged_info(self, temp_coordinator, sample_session_config):
+        coordinator = temp_coordinator
+        session_id = await coordinator.create_session(**sample_session_config)
+        line = '[claude-code:unrecognized_model] {"model":"cat--m","query_source":"sdk"}'
+        mock_message_callback = AsyncMock()
+
+        with patch.object(
+            coordinator._message_pipeline, "create_message_callback",
+            return_value=mock_message_callback,
+        ), patch("backend.message_pipeline.coord_logger") as mock_logger:
+            stderr_callback = coordinator._create_stderr_callback(session_id)
+            await stderr_callback(line)
+
+        mock_message_callback.assert_not_called()
+        assert await self._stored_stderr(coordinator, session_id) == []
+        mock_logger.info.assert_called_once()
+        logged = mock_logger.info.call_args[0][0]
+        assert line in logged and session_id in logged
+        mock_logger.warning.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("model", ["cat--m", "claude-sonnet-4"])
+    async def test_suppressed_for_any_model(self, temp_coordinator, sample_session_config, model):
+        coordinator = temp_coordinator
+        session_id = await coordinator.create_session(**sample_session_config)
+        mock_message_callback = AsyncMock()
+
+        with patch.object(
+            coordinator._message_pipeline, "create_message_callback",
+            return_value=mock_message_callback,
+        ):
+            stderr_callback = coordinator._create_stderr_callback(session_id)
+            await stderr_callback(f'[claude-code:unrecognized_model] {{"model":"{model}"}}')
+
+        mock_message_callback.assert_not_called()
+        assert await self._stored_stderr(coordinator, session_id) == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("line", [
+        "#5 [2/8] RUN pip install -r requirements.txt",
+        "Container exited with code 137",
+        '[claude-code:some_other_signal] {"a":1}',
+        "  [claude-code:unrecognized_model] x",
+        "\x1b[2m[claude-code:unrecognized_model] x",
+        "warn: [claude-code:unrecognized_model] x",
+        "[claude-code:unrecognized_modelX] x",
+    ])
+    async def test_other_lines_still_stored_and_forwarded(
+        self, temp_coordinator, sample_session_config, line
+    ):
+        coordinator = temp_coordinator
+        session_id = await coordinator.create_session(**sample_session_config)
+        mock_message_callback = AsyncMock()
+
+        with patch.object(
+            coordinator._message_pipeline, "create_message_callback",
+            return_value=mock_message_callback,
+        ):
+            stderr_callback = coordinator._create_stderr_callback(session_id)
+            await stderr_callback(line)
+
+        mock_message_callback.assert_called_once()
+        assert mock_message_callback.call_args[0][0]["content"] == line
+        stored = await self._stored_stderr(coordinator, session_id)
+        assert len(stored) == 1
+
+    @pytest.mark.asyncio
+    async def test_routine_line_still_dropped(self, temp_coordinator):
+        mock_message_callback = AsyncMock()
+        with patch.object(
+            temp_coordinator._message_pipeline, "create_message_callback",
+            return_value=mock_message_callback,
+        ):
+            stderr_callback = temp_coordinator._create_stderr_callback("s")
+            await stderr_callback("#17 DONE 6.9s")
+
+        mock_message_callback.assert_not_called()
+
+
 class TestIssue1902ResultErrorHandling:
     """_create_error_callback branches on isinstance(error, ResultError) (issue #1902):
     structured subtype/terminal_reason/api_error_status/errors are captured into

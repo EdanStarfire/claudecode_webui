@@ -53,6 +53,11 @@ logger = logging.getLogger(__name__)
 AUTO_RESUME_GRACE_PERIOD_SECONDS = 5 * 60
 AUTO_RESUME_FALLBACK_DELAY_SECONDS = 60 * 60
 
+# Issue #2418: informational CLI stderr notice for models the CLI doesn't recognize
+# (e.g. LiteLLM catalog aliases). Matched exactly at the start of the line, including
+# the closing bracket, so other `[claude-code:*]` signals are unaffected.
+UNRECOGNIZED_MODEL_STDERR_PREFIX = "[claude-code:unrecognized_model]"
+
 
 @dataclass
 class MessagePipelineCallbacks:
@@ -933,11 +938,17 @@ class MessagePipeline:
         output) is logged at low severity and never forwarded to the frontend, so it can't
         produce spurious warning-styled pills for a successful build/run/pull. Only output
         classified as an actual failure is logged loud and still reaches the frontend.
+        Issue #2418: the CLI's informational `[claude-code:unrecognized_model]` notice is
+        logged at INFO and never stored or forwarded, so it doesn't render as a warning card.
         """
         message_callback = self.create_message_callback(session_id)
 
         async def callback(output: str):
             try:
+                if output.startswith(UNRECOGNIZED_MODEL_STDERR_PREFIX):
+                    coord_logger.info(f"[STDERR] Session {session_id}: {output}")
+                    return
+
                 classification = classify_docker_output(output)
 
                 if classification == "failure":
