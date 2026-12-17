@@ -163,7 +163,11 @@ class HistoryIndexState:
         self._turn_offsets = array("Q")
         self._turn_ids: list[str] = []
         self.compactions: list[str] = []
+        # state per group, parallel to ``compactions``; state is complete | in_progress |
+        # interrupted (an open group at the end of the records stays in_progress).
+        self.group_states: list[str] = []
         self._group_open = False  # a compaction group started and has not ended yet
+        self._open_group_recorded = False
 
     # ------------------------------------------------------------------ reducer
 
@@ -187,22 +191,32 @@ class HistoryIndexState:
         if self._group_open:
             if kind == _CONTINUATION:
                 self._group_open = False
+                self._set_state("complete")
                 return
             if kind in (_COMPACTING, _BOUNDARY, _TOLERATED):
                 return
             self._group_open = False  # a normal record ends the group early (interrupted)
+            self._set_state("interrupted")
         if kind in (_COMPACTING, _BOUNDARY):
             self._group_open = True
-            self._add_compaction(record)
+            self._open_group_recorded = self._add_compaction(record, "in_progress")
         elif kind == _CONTINUATION:  # no start in the stored records: a group anchored at itself
-            self._add_compaction(record)
+            self._add_compaction(record, "complete")
         elif kind == _USER:
             self._plain(offset, record)
 
-    def _add_compaction(self, record: dict) -> None:
+    def _add_compaction(self, record: dict, state: str) -> bool:
         key = resolve_message_id(record)
-        if key:
-            self.compactions.append(key)
+        if not key:
+            return False
+        self.compactions.append(key)
+        self.group_states.append(state)
+        return True
+
+    def _set_state(self, state: str) -> None:
+        # the open group is the last one, unless it had no id (then nothing was recorded)
+        if self._open_group_recorded and self.group_states:
+            self.group_states[-1] = state
 
     def _plain(self, offset: int, record: dict) -> None:
         if not is_display_user(record):

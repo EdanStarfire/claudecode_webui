@@ -1,0 +1,48 @@
+{
+ "four_record_group": {
+  "turns": [
+   "u1",
+   "u2"
+  ],
+  "compactions": [
+   "g4-0"
+  ]
+ },
+ "five_record_group_with_init": {
+  "turns": [
+   "u1",
+   "u2"
+  ],
+  "compactions": [
+   "g5-0"
+  ]
+ },
+ "groups_at_list_start": {
+  "turns": [
+   "u1"
+  ],
+  "compactions": [
+   "gs-0"
+  ]
+ },
+ "back_to_back_four_and_five": {
+  "turns": [
+   "u1",
+   "u2"
+  ],
+  "compactions": [
+   "b4-0",
+   "b5-0"
+  ]
+ },
+ "primary_fixture": {
+  "turns": [
+   "eff26291-adc1-4918-938c-523ab4d60764",
+   "25724ba8-49fb-4b9c-9e48-cd2447aa84b3",
+   "114aeb97-9cc4-4eca-95c4-6f2f07223110"
+  ],
+  "compactions": [
+   "cfd0d4c1-a242-4fa6-b421-1be30dda8bb2"
+  ]
+ }
+}

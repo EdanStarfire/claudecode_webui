@@ -61,6 +61,10 @@ async function browserIndex(records, { archive = false } = {}) {
     compactions: items
       .filter(item => item.type === 'compaction')
       .map(item => resolveMessageId(item.messages[0])),
+    // issue #2415: first-record key + state, compared against the case file's `groups`
+    groups: items
+      .filter(item => item.type === 'compaction')
+      .map(item => [resolveMessageId(item.messages[0]), item.state]),
   }
 }
 
@@ -88,6 +92,7 @@ describe('server history index vs browser predicate (shared case file)', () => {
     const result = await browserIndex(c.records, { archive: c.archive })
     expect(result.turns).toEqual(c.expected.turns)
     expect(result.compactions).toEqual(c.expected.compactions)
+    expect(result.groups).toEqual(c.expected.groups)
   })
 })
 

@@ -176,3 +176,14 @@ def test_issue_2415_file_scan_with_interleaved_hooks_matches_full_reduce(tmp_pat
     assert state.compactions == full.compactions
     assert state.turn_ids() == full.turn_ids()
     assert len(state.compactions) == 4
+
+
+def test_issue_2415_existing_compactions_index_unchanged():
+    """AC6: index output for the existing 4/5-record groups equals a snapshot generated from the
+    unfixed code (00afda27) over the same inputs."""
+    base = Path(__file__).parent / "fixtures" / "compaction_regression"
+    cases = json.loads((base / "inputs.json").read_text(encoding="utf-8"))["cases"]
+    snapshot = json.loads((base / "index.snapshot.json").read_text(encoding="utf-8"))
+    for name, records in cases.items():
+        state = reduce_records(records)
+        assert {"turns": state.turn_ids(), "compactions": state.compactions} == snapshot[name], name
