@@ -5,6 +5,7 @@ import { useSessionStore } from './session'
 import { useTaskStore } from './task'
 import { useBackgroundTasksStore } from './backgroundTasks'
 import { correlateHooks } from '../utils/hookCorrelation'
+import { isContinuation } from '../utils/compactionGroups'
 import { mergeOlderPage, mergeToolCallFields } from '../utils/historyMerge'
 import { ISLAND_PAGE_BYTES, intervalsTouch, windowBytes } from '../utils/historyIntervals'
 import { getHistoryBudgetBytes, trimTargetBytes } from '../utils/historyBudget'
@@ -1403,9 +1404,14 @@ export const useMessageStore = defineStore('message', () => {
     return () => toolCompletedListeners.delete(listener)
   }
 
+  // Issue #2415: a compaction group's span (statuses, hooks of any event, boundary, continuation)
+  // decides which hooks attach to it, so any of those records invalidates the correlation caches.
   function _touchesCompactionHooks(record) {
-    const initData = record.type === 'system' ? record.metadata?.init_data : null
-    return !!initData && (initData.status === 'compacting' || initData.hook_event === 'PreCompact')
+    if (record.type === 'user') return isContinuation(record)
+    if (record.type !== 'system') return false
+    const subtype = record.metadata?.subtype
+    return subtype === 'hook_started' || subtype === 'hook_response' || subtype === 'compact_boundary' ||
+      record.metadata?.init_data?.status === 'compacting'
   }
 
   /**

@@ -175,7 +175,7 @@ describe('buildIntervalItems (island + suffix)', () => {
     expect(otherDay[g + 1].type).toBe('date_separator')
   })
 
-  it('detects compaction groups inside an interval; a group cut at the island end is plain rows, never a crash', () => {
+  it('detects compaction groups inside an interval; a group cut at the island end is one in-progress pill, never a crash', () => {
     const sys = (id, sec, metadata) => ({ type: 'system', message_id: id, content: '', timestamp: ts(sec), metadata })
     const full = [
       sys('c-compacting', 10, { subtype: 'status', init_data: { status: 'compacting' } }),
@@ -187,7 +187,7 @@ describe('buildIntervalItems (island + suffix)', () => {
     expect(whole.filter(i => i.type === 'compaction')).toHaveLength(1)
     const cut = run([user('u1', 0), full[0], full[1]], [user('u9', 100)])
     expect(() => cut.map(i => i.type)).not.toThrow()
-    expect(cut.filter(i => i.type === 'compaction')).toHaveLength(0)
+    expect(cut.filter(i => i.type === 'compaction').map(i => i.state)).toEqual(['in_progress'])
   })
 
   describe('leg signals are scoped to each interval\'s own time span', () => {

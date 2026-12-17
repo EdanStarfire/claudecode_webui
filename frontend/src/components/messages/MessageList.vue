@@ -87,6 +87,7 @@
               v-else-if="row.item.type === 'compaction'"
               :messages="row.item.messages"
               :group-key="row.item.groupKey"
+              :state="row.item.state"
             />
 
             <!-- Date separator -->

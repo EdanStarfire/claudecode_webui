@@ -113,3 +113,66 @@ def test_issue_2415_fixture_reduces_to_one_group_per_compaction():
     # D (microcompact_boundary alone) is not a group, continuations are not turns.
     assert state.compactions == [ids[3], ids[15], ids[26], ids[34]]
     assert state.turn_ids() == [ids[1], ids[14], ids[25], ids[30], ids[33]]
+
+
+# --- window edges: a server window never splits a compaction group (AC7) ---------------------
+
+GROUP_SPANS = [(3, 12), (15, 23)]  # complete groups of the fixture (record positions, inclusive)
+
+
+def _assert_group_whole(records: list[dict], ids: list[str]) -> None:
+    """Windows end where the next one starts, so only the START can cut a group."""
+    start = ids.index(records[0]["message_id"])
+    for first, last in GROUP_SPANS:
+        assert not (first < start <= last), f"window starts inside group {first}-{last}"
+
+
+@pytest.mark.asyncio
+async def test_issue_2415_tail_and_older_windows_never_split_a_group():
+    from backend.message_history_reader import FileMessageHistoryReader, WindowBudget
+
+    reader = FileMessageHistoryReader(FIXTURE_DIR / "messages.jsonl", strict_legacy=False)
+    ids = [r["message_id"] for r in _fixture_records()]
+    for min_turns in range(1, 6):
+        window = await reader.read_tail(WindowBudget(min_turns=min_turns, max_records=400))
+        _assert_group_whole(window.records, ids)
+        cursor = window.start_cursor
+        while window.has_more_before:
+            window = await reader.read_before(cursor, WindowBudget(min_turns=1, max_records=400))
+            _assert_group_whole(window.records, ids)
+            assert not window.records[0].get("content", "").startswith(CONTINUATION)
+            cursor = window.start_cursor
+
+
+@pytest.mark.asyncio
+async def test_issue_2415_around_window_inside_a_group_snaps_to_a_turn_boundary():
+    from backend.message_history_reader import AroundBudget, FileMessageHistoryReader
+
+    path = FIXTURE_DIR / "messages.jsonl"
+    reader = FileMessageHistoryReader(path, strict_legacy=False)
+    records = _fixture_records()
+    ids = [r["message_id"] for r in records]
+    raw = path.read_bytes()
+    offsets, pos = [], 0
+    for line in raw.split(b"\n")[:-1]:
+        offsets.append(pos)
+        pos += len(line) + 1
+    for anchor in range(3, 13):  # every record of group A, hooks and continuation included
+        window = await reader.read_around(f"b:{offsets[anchor]}", AroundBudget())
+        _assert_group_whole(window.records, ids)
+        assert ids.index(window.records[0]["message_id"]) <= anchor
+
+
+def test_issue_2415_file_scan_with_interleaved_hooks_matches_full_reduce(tmp_path):
+    """A prefiltered scan of a real file reads the gap between matches while a group is open,
+    so interleaved hook records (not prefiltered) are seen and absorbed."""
+    from backend.history_index import HistoryIndexState, scan_file_into
+    from backend.message_history_reader import FileMessageHistoryReader
+
+    records = _fixture_records()
+    state = HistoryIndexState()
+    scan_file_into(FileMessageHistoryReader(FIXTURE_DIR / "messages.jsonl", strict_legacy=False), state)
+    full = reduce_records(records)
+    assert state.compactions == full.compactions
+    assert state.turn_ids() == full.turn_ids()
+    assert len(state.compactions) == 4

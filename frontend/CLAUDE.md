@@ -283,6 +283,9 @@ Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3
 #### `displayableItems.js` — MessageList row pipeline (issue #2030)
 - **Functions**: `buildDisplayableItems(ctx)` (pure 7-pass pipeline extracted from `MessageList.vue`; the caller builds `ctx` inside its computed so store reads stay reactive), `getItemKey(item, index)` (stable virtualizer row key)
 
+#### `compactionGroups.js` — Compaction group state machine (issue #2415)
+- `findCompactionGroups(messages)` -> `[{start, end, state: 'complete'|'in_progress'|'interrupted', groupKey, messages, boundary, continuation}]`: the ONE rule for live and load, used by `buildDisplayableItems` (item `type: 'compaction'` with the whole span, any length) and `correlateHooks` (every hook in the span, PreCompact hooks directly before it and `SessionStart:compact` hooks directly after the continuation attach once to `groupKey`). A group starts at a `compacting` status (or, unstored, a boundary/continuation), absorbs every system record except client_launched/session_failed/interrupt, and ends at the continuation; any other record ends it early (one collapsed "interrupted" pill); a trailing open group is one "in progress" pill that upgrades to the banner in place. Mirrored by `backend/history_index.py`; both run the shared `backend/tests/fixtures/history_index_cases.json`.
+
 #### `historyIntervals.js` / `loadedRows.js` — Interval model helpers (issue #2030 stage 3 PR 3C-1)
 - `historyIntervals.js`: `intervalsTouch`, `gapBetween`, `windowBytes`, `formatHistorySize`; `loadedRows.js`: `buildLoadedRows(store, sessionId)` (plain pipeline without an island, per-interval pipeline + `gap` row with one); `turnNavigation.js`: `planTurnStep` (Prev/Next over the loaded intervals + the history index), `findTurnBefore/AtOrAfter`
 

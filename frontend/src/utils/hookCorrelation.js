@@ -45,7 +45,7 @@
  * @property {Set<string>} unattachedHookMessageIds hook message IDs falling back to standalone pill
  */
 
-import { resolveMessageId } from '@/search/messageSearch'
+import { findCompactionGroups } from '@/utils/compactionGroups'
 
 function getMsgId(msg) {
   return msg.message_id || msg.id || null
@@ -54,6 +54,38 @@ function getMsgId(msg) {
 function addToMap(map, key, indicator) {
   if (!map.has(key)) map.set(key, [])
   map.get(key).push(indicator)
+}
+
+function isHookRecord(msg) {
+  const subtype = msg.metadata?.subtype
+  return msg.type === 'system' && (subtype === 'hook_started' || subtype === 'hook_response')
+}
+
+/**
+ * Issue #2415: which compaction group owns each hook record (index -> groupKey).
+ * - every hook inside a group's span (any hook_event);
+ * - PreCompact hooks directly before the group's first record (only hook records between);
+ * - SessionStart:compact hooks directly after a complete group's continuation.
+ */
+function compactionHookOwners(messages) {
+  const owners = new Map()
+  for (const group of findCompactionGroups(messages)) {
+    if (!group.groupKey) continue
+    for (let i = group.start; i < group.end; i++) {
+      if (isHookRecord(messages[i])) owners.set(i, group.groupKey)
+    }
+    for (let i = group.start - 1; i >= 0 && isHookRecord(messages[i]); i--) {
+      if (messages[i].metadata?.init_data?.hook_event === 'PreCompact') owners.set(i, group.groupKey)
+    }
+    if (group.state !== 'complete') continue
+    for (let i = group.end; i < messages.length && isHookRecord(messages[i]); i++) {
+      const initData = messages[i].metadata?.init_data || {}
+      if (initData.hook_event === 'SessionStart' && /compact/i.test(initData.hook_name || '')) {
+        owners.set(i, group.groupKey)
+      }
+    }
+  }
+  return owners
 }
 
 /**
@@ -78,7 +110,6 @@ export function correlateHooks(messages, toolCalls = []) {
   let lastUserMessageId = null
   let lastAssistantMessageId = null
   let lastClientLaunchedId = null
-  let currentCompactionKey = null  // message_id of the latest status=compacting record (a group's first record)
   let lastCompletedToolId = null
 
   // FIFO queue of tool_use_ids seen in assistant messages but whose tool_result has not yet arrived.
@@ -86,7 +117,10 @@ export function correlateHooks(messages, toolCalls = []) {
   // Risk #5: flat ordered queue handles multiple same-name tools correctly.
   const pendingPreToolQueue = []
 
-  for (const msg of messages) {
+  const compactionOwners = compactionHookOwners(messages)
+
+  for (let msgIndex = 0; msgIndex < messages.length; msgIndex++) {
+    const msg = messages[msgIndex]
     const subtype = msg.metadata?.subtype
 
     // ── User message ──────────────────────────────────────────────────────────
@@ -128,18 +162,13 @@ export function correlateHooks(messages, toolCalls = []) {
         lastClientLaunchedId = getMsgId(msg)
       }
 
-      // Issue #2030: a compaction group is keyed by its first record's message_id (the compacting
-      // status), so the key is independent of how many groups precede the loaded window.
-      if (subtype === 'status' && msg.metadata?.init_data?.status === 'compacting') {
-        currentCompactionKey = resolveMessageId(msg)
-      }
-
       if (subtype === 'hook_started' || subtype === 'hook_response') {
         const msgId = getMsgId(msg)
         const initData = msg.metadata?.init_data || {}
         const hookId = initData.hook_id
         const hookEvent = initData.hook_event
         const hookName = initData.hook_name
+        const compactionKey = compactionOwners.get(msgIndex) || null
 
         if (subtype === 'hook_started') {
           const baseIndicator = {
@@ -159,7 +188,14 @@ export function correlateHooks(messages, toolCalls = []) {
           let indicator = null
           let attached = false
 
-          switch (hookEvent) {
+          switch (compactionKey ? 'compaction' : hookEvent) {
+            case 'compaction':
+              // Issue #2415: a hook inside (or directly around) a compaction group belongs to it
+              indicator = { ...baseIndicator }
+              addToMap(hooksByCompactionKey, compactionKey, indicator)
+              attached = true
+              break
+
             case 'PreToolUse':
               if (pendingPreToolQueue.length > 0) {
                 // Peek at oldest pending tool (FIFO, don't dequeue yet — tool_result does that)
@@ -192,14 +228,6 @@ export function correlateHooks(messages, toolCalls = []) {
               if (lastAssistantMessageId) {
                 indicator = { ...baseIndicator }
                 addToMap(hooksByMessageId, lastAssistantMessageId, indicator)
-                attached = true
-              }
-              break
-
-            case 'PreCompact':
-              if (currentCompactionKey) {
-                indicator = { ...baseIndicator }
-                addToMap(hooksByCompactionKey, currentCompactionKey, indicator)
                 attached = true
               }
               break
@@ -251,8 +279,9 @@ export function correlateHooks(messages, toolCalls = []) {
 
             if (msgId) attachedHookMessageIds.add(msgId)
           } else {
-            // No matching hook_started found — fall back to pill
-            if (msgId) unattachedHookMessageIds.add(msgId)
+            // No matching hook_started found — fall back to pill (a response inside a
+            // compaction group has no row of its own either way: the group span hides it)
+            if (msgId) (compactionKey ? attachedHookMessageIds : unattachedHookMessageIds).add(msgId)
           }
         }
       }

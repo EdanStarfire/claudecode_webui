@@ -7,19 +7,24 @@ offset, producing what the browser cannot derive from a partially loaded history
   (``MessageList.vue`` ``turnBoundaryIndices`` over ``buildDisplayableItems``): a ``user``
   record that survives ``shouldDisplayMessage`` (``frontend/src/utils/displayableItems.js``)
   and is not part of a compaction group.
-- ``compactions``: the first-record ``message_id`` of every compaction group (4- or 5-record
-  pattern recognised exactly like the browser's ``isCompactionStart``).
+- ``compactions``: the first-record ``message_id`` of every compaction group, whatever its state
+  (complete banner, in-progress or interrupted pill). Issue #2415: a group is decided by the same
+  state machine as the browser's ``findCompactionGroups`` (``frontend/src/utils/compactionGroups.js``):
+  it starts at a ``compacting`` status (or, when that is not stored, a ``compact_boundary`` /
+  continuation record), absorbs every other system record except client_launched / session_failed /
+  interrupt (hooks, repeated or null statuses, init, microcompact_boundary, ...) and ends at the
+  continuation user record; any other record (assistant, user, result, permission, tool-result
+  carrier, those three system records) ends it early. The continuation is never a turn.
 
 Like ``task_list.py`` there are two implementations (this one, the browser's) that must not
 drift: the shared case file ``backend/tests/fixtures/history_index_cases.json`` is run by both
 a pytest and a vitest test, and a fixture-level test compares the two on every committed fixture.
 
 Sequence elements mirror the browser's message list: every record except ``tool_call`` (tool
-store) and ``status/requesting`` is an element, because ``isCompactionStart`` needs the group's
-records to be consecutive list entries. Records other than user/status/init/boundary only matter
-while a group prefix is pending, so a file scan visits just the prefiltered lines
-(``INDEX_PREFILTERS``) and reads the (rare) gap between matches only while a prefix is pending
-(``iter_gap_records``); the live feed sees every record.
+store) and ``status/requesting`` is an element. Records other than user/status/init/boundary only
+matter while a group is open (they extend or end it), so a file scan visits just the prefiltered
+lines (``INDEX_PREFILTERS``) and reads the (rare) gap between matches only while a group is open;
+the live feed sees every record.
 """
 
 import re
@@ -48,13 +53,12 @@ _TOOL_RESULTS_RE = re.compile(r"Tool results?: [0-9]+ results?", re.ASCII | re.I
 _USER = "user"
 _CONTINUATION = "continuation"
 _COMPACTING = "compacting"
-_STATUS_NULL = "status_null"
-_INIT = "init"
 _BOUNDARY = "boundary"
-_OTHER = "other"  # in the browser list (breaks a pattern) but neither a turn nor a group member
+_TOLERATED = "tolerated"  # absorbed by an open group, irrelevant otherwise
+_OTHER = "other"  # ends an open group, irrelevant otherwise
 
-_PATTERN_4 = (_COMPACTING, _STATUS_NULL, _BOUNDARY, _CONTINUATION)
-_PATTERN_5 = (_COMPACTING, _STATUS_NULL, _INIT, _BOUNDARY, _CONTINUATION)
+# System records that are NOT part of a compaction (a restart / failure / interrupt ends a group).
+_GROUP_BREAKING_SYSTEM = frozenset({"client_launched", "session_failed", "interrupt"})
 
 
 def resolve_message_id(record: dict) -> str | None:
@@ -123,24 +127,19 @@ def _classify(record: dict, archive: bool) -> str | None:
         return _OTHER
     metadata = _metadata(record)
     subtype = record.get("subtype") or metadata.get("subtype")
+    init_data = metadata.get("init_data")
+    status = init_data.get("status") if isinstance(init_data, dict) else None
     if subtype == "status":
-        init_data = metadata.get("init_data")
-        status = init_data.get("status") if isinstance(init_data, dict) else None
         if status == "requesting":  # dropped by _applyMessageRecord (issues #1486/#1575)
             return None
-        if metadata.get("subtype") != "status":
-            return _OTHER
-        if status == "compacting":
-            return _COMPACTING
-        return _STATUS_NULL if status is None else _OTHER
-    msubtype = metadata.get("subtype")
-    if msubtype == "init":
-        if archive and not record.get("content"):  # archive drops empty-content init rows
-            return None
-        return _INIT
-    if msubtype == "compact_boundary":
+        return _COMPACTING if status == "compacting" else _TOLERATED
+    if subtype == "init" and archive and not record.get("content"):
+        return None  # archive drops empty-content init rows
+    if subtype == "compact_boundary":
         return _BOUNDARY
-    return _OTHER
+    if subtype in _GROUP_BREAKING_SYSTEM:
+        return _OTHER
+    return _TOLERATED
 
 
 class HistoryIndexBuildingError(Exception):
@@ -162,7 +161,7 @@ class HistoryIndexState:
         self._turn_offsets = array("Q")
         self._turn_ids: list[str] = []
         self.compactions: list[str] = []
-        self._buf: list[tuple[str, int, dict]] = []  # pending compaction-group prefix
+        self._group_open = False  # a compaction group started and has not ended yet
 
     # ------------------------------------------------------------------ reducer
 
@@ -173,34 +172,38 @@ class HistoryIndexState:
     def apply(self, offset: int, end: int, record: dict) -> None:
         """Consume one record that starts at byte ``offset`` and whose line ends at ``end``."""
         kind = _classify(record, self.archive)
-        if kind is not None and (kind != _OTHER or self._buf):
-            # An unrelated record only matters while a group prefix is pending (it breaks it).
-            self._push((kind, offset, record))
+        if kind is not None:
+            self._push(kind, offset, record)
         self.advance(end)
 
     @property
     def group_pending(self) -> bool:
-        """A compaction-group prefix is buffered: the next record (even an unrelated one) matters."""
-        return bool(self._buf)
+        """A compaction group is open: the next record (even an unrelated one) matters."""
+        return self._group_open
 
-    def _push(self, element: tuple[str, int, dict]) -> None:
-        buf = self._buf
-        buf.append(element)
-        while buf:
-            kinds = tuple(k for k, _, _ in buf)
-            if kinds == _PATTERN_4 or kinds == _PATTERN_5:
-                key = resolve_message_id(buf[0][2])
-                if key:
-                    self.compactions.append(key)
-                buf.clear()
+    def _push(self, kind: str, offset: int, record: dict) -> None:
+        if self._group_open:
+            if kind == _CONTINUATION:
+                self._group_open = False
                 return
-            if kinds == _PATTERN_4[: len(kinds)] or kinds == _PATTERN_5[: len(kinds)]:
+            if kind in (_COMPACTING, _BOUNDARY, _TOLERATED):
                 return
-            self._plain(buf.pop(0))
+            self._group_open = False  # a normal record ends the group early (interrupted)
+        if kind in (_COMPACTING, _BOUNDARY):
+            self._group_open = True
+            self._add_compaction(record)
+        elif kind == _CONTINUATION:  # no start in the stored records: a group anchored at itself
+            self._add_compaction(record)
+        elif kind == _USER:
+            self._plain(offset, record)
 
-    def _plain(self, element: tuple[str, int, dict]) -> None:
-        kind, offset, record = element
-        if kind not in (_USER, _CONTINUATION) or not is_display_user(record):
+    def _add_compaction(self, record: dict) -> None:
+        key = resolve_message_id(record)
+        if key:
+            self.compactions.append(key)
+
+    def _plain(self, offset: int, record: dict) -> None:
+        if not is_display_user(record):
             return
         message_id = resolve_message_id(record)
         if message_id:
@@ -256,14 +259,14 @@ def scan_file_into(
 ) -> None:
     """Forward scan of ``reader``'s file into ``state`` (worker-thread code). Only prefiltered
     lines are parsed; the gap between two matches is read (and classified) only while a
-    compaction-group prefix is pending, so unrelated records interleaved inside a group break it
+    compaction group is open, so unrelated records interleaved inside a group break it
     exactly as they do in the browser's list."""
     progress = [0]
     throttle = INDEX_SCAN_THROTTLE if throttle is None else throttle
 
     def skip_carrier(data: bytes, start: int, end: int) -> bool:
         # A hidden tool-result carrier ("Tool results: N results", has_tool_results) is neither a
-        # turn nor a group member; it only matters while a group prefix is pending (then the gap
+        # turn nor a group member; it only matters while a group is open (then the gap
         # read below classifies it). About a third of a tool-heavy file — worth not parsing.
         return (
             not state.group_pending
@@ -284,8 +287,8 @@ def scan_file_into(
 
 
 def _resolve_gap(reader: Any, state: HistoryIndexState, upto: int) -> None:
-    """Classify the unmatched lines between ``state.end`` and ``upto`` while a group prefix is
-    pending; stops as soon as the prefix resolves (the rest of the gap cannot matter)."""
+    """Classify the unmatched lines between ``state.end`` and ``upto`` while a group is
+    open; stops as soon as the group ends (the rest of the gap cannot matter)."""
     for gap_start, gap_end, gap_record in reader.read_range(state.end, upto):
         state.apply(gap_start, gap_end, gap_record)
         if not state.group_pending:

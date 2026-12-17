@@ -911,9 +911,7 @@
     }
    ],
    "expected": {
-    "turns": [
-     "m86"
-    ],
+    "turns": [],
     "compactions": [
      "m82"
     ]

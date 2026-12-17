@@ -79,7 +79,6 @@ describe('compaction_hooks fixture: live == refresh (issue #2415)', () => {
       expect(items.some(i => i.type === 'message' && /^hook_/.test(i.message.metadata?.subtype || ''))).toBe(false)
       expect(store.hooksForCompaction(SID, ID(A)).map(h => h.hook_event)).toEqual(['SessionStart', 'SessionStart'])
       expect(store.hooksForCompaction(SID, ID(B)).map(h => h.hook_event).sort()).toEqual(['PreCompact', 'SessionStart'])
-      expect(getHooksOnClientLaunched(store)).toBe(0)
       const hookIds = RECORDS.filter(r => /^hook_/.test(r.subtype || '')).map(r => r.message_id)
       expect(hookIds.every(id => store.isHookMessageAttached(SID, id))).toBe(true)
     })
@@ -105,8 +104,8 @@ describe('compaction_hooks fixture: live == refresh (issue #2415)', () => {
     expect(seen[A]).toBe(`${ID(A)}:in_progress`)
     expect(seen[A + 2]).toBe(`${ID(A)}:in_progress`)
     expect(seen[A + 6]).toBe(`${ID(A)}:in_progress`) // hooks arrived: still one pill
-    expect(seen[A + 9]).toBe(`${ID(A)}:in_progress`) // boundary booked, continuation pending
-    expect(seen[A + 10]).toBe(`${ID(A)}:complete`) // continuation: banner, same key
+    expect(seen[A + 8]).toBe(`${ID(A)}:in_progress`) // boundary booked, continuation pending
+    expect(seen[A + 9]).toBe(`${ID(A)}:complete`) // continuation: banner, same key
   })
 
   it('a window starting at every record index never shows the continuation as a user row (AC7)', async () => {
@@ -121,6 +120,3 @@ describe('compaction_hooks fixture: live == refresh (issue #2415)', () => {
   })
 })
 
-function getHooksOnClientLaunched(store) {
-  return store.getHookCorrelation(SID).hooksOnClientLaunched.length
-}
