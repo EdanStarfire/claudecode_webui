@@ -1137,6 +1137,47 @@ hook, so #2405's per-request `flow.request.stream = False` did not work for bodi
   the sidecar stays within memory (about 3x body per large routed request); invalid JSON POSTed to
   `https://api.anthropic.com/v1/messages` with `content-type: application/json` -> 400 `invalid_json` and a diag line.
 
+## Docker proxy traffic capture (issue #2416)
+
+The sidecar used to run `mitmdump -v -w /var/log/proxy/mitm.flows`: every proxied request/response (injected
+credentials included, written world-readable into a `0777` dir) was saved by default and `-v` printed all headers
+to the sidecar output. Since #2416:
+
+- **Capture is opt-in and sensitive.** Start the Backend with `--debug-proxy-capture` (also accepted by `main.py`,
+  forwarded via `_BACKEND_DEBUG_FLAGS`; deliberately **not** implied by `--debug-all`). The Backend sets
+  `CC_WEBUI_PROXY_CAPTURE=1`; `docker_utils.resolve_docker_cli_path` then emits `CLAUDE_DOCKER_PROXY_CAPTURE=1` (only
+  with a proxy image); `claude-docker` passes `PROXY_CAPTURE_FLOWS=1` (+ `PROXY_CAPTURE_MAX_BYTES` when set in the
+  launcher env) to the sidecar. Restart the session after changing the flag.
+- **Writer**: `entrypoint.sh` no longer uses `-w` or `-v` (it sets `--set flow_detail=0`). mitmproxy's built-in
+  writer runs before addon scripts and cannot redact, so the addon owns capture (`ProxyAddon._capture_flow`, options
+  `proxy_capture_file` / `proxy_capture_max_bytes`, inactive when the file option is empty). Per flow it copies the
+  flow, redacts the **copy**, serialises it with `FlowWriter` and appends it only if the whole record fits the cap
+  (default 32 MiB, whole-flow records only, one `capture cap reached` diag line). HTTP flows only (TCP/SOCKS flows
+  are not captured). Failures go to `diag.log`, never to traffic.
+- **Redaction**: header values named authorization, proxy-authorization, x-api-key, api-key, cookie, set-cookie or
+  containing auth/token/secret/api-key/password/credential in the name (request and response, all duplicates) become
+  `[REDACTED]`; query parameters with a credential-looking name too; every known secret value (record values, the
+  routing virtual key, the session token, values retired by OAuth refresh) becomes `[REDACTED:<name>]` in header
+  values, URL, request/response bodies, in raw, URL-encoded and JSON-escaped forms and after decoding gzip etc.
+  A body whose content-encoding cannot be decoded is dropped. Values shorter than 4 characters are not substituted.
+  **Not redacted**: prompts/responses and any secret the proxy does not know. Streamed bodies are absent
+  (hosts with secret records stream bodies through the scrub filter; bodies over 1 MiB of non-routed hosts stream).
+- **Output hygiene**: ALLOW/DENY log lines and `access.log` `path` carry no query string; the addon's log opens are
+  guarded (a permission problem logs to stderr and continues); exception texts are scrubbed of known values.
+- **Directory mode**: `claude-docker` makes the proxy log dir `0711` on every launch and pre-creates `access.log`,
+  `diag.log`, `startup.log`, `socks5.log` (host user, `0666` only if missing, for old images); the new entrypoint
+  creates/chowns them 9999 `0644` as root. `dns.log` / `dropped.log` are written by root. Fallback if `0711` proves
+  insufficient on some platform: `chmod 733`.
+- **Stale capture**: with capture off the entrypoint deletes `mitm.flows` at every sidecar start. Legacy cleanup
+  without restarting: `find data/sessions -path '*/docker_claude_data/proxy/mitm.flows' -size +0 -print -delete`.
+- **Launch-failure dump**: `claude-docker` shows `docker logs | tail -n 200` through a `sed` filter that redacts
+  header-like lines and `Bearer` tokens.
+- **Rebuild required** (`docker build -t claude-proxy:local backend/docker/proxy`). Skew: old image + new launcher
+  works (dir `0711`, files pre-created `0666`) but keeps the old `-w -v` behavior until rebuilt; new image + old
+  launcher works (dir `0777`, capture off, stale file removed).
+- **Tests**: `test_proxy_capture_outcome_2416.py` (`@pytest.mark.slow`, real mitmproxy via uv like #2409, incl. a
+  negative control with the legacy `-v`) and `test_issue_2416_proxy_capture_gating.py`.
+
 ## LiteLLM routing settings pins (issue #2411)
 
 The CLI lets `env` in user/project/local settings override the process env, so a user's own `ANTHROPIC_BASE_URL`,

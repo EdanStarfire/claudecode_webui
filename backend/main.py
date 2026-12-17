@@ -24,7 +24,11 @@ import uvicorn
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backend.config_manager import check_network_binding, ensure_config_file, load_config
-from backend.docker_utils import build_embedded_sockets, detect_docker_bridge_gateway
+from backend.docker_utils import (
+    PROXY_CAPTURE_ENV,
+    build_embedded_sockets,
+    detect_docker_bridge_gateway,
+)
 from backend.secrets_keyring import configure_keyring
 from backend.tenant_context import TenantContext
 from backend.web_server import create_app
@@ -123,7 +127,8 @@ def main():
     debug_group.add_argument('--debug-project-manager', action='store_true', help='Enable project manager debugging')
     debug_group.add_argument('--debug-profile-manager', action='store_true', help='Enable profile manager debugging')
     debug_group.add_argument('--debug-oauth', action='store_true', help='Enable OAuth flow + shared-MCP-connection debugging')
-    debug_group.add_argument('--debug-all', action='store_true', help='Enable all debug logging (excludes --debug-all-polling)')
+    debug_group.add_argument('--debug-proxy-capture', action='store_true', help='Write a redacted Docker proxy traffic capture (mitm.flows) for proxy-enabled sessions; sensitive, off by default, NOT implied by --debug-all (issue #2416)')
+    debug_group.add_argument('--debug-all', action='store_true', help='Enable all debug logging (excludes --debug-all-polling and --debug-proxy-capture)')
 
     args = parser.parse_args()
 
@@ -162,6 +167,12 @@ def main():
         config_file=config_file,
         host=args.host,
     )
+
+    # Issue #2416: opt-in Docker proxy traffic capture; read by docker_utils.proxy_capture_enabled()
+    if args.debug_proxy_capture:
+        os.environ[PROXY_CAPTURE_ENV] = "1"
+    else:
+        os.environ.pop(PROXY_CAPTURE_ENV, None)
 
     # Configure logging with debug flags
     configure_logging(

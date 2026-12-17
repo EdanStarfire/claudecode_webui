@@ -242,23 +242,41 @@ iptables -A OUTPUT -p udp -j DROP
 # PID 1 (this shell) remains as the container's init process and forwards
 # SIGTERM/SIGINT to the child processes for clean shutdown.
 # Issue #1214: Truncate SOCKS5 log at sidecar start so each session begins clean.
-# Issue #1846: Also truncate+re-own mitm.flows — mitmdump opens it itself after
-# dropping to uid 9999, so a pre-existing file owned by another uid (e.g. after
-# a filesystem/mount migration) would otherwise fail with Permission denied.
+# Issue #2416: the log dir is 0711 (not world-writable) so the uid-9999 addon can no longer
+# create its own files there; create them here as root and hand them to uid 9999.
 if [ -d "$LOG_DIR" ]; then
     : > "$LOG_DIR/socks5.log"
-    chown 9999:9999 "$LOG_DIR/socks5.log"
-    : > "$LOG_DIR/mitm.flows"
-    chown 9999:9999 "$LOG_DIR/mitm.flows"
+    for _f in socks5.log access.log diag.log startup.log; do
+        touch "$LOG_DIR/$_f"
+        chown 9999:9999 "$LOG_DIR/$_f" || true
+        chmod 644 "$LOG_DIR/$_f" || true
+    done
 fi
 
 echo "Starting mitmdump (transparent + SOCKS5) on :8080 / 127.0.0.1:1080..."
 echo "Addon: /etc/proxy/addon.py"
-# Issue #1060: Add -w flag to write mitmproxy flow file when log dir is mounted.
+# Issue #2416: traffic capture is OPT-IN (claude-docker sets PROXY_CAPTURE_FLOWS=1 only when the
+# Backend runs with --debug-proxy-capture) and written by the addon, which redacts a COPY of each
+# flow before serialising it. mitmdump's own -w writer runs before addon scripts and cannot redact,
+# so it is never used. With capture off a stale mitm.flows (older sidecar versions captured
+# everything, credentials included) is removed here.
 MITM_EXTRA_ARGS=""
+# BEGIN capture-args
 if [ -d "$LOG_DIR" ]; then
-    MITM_EXTRA_ARGS="-w $LOG_DIR/mitm.flows"
+    if [ "${PROXY_CAPTURE_FLOWS:-}" = "1" ]; then
+        CAPTURE_MAX_BYTES="${PROXY_CAPTURE_MAX_BYTES:-33554432}"
+        case "$CAPTURE_MAX_BYTES" in
+            ''|*[!0-9]*|0) CAPTURE_MAX_BYTES=33554432 ;;
+        esac
+        : > "$LOG_DIR/mitm.flows"
+        chown 9999:9999 "$LOG_DIR/mitm.flows"
+        chmod 644 "$LOG_DIR/mitm.flows"
+        MITM_EXTRA_ARGS="--set proxy_capture_file=$LOG_DIR/mitm.flows --set proxy_capture_max_bytes=$CAPTURE_MAX_BYTES"
+    else
+        rm -f "$LOG_DIR/mitm.flows"
+    fi
 fi
+# END capture-args
 # Issue #1052: --mode socks5@127.0.0.1:1080 adds a SOCKS5 listener alongside
 # the existing transparent HTTP/HTTPS listener. SSH uses SOCKS5; HTTP/HTTPS
 # continues through transparent DNAT. The addon.py tcp_start hook enforces the
@@ -277,7 +295,8 @@ case "$ROUTED_MAX_BODY_BYTES" in
 esac
 PYTHONUNBUFFERED=1 setpriv --reuid=9999 --regid=9999 --clear-groups \
     --inh-caps +net_admin --ambient-caps +net_admin -- \
-    mitmdump --mode transparent --mode "socks5@127.0.0.1:1080" --showhost -v \
+    mitmdump --mode transparent --mode "socks5@127.0.0.1:1080" --showhost \
+    --set flow_detail=0 \
     --listen-port 8080 \
     --set confdir="$CERTS_DIR" \
     --ssl-insecure \
