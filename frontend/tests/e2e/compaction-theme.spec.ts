@@ -261,7 +261,9 @@ test.describe('Compaction banner screenshot matrix', () => {
         test.setTimeout(120_000);
         const dir = SHOTS_DIR!;
         mkdirSync(dir, { recursive: true });
-        const { context, page } = await openPage(browser, theme, viewport, seeded.statesSessionId);
+        // Element shots use the profile's width with a tall viewport: the message list is virtualised and
+        // sticks to the bottom, so on a short viewport the banner moves between measuring and capture.
+        const { context, page } = await openPage(browser, theme, { width: viewport.width, height: 4000 }, seeded.statesSessionId);
         await waitForStates(page);
 
         // Verify the render really is in this theme (earlier builders mislabelled light renders).
@@ -274,22 +276,47 @@ test.describe('Compaction banner screenshot matrix', () => {
         appendFileSync(path.join(dir, 'theme-proof.log'), `${vpName} ${theme}: data-bs-theme=${proof.attr} body-bg=${proof.bodyBg} body-color=${proof.bodyColor}\n`);
 
         const file = (name: string) => path.join(dir, `${vpName}-${theme}-${name}.png`);
-        const banners = page.locator(BANNER);
+        // Pick banners by their summary state, not by position: the list is virtualised, so on a
+        // phone only some banners are mounted and index 0 is not necessarily the oldest one.
+        const banner = (state: 'ready' | 'failed' | 'pending') => page.locator(`${BANNER}:has(.pill-summary-status.${state})`).first();
+        const reveal = async (state: 'ready' | 'failed' | 'pending') => {
+          const b = banner(state);
+          const area = (await page.locator('.messages-area').boundingBox())!;
+          await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+          for (let i = 0; i < 30 && (await b.count()) === 0; i++) {
+            await page.mouse.wheel(0, state === 'pending' ? 250 : -250);
+            await page.waitForTimeout(250);
+          }
+          await expect(b).toBeVisible();
+          await b.scrollIntoViewIfNeeded();
+          return b;
+        };
 
-        await banners.nth(0).scrollIntoViewIfNeeded();
+        const proofChip = async (b: ReturnType<typeof banner>, text: RegExp) => expect(b.locator('.pill-summary-status')).toHaveText(text);
+        let b = await reveal('ready');
+        await proofChip(b, /View summary/);
         await page.screenshot({ path: file('collapsed-pills') });
-        await banners.nth(0).screenshot({ path: file('state-ready-collapsed') });
-        await banners.nth(1).screenshot({ path: file('state-failed-collapsed') });
-        await banners.nth(2).screenshot({ path: file('state-pending-collapsed') });
+        await b.screenshot({ path: file('state-ready-collapsed') });
+        b = await reveal('failed');
+        await proofChip(b, /Summary unavailable/);
+        await b.screenshot({ path: file('state-failed-collapsed') });
+        b = await reveal('pending');
+        await proofChip(b, /Distilling/);
+        await b.screenshot({ path: file('state-pending-collapsed') });
         await page.locator('[data-compaction-state="interrupted"]').screenshot({ path: file('row-interrupted') });
         await page.locator('[data-compaction-state="in_progress"]').screenshot({ path: file('row-in-progress') });
 
-        await expandAll(page);
-        await banners.nth(0).screenshot({ path: file('expanded-ready-hooks-long-continuation') });
-        await banners.nth(1).screenshot({ path: file('expanded-failed-hook-error') });
-        await banners.nth(2).screenshot({ path: file('expanded-pending') });
-        await banners.nth(0).locator('.hook-pill-strip').screenshot({ path: file('hook-indicators') });
-        await banners.nth(0).locator('.continuation-section').screenshot({ path: file('long-continuation-box') });
+        for (const state of ['ready', 'failed', 'pending'] as const) {
+          const bb = await reveal(state);
+          if (!(await bb.locator('.compaction-detail').count())) await bb.locator('.pill-text').click();
+          await expect(bb.locator('.compaction-detail')).toBeVisible();
+          const name = { ready: 'expanded-ready-hooks-long-continuation', failed: 'expanded-failed-hook-error', pending: 'expanded-pending' }[state];
+          await bb.screenshot({ path: file(name) });
+          if (state === 'ready') {
+            await bb.locator('.hook-pill-strip').screenshot({ path: file('hook-indicators') });
+            await bb.locator('.continuation-section').screenshot({ path: file('long-continuation-box') });
+          }
+        }
         await context.close();
 
         // the "disabled" state: no summary chip at all
