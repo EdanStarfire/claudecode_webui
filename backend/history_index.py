@@ -111,8 +111,10 @@ def _classify(record: dict, archive: bool) -> str | None:
     browser's ``isCompactionStart`` matches consecutive LIST entries, so an assistant, hook,
     permission or other record interleaved inside a compaction group breaks the pattern."""
     rtype = record.get("type")
-    if not rtype or rtype == "tool_call":
+    if rtype == "tool_call":
         return None
+    if not rtype:
+        return _OTHER  # the browser lists a typeless record, and it ends an open group
     if rtype == "user":
         content = record.get("content")
         if archive and isinstance(content, list) and not any(

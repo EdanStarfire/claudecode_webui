@@ -214,8 +214,8 @@ def _is_turn_boundary(record: dict) -> bool:
         return False
     content = record.get("content")
     if isinstance(content, str) and content.startswith(_COMPACTION_CONTINUATION_PREFIX):
-        # The compaction continuation record is the last record of a 4-5 record compaction
-        # group; a window starting at it would split the group.
+        # The compaction continuation record is the last record of a compaction group
+        # (issue #2415: any length, hooks included); a window starting at it would split the group.
         return False
     metadata = record.get("metadata")
     return not (isinstance(metadata, dict) and metadata.get("has_tool_results"))
