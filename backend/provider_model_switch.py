@@ -22,7 +22,7 @@ from .restart_required import (
     compute_restart_reasons,
     single_alias,
 )
-from .session_launcher import _resolve_auto_compact_window
+from .session_launcher import _resolve_max_context_tokens
 from .session_lifecycle import is_deliverable
 
 if TYPE_CHECKING:
@@ -189,10 +189,10 @@ class ProviderModelSwitch:
         live = True
         if alias:
             live = proxy.has_live_model(alias)
-            if snap.wants_compact_window:
-                new_window = await _resolve_auto_compact_window(proxy, [alias], session_id)
+            if snap.wants_context_window:
+                new_window = await _resolve_max_context_tokens(proxy, [alias], session_id)
         reasons = compute_restart_reasons(
-            snap, cfg, new_compact_window=new_window, alias_in_live_router=live
+            snap, cfg, new_context_window=new_window, alias_in_live_router=live
         )
         await self._c.session_manager.set_restart_required(session_id, reasons)
         return reasons

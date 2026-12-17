@@ -242,21 +242,28 @@ unattended runs.
 Pydantic bounds mirror the CLI's accepted ranges; re-audit them when upgrading the SDK. Cascade-style
 opt-in vars like these do not belong in `_BACKGROUND_CALL_ENV_MAP`.
 
-## Auto-Compact Window for LiteLLM Sessions (issue #2288)
+## Context Window for LiteLLM Sessions (issues #2288, #2417)
 
-On LiteLLM-routed sessions the CLI assumes a 1M window for unknown `catalog--model` aliases, so
-auto-compaction can fire too late for 128k–200k models. The launcher
-(`session_launcher._resolve_auto_compact_window`) derives `CLAUDE_CODE_AUTO_COMPACT_WINDOW` per
-model: catalog model `context_window` (optional, tokens, >= 1000) first, else LiteLLM's
-`get_model_info(...)["max_input_tokens"]` (unmapped local/custom models yield nothing). Tier
-sessions use the **minimum** known value across the three tier models (one CLI window per
-session); non-Docker tier fallback uses the default tier only. Emission rule on that minimum `v`:
-`100000 <= v < 1000000` emits the integer; `v < 100000` emits nothing and logs a warning (the CLI
-clamps UP to 100k, which would overflow the model — never clamp up); `v >= 1000000` or unknown
-emits nothing (set `context_window` >= 1000000 to opt a model out of a LiteLLM-reported cap). The
-env var only lowers the CLI window. User `extra_env` always wins; non-LiteLLM sessions are
-untouched. Docker sessions receive it via `CLAUDE_DOCKER_EXTRA_ENV`. Manual workaround:
-`extra_env CLAUDE_CODE_AUTO_COMPACT_WINDOW=200k` or `/autocompact 200k`.
+The CLI does not recognise `catalog--model` aliases, so it assumes a 200k window for them (the
+unknown-model default) regardless of the catalog's `context_window`; `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
+(the #2288 mechanism) only ever lowers it (the CLI takes the minimum), so it could never raise it.
+The launcher (`session_launcher._resolve_max_context_tokens`) now emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS`
+(`MAX_CONTEXT_TOKENS_ENV`), which sets the window of unrecognised models. Per model the value is the
+catalog model `context_window` (optional, tokens, >= 1000) first, else LiteLLM's
+`get_model_info(...)["max_input_tokens"]` (unmapped local/custom models yield nothing). Tier sessions use
+the **minimum** known value across the three tier models (one CLI window per session; models with an
+unknown window are ignored); non-Docker tier fallback uses the default tier only. The minimum `v` is
+emitted as is: **no lower or upper cutoff** (64k, 400k and 1M all apply; the former `<100k` warning is gone);
+no known window emits nothing. Canonical Claude names (native sessions, tier-mode subagents) are recognised by
+the CLI and keep their native windows. Docker sessions receive it via `CLAUDE_DOCKER_EXTRA_ENV`, local ones
+via the launch env. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is no longer emitted. Native / non-routed sessions
+receive neither variable.
+
+Overrides: only a user-set `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (session `extra_env`) suppresses our emission and
+passes through unchanged. A user `CLAUDE_CODE_AUTO_COMPACT_WINDOW` passes through too and does not suppress
+ours (the CLI takes the minimum, so it still lowers compaction). Running sessions keep their window until
+restart; a live provider-model switch to a model with a different window adds a `restart_required` reason.
+`test_max_context_tokens_2417.py` fails when the bundled CLI no longer contains the variable.
 
 ## Live Provider Model Switch (issue #2333)
 
@@ -269,7 +276,7 @@ sidecar addon re-reads `/routing` (<= once per second, 1 s timeout, keeps last g
 since #2410 Docker then also calls `sdk.set_model(alias)` (routing swapped first; a `set_model` failure restores the
 routing, a persist failure restores routing and the previous CLI model).
 Apply happens first, persistence after; a failure leaves config untouched. A session's launch-bound settings
-(provider<->direct / tier routing, Docker, classifier model, auto-compact window drift, alias missing from the
+(provider<->direct / tier routing, Docker, classifier model, context window drift, alias missing from the
 running router) are diffed against a launch snapshot (`backend/restart_required.py`) into the runtime
 `restart_required` reasons list in the session payload (not persisted; cleared on (re)start); the Settings UI shows
 an amber banner + Model Tuning chip that opens the existing manage-session modal's Restart action.
@@ -1229,7 +1236,11 @@ When upgrading `claude-agent-sdk`, check for new env vars by:
    (Opt-in cascade fields, see issue #2287, are not background-call suppressions and stay out of that map.)
 4. Confirming `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI and re-checking its values, default and
    base-URL gate (issue #2410; the guard test fails if the variable disappears).
-5. Keeping the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both
+5. Re-checking `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (issue #2417): the variable still exists, still applies only to
+   "unrecognized" models (minified `xE`: names not starting with `claude-` or not in canonical form), the
+   unknown-model default is still 200000, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still takes the minimum with the
+   window. The guard test only proves the variable name exists.
+6. Keeping the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both
    `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI is the one that reads the variable).
 
 # Frontend Architecture - Vue 3 + Pinia + Vite (PRODUCTION)

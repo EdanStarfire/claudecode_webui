@@ -27,27 +27,14 @@ def make_model_alias(catalog_id: str, model_id: str) -> str:
     return f"{catalog_id}{MODEL_ALIAS_SEP}{model_id}"
 
 
-# Issue #2288: bounds of the Claude CLI's CLAUDE_CODE_AUTO_COMPACT_WINDOW (it clamps
-# below the minimum UP and above the maximum down, and only ever lowers the window).
-AUTO_COMPACT_WINDOW_MIN = 100_000
-AUTO_COMPACT_WINDOW_MAX = 1_000_000
+def compute_max_context_tokens(values: list[int | None]) -> int | None:
+    """Issue #2417: CLAUDE_CODE_MAX_CONTEXT_TOKENS value for known context windows.
 
-
-def compute_auto_compact_window(values: list[int | None]) -> int | None:
-    """Issue #2288: pick the CLAUDE_CODE_AUTO_COMPACT_WINDOW value for known context windows.
-
-    Takes the minimum over known values, then emits it only when
-    AUTO_COMPACT_WINDOW_MIN <= v < AUTO_COMPACT_WINDOW_MAX. Below the minimum the CLI
-    would clamp UP (overflowing the model), so nothing is emitted; at/above the maximum
-    the CLI default already suffices. Never clamps.
+    The minimum over the known values (one CLI window per session), no cutoffs; None when
+    no window is known.
     """
     known = [v for v in values if v is not None]
-    if not known:
-        return None
-    v = min(known)
-    if AUTO_COMPACT_WINDOW_MIN <= v < AUTO_COMPACT_WINDOW_MAX:
-        return v
-    return None
+    return min(known) if known else None
 
 
 class LiteLLMProxyManager:
