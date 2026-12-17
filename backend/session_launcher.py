@@ -2003,8 +2003,9 @@ class SessionLauncher:
         Truncate first so the file descriptor stays valid if the proxy
         container is mid-write at reset time. The sidecar creates these files
         as its own uid (root / 9999), so the Backend's uid usually gets EACCES
-        on write; the proxy dir is world-writable and non-sticky though, so
-        fall back to unlink (the sidecar recreates the file at next start). Caveat: if a sidecar were still
+        on write; the proxy dir is owned by the host (Backend) user (mode 0711,
+        issue #2416), so unlinking is allowed: fall back to unlink (the sidecar
+        recreates the file at next start). Caveat: if a sidecar were still
         running, it would keep writing to the unlinked inode until it exits;
         reset tears the session container down before rotating, so that is
         not expected. Any remaining failure is a single WARNING (no traceback).

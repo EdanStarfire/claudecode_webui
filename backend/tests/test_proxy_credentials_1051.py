@@ -468,6 +468,6 @@ def test_addon_load_no_session_files_leaves_records_empty():
         mock_path = MagicMock()
         mock_path.read_text.side_effect = FileNotFoundError("no file")
         mock_path_cls.return_value = mock_path
-        f.load(None)
+        f.load(MagicMock())
 
     assert f._records == {}

@@ -248,6 +248,15 @@ def build_embedded_sockets(port: int, bridge_gateway: str | None) -> list[socket
     return sockets
 
 
+# Issue #2416: set to "1" by backend/main.py when the Backend starts with --debug-proxy-capture.
+PROXY_CAPTURE_ENV = "CC_WEBUI_PROXY_CAPTURE"
+
+
+def proxy_capture_enabled() -> bool:
+    """True when the Backend was started with --debug-proxy-capture (never implied by --debug-all)."""
+    return os.environ.get(PROXY_CAPTURE_ENV) == "1"
+
+
 def resolve_docker_cli_path(
     docker_image: str | None = None,
     docker_extra_mounts: list[str] | None = None,
@@ -324,6 +333,8 @@ def resolve_docker_cli_path(
 
     if proxy_image:
         env_vars["CLAUDE_DOCKER_PROXY_IMAGE"] = proxy_image
+        if proxy_capture_enabled():
+            env_vars["CLAUDE_DOCKER_PROXY_CAPTURE"] = "1"
 
     if proxy_webui_url:
         env_vars["CLAUDE_DOCKER_PROXY_WEBUI_URL"] = proxy_webui_url

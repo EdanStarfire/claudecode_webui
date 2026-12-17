@@ -58,6 +58,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -581,6 +582,124 @@ async def _do_refresh(record: dict, get_partner_value) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Redacted traffic capture (issue #2416)
+# ---------------------------------------------------------------------------
+
+CAPTURE_DEFAULT_MAX_BYTES = 32 * 1024 * 1024
+_REDACTED = b"[REDACTED]"
+_CAPTURE_HEADER_NAMES = frozenset({
+    b"authorization", b"proxy-authorization", b"x-api-key", b"api-key", b"cookie", b"set-cookie",
+})
+# Any other header whose NAME suggests a credential is redacted too.
+_CAPTURE_HEADER_HINTS = (b"auth", b"token", b"secret", b"api-key", b"apikey", b"cookie",
+                         b"password", b"credential")
+_CAPTURE_QUERY_RE = re.compile(
+    rb"([?&;][^=&#;]*(?:key|token|secret|auth|password|passwd|sig|credential)[^=&#;]*=)[^&#;]*",
+    re.IGNORECASE,
+)
+_CAPTURE_MIN_SECRET_LEN = 4
+
+
+def _secret_variants(value: str) -> set[bytes]:
+    """Byte forms a secret can take on the wire: raw, URL-encoded, JSON-escaped."""
+    from urllib.parse import quote, quote_plus
+
+    forms = {
+        value,
+        quote(value, safe=""),
+        quote_plus(value),
+        json.dumps(value)[1:-1],
+        json.dumps(value, ensure_ascii=False)[1:-1],
+    }
+    return {f.encode("utf-8", "replace") for f in forms if len(f) >= _CAPTURE_MIN_SECRET_LEN}
+
+
+def _redact_bytes(data: bytes, pairs: list[tuple[bytes, bytes]]) -> bytes:
+    for needle, label in pairs:
+        if needle in data:
+            data = data.replace(needle, label)
+    return data
+
+
+def _redact_header_fields(fields, pairs):
+    out = []
+    for name, value in fields:
+        low = name.lower()
+        if not low.startswith(b":") and (
+            low in _CAPTURE_HEADER_NAMES or any(h in low for h in _CAPTURE_HEADER_HINTS)
+        ):
+            out.append((name, _REDACTED))
+        else:
+            out.append((name, _redact_bytes(value, pairs)))
+    return tuple(out)
+
+
+def _redact_message(msg, pairs) -> None:
+    """Redact headers and body of a request/response COPY in place (never the live flow)."""
+    msg.headers.fields = _redact_header_fields(msg.headers.fields, pairs)
+    if msg.trailers:
+        msg.trailers.fields = _redact_header_fields(msg.trailers.fields, pairs)
+    if msg.raw_content is None:
+        return
+    try:
+        decoded = msg.content  # strict: raises ValueError on an undecodable encoding
+    except ValueError:
+        # Cannot see inside the body, so it cannot be proven free of secrets: drop it.
+        if "content-encoding" in msg.headers:
+            del msg.headers["content-encoding"]
+        msg.raw_content = b"[body omitted: undecodable content-encoding]"
+        return
+    if decoded is None:
+        return
+    new = _redact_bytes(decoded, pairs)
+    if new != decoded:
+        msg.content = new
+    # Defense in depth: raw (possibly still encoded) bytes.
+    raw = msg.raw_content
+    if raw is not None:
+        raw_new = _redact_bytes(raw, pairs)
+        if raw_new != raw:
+            msg.raw_content = raw_new
+    if "content-length" in msg.headers and msg.raw_content is not None:
+        msg.headers["content-length"] = str(len(msg.raw_content))
+
+
+def _redact_flow_copy(f, pairs) -> None:
+    """Redact the request, response and error text of a flow copy in place."""
+    req = f.request
+    path = _CAPTURE_QUERY_RE.sub(rb"\1[REDACTED]", req.path.encode("utf-8", "surrogateescape"))
+    req.path = _redact_bytes(path, pairs).decode("utf-8", "surrogateescape")
+    _redact_message(req, pairs)
+    if f.response is not None:
+        _redact_message(f.response, pairs)
+    if f.error is not None and getattr(f.error, "msg", None):
+        f.error.msg = _redact_bytes(f.error.msg.encode("utf-8", "replace"), pairs).decode(
+            "utf-8", "replace"
+        )
+    keep = ("credential_used", "routed_via_litellm", "original_host", "denied", "rewrite_failed")
+    f.metadata = {
+        k: v for k, v in f.metadata.items()
+        if k in keep and isinstance(v, (str, bool, int, type(None)))
+    }
+    f.comment = ""
+
+
+def _path_no_query(flow) -> str:
+    """Request path without its query string / fragment (log lines must not carry secrets)."""
+    return flow.request.path.split("?", 1)[0].split("#", 1)[0]
+
+
+def _open_log(path: Path, **kwargs):
+    """Open a sidecar log for append; a permission problem degrades to no log, never a crash."""
+    try:
+        return open(path, "a", **kwargs)  # noqa: SIM115
+    except OSError as exc:
+        print(f"[proxy] cannot open {path}: {exc.__class__.__name__}; continuing without it",
+              file=sys.stderr)
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Main addon class
 # ---------------------------------------------------------------------------
 
@@ -604,6 +723,14 @@ class ProxyAddon:
     def __init__(self):
         self._session_token: str = ""
         self._session_id: str = ""
+        self._known_secrets: dict[bytes, bytes] = {}
+        self._pairs_key: tuple | None = None
+        self._pairs_cache: list[tuple[bytes, bytes]] = []
+        self._capture_fh = None
+        self._capture_size = 0
+        self._capture_off = False
+        self._capture_cap_logged = False
+        self._capture_errors = 0
         self._records: dict[str, dict] = {}        # placeholder → full record dict
         self._refresh_locks: dict[str, asyncio.Lock] = {}
         self._routing: dict = {
@@ -618,15 +745,17 @@ class ProxyAddon:
         self._socks5_log_file = None
         self._diag_log_file = None
         if Path(LOG_DIR).is_dir():
-            log_path = Path(LOG_DIR) / "access.log"
-            self._log_file = open(log_path, "a", buffering=1)  # line-buffered  # noqa: SIM115
-            socks5_path = Path(LOG_DIR) / SOCKS5_LOG_FILENAME
-            self._socks5_log_file = open(socks5_path, "a", buffering=1)  # noqa: SIM115
-            diag_path = Path(LOG_DIR) / "diag.log"
-            self._diag_log_file = open(diag_path, "a", buffering=1)  # noqa: SIM115
+            self._log_file = _open_log(Path(LOG_DIR) / "access.log", buffering=1)  # line-buffered
+            self._socks5_log_file = _open_log(Path(LOG_DIR) / SOCKS5_LOG_FILENAME, buffering=1)
+            self._diag_log_file = _open_log(Path(LOG_DIR) / "diag.log", buffering=1)
 
     def load(self, loader) -> None:
         """Read session config files. Secret fetch happens in running()."""
+        # Issue #2416: redacting capture writer (inactive while proxy_capture_file is empty).
+        loader.add_option("proxy_capture_file", str, "",
+                          "Write a redacted flow capture to this file (empty = off)")
+        loader.add_option("proxy_capture_max_bytes", int, CAPTURE_DEFAULT_MAX_BYTES,
+                          "Upper bound for the capture file in bytes (whole flows only)")
         try:
             self._session_token = Path(SESSION_TOKEN_PATH).read_text().strip()
             self._session_id = Path(SESSION_ID_PATH).read_text().strip()
@@ -649,7 +778,7 @@ class ProxyAddon:
                 f"[proxy] Loaded {len(self._records)} secret(s) for session {self._session_id}"
             )
         except Exception as exc:
-            ctx.log.error(f"[proxy] Failed to fetch secrets for session {self._session_id}: {exc}")
+            ctx.log.error(f"[proxy] Failed to fetch secrets for session {self._session_id}: {self._scrub_text(exc)}")
 
         try:
             self._routing = await self._fetch_routing()
@@ -660,7 +789,7 @@ class ProxyAddon:
                 )
         except Exception as exc:
             ctx.log.warn(
-                f"[proxy] Failed to fetch routing for session {self._session_id}: {exc}"
+                f"[proxy] Failed to fetch routing for session {self._session_id}: {self._scrub_text(exc)}"
             )
             self._routing = {"hostname_rewrites": {}, "virtual_key": None, "model_map": {}, "default_model": None}
 
@@ -703,7 +832,8 @@ class ProxyAddon:
         )
 
         if not self._is_allowed(host):
-            ctx.log.warn(f"[proxy] DENY {client_ip} -> {host}{flow.request.path}")
+            shown = self._scrub_text(_path_no_query(flow))
+            ctx.log.warn(f"[proxy] DENY {client_ip} -> {host}{shown}")
             flow.response = http.Response.make(
                 403,
                 json.dumps({"error": "domain_blocked", "domain": host}),
@@ -746,7 +876,7 @@ class ProxyAddon:
                                             break
                             except Exception as exc:
                                 ctx.log.warn(
-                                    f"[proxy] Refresh failed for {record['name']}: {exc}"
+                                    f"[proxy] Refresh failed for {record['name']}: {self._scrub_text(exc)}"
                                 )
                                 await self._emit_ui_event("secret_refresh_failed", {
                                     "secret_name": record["name"],
@@ -760,10 +890,10 @@ class ProxyAddon:
         flow.metadata["credential_used"] = credential_used
         if credential_used:
             ctx.log.info(
-                f"[proxy] ALLOW {client_ip} -> {host}{flow.request.path} [cred:{credential_used}]"
+                f"[proxy] ALLOW {client_ip} -> {host}{self._scrub_text(_path_no_query(flow))} [cred:{credential_used}]"
             )
         else:
-            ctx.log.info(f"[proxy] ALLOW {client_ip} -> {host}{flow.request.path}")
+            ctx.log.info(f"[proxy] ALLOW {client_ip} -> {host}{self._scrub_text(_path_no_query(flow))}")
 
         # Install per-chunk body-injection filter for streamed requests (#1400).
         # Header-side substitution above already covers headers/query; this covers
@@ -858,6 +988,7 @@ class ProxyAddon:
     def error(self, flow: http.HTTPFlow) -> None:
         """Flow error (e.g. client disconnected mid-upload): never leak a buffer slot."""
         self._release_buffer_slot(flow)
+        self._capture_flow(flow)
 
     def _fail_rewrite(self, flow: http.HTTPFlow, status: int, code: str, message: str) -> None:
         """Answer a routed request the proxy cannot forward correctly (never reaches LiteLLM).
@@ -964,7 +1095,7 @@ class ProxyAddon:
             except Exception as exc:
                 if not self._routing_refresh_warned:
                     self._routing_refresh_warned = True
-                    self._write_diag(f"routing refresh failed, keeping cached routing: {exc}")
+                    self._write_diag(f"routing refresh failed, keeping cached routing: {self._scrub_text(exc)}")
                 return
             finally:
                 self._routing_checked_at = time.monotonic()
@@ -1062,6 +1193,94 @@ class ProxyAddon:
             return  # cosmetic: never fails the request
         self._write_diag(f"temperature dropped for {rewritten}")
 
+    # -- Issue #2416: redacting capture ------------------------------------------------------
+
+
+    def _secret_pairs(self) -> list[tuple[bytes, bytes]]:
+        """(needle, label) for every secret value seen so far, longest first.
+
+        Values are only ever added (never dropped), so a token retired by an OAuth refresh keeps
+        being redacted for the life of the process.
+        """
+        known = self._known_secrets  # needle -> label
+        candidates: list[tuple[str, str]] = []
+        for record in self._records.values():
+            name = record.get("name") or "secret"
+            for key in ("value", "_new_refresh_token"):
+                if isinstance(record.get(key), str):
+                    candidates.append((record[key], name))
+            if record.get("type") == "basic_auth" and record.get("username") and record.get("value"):
+                basic = base64.b64encode(f"{record['username']}:{record['value']}".encode()).decode()
+                candidates.append((basic, name))
+        vkey = (self._routing or {}).get("virtual_key")
+        if isinstance(vkey, str):
+            candidates.append((vkey, "key"))
+        if self._session_token:
+            candidates.append((self._session_token, "session_token"))
+        key = tuple(candidates)
+        if key == self._pairs_key:
+            return self._pairs_cache
+        for value, label in candidates:
+            if len(value) < _CAPTURE_MIN_SECRET_LEN:
+                continue
+            for needle in _secret_variants(value):
+                known.setdefault(needle, f"[REDACTED:{label}]".encode("utf-8", "replace"))
+        self._pairs_key = key
+        self._pairs_cache = sorted(known.items(), key=lambda kv: len(kv[0]), reverse=True)
+        return self._pairs_cache
+
+    def _scrub_text(self, text: str) -> str:
+        """Known secret values removed from an exception text before it is logged."""
+        try:
+            data = _redact_bytes(str(text).encode("utf-8", "replace"), self._secret_pairs())
+            return data.decode("utf-8", "replace")
+        except Exception:
+            return "<unprintable>"
+
+    def _capture_flow(self, flow: http.HTTPFlow) -> None:
+        """Append a redacted copy of the flow to proxy_capture_file (never fails traffic)."""
+        try:
+            path = getattr(ctx.options, "proxy_capture_file", "") or ""
+        except Exception:
+            return
+        if not path or self._capture_off or flow.metadata.get("captured"):
+            return
+        flow.metadata["captured"] = True
+        try:
+            from io import BytesIO
+
+            from mitmproxy.io import FlowWriter
+
+            cap = int(getattr(ctx.options, "proxy_capture_max_bytes", CAPTURE_DEFAULT_MAX_BYTES))
+            if self._capture_fh is None:
+                self._capture_fh = open(path, "ab")  # noqa: SIM115
+                self._capture_size = os.path.getsize(path)
+            if self._capture_size >= cap:
+                self._note_capture_cap(cap)
+                return
+            copy = flow.copy()
+            _redact_flow_copy(copy, self._secret_pairs())
+            buf = BytesIO()
+            FlowWriter(buf).add(copy)
+            data = buf.getvalue()
+            if self._capture_size + len(data) > cap:
+                self._note_capture_cap(cap)
+                return
+            self._capture_fh.write(data)
+            self._capture_fh.flush()
+            self._capture_size += len(data)
+        except Exception as exc:
+            if isinstance(exc, OSError) and self._capture_fh is None:
+                self._capture_off = True
+            self._capture_errors += 1
+            if self._capture_errors <= 5:
+                self._write_diag(f"capture failed: {exc.__class__.__name__}")
+
+    def _note_capture_cap(self, cap: int) -> None:
+        if not self._capture_cap_logged:
+            self._capture_cap_logged = True
+            self._write_diag(f"capture cap reached ({cap} bytes): further flows are not captured")
+
     def _write_diag(self, message: str) -> None:
         if not self._diag_log_file:
             return
@@ -1071,6 +1290,7 @@ class ProxyAddon:
     async def response(self, flow: http.HTTPFlow) -> None:
         self._release_buffer_slot(flow)
         if flow.metadata.get("denied") or flow.metadata.get("rewrite_failed"):
+            self._capture_flow(flow)
             return  # synthetic proxy response: nothing to scrub, already logged
 
         for ph, record in self._records.items():
@@ -1084,6 +1304,7 @@ class ProxyAddon:
             allowed=True,
             credential_used=flow.metadata.get("credential_used"),
         )
+        self._capture_flow(flow)
 
     def tcp_start(self, flow: tcp.TCPFlow) -> None:
         """SOCKS5 allowlist enforcement for non-HTTP TCP connections (issue #1052).
@@ -1189,7 +1410,7 @@ class ProxyAddon:
                 if resp.status_code not in (200, 202, 204):
                     ctx.log.warn(f"[proxy] PATCH {name} returned {resp.status_code}")
         except Exception as exc:
-            ctx.log.warn(f"[proxy] PATCH {name} failed: {exc}")
+            ctx.log.warn(f"[proxy] PATCH {name} failed: {self._scrub_text(exc)}")
 
     async def _emit_ui_event(self, event_type: str, data: dict) -> None:
         """POST /api/sessions/{id}/events with a proxy-originated event."""
@@ -1203,7 +1424,7 @@ class ProxyAddon:
                     timeout=5.0,
                 )
         except Exception as exc:
-            ctx.log.warn(f"[proxy] Failed to emit UI event {event_type}: {exc}")
+            ctx.log.warn(f"[proxy] Failed to emit UI event {event_type}: {self._scrub_text(exc)}")
 
     def _is_allowed(self, host: str) -> bool:
         if "*" in self.allowed_domains:
@@ -1241,7 +1462,7 @@ class ProxyAddon:
             "host": flow.request.pretty_host,
             "port": flow.request.port,
             "method": flow.request.method,
-            "path": flow.request.path,
+            "path": self._scrub_text(_path_no_query(flow)),
             "status": flow.response.status_code if flow.response else 0,
             "bytes": len(flow.response.content) if flow.response and flow.response.content else 0,
             "allowed": allowed,
