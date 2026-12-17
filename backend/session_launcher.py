@@ -46,9 +46,8 @@ from .data_storage import DataStorageManager
 from .distillation_trigger import schedule_history_distillation
 from .hooks.pretooluse_handler import InternalPermissionHandler
 from .litellm_proxy_manager import (
-    AUTO_COMPACT_WINDOW_MIN,
     MODEL_ALIAS_SEP,
-    compute_auto_compact_window,
+    compute_max_context_tokens,
     make_model_alias,
 )
 from .mcp_config_manager import McpServerType
@@ -102,6 +101,10 @@ STARTUP_ATTACH_TIMEOUT_SECONDS = 8.0
 FOREIGN_THINKING_ENV = "CLAUDE_CODE_RUSTLING_PIXEL"
 FOREIGN_THINKING_DISABLED = "none"
 
+# Issue #2417: CLI env var that sets the context window of models the CLI does not recognise
+# (every LiteLLM "catalog--model" alias; unset it assumes 200k). Guarded by a bundled-CLI test.
+MAX_CONTEXT_TOKENS_ENV = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
+
 
 async def _vet_classifier_model(config, proxy_mgr, litellm_routed: bool, session_id: str):
     """Issue #2285: validate auto_mode_classifier_model against LiteLLM routing.
@@ -125,26 +128,17 @@ async def _vet_classifier_model(config, proxy_mgr, litellm_routed: bool, session
     return config.model_copy(update={"auto_mode_classifier_model": None}), []
 
 
-async def _resolve_auto_compact_window(proxy_mgr, aliases: list[str], session_id: str) -> int | None:
-    """Issue #2288: CLAUDE_CODE_AUTO_COMPACT_WINDOW value for a LiteLLM-routed session.
+async def _resolve_max_context_tokens(proxy_mgr, aliases: list[str], session_id: str) -> int | None:
+    """Issue #2417: CLAUDE_CODE_MAX_CONTEXT_TOKENS value for a LiteLLM-routed session.
 
-    One CLI window covers every tier model, so the minimum known context window wins.
+    One CLI window covers every tier model, so the minimum known context window wins;
+    unknown windows are ignored (nothing is emitted when none is known).
     """
     windows = {a: await proxy_mgr.get_model_context_window(a) for a in aliases}
     known = {a: w for a, w in windows.items() if w is not None}
-    result = compute_auto_compact_window(list(known.values()))
-    if result is None and known:
-        smallest_alias, smallest = min(known.items(), key=lambda kv: kv[1])
-        if smallest < AUTO_COMPACT_WINDOW_MIN:
-            coord_logger.warning(
-                f"Session {session_id}: model '{smallest_alias}' context window {smallest} is "
-                f"below the CLI's {AUTO_COMPACT_WINDOW_MIN} auto-compact minimum; not setting "
-                "CLAUDE_CODE_AUTO_COMPACT_WINDOW (it would be clamped up)."
-            )
-    elif result is not None:
-        coord_logger.info(
-            f"Session {session_id}: CLAUDE_CODE_AUTO_COMPACT_WINDOW={result} from {known}"
-        )
+    result = compute_max_context_tokens(list(known.values()))
+    if result is not None:
+        coord_logger.info(f"Session {session_id}: {MAX_CONTEXT_TOKENS_ENV}={result} from {known}")
     return result
 
 
@@ -1076,7 +1070,7 @@ class SessionLauncher:
             litellm_routed = (tier_active or single_active) and _proxy_mgr is not None
             # Issue #2333: launch-time facts for restart-required tracking (pre-vet classifier).
             _pre_vet_config = effective_config
-            _launch_compact_window: int | None = None
+            _launch_context_window: int | None = None
 
             # Issue #2285: a LiteLLM catalog alias used as the Auto Mode classifier model is
             # only routable on a LiteLLM-routed session; elsewhere it would be sent to
@@ -1085,9 +1079,11 @@ class SessionLauncher:
                 effective_config, _proxy_mgr, litellm_routed, session_id
             )
 
-            # Issue #2288: user extra_env always wins over the derived window.
-            _wants_compact_window = litellm_routed and (
-                "CLAUDE_CODE_AUTO_COMPACT_WINDOW" not in (effective_config.extra_env or {})
+            # Issue #2417: a user-set CLAUDE_CODE_MAX_CONTEXT_TOKENS wins over the derived
+            # window. A user CLAUDE_CODE_AUTO_COMPACT_WINDOW passes through and does not
+            # suppress it (the CLI takes the minimum of the two).
+            _wants_context_window = litellm_routed and (
+                MAX_CONTEXT_TOKENS_ENV not in (effective_config.extra_env or {})
             )
 
             if litellm_routed:
@@ -1147,18 +1143,18 @@ class SessionLauncher:
                     _extra["CLAUDE_CODE_ATTRIBUTION_HEADER"] = "0"
                     if FOREIGN_THINKING_ENV not in (effective_config.extra_env or {}):
                         _extra[FOREIGN_THINKING_ENV] = FOREIGN_THINKING_DISABLED
-                    if _wants_compact_window:
+                    if _wants_context_window:
                         _aliases = (
                             list(dict.fromkeys(
                                 v for k, v in model_map.items() if k != "default"
                             )) or [default_alias]
                         )
-                        _win = await _resolve_auto_compact_window(
+                        _win = await _resolve_max_context_tokens(
                             _proxy_mgr, _aliases, session_id
                         )
                         if _win is not None:
-                            _extra["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(_win)
-                        _launch_compact_window = _win
+                            _extra[MAX_CONTEXT_TOKENS_ENV] = str(_win)
+                        _launch_context_window = _win
                     docker_env_vars["CLAUDE_DOCKER_EXTRA_ENV"] = json.dumps(_extra)
                     routing_settings = build_routing_pins(docker=True)
                 else:
@@ -1184,13 +1180,13 @@ class SessionLauncher:
                     routing_settings = build_routing_pins(
                         docker=False, base_url=base_url, virtual_key=virtual_key
                     )
-                    if _wants_compact_window:
-                        _win = await _resolve_auto_compact_window(
+                    if _wants_context_window:
+                        _win = await _resolve_max_context_tokens(
                             _proxy_mgr, [model_alias], session_id
                         )
                         if _win is not None:
-                            litellm_env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(_win)
-                        _launch_compact_window = _win
+                            litellm_env[MAX_CONTEXT_TOKENS_ENV] = str(_win)
+                        _launch_context_window = _win
 
             # Override fields computed earlier in this method:
             #   system_prompt   — assembled above (includes legion guide, history ref, etc.)
@@ -1353,7 +1349,7 @@ class SessionLauncher:
             _launch_alias = config_single_alias(effective_config) if litellm_routed else None
             self._launch_snapshots[session_id] = build_launch_snapshot(
                 _pre_vet_config, litellm_routed=litellm_routed, live_alias=_launch_alias,
-                wants_compact_window=_wants_compact_window, compact_window=_launch_compact_window,
+                wants_context_window=_wants_context_window, context_window=_launch_context_window,
                 relay_wanted=relay_attached,
             )
             self.session_manager.clear_restart_required(session_id)
@@ -2003,8 +1999,9 @@ class SessionLauncher:
         Truncate first so the file descriptor stays valid if the proxy
         container is mid-write at reset time. The sidecar creates these files
         as its own uid (root / 9999), so the Backend's uid usually gets EACCES
-        on write; the proxy dir is world-writable and non-sticky though, so
-        fall back to unlink (the sidecar recreates the file at next start). Caveat: if a sidecar were still
+        on write; the proxy dir is owned by the host (Backend) user (mode 0711,
+        issue #2416), so unlinking is allowed: fall back to unlink (the sidecar
+        recreates the file at next start). Caveat: if a sidecar were still
         running, it would keep writing to the unlinked inode until it exits;
         reset tears the session container down before rotating, so that is
         not expected. Any remaining failure is a single WARNING (no traceback).

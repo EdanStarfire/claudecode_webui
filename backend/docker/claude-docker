@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Issue #2416: proxy logs shown on a launch failure are bounded and scrubbed of credential-looking
+# header lines and bearer tokens (the sidecar prints no headers itself; this is defense in depth).
+dump_proxy_logs() {
+    # awk/sed only use portable (POSIX) features: no GNU-only sed flags.
+    docker logs "$PROXY_NAME" 2>&1 | tail -n 200 | awk '
+        { l = tolower($0) }
+        l ~ /(authorization|x-api-key|api-key|cookie|token|secret|password)[ \t]*[:=]/ { print "[REDACTED]"; next }
+        { print }' | sed -E 's/[Bb][Ee][Aa][Rr][Ee][Rr] [A-Za-z0-9._~+\/=-]+/Bearer [REDACTED]/g' >&2 || true
+}
+
 # claude-docker: Run Claude Code in a disposable Docker container
 #
 # Usage:
@@ -25,6 +35,8 @@ set -euo pipefail
 #   CLAUDE_DOCKER_HOME          - Home directory inside the container (default: /home/claude)
 #   CLAUDE_DOCKER_MEMORY_LIMIT  - Container memory limit (default: none, e.g. "4g", "2048m")
 #   CLAUDE_DOCKER_SHM_SIZE      - /dev/shm size for Chromium (default: 256m)
+#   CLAUDE_DOCKER_PROXY_CAPTURE   - "1" enables the sidecar's redacted traffic capture (issue #2416;
+#                                   set by the Backend only with --debug-proxy-capture)
 #   CLAUDE_DOCKER_PROXY_IMAGE     - Proxy sidecar image (enables proxy mode when set)
 #                                   Default when set: claude-proxy:local
 #   CLAUDE_DOCKER_DELIVERY_ENVS   - JSON string mapping env var names to placeholder values;
@@ -216,9 +228,18 @@ if [ -n "$PROXY_IMAGE" ]; then
     if [ -n "${CLAUDE_DOCKER_DATA_DIR:-}" ]; then
         PROXY_LOG_DIR="$CLAUDE_DOCKER_DATA_DIR/proxy"
         mkdir -p "$PROXY_LOG_DIR"
-        # chmod 777: dir is owned by the host user but written by uid 9999 (mitmdump)
-        # and uid 9998 (CoreDNS) inside the container.
-        chmod 777 "$PROXY_LOG_DIR"
+        # Issue #2416: 0711 (traverse only for others). The dir is owned by the host user; the sidecar
+        # entrypoint (root) creates/chowns its log files, so nothing needs a world-writable dir.
+        # Applied on every launch so an older 0777 dir is tightened.
+        chmod 0711 "$PROXY_LOG_DIR"
+        # Pre-create the addon logs (0666 only when missing) so an OLD sidecar image, whose addon
+        # opens them as uid 9999, still works against the narrower dir. A new image chowns them 644.
+        for _f in access.log diag.log startup.log socks5.log; do
+            if [ ! -e "$PROXY_LOG_DIR/$_f" ]; then
+                : > "$PROXY_LOG_DIR/$_f"
+                chmod 0666 "$PROXY_LOG_DIR/$_f"
+            fi
+        done
     fi
 
     echo "[claude-docker] Proxy mode: launching $PROXY_IMAGE as $PROXY_NAME" >&2
@@ -293,6 +314,14 @@ if [ -n "$PROXY_IMAGE" ]; then
             PROXY_ROUTED_FLAGS="$PROXY_ROUTED_FLAGS -e $_v=${!_v}"
         fi
     done
+    # Issue #2416: traffic capture is opt-in (Backend --debug-proxy-capture).
+    PROXY_CAPTURE_FLAGS=""
+    if [ "${CLAUDE_DOCKER_PROXY_CAPTURE:-}" = "1" ]; then
+        PROXY_CAPTURE_FLAGS="-e PROXY_CAPTURE_FLOWS=1"
+        if [ -n "${PROXY_CAPTURE_MAX_BYTES:-}" ]; then
+            PROXY_CAPTURE_FLAGS="$PROXY_CAPTURE_FLAGS -e PROXY_CAPTURE_MAX_BYTES=${PROXY_CAPTURE_MAX_BYTES}"
+        fi
+    fi
     PROXY_WEBUI_URL_FLAG=""
     if [ -n "${CLAUDE_DOCKER_PROXY_WEBUI_URL:-}" ]; then
         PROXY_WEBUI_URL_FLAG="-e WEBUI_BASE_URL=${CLAUDE_DOCKER_PROXY_WEBUI_URL}"
@@ -339,6 +368,7 @@ if [ -n "$PROXY_IMAGE" ]; then
         $PROXY_EXTRA_MOUNT_FLAGS \
         $PROXY_WEBUI_URL_FLAG \
         $PROXY_ROUTED_FLAGS \
+        $PROXY_CAPTURE_FLAGS \
         "$PROXY_IMAGE" >/dev/null
 
     # Wait up to 30s for the proxy to be fully ready.
@@ -355,7 +385,7 @@ if [ -n "$PROXY_IMAGE" ]; then
     done
     if [ ! -f "$PROXY_READY" ]; then
         echo "Error: Proxy not ready after ${PROXY_WAIT}s. Proxy logs:" >&2
-        docker logs "$PROXY_NAME" >&2 2>&1 || true
+        dump_proxy_logs
         exit 1
     fi
     echo "[claude-docker] Proxy ready (${PROXY_WAIT}s), CA cert: $PROXY_CA" >&2
@@ -364,7 +394,7 @@ if [ -n "$PROXY_IMAGE" ]; then
     # Catches the race where mitmdump crashes between .ready and agent startup.
     if ! docker inspect --format='{{.State.Running}}' "$PROXY_NAME" 2>/dev/null | grep -q true; then
         echo "Error: Proxy container $PROXY_NAME exited after signalling ready. Logs:" >&2
-        docker logs "$PROXY_NAME" >&2 2>&1 || true
+        dump_proxy_logs
         exit 1
     fi
 

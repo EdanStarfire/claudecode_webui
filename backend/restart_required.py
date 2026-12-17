@@ -1,7 +1,7 @@
 """Issue #2333: "restart required" tracking for model-related config changes on a running session.
 
 A running session's launch-bound settings (provider routing mode, tier models, Docker isolation,
-Auto Mode classifier model, the CLI's auto-compact window) are fixed when the CLI process starts.
+Auto Mode classifier model, the CLI's context window) are fixed when the CLI process starts.
 The Provider Model itself IS live-switchable (see SessionCoordinator.set_provider_model), so a
 change there is not a restart reason on its own.
 
@@ -58,14 +58,14 @@ class LaunchSnapshot:
     classifier_model: str | None   # raw (pre-vet) auto_mode_classifier_model
     tier_values: tuple             # TIER_FIELDS values at launch
     live_alias: str | None         # alias the session is serving NOW (single routing); updated on a live switch
-    wants_compact_window: bool     # launcher derives CLAUDE_CODE_AUTO_COMPACT_WINDOW (no user extra_env override)
-    compact_window: int | None     # the derived window emitted at launch (None = nothing emitted)
+    wants_context_window: bool     # launcher derives CLAUDE_CODE_MAX_CONTEXT_TOKENS (no user extra_env override)
+    context_window: int | None     # the derived window emitted at launch (None = nothing emitted)
     relay_wanted: bool = False     # the relay MCP server was attached at launch (issue #2103)
 
 
 def build_launch_snapshot(
     cfg, *, litellm_routed: bool, live_alias: str | None,
-    wants_compact_window: bool, compact_window: int | None, relay_wanted: bool = False,
+    wants_context_window: bool, context_window: int | None, relay_wanted: bool = False,
 ) -> LaunchSnapshot:
     return LaunchSnapshot(
         routing=routing_kind(cfg) if litellm_routed else None,
@@ -73,8 +73,8 @@ def build_launch_snapshot(
         classifier_model=cfg.auto_mode_classifier_model,
         tier_values=tuple(getattr(cfg, f, None) for f in TIER_FIELDS),
         live_alias=live_alias,
-        wants_compact_window=wants_compact_window,
-        compact_window=compact_window,
+        wants_context_window=wants_context_window,
+        context_window=context_window,
         relay_wanted=relay_wanted,
     )
 
@@ -83,12 +83,12 @@ def compute_restart_reasons(
     snap: LaunchSnapshot,
     cfg,
     *,
-    new_compact_window: int | None,
+    new_context_window: int | None,
     alias_in_live_router: bool,
 ) -> list[str]:
     """Diff the current effective config ``cfg`` against the launch snapshot.
 
-    ``new_compact_window`` is the auto-compact window the launcher WOULD derive for the config's
+    ``new_context_window`` is the context window the launcher WOULD derive for the config's
     current single alias; ``alias_in_live_router`` whether the running LiteLLM router serves it.
     """
     reasons: list[str] = []
@@ -128,9 +128,10 @@ def compute_restart_reasons(
                     f"Provider model '{alias}' is saved but the session is still using "
                     f"'{snap.live_alias}': restart the session to apply."
                 )
-        elif snap.wants_compact_window and new_compact_window != snap.compact_window:
+        elif snap.wants_context_window and new_context_window != snap.context_window:
             reasons.append(
-                "The new model's context window needs a different auto-compact window "
-                f"({snap.compact_window} -> {new_compact_window}): restart the session to apply."
+                "The new model's context window differs "
+                f"({snap.context_window} -> {new_context_window}): restart the session to apply "
+                "(CLAUDE_CODE_MAX_CONTEXT_TOKENS is applied at launch)."
             )
     return reasons

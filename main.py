@@ -32,6 +32,8 @@ _BACKEND_DEBUG_FLAGS = [
     'sdk', 'permissions', 'storage', 'parser', 'legion', 'session-manager',
     'template-manager', 'skill-manager', 'queue-manager', 'queue-processor',
     'archive', 'project-manager', 'profile-manager', 'oauth',
+    # Issue #2416: opt-in Docker proxy traffic capture (NOT implied by --debug-all)
+    'proxy-capture',
 ]
 
 
@@ -108,7 +110,10 @@ def main():
     debug_group.add_argument('--debug-error-handler', action='store_true', help='Enable error handler debugging')
     debug_group.add_argument('--debug-all', action='store_true', help='Enable all debug logging (Frontend + forwarded to Backend)')
     for flag in _BACKEND_DEBUG_FLAGS:
-        debug_group.add_argument(f'--debug-{flag}', action='store_true', help=f'Enable {flag} debugging on an auto-started Backend')
+        debug_group.add_argument(f'--debug-{flag}', action='store_true', help=(
+            'Write a redacted Docker proxy traffic capture (mitm.flows, sensitive) on an auto-started Backend; not implied by --debug-all'
+            if flag == 'proxy-capture' else f'Enable {flag} debugging on an auto-started Backend'
+        ))
 
     args = parser.parse_args()
 

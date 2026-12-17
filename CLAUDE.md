@@ -242,21 +242,28 @@ unattended runs.
 Pydantic bounds mirror the CLI's accepted ranges; re-audit them when upgrading the SDK. Cascade-style
 opt-in vars like these do not belong in `_BACKGROUND_CALL_ENV_MAP`.
 
-## Auto-Compact Window for LiteLLM Sessions (issue #2288)
+## Context Window for LiteLLM Sessions (issues #2288, #2417)
 
-On LiteLLM-routed sessions the CLI assumes a 1M window for unknown `catalog--model` aliases, so
-auto-compaction can fire too late for 128k–200k models. The launcher
-(`session_launcher._resolve_auto_compact_window`) derives `CLAUDE_CODE_AUTO_COMPACT_WINDOW` per
-model: catalog model `context_window` (optional, tokens, >= 1000) first, else LiteLLM's
-`get_model_info(...)["max_input_tokens"]` (unmapped local/custom models yield nothing). Tier
-sessions use the **minimum** known value across the three tier models (one CLI window per
-session); non-Docker tier fallback uses the default tier only. Emission rule on that minimum `v`:
-`100000 <= v < 1000000` emits the integer; `v < 100000` emits nothing and logs a warning (the CLI
-clamps UP to 100k, which would overflow the model — never clamp up); `v >= 1000000` or unknown
-emits nothing (set `context_window` >= 1000000 to opt a model out of a LiteLLM-reported cap). The
-env var only lowers the CLI window. User `extra_env` always wins; non-LiteLLM sessions are
-untouched. Docker sessions receive it via `CLAUDE_DOCKER_EXTRA_ENV`. Manual workaround:
-`extra_env CLAUDE_CODE_AUTO_COMPACT_WINDOW=200k` or `/autocompact 200k`.
+The CLI does not recognise `catalog--model` aliases, so it assumes a 200k window for them (the
+unknown-model default) regardless of the catalog's `context_window`; `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
+(the #2288 mechanism) only ever lowers it (the CLI takes the minimum), so it could never raise it.
+The launcher (`session_launcher._resolve_max_context_tokens`) now emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS`
+(`MAX_CONTEXT_TOKENS_ENV`), which sets the window of unrecognised models. Per model the value is the
+catalog model `context_window` (optional, tokens, >= 1000) first, else LiteLLM's
+`get_model_info(...)["max_input_tokens"]` (unmapped local/custom models yield nothing). Tier sessions use
+the **minimum** known value across the three tier models (one CLI window per session; models with an
+unknown window are ignored); non-Docker tier fallback uses the default tier only. The minimum `v` is
+emitted as is: **no lower or upper cutoff** (64k, 400k and 1M all apply; the former `<100k` warning is gone);
+no known window emits nothing. Canonical Claude names (native sessions, tier-mode subagents) are recognised by
+the CLI and keep their native windows. Docker sessions receive it via `CLAUDE_DOCKER_EXTRA_ENV`, local ones
+via the launch env. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is no longer emitted. Native / non-routed sessions
+receive neither variable.
+
+Overrides: only a user-set `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (session `extra_env`) suppresses our emission and
+passes through unchanged. A user `CLAUDE_CODE_AUTO_COMPACT_WINDOW` passes through too and does not suppress
+ours (the CLI takes the minimum, so it still lowers compaction). Running sessions keep their window until
+restart; a live provider-model switch to a model with a different window adds a `restart_required` reason.
+`test_max_context_tokens_2417.py` fails when the bundled CLI no longer contains the variable.
 
 ## Live Provider Model Switch (issue #2333)
 
@@ -269,7 +276,7 @@ sidecar addon re-reads `/routing` (<= once per second, 1 s timeout, keeps last g
 since #2410 Docker then also calls `sdk.set_model(alias)` (routing swapped first; a `set_model` failure restores the
 routing, a persist failure restores routing and the previous CLI model).
 Apply happens first, persistence after; a failure leaves config untouched. A session's launch-bound settings
-(provider<->direct / tier routing, Docker, classifier model, auto-compact window drift, alias missing from the
+(provider<->direct / tier routing, Docker, classifier model, context window drift, alias missing from the
 running router) are diffed against a launch snapshot (`backend/restart_required.py`) into the runtime
 `restart_required` reasons list in the session payload (not persisted; cleared on (re)start); the Settings UI shows
 an amber banner + Model Tuning chip that opens the existing manage-session modal's Restart action.
@@ -1137,6 +1144,47 @@ hook, so #2405's per-request `flow.request.stream = False` did not work for bodi
   the sidecar stays within memory (about 3x body per large routed request); invalid JSON POSTed to
   `https://api.anthropic.com/v1/messages` with `content-type: application/json` -> 400 `invalid_json` and a diag line.
 
+## Docker proxy traffic capture (issue #2416)
+
+The sidecar used to run `mitmdump -v -w /var/log/proxy/mitm.flows`: every proxied request/response (injected
+credentials included, written world-readable into a `0777` dir) was saved by default and `-v` printed all headers
+to the sidecar output. Since #2416:
+
+- **Capture is opt-in and sensitive.** Start the Backend with `--debug-proxy-capture` (also accepted by `main.py`,
+  forwarded via `_BACKEND_DEBUG_FLAGS`; deliberately **not** implied by `--debug-all`). The Backend sets
+  `CC_WEBUI_PROXY_CAPTURE=1`; `docker_utils.resolve_docker_cli_path` then emits `CLAUDE_DOCKER_PROXY_CAPTURE=1` (only
+  with a proxy image); `claude-docker` passes `PROXY_CAPTURE_FLOWS=1` (+ `PROXY_CAPTURE_MAX_BYTES` when set in the
+  launcher env) to the sidecar. Restart the session after changing the flag.
+- **Writer**: `entrypoint.sh` no longer uses `-w` or `-v` (it sets `--set flow_detail=0`). mitmproxy's built-in
+  writer runs before addon scripts and cannot redact, so the addon owns capture (`ProxyAddon._capture_flow`, options
+  `proxy_capture_file` / `proxy_capture_max_bytes`, inactive when the file option is empty). Per flow it copies the
+  flow, redacts the **copy**, serialises it with `FlowWriter` and appends it only if the whole record fits the cap
+  (default 32 MiB, whole-flow records only, one `capture cap reached` diag line). HTTP flows only (TCP/SOCKS flows
+  are not captured). Failures go to `diag.log`, never to traffic.
+- **Redaction**: header values named authorization, proxy-authorization, x-api-key, api-key, cookie, set-cookie or
+  containing auth/token/secret/api-key/password/credential in the name (request and response, all duplicates) become
+  `[REDACTED]`; query parameters with a credential-looking name too; every known secret value (record values, the
+  routing virtual key, the session token, values retired by OAuth refresh) becomes `[REDACTED:<name>]` in header
+  values, URL, request/response bodies, in raw, URL-encoded and JSON-escaped forms and after decoding gzip etc.
+  A body whose content-encoding cannot be decoded is dropped. Values shorter than 4 characters are not substituted.
+  **Not redacted**: prompts/responses and any secret the proxy does not know. Streamed bodies are absent
+  (hosts with secret records stream bodies through the scrub filter; bodies over 1 MiB of non-routed hosts stream).
+- **Output hygiene**: ALLOW/DENY log lines and `access.log` `path` carry no query string; the addon's log opens are
+  guarded (a permission problem logs to stderr and continues); exception texts are scrubbed of known values.
+- **Directory mode**: `claude-docker` makes the proxy log dir `0711` on every launch and pre-creates `access.log`,
+  `diag.log`, `startup.log`, `socks5.log` (host user, `0666` only if missing, for old images); the new entrypoint
+  creates/chowns them 9999 `0644` as root. `dns.log` / `dropped.log` are written by root. Fallback if `0711` proves
+  insufficient on some platform: `chmod 733`.
+- **Stale capture**: with capture off the entrypoint deletes `mitm.flows` at every sidecar start. Legacy cleanup
+  without restarting: `find data/sessions -path '*/docker_claude_data/proxy/mitm.flows' -size +0 -print -delete`.
+- **Launch-failure dump**: `claude-docker` shows `docker logs | tail -n 200` through a `sed` filter that redacts
+  header-like lines and `Bearer` tokens.
+- **Rebuild required** (`docker build -t claude-proxy:local backend/docker/proxy`). Skew: old image + new launcher
+  works (dir `0711`, files pre-created `0666`) but keeps the old `-w -v` behavior until rebuilt; new image + old
+  launcher works (dir `0777`, capture off, stale file removed).
+- **Tests**: `test_proxy_capture_outcome_2416.py` (`@pytest.mark.slow`, real mitmproxy via uv like #2409, incl. a
+  negative control with the legacy `-v`) and `test_issue_2416_proxy_capture_gating.py`.
+
 ## LiteLLM routing settings pins (issue #2411)
 
 The CLI lets `env` in user/project/local settings override the process env, so a user's own `ANTHROPIC_BASE_URL`,
@@ -1188,7 +1236,11 @@ When upgrading `claude-agent-sdk`, check for new env vars by:
    (Opt-in cascade fields, see issue #2287, are not background-call suppressions and stay out of that map.)
 4. Confirming `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI and re-checking its values, default and
    base-URL gate (issue #2410; the guard test fails if the variable disappears).
-5. Keeping the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both
+5. Re-checking `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (issue #2417): the variable still exists, still applies only to
+   "unrecognized" models (minified `xE`: names not starting with `claude-` or not in canonical form), the
+   unknown-model default is still 200000, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still takes the minimum with the
+   window. The guard test only proves the variable name exists.
+6. Keeping the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both
    `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI is the one that reads the variable).
 
 # Frontend Architecture - Vue 3 + Pinia + Vite (PRODUCTION)

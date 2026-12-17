@@ -92,15 +92,15 @@ def test_scope_module_has_no_runtime_dependencies_on_relay_state():
 def test_relay_not_attached_reason_set_and_cleared():
     none_cfg = SessionConfig()
     snap = build_launch_snapshot(none_cfg, litellm_routed=False, live_alias=None,
-                                 wants_compact_window=False, compact_window=None,
+                                 wants_context_window=False, context_window=None,
                                  relay_wanted=False)
-    kw = dict(new_compact_window=None, alias_in_live_router=True)
+    kw = dict(new_context_window=None, alias_in_live_router=True)
     assert compute_restart_reasons(snap, none_cfg, **kw) == []
     attached = SessionConfig(relay_id="r1")
     assert compute_restart_reasons(snap, attached, **kw) == [RELAY_NOT_ATTACHED_REASON]
     # switching relay or clearing it on a session that had the server is live: no reason
     snap2 = build_launch_snapshot(attached, litellm_routed=False, live_alias=None,
-                                  wants_compact_window=False, compact_window=None,
+                                  wants_context_window=False, context_window=None,
                                   relay_wanted=True)
     assert compute_restart_reasons(snap2, SessionConfig(relay_id="r2"), **kw) == []
     assert compute_restart_reasons(snap2, none_cfg, **kw) == []
