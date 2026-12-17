@@ -7,7 +7,7 @@ const __dirname = path.dirname(__filename);
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const FIXTURES_DIR = path.join(REPO_ROOT, 'src', 'tests', 'fixtures');
-const TEST_DATA_DIR = path.join(REPO_ROOT, 'data-e2e');
+const TEST_DATA_DIR = process.env.E2E_DATA_DIR ?? path.join(REPO_ROOT, 'data-e2e');
 const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? 8011);
 const FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? 5179);
 
