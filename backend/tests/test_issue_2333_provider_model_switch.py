@@ -422,10 +422,10 @@ async def test_compaction_window_drift_is_a_reason_and_reverts(coordinator):
         side_effect=lambda alias: {"catA--m1": 150_000, "catA--m2": 200_000}.get(alias)
     )
     sid, _ = await make_session(coordinator, SessionConfig(**SINGLE))
-    assert coordinator._launch_snapshots[sid].compact_window == 150_000
+    assert coordinator._launch_snapshots[sid].context_window == 150_000
     result = await coordinator.set_provider_model(sid, "catA", "m2")
     assert result["applied"] is True
-    assert any("auto-compact window (150000 -> 200000)" in r for r in result["restart_required"])
+    assert any("context window differs (150000 -> 200000)" in r for r in result["restart_required"])
     back = await coordinator.set_provider_model(sid, "catA", "m1")
     assert back["restart_required"] == []
 
@@ -439,17 +439,17 @@ def test_compute_reasons_tier_change_and_user_override_of_window():
     cfg = SessionConfig(**tier, docker_enabled=True)
     assert routing_kind(cfg) == "tier"
     snap = build_launch_snapshot(cfg, litellm_routed=True, live_alias=None,
-                                 wants_compact_window=True, compact_window=None)
-    assert compute_restart_reasons(snap, cfg, new_compact_window=None, alias_in_live_router=True) == []
+                                 wants_context_window=True, context_window=None)
+    assert compute_restart_reasons(snap, cfg, new_context_window=None, alias_in_live_router=True) == []
     changed = SessionConfig(**{**tier, "provider_opus_model_id": "o2"}, docker_enabled=True)
-    reasons = compute_restart_reasons(snap, changed, new_compact_window=None, alias_in_live_router=True)
+    reasons = compute_restart_reasons(snap, changed, new_context_window=None, alias_in_live_router=True)
     assert reasons == ["Per-tier provider models changed: restart the session to apply."]
     # a snapshot where the user's extra_env owns the window never reports drift
     single_cfg = SessionConfig(**SINGLE)
     s2 = LaunchSnapshot("single", False, None, build_launch_snapshot(
         single_cfg, litellm_routed=True, live_alias="catA--m1",
-        wants_compact_window=False, compact_window=None).tier_values, "catA--m1", False, None)
-    assert compute_restart_reasons(s2, single_cfg, new_compact_window=123_000,
+        wants_context_window=False, context_window=None).tier_values, "catA--m1", False, None)
+    assert compute_restart_reasons(s2, single_cfg, new_context_window=123_000,
                                    alias_in_live_router=True) == []
 
 
@@ -647,3 +647,17 @@ async def test_refresh_without_proxy_manager_reports_nothing(coordinator):
     sid, _ = await make_session(coordinator, SessionConfig(**SINGLE))
     coordinator.litellm_proxy_manager = None
     assert await coordinator.refresh_restart_required(sid) == []
+
+
+@pytest.mark.parametrize(
+    "old,new,expect_reason",
+    [(1_000_000, 1_000_000, False), (None, 150_000, True), (150_000, None, True), (64_000, 200_000, True)],
+)
+def test_issue_2417_context_window_drift_rules(old, new, expect_reason):
+    cfg = SessionConfig(**SINGLE)
+    snap = build_launch_snapshot(cfg, litellm_routed=True, live_alias="catA--m1",
+                                 wants_context_window=True, context_window=old)
+    reasons = compute_restart_reasons(snap, cfg, new_context_window=new, alias_in_live_router=True)
+    assert bool(reasons) is expect_reason
+    if expect_reason:
+        assert "CLAUDE_CODE_MAX_CONTEXT_TOKENS" in reasons[0]

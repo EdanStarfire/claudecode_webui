@@ -20,7 +20,6 @@ import pytest
 from backend.session_config import SessionConfig
 from backend.session_coordinator import SessionCoordinator
 from backend.session_launcher import FOREIGN_THINKING_ENV
-from backend.tests.test_auto_compact_window_2288 import _launch, _tier_config
 from backend.tests.test_docker_proxy_addon_1469 import (
     ROUTING_WITH_TIERS,
     _flow,
@@ -34,6 +33,7 @@ from backend.tests.test_issue_2333_provider_model_switch import (
     make_session,
     session,
 )
+from backend.tests.test_max_context_tokens_2417 import _launch, _tier_config
 
 _KEY = "CLAUDE_CODE_RUSTLING_PIXEL"
 _REPO = Path(__file__).resolve().parents[2]
@@ -78,7 +78,7 @@ async def test_docker_single_sets_env_and_alias_model(coordinator):
 
 @pytest.mark.asyncio
 async def test_docker_single_sdk_model_is_alias(coordinator):
-    from backend.tests.test_auto_compact_window_2288 import _proxy_with_windows
+    from backend.tests.test_max_context_tokens_2417 import _proxy_with_windows
     from backend.tests.test_session_provider_routing import _create_session, _make_sdk_factory
 
     coordinator.litellm_proxy_manager = _proxy_with_windows({})
@@ -92,7 +92,7 @@ async def test_docker_single_sdk_model_is_alias(coordinator):
 
 @pytest.mark.asyncio
 async def test_docker_tier_model_alias_passthrough_and_env(coordinator):
-    from backend.tests.test_auto_compact_window_2288 import _proxy_with_windows
+    from backend.tests.test_max_context_tokens_2417 import _proxy_with_windows
     from backend.tests.test_session_provider_routing import _create_session, _make_sdk_factory
 
     proxy = _proxy_with_windows({})
@@ -113,7 +113,7 @@ async def test_docker_tier_model_alias_passthrough_and_env(coordinator):
 @pytest.mark.asyncio
 async def test_docker_tier_passthrough_keeps_classifier_alias(coordinator):
     cfg = _tier_config(True).model_copy(update={"auto_mode_classifier_model": "bedrock--clf"})
-    from backend.tests.test_auto_compact_window_2288 import _proxy_with_windows
+    from backend.tests.test_max_context_tokens_2417 import _proxy_with_windows
     from backend.tests.test_session_provider_routing import _create_session, _make_sdk_factory
 
     proxy = _proxy_with_windows({})

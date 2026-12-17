@@ -203,7 +203,7 @@
                 :class="{ 'is-invalid': modelFormErrors.context_window }"
               />
               <div v-if="modelFormErrors.context_window" class="field-error">{{ modelFormErrors.context_window }}</div>
-              <div class="field-hint">Optional. Sets auto-compact against this window for LiteLLM sessions (overrides LiteLLM's reported value). Below 100000 cannot be enforced by the CLI, so nothing is applied; 1000000 or more opts the model out of the cap. Tier sessions use the smallest window.</div>
+              <div class="field-hint">Optional. The context window the CLI assumes for this model on LiteLLM sessions (overrides LiteLLM's reported value; applies at launch). Tier sessions use the smallest window.</div>
             </div>
             <div class="form-check mt-1">
               <input type="checkbox" v-model="modelForm.drop_params" class="form-check-input" id="model-drop-params-check" />
@@ -306,7 +306,7 @@
               :class="{ 'is-invalid': modelFormErrors.context_window }"
             />
             <div v-if="modelFormErrors.context_window" class="field-error">{{ modelFormErrors.context_window }}</div>
-            <div class="field-hint">Optional. Sets auto-compact against this window for LiteLLM sessions (overrides LiteLLM's reported value). Below 100000 cannot be enforced by the CLI, so nothing is applied; 1000000 or more opts the model out of the cap. Tier sessions use the smallest window.</div>
+            <div class="field-hint">Optional. The context window the CLI assumes for this model on LiteLLM sessions (overrides LiteLLM's reported value; applies at launch). Tier sessions use the smallest window.</div>
           </div>
           <div class="form-field form-field--check">
             <label class="check-label">
