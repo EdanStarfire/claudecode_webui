@@ -418,6 +418,17 @@ describe('hooks around and inside compaction groups (issue #2415)', () => {
     expect(['hs0', 'hr0', 'hs9', 'hr9'].every(id => r.attachedHookMessageIds.has(id))).toBe(true)
   })
 
+  it('a PreCompact hook that follows the continuation attaches to the group it follows', () => {
+    const messages = [
+      clientLaunched(), status('c1', 'compacting'), status('n', null), sys('b1', { subtype: 'compact_boundary' }), cont('cont'),
+      hook('hs9', 'hook_started', 'p', 'PreCompact'), hook('hr9', 'hook_response', 'p', 'PreCompact'),
+    ]
+    const r = correlateHooks(messages)
+    expect(r.hooksByCompactionKey.get('c1')).toHaveLength(1)
+    expect(r.hooksOnClientLaunched).toHaveLength(0)
+    expect(r.attachedHookMessageIds.has('hr9')).toBe(true)
+  })
+
   it('a SessionStart hook not named compact after the continuation keeps the client_launched fallback', () => {
     const messages = [
       clientLaunched(), status('c1', 'compacting'), status('n', null), sys('b1', { subtype: 'compact_boundary' }), cont('cont'),

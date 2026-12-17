@@ -64,7 +64,8 @@ function isHookRecord(msg) {
 /**
  * Issue #2415: which compaction group owns each hook record (index -> groupKey).
  * - every hook inside a group's span (any hook_event);
- * - PreCompact hooks directly before the group's first record (only hook records between);
+ * - PreCompact hooks directly before the group's first record or directly after its last (only hook
+ *   records between: the CLI's order is not fixed);
  * - SessionStart:compact hooks directly after a complete group's continuation.
  */
 function compactionHookOwners(messages) {
@@ -77,12 +78,13 @@ function compactionHookOwners(messages) {
     for (let i = group.start - 1; i >= 0 && isHookRecord(messages[i]); i--) {
       if (messages[i].metadata?.init_data?.hook_event === 'PreCompact') owners.set(i, group.groupKey)
     }
-    if (group.state !== 'complete') continue
+    // After the group: PreCompact hooks (the CLI's order is not fixed) and, once the continuation
+    // closed it, SessionStart:compact hooks.
     for (let i = group.end; i < messages.length && isHookRecord(messages[i]); i++) {
       const initData = messages[i].metadata?.init_data || {}
-      if (initData.hook_event === 'SessionStart' && /compact/i.test(initData.hook_name || '')) {
-        owners.set(i, group.groupKey)
-      }
+      const sessionStartCompact = group.state === 'complete' && initData.hook_event === 'SessionStart' &&
+        /compact/i.test(initData.hook_name || '')
+      if (initData.hook_event === 'PreCompact' || sessionStartCompact) owners.set(i, group.groupKey)
     }
   }
   return owners
