@@ -1,0 +1,3344 @@
+{
+ "four_record_group": [
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "u1"
+  },
+  {
+   "type": "message",
+   "id": "a1"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "compaction",
+   "messages": [
+    {
+     "type": "system",
+     "timestamp": 1792957338.3005095,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g4-0",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": "compacting",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "ad0e9dbd-fe38-40b8-8437-af655f9cb023"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3007298,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g4-1",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": null,
+       "compact_result": "success",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "8fbef201-1115-4131-87d6-6a7f1d72ecda"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3012636,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g4-2",
+     "content": "System message",
+     "subtype": "compact_boundary",
+     "metadata": {
+      "subtype": "compact_boundary",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "compact_boundary",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "2139a83b-6253-479e-8cb3-1a98bc4d8a5c",
+       "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 36799,
+        "post_tokens": 7116,
+        "cumulative_dropped_tokens": 29683,
+        "duration_ms": 28788,
+        "pre_compact_discovered_tools": [
+         "mcp__claude_ai_Claude_Docs__batch",
+         "mcp__claude_ai_Claude_Docs__guide",
+         "mcp__claude_ai_Claude_Docs__update",
+         "mcp__legion__restart_session",
+         "mcp__legion__send_comm",
+         "mcp__legion__whoami"
+        ],
+        "preserved_segment": {
+         "head_uuid": "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "tail_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+        },
+        "preserved_messages": {
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ],
+         "all_uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ]
+        }
+       },
+       "logical_parent_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "timestamp": 1792957338.301515,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g4-3",
+     "content": "This session is being continued from a previous conversation that ran out of context. [redacted]",
+     "sdk_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+     "metadata": {
+      "tool_uses": [],
+      "tool_results": [],
+      "has_tool_uses": false,
+      "has_tool_results": false,
+      "has_thinking": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "role": null,
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d"
+     }
+    }
+   ],
+   "groupKey": "g4-0"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "a2"
+  },
+  {
+   "type": "message",
+   "id": "u2"
+  }
+ ],
+ "five_record_group_with_init": [
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "u1"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "compaction",
+   "messages": [
+    {
+     "type": "system",
+     "timestamp": 1792957338.3005095,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g5-0",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": "compacting",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "ad0e9dbd-fe38-40b8-8437-af655f9cb023"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3007298,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g5-1",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": null,
+       "compact_result": "success",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "8fbef201-1115-4131-87d6-6a7f1d72ecda"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3009145,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g5-2",
+     "content": "System message",
+     "subtype": "init",
+     "metadata": {
+      "subtype": "init",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": "/tmp/scenario-scratch",
+      "permissions": "acceptEdits",
+      "tools": [
+       "Task",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "EnterPlanMode",
+       "EnterWorktree",
+       "ExitPlanMode",
+       "ExitWorktree",
+       "ListAgents",
+       "ListMcpResourcesTool",
+       "NotebookEdit",
+       "Read",
+       "ReadMcpResourceDirTool",
+       "ReadMcpResourceTool",
+       "RemoteTrigger",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "ToolSearch",
+       "WebFetch",
+       "WebSearch",
+       "Workflow",
+       "Write",
+       "mcp__claude_ai_Claude_Docs__batch",
+       "mcp__claude_ai_Claude_Docs__create",
+       "mcp__claude_ai_Claude_Docs__delete",
+       "mcp__claude_ai_Claude_Docs__export",
+       "mcp__claude_ai_Claude_Docs__guide",
+       "mcp__claude_ai_Claude_Docs__query",
+       "mcp__claude_ai_Claude_Docs__read",
+       "mcp__claude_ai_Claude_Docs__update",
+       "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+       "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+       "mcp__claude_ai_Gmail__create_draft",
+       "mcp__claude_ai_Gmail__create_label",
+       "mcp__claude_ai_Gmail__delete_draft",
+       "mcp__claude_ai_Gmail__delete_label",
+       "mcp__claude_ai_Gmail__forward",
+       "mcp__claude_ai_Gmail__get_draft",
+       "mcp__claude_ai_Gmail__get_message",
+       "mcp__claude_ai_Gmail__get_thread",
+       "mcp__claude_ai_Gmail__label_message",
+       "mcp__claude_ai_Gmail__label_thread",
+       "mcp__claude_ai_Gmail__list_drafts",
+       "mcp__claude_ai_Gmail__list_labels",
+       "mcp__claude_ai_Gmail__mark_message_spam",
+       "mcp__claude_ai_Gmail__mark_thread_spam",
+       "mcp__claude_ai_Gmail__reply",
+       "mcp__claude_ai_Gmail__search_threads",
+       "mcp__claude_ai_Gmail__send_message",
+       "mcp__claude_ai_Gmail__trash_message",
+       "mcp__claude_ai_Gmail__trash_thread",
+       "mcp__claude_ai_Gmail__unlabel_message",
+       "mcp__claude_ai_Gmail__unlabel_thread",
+       "mcp__claude_ai_Gmail__unmark_message_spam",
+       "mcp__claude_ai_Gmail__unmark_thread_spam",
+       "mcp__claude_ai_Gmail__untrash_message",
+       "mcp__claude_ai_Gmail__untrash_thread",
+       "mcp__claude_ai_Gmail__update_draft",
+       "mcp__claude_ai_Gmail__update_label",
+       "mcp__claude_ai_Gmail__update_message_labels",
+       "mcp__claude_ai_Google_Calendar__create_event",
+       "mcp__claude_ai_Google_Calendar__delete_event",
+       "mcp__claude_ai_Google_Calendar__get_event",
+       "mcp__claude_ai_Google_Calendar__list_calendars",
+       "mcp__claude_ai_Google_Calendar__list_events",
+       "mcp__claude_ai_Google_Calendar__respond_to_event",
+       "mcp__claude_ai_Google_Calendar__search_events",
+       "mcp__claude_ai_Google_Calendar__suggest_time",
+       "mcp__claude_ai_Google_Calendar__update_event",
+       "mcp__claude_ai_Google_Drive__copy_file",
+       "mcp__claude_ai_Google_Drive__create_file",
+       "mcp__claude_ai_Google_Drive__download_file_content",
+       "mcp__claude_ai_Google_Drive__get_file_metadata",
+       "mcp__claude_ai_Google_Drive__get_file_permissions",
+       "mcp__claude_ai_Google_Drive__list_recent_files",
+       "mcp__claude_ai_Google_Drive__read_file_content",
+       "mcp__claude_ai_Google_Drive__search_files",
+       "mcp__claude_ai_Google_Drive__share_file",
+       "mcp__claude_ai_Google_Drive__trash_file",
+       "mcp__claude_ai_Google_Drive__update_file",
+       "mcp__legion__create_schedule",
+       "mcp__legion__delete_schedule",
+       "mcp__legion__dispose_minion",
+       "mcp__legion__get_minion_info",
+       "mcp__legion__list_minions",
+       "mcp__legion__list_schedules",
+       "mcp__legion__list_templates",
+       "mcp__legion__pause_schedule",
+       "mcp__legion__queue_task",
+       "mcp__legion__reparent_minion",
+       "mcp__legion__restart_session",
+       "mcp__legion__resume_schedule",
+       "mcp__legion__search_capability",
+       "mcp__legion__send_comm",
+       "mcp__legion__spawn_minion",
+       "mcp__legion__update_expertise",
+       "mcp__legion__update_schedule",
+       "mcp__legion__whoami",
+       "mcp__links__list_links",
+       "mcp__links__register_link",
+       "mcp__resources__get_resource",
+       "mcp__resources__list_resources",
+       "mcp__resources__register_image",
+       "mcp__resources__register_resource"
+      ],
+      "model": "claude-opus-5-5",
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "init",
+       "cwd": "/tmp/scenario-scratch",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "NotebookEdit",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "RemoteTrigger",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Workflow",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+        "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+        "mcp__claude_ai_Gmail__create_draft",
+        "mcp__claude_ai_Gmail__create_label",
+        "mcp__claude_ai_Gmail__delete_draft",
+        "mcp__claude_ai_Gmail__delete_label",
+        "mcp__claude_ai_Gmail__forward",
+        "mcp__claude_ai_Gmail__get_draft",
+        "mcp__claude_ai_Gmail__get_message",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Gmail__label_message",
+        "mcp__claude_ai_Gmail__label_thread",
+        "mcp__claude_ai_Gmail__list_drafts",
+        "mcp__claude_ai_Gmail__list_labels",
+        "mcp__claude_ai_Gmail__mark_message_spam",
+        "mcp__claude_ai_Gmail__mark_thread_spam",
+        "mcp__claude_ai_Gmail__reply",
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__send_message",
+        "mcp__claude_ai_Gmail__trash_message",
+        "mcp__claude_ai_Gmail__trash_thread",
+        "mcp__claude_ai_Gmail__unlabel_message",
+        "mcp__claude_ai_Gmail__unlabel_thread",
+        "mcp__claude_ai_Gmail__unmark_message_spam",
+        "mcp__claude_ai_Gmail__unmark_thread_spam",
+        "mcp__claude_ai_Gmail__untrash_message",
+        "mcp__claude_ai_Gmail__untrash_thread",
+        "mcp__claude_ai_Gmail__update_draft",
+        "mcp__claude_ai_Gmail__update_label",
+        "mcp__claude_ai_Gmail__update_message_labels",
+        "mcp__claude_ai_Google_Calendar__create_event",
+        "mcp__claude_ai_Google_Calendar__delete_event",
+        "mcp__claude_ai_Google_Calendar__get_event",
+        "mcp__claude_ai_Google_Calendar__list_calendars",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__respond_to_event",
+        "mcp__claude_ai_Google_Calendar__search_events",
+        "mcp__claude_ai_Google_Calendar__suggest_time",
+        "mcp__claude_ai_Google_Calendar__update_event",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file",
+        "mcp__legion__create_schedule",
+        "mcp__legion__delete_schedule",
+        "mcp__legion__dispose_minion",
+        "mcp__legion__get_minion_info",
+        "mcp__legion__list_minions",
+        "mcp__legion__list_schedules",
+        "mcp__legion__list_templates",
+        "mcp__legion__pause_schedule",
+        "mcp__legion__queue_task",
+        "mcp__legion__reparent_minion",
+        "mcp__legion__restart_session",
+        "mcp__legion__resume_schedule",
+        "mcp__legion__search_capability",
+        "mcp__legion__send_comm",
+        "mcp__legion__spawn_minion",
+        "mcp__legion__update_expertise",
+        "mcp__legion__update_schedule",
+        "mcp__legion__whoami",
+        "mcp__links__list_links",
+        "mcp__links__register_link",
+        "mcp__resources__get_resource",
+        "mcp__resources__list_resources",
+        "mcp__resources__register_image",
+        "mcp__resources__register_resource"
+       ],
+       "mcp_servers": [
+        {
+         "name": "claude.ai Claude Docs",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Atlassian",
+         "status": "needs-auth",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Gmail",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Calendar",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Drive",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "legion",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "resources",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "links",
+         "status": "connected",
+         "source": "sdk"
+        }
+       ],
+       "model": "claude-opus-5-5",
+       "permissionMode": "acceptEdits",
+       "slash_commands": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "output-style",
+        "context",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "reload-plugins",
+        "reload-skills",
+        "rename",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "usage",
+        "insights",
+        "recap",
+        "goal",
+        "list-agents",
+        "team-onboarding"
+       ],
+       "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+       ],
+       "apiKeySource": "none",
+       "claude_code_version": "2.1.309",
+       "output_style": "default",
+       "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup"
+       ],
+       "skills": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring"
+       ],
+       "plugins": [
+        {
+         "name": "cc-plugin-agents-md",
+         "path": "builtin",
+         "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+         "name": "cc-plugin-plugin-authoring",
+         "path": "builtin",
+         "source": "cc-plugin-plugin-authoring@builtin"
+        }
+       ],
+       "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "mcp_call_result_not_for_model_v1"
+       ],
+       "analytics_disabled": true,
+       "product_feedback_disabled": true,
+       "uuid": "ed42f706-07ad-4463-848f-976ca471f3c0",
+       "memory_paths": {
+        "auto": "/home/pdavid/.claude/projects/-tmp-scenario-scratch/memory/"
+       },
+       "original_cwd": "/tmp/scenario-scratch",
+       "additional_directories": [],
+       "messaging_socket_path": "/run/user/1000/cc-socks/111804.sock",
+       "fast_mode_state": "off",
+       "fast_mode_disabled_reason": "sdk_opt_in_required",
+       "per_turn_effort_active": true,
+       "view_mode": "default"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3012636,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g5-3",
+     "content": "System message",
+     "subtype": "compact_boundary",
+     "metadata": {
+      "subtype": "compact_boundary",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "compact_boundary",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "2139a83b-6253-479e-8cb3-1a98bc4d8a5c",
+       "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 36799,
+        "post_tokens": 7116,
+        "cumulative_dropped_tokens": 29683,
+        "duration_ms": 28788,
+        "pre_compact_discovered_tools": [
+         "mcp__claude_ai_Claude_Docs__batch",
+         "mcp__claude_ai_Claude_Docs__guide",
+         "mcp__claude_ai_Claude_Docs__update",
+         "mcp__legion__restart_session",
+         "mcp__legion__send_comm",
+         "mcp__legion__whoami"
+        ],
+        "preserved_segment": {
+         "head_uuid": "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "tail_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+        },
+        "preserved_messages": {
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ],
+         "all_uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ]
+        }
+       },
+       "logical_parent_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "timestamp": 1792957338.301515,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "g5-4",
+     "content": "This session is being continued from a previous conversation that ran out of context. [redacted]",
+     "sdk_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+     "metadata": {
+      "tool_uses": [],
+      "tool_results": [],
+      "has_tool_uses": false,
+      "has_tool_results": false,
+      "has_thinking": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "role": null,
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d"
+     }
+    }
+   ],
+   "groupKey": "g5-0"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "u2"
+  }
+ ],
+ "groups_at_list_start": [
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "compaction",
+   "messages": [
+    {
+     "type": "system",
+     "timestamp": 1792957338.3005095,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "gs-0",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": "compacting",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "ad0e9dbd-fe38-40b8-8437-af655f9cb023"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3007298,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "gs-1",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": null,
+       "compact_result": "success",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "8fbef201-1115-4131-87d6-6a7f1d72ecda"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3009145,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "gs-2",
+     "content": "System message",
+     "subtype": "init",
+     "metadata": {
+      "subtype": "init",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": "/tmp/scenario-scratch",
+      "permissions": "acceptEdits",
+      "tools": [
+       "Task",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "EnterPlanMode",
+       "EnterWorktree",
+       "ExitPlanMode",
+       "ExitWorktree",
+       "ListAgents",
+       "ListMcpResourcesTool",
+       "NotebookEdit",
+       "Read",
+       "ReadMcpResourceDirTool",
+       "ReadMcpResourceTool",
+       "RemoteTrigger",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "ToolSearch",
+       "WebFetch",
+       "WebSearch",
+       "Workflow",
+       "Write",
+       "mcp__claude_ai_Claude_Docs__batch",
+       "mcp__claude_ai_Claude_Docs__create",
+       "mcp__claude_ai_Claude_Docs__delete",
+       "mcp__claude_ai_Claude_Docs__export",
+       "mcp__claude_ai_Claude_Docs__guide",
+       "mcp__claude_ai_Claude_Docs__query",
+       "mcp__claude_ai_Claude_Docs__read",
+       "mcp__claude_ai_Claude_Docs__update",
+       "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+       "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+       "mcp__claude_ai_Gmail__create_draft",
+       "mcp__claude_ai_Gmail__create_label",
+       "mcp__claude_ai_Gmail__delete_draft",
+       "mcp__claude_ai_Gmail__delete_label",
+       "mcp__claude_ai_Gmail__forward",
+       "mcp__claude_ai_Gmail__get_draft",
+       "mcp__claude_ai_Gmail__get_message",
+       "mcp__claude_ai_Gmail__get_thread",
+       "mcp__claude_ai_Gmail__label_message",
+       "mcp__claude_ai_Gmail__label_thread",
+       "mcp__claude_ai_Gmail__list_drafts",
+       "mcp__claude_ai_Gmail__list_labels",
+       "mcp__claude_ai_Gmail__mark_message_spam",
+       "mcp__claude_ai_Gmail__mark_thread_spam",
+       "mcp__claude_ai_Gmail__reply",
+       "mcp__claude_ai_Gmail__search_threads",
+       "mcp__claude_ai_Gmail__send_message",
+       "mcp__claude_ai_Gmail__trash_message",
+       "mcp__claude_ai_Gmail__trash_thread",
+       "mcp__claude_ai_Gmail__unlabel_message",
+       "mcp__claude_ai_Gmail__unlabel_thread",
+       "mcp__claude_ai_Gmail__unmark_message_spam",
+       "mcp__claude_ai_Gmail__unmark_thread_spam",
+       "mcp__claude_ai_Gmail__untrash_message",
+       "mcp__claude_ai_Gmail__untrash_thread",
+       "mcp__claude_ai_Gmail__update_draft",
+       "mcp__claude_ai_Gmail__update_label",
+       "mcp__claude_ai_Gmail__update_message_labels",
+       "mcp__claude_ai_Google_Calendar__create_event",
+       "mcp__claude_ai_Google_Calendar__delete_event",
+       "mcp__claude_ai_Google_Calendar__get_event",
+       "mcp__claude_ai_Google_Calendar__list_calendars",
+       "mcp__claude_ai_Google_Calendar__list_events",
+       "mcp__claude_ai_Google_Calendar__respond_to_event",
+       "mcp__claude_ai_Google_Calendar__search_events",
+       "mcp__claude_ai_Google_Calendar__suggest_time",
+       "mcp__claude_ai_Google_Calendar__update_event",
+       "mcp__claude_ai_Google_Drive__copy_file",
+       "mcp__claude_ai_Google_Drive__create_file",
+       "mcp__claude_ai_Google_Drive__download_file_content",
+       "mcp__claude_ai_Google_Drive__get_file_metadata",
+       "mcp__claude_ai_Google_Drive__get_file_permissions",
+       "mcp__claude_ai_Google_Drive__list_recent_files",
+       "mcp__claude_ai_Google_Drive__read_file_content",
+       "mcp__claude_ai_Google_Drive__search_files",
+       "mcp__claude_ai_Google_Drive__share_file",
+       "mcp__claude_ai_Google_Drive__trash_file",
+       "mcp__claude_ai_Google_Drive__update_file",
+       "mcp__legion__create_schedule",
+       "mcp__legion__delete_schedule",
+       "mcp__legion__dispose_minion",
+       "mcp__legion__get_minion_info",
+       "mcp__legion__list_minions",
+       "mcp__legion__list_schedules",
+       "mcp__legion__list_templates",
+       "mcp__legion__pause_schedule",
+       "mcp__legion__queue_task",
+       "mcp__legion__reparent_minion",
+       "mcp__legion__restart_session",
+       "mcp__legion__resume_schedule",
+       "mcp__legion__search_capability",
+       "mcp__legion__send_comm",
+       "mcp__legion__spawn_minion",
+       "mcp__legion__update_expertise",
+       "mcp__legion__update_schedule",
+       "mcp__legion__whoami",
+       "mcp__links__list_links",
+       "mcp__links__register_link",
+       "mcp__resources__get_resource",
+       "mcp__resources__list_resources",
+       "mcp__resources__register_image",
+       "mcp__resources__register_resource"
+      ],
+      "model": "claude-opus-5-5",
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "init",
+       "cwd": "/tmp/scenario-scratch",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "NotebookEdit",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "RemoteTrigger",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Workflow",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+        "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+        "mcp__claude_ai_Gmail__create_draft",
+        "mcp__claude_ai_Gmail__create_label",
+        "mcp__claude_ai_Gmail__delete_draft",
+        "mcp__claude_ai_Gmail__delete_label",
+        "mcp__claude_ai_Gmail__forward",
+        "mcp__claude_ai_Gmail__get_draft",
+        "mcp__claude_ai_Gmail__get_message",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Gmail__label_message",
+        "mcp__claude_ai_Gmail__label_thread",
+        "mcp__claude_ai_Gmail__list_drafts",
+        "mcp__claude_ai_Gmail__list_labels",
+        "mcp__claude_ai_Gmail__mark_message_spam",
+        "mcp__claude_ai_Gmail__mark_thread_spam",
+        "mcp__claude_ai_Gmail__reply",
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__send_message",
+        "mcp__claude_ai_Gmail__trash_message",
+        "mcp__claude_ai_Gmail__trash_thread",
+        "mcp__claude_ai_Gmail__unlabel_message",
+        "mcp__claude_ai_Gmail__unlabel_thread",
+        "mcp__claude_ai_Gmail__unmark_message_spam",
+        "mcp__claude_ai_Gmail__unmark_thread_spam",
+        "mcp__claude_ai_Gmail__untrash_message",
+        "mcp__claude_ai_Gmail__untrash_thread",
+        "mcp__claude_ai_Gmail__update_draft",
+        "mcp__claude_ai_Gmail__update_label",
+        "mcp__claude_ai_Gmail__update_message_labels",
+        "mcp__claude_ai_Google_Calendar__create_event",
+        "mcp__claude_ai_Google_Calendar__delete_event",
+        "mcp__claude_ai_Google_Calendar__get_event",
+        "mcp__claude_ai_Google_Calendar__list_calendars",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__respond_to_event",
+        "mcp__claude_ai_Google_Calendar__search_events",
+        "mcp__claude_ai_Google_Calendar__suggest_time",
+        "mcp__claude_ai_Google_Calendar__update_event",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file",
+        "mcp__legion__create_schedule",
+        "mcp__legion__delete_schedule",
+        "mcp__legion__dispose_minion",
+        "mcp__legion__get_minion_info",
+        "mcp__legion__list_minions",
+        "mcp__legion__list_schedules",
+        "mcp__legion__list_templates",
+        "mcp__legion__pause_schedule",
+        "mcp__legion__queue_task",
+        "mcp__legion__reparent_minion",
+        "mcp__legion__restart_session",
+        "mcp__legion__resume_schedule",
+        "mcp__legion__search_capability",
+        "mcp__legion__send_comm",
+        "mcp__legion__spawn_minion",
+        "mcp__legion__update_expertise",
+        "mcp__legion__update_schedule",
+        "mcp__legion__whoami",
+        "mcp__links__list_links",
+        "mcp__links__register_link",
+        "mcp__resources__get_resource",
+        "mcp__resources__list_resources",
+        "mcp__resources__register_image",
+        "mcp__resources__register_resource"
+       ],
+       "mcp_servers": [
+        {
+         "name": "claude.ai Claude Docs",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Atlassian",
+         "status": "needs-auth",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Gmail",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Calendar",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Drive",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "legion",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "resources",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "links",
+         "status": "connected",
+         "source": "sdk"
+        }
+       ],
+       "model": "claude-opus-5-5",
+       "permissionMode": "acceptEdits",
+       "slash_commands": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "output-style",
+        "context",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "reload-plugins",
+        "reload-skills",
+        "rename",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "usage",
+        "insights",
+        "recap",
+        "goal",
+        "list-agents",
+        "team-onboarding"
+       ],
+       "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+       ],
+       "apiKeySource": "none",
+       "claude_code_version": "2.1.309",
+       "output_style": "default",
+       "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup"
+       ],
+       "skills": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring"
+       ],
+       "plugins": [
+        {
+         "name": "cc-plugin-agents-md",
+         "path": "builtin",
+         "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+         "name": "cc-plugin-plugin-authoring",
+         "path": "builtin",
+         "source": "cc-plugin-plugin-authoring@builtin"
+        }
+       ],
+       "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "mcp_call_result_not_for_model_v1"
+       ],
+       "analytics_disabled": true,
+       "product_feedback_disabled": true,
+       "uuid": "ed42f706-07ad-4463-848f-976ca471f3c0",
+       "memory_paths": {
+        "auto": "/home/pdavid/.claude/projects/-tmp-scenario-scratch/memory/"
+       },
+       "original_cwd": "/tmp/scenario-scratch",
+       "additional_directories": [],
+       "messaging_socket_path": "/run/user/1000/cc-socks/111804.sock",
+       "fast_mode_state": "off",
+       "fast_mode_disabled_reason": "sdk_opt_in_required",
+       "per_turn_effort_active": true,
+       "view_mode": "default"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3012636,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "gs-3",
+     "content": "System message",
+     "subtype": "compact_boundary",
+     "metadata": {
+      "subtype": "compact_boundary",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "compact_boundary",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "2139a83b-6253-479e-8cb3-1a98bc4d8a5c",
+       "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 36799,
+        "post_tokens": 7116,
+        "cumulative_dropped_tokens": 29683,
+        "duration_ms": 28788,
+        "pre_compact_discovered_tools": [
+         "mcp__claude_ai_Claude_Docs__batch",
+         "mcp__claude_ai_Claude_Docs__guide",
+         "mcp__claude_ai_Claude_Docs__update",
+         "mcp__legion__restart_session",
+         "mcp__legion__send_comm",
+         "mcp__legion__whoami"
+        ],
+        "preserved_segment": {
+         "head_uuid": "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "tail_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+        },
+        "preserved_messages": {
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ],
+         "all_uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ]
+        }
+       },
+       "logical_parent_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "timestamp": 1792957338.301515,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "gs-4",
+     "content": "This session is being continued from a previous conversation that ran out of context. [redacted]",
+     "sdk_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+     "metadata": {
+      "tool_uses": [],
+      "tool_results": [],
+      "has_tool_uses": false,
+      "has_tool_results": false,
+      "has_thinking": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "role": null,
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d"
+     }
+    }
+   ],
+   "groupKey": "gs-0"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "u1"
+  },
+  {
+   "type": "message",
+   "id": "a1"
+  }
+ ],
+ "back_to_back_four_and_five": [
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "u1"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "compaction",
+   "messages": [
+    {
+     "type": "system",
+     "timestamp": 1792957338.3005095,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b4-0",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": "compacting",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "ad0e9dbd-fe38-40b8-8437-af655f9cb023"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3007298,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b4-1",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": null,
+       "compact_result": "success",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "8fbef201-1115-4131-87d6-6a7f1d72ecda"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3012636,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b4-2",
+     "content": "System message",
+     "subtype": "compact_boundary",
+     "metadata": {
+      "subtype": "compact_boundary",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "compact_boundary",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "2139a83b-6253-479e-8cb3-1a98bc4d8a5c",
+       "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 36799,
+        "post_tokens": 7116,
+        "cumulative_dropped_tokens": 29683,
+        "duration_ms": 28788,
+        "pre_compact_discovered_tools": [
+         "mcp__claude_ai_Claude_Docs__batch",
+         "mcp__claude_ai_Claude_Docs__guide",
+         "mcp__claude_ai_Claude_Docs__update",
+         "mcp__legion__restart_session",
+         "mcp__legion__send_comm",
+         "mcp__legion__whoami"
+        ],
+        "preserved_segment": {
+         "head_uuid": "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "tail_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+        },
+        "preserved_messages": {
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ],
+         "all_uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ]
+        }
+       },
+       "logical_parent_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "timestamp": 1792957338.301515,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b4-3",
+     "content": "This session is being continued from a previous conversation that ran out of context. [redacted]",
+     "sdk_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+     "metadata": {
+      "tool_uses": [],
+      "tool_results": [],
+      "has_tool_uses": false,
+      "has_tool_results": false,
+      "has_thinking": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "role": null,
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d"
+     }
+    }
+   ],
+   "groupKey": "b4-0"
+  },
+  {
+   "type": "compaction",
+   "messages": [
+    {
+     "type": "system",
+     "timestamp": 1792957338.3005095,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b5-0",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": "compacting",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "ad0e9dbd-fe38-40b8-8437-af655f9cb023"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3007298,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b5-1",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": null,
+       "compact_result": "success",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "8fbef201-1115-4131-87d6-6a7f1d72ecda"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3009145,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b5-2",
+     "content": "System message",
+     "subtype": "init",
+     "metadata": {
+      "subtype": "init",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": "/tmp/scenario-scratch",
+      "permissions": "acceptEdits",
+      "tools": [
+       "Task",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "EnterPlanMode",
+       "EnterWorktree",
+       "ExitPlanMode",
+       "ExitWorktree",
+       "ListAgents",
+       "ListMcpResourcesTool",
+       "NotebookEdit",
+       "Read",
+       "ReadMcpResourceDirTool",
+       "ReadMcpResourceTool",
+       "RemoteTrigger",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "ToolSearch",
+       "WebFetch",
+       "WebSearch",
+       "Workflow",
+       "Write",
+       "mcp__claude_ai_Claude_Docs__batch",
+       "mcp__claude_ai_Claude_Docs__create",
+       "mcp__claude_ai_Claude_Docs__delete",
+       "mcp__claude_ai_Claude_Docs__export",
+       "mcp__claude_ai_Claude_Docs__guide",
+       "mcp__claude_ai_Claude_Docs__query",
+       "mcp__claude_ai_Claude_Docs__read",
+       "mcp__claude_ai_Claude_Docs__update",
+       "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+       "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+       "mcp__claude_ai_Gmail__create_draft",
+       "mcp__claude_ai_Gmail__create_label",
+       "mcp__claude_ai_Gmail__delete_draft",
+       "mcp__claude_ai_Gmail__delete_label",
+       "mcp__claude_ai_Gmail__forward",
+       "mcp__claude_ai_Gmail__get_draft",
+       "mcp__claude_ai_Gmail__get_message",
+       "mcp__claude_ai_Gmail__get_thread",
+       "mcp__claude_ai_Gmail__label_message",
+       "mcp__claude_ai_Gmail__label_thread",
+       "mcp__claude_ai_Gmail__list_drafts",
+       "mcp__claude_ai_Gmail__list_labels",
+       "mcp__claude_ai_Gmail__mark_message_spam",
+       "mcp__claude_ai_Gmail__mark_thread_spam",
+       "mcp__claude_ai_Gmail__reply",
+       "mcp__claude_ai_Gmail__search_threads",
+       "mcp__claude_ai_Gmail__send_message",
+       "mcp__claude_ai_Gmail__trash_message",
+       "mcp__claude_ai_Gmail__trash_thread",
+       "mcp__claude_ai_Gmail__unlabel_message",
+       "mcp__claude_ai_Gmail__unlabel_thread",
+       "mcp__claude_ai_Gmail__unmark_message_spam",
+       "mcp__claude_ai_Gmail__unmark_thread_spam",
+       "mcp__claude_ai_Gmail__untrash_message",
+       "mcp__claude_ai_Gmail__untrash_thread",
+       "mcp__claude_ai_Gmail__update_draft",
+       "mcp__claude_ai_Gmail__update_label",
+       "mcp__claude_ai_Gmail__update_message_labels",
+       "mcp__claude_ai_Google_Calendar__create_event",
+       "mcp__claude_ai_Google_Calendar__delete_event",
+       "mcp__claude_ai_Google_Calendar__get_event",
+       "mcp__claude_ai_Google_Calendar__list_calendars",
+       "mcp__claude_ai_Google_Calendar__list_events",
+       "mcp__claude_ai_Google_Calendar__respond_to_event",
+       "mcp__claude_ai_Google_Calendar__search_events",
+       "mcp__claude_ai_Google_Calendar__suggest_time",
+       "mcp__claude_ai_Google_Calendar__update_event",
+       "mcp__claude_ai_Google_Drive__copy_file",
+       "mcp__claude_ai_Google_Drive__create_file",
+       "mcp__claude_ai_Google_Drive__download_file_content",
+       "mcp__claude_ai_Google_Drive__get_file_metadata",
+       "mcp__claude_ai_Google_Drive__get_file_permissions",
+       "mcp__claude_ai_Google_Drive__list_recent_files",
+       "mcp__claude_ai_Google_Drive__read_file_content",
+       "mcp__claude_ai_Google_Drive__search_files",
+       "mcp__claude_ai_Google_Drive__share_file",
+       "mcp__claude_ai_Google_Drive__trash_file",
+       "mcp__claude_ai_Google_Drive__update_file",
+       "mcp__legion__create_schedule",
+       "mcp__legion__delete_schedule",
+       "mcp__legion__dispose_minion",
+       "mcp__legion__get_minion_info",
+       "mcp__legion__list_minions",
+       "mcp__legion__list_schedules",
+       "mcp__legion__list_templates",
+       "mcp__legion__pause_schedule",
+       "mcp__legion__queue_task",
+       "mcp__legion__reparent_minion",
+       "mcp__legion__restart_session",
+       "mcp__legion__resume_schedule",
+       "mcp__legion__search_capability",
+       "mcp__legion__send_comm",
+       "mcp__legion__spawn_minion",
+       "mcp__legion__update_expertise",
+       "mcp__legion__update_schedule",
+       "mcp__legion__whoami",
+       "mcp__links__list_links",
+       "mcp__links__register_link",
+       "mcp__resources__get_resource",
+       "mcp__resources__list_resources",
+       "mcp__resources__register_image",
+       "mcp__resources__register_resource"
+      ],
+      "model": "claude-opus-5-5",
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "init",
+       "cwd": "/tmp/scenario-scratch",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "NotebookEdit",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "RemoteTrigger",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Workflow",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+        "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+        "mcp__claude_ai_Gmail__create_draft",
+        "mcp__claude_ai_Gmail__create_label",
+        "mcp__claude_ai_Gmail__delete_draft",
+        "mcp__claude_ai_Gmail__delete_label",
+        "mcp__claude_ai_Gmail__forward",
+        "mcp__claude_ai_Gmail__get_draft",
+        "mcp__claude_ai_Gmail__get_message",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Gmail__label_message",
+        "mcp__claude_ai_Gmail__label_thread",
+        "mcp__claude_ai_Gmail__list_drafts",
+        "mcp__claude_ai_Gmail__list_labels",
+        "mcp__claude_ai_Gmail__mark_message_spam",
+        "mcp__claude_ai_Gmail__mark_thread_spam",
+        "mcp__claude_ai_Gmail__reply",
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__send_message",
+        "mcp__claude_ai_Gmail__trash_message",
+        "mcp__claude_ai_Gmail__trash_thread",
+        "mcp__claude_ai_Gmail__unlabel_message",
+        "mcp__claude_ai_Gmail__unlabel_thread",
+        "mcp__claude_ai_Gmail__unmark_message_spam",
+        "mcp__claude_ai_Gmail__unmark_thread_spam",
+        "mcp__claude_ai_Gmail__untrash_message",
+        "mcp__claude_ai_Gmail__untrash_thread",
+        "mcp__claude_ai_Gmail__update_draft",
+        "mcp__claude_ai_Gmail__update_label",
+        "mcp__claude_ai_Gmail__update_message_labels",
+        "mcp__claude_ai_Google_Calendar__create_event",
+        "mcp__claude_ai_Google_Calendar__delete_event",
+        "mcp__claude_ai_Google_Calendar__get_event",
+        "mcp__claude_ai_Google_Calendar__list_calendars",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__respond_to_event",
+        "mcp__claude_ai_Google_Calendar__search_events",
+        "mcp__claude_ai_Google_Calendar__suggest_time",
+        "mcp__claude_ai_Google_Calendar__update_event",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file",
+        "mcp__legion__create_schedule",
+        "mcp__legion__delete_schedule",
+        "mcp__legion__dispose_minion",
+        "mcp__legion__get_minion_info",
+        "mcp__legion__list_minions",
+        "mcp__legion__list_schedules",
+        "mcp__legion__list_templates",
+        "mcp__legion__pause_schedule",
+        "mcp__legion__queue_task",
+        "mcp__legion__reparent_minion",
+        "mcp__legion__restart_session",
+        "mcp__legion__resume_schedule",
+        "mcp__legion__search_capability",
+        "mcp__legion__send_comm",
+        "mcp__legion__spawn_minion",
+        "mcp__legion__update_expertise",
+        "mcp__legion__update_schedule",
+        "mcp__legion__whoami",
+        "mcp__links__list_links",
+        "mcp__links__register_link",
+        "mcp__resources__get_resource",
+        "mcp__resources__list_resources",
+        "mcp__resources__register_image",
+        "mcp__resources__register_resource"
+       ],
+       "mcp_servers": [
+        {
+         "name": "claude.ai Claude Docs",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Atlassian",
+         "status": "needs-auth",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Gmail",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Calendar",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Drive",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "legion",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "resources",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "links",
+         "status": "connected",
+         "source": "sdk"
+        }
+       ],
+       "model": "claude-opus-5-5",
+       "permissionMode": "acceptEdits",
+       "slash_commands": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "output-style",
+        "context",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "reload-plugins",
+        "reload-skills",
+        "rename",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "usage",
+        "insights",
+        "recap",
+        "goal",
+        "list-agents",
+        "team-onboarding"
+       ],
+       "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+       ],
+       "apiKeySource": "none",
+       "claude_code_version": "2.1.309",
+       "output_style": "default",
+       "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup"
+       ],
+       "skills": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring"
+       ],
+       "plugins": [
+        {
+         "name": "cc-plugin-agents-md",
+         "path": "builtin",
+         "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+         "name": "cc-plugin-plugin-authoring",
+         "path": "builtin",
+         "source": "cc-plugin-plugin-authoring@builtin"
+        }
+       ],
+       "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "mcp_call_result_not_for_model_v1"
+       ],
+       "analytics_disabled": true,
+       "product_feedback_disabled": true,
+       "uuid": "ed42f706-07ad-4463-848f-976ca471f3c0",
+       "memory_paths": {
+        "auto": "/home/pdavid/.claude/projects/-tmp-scenario-scratch/memory/"
+       },
+       "original_cwd": "/tmp/scenario-scratch",
+       "additional_directories": [],
+       "messaging_socket_path": "/run/user/1000/cc-socks/111804.sock",
+       "fast_mode_state": "off",
+       "fast_mode_disabled_reason": "sdk_opt_in_required",
+       "per_turn_effort_active": true,
+       "view_mode": "default"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3012636,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b5-3",
+     "content": "System message",
+     "subtype": "compact_boundary",
+     "metadata": {
+      "subtype": "compact_boundary",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "compact_boundary",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "2139a83b-6253-479e-8cb3-1a98bc4d8a5c",
+       "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 36799,
+        "post_tokens": 7116,
+        "cumulative_dropped_tokens": 29683,
+        "duration_ms": 28788,
+        "pre_compact_discovered_tools": [
+         "mcp__claude_ai_Claude_Docs__batch",
+         "mcp__claude_ai_Claude_Docs__guide",
+         "mcp__claude_ai_Claude_Docs__update",
+         "mcp__legion__restart_session",
+         "mcp__legion__send_comm",
+         "mcp__legion__whoami"
+        ],
+        "preserved_segment": {
+         "head_uuid": "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "tail_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+        },
+        "preserved_messages": {
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ],
+         "all_uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ]
+        }
+       },
+       "logical_parent_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "timestamp": 1792957338.301515,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "b5-4",
+     "content": "This session is being continued from a previous conversation that ran out of context. [redacted]",
+     "sdk_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+     "metadata": {
+      "tool_uses": [],
+      "tool_results": [],
+      "has_tool_uses": false,
+      "has_tool_results": false,
+      "has_thinking": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "role": null,
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d"
+     }
+    }
+   ],
+   "groupKey": "b5-0"
+  },
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "u2"
+  }
+ ],
+ "primary_fixture": [
+  {
+   "type": "date_separator"
+  },
+  {
+   "type": "message",
+   "id": "637e4816-cf94-4049-b51b-86f76e0b17bc"
+  },
+  {
+   "type": "message",
+   "id": "70eb44b9-18e0-4837-9698-85991c636cf3"
+  },
+  {
+   "type": "message",
+   "id": "0ffd1151-de65-4e1e-ae1c-bfc1b1a04f87"
+  },
+  {
+   "type": "message",
+   "id": "36a91397-483e-4b1b-aec4-6c2c92257529"
+  },
+  {
+   "type": "message",
+   "id": "8e28a14c-926e-42af-93d6-32f5cab15d7f"
+  },
+  {
+   "type": "message",
+   "id": "acdbe017-3f35-4486-9503-f43e546a3091"
+  },
+  {
+   "type": "message",
+   "id": "0c3f64a6-23ac-4513-bc80-c1023d90325c"
+  },
+  {
+   "type": "message",
+   "id": "17747bc8-47e8-4f85-8583-56e25036fb54"
+  },
+  {
+   "type": "message",
+   "id": "c2fc9d30-6175-4acd-8cb5-0d7375311f40"
+  },
+  {
+   "type": "message",
+   "id": "4cf371c1-924a-496f-9bec-ff2558505347"
+  },
+  {
+   "type": "message",
+   "id": "4ae87c8e-4215-43be-a03d-0517e94cb63c"
+  },
+  {
+   "type": "message",
+   "id": "118c44d5-37a7-46e9-af53-96188552b2e6"
+  },
+  {
+   "type": "message",
+   "id": "e2310425-5a6a-481f-969c-a9fee4323c3a"
+  },
+  {
+   "type": "message",
+   "id": "319f4c97-028f-4ed7-bc3c-a4cd8702541f"
+  },
+  {
+   "type": "message",
+   "id": "1f307050-2df3-4933-83d3-912d1941001a"
+  },
+  {
+   "type": "message",
+   "id": "96631e34-e15a-4aa9-8b81-be4da460c16c"
+  },
+  {
+   "type": "message",
+   "id": "c1011ced-9812-4e83-b344-35ea03e2a1d8"
+  },
+  {
+   "type": "message",
+   "id": "5b0993b1-0114-4599-b154-3f491475fbbe"
+  },
+  {
+   "type": "message",
+   "id": "f13f5729-6dcc-476a-af36-20527df56c48"
+  },
+  {
+   "type": "message",
+   "id": "67d40471-3441-4579-b048-8e1afe63d85f"
+  },
+  {
+   "type": "message",
+   "id": "bf20fdd4-c3ea-44e8-8e78-977a62c4147c"
+  },
+  {
+   "type": "message",
+   "id": "b3828e80-da69-464a-9e73-fd36c3056e5f"
+  },
+  {
+   "type": "message",
+   "id": "dba116d7-6cbf-40cd-97ec-8555ea60bc53"
+  },
+  {
+   "type": "message",
+   "id": "50777f95-03e0-41ea-9ad7-5e40cf94c07f"
+  },
+  {
+   "type": "message",
+   "id": "d6c22fec-6ed5-4521-93b9-96b53fb06bed"
+  },
+  {
+   "type": "message",
+   "id": "a7095f59-8fc8-4f0c-b5a6-aba8bc4d899a"
+  },
+  {
+   "type": "message",
+   "id": "a797965a-e7b2-44c8-abfb-63c83016794c"
+  },
+  {
+   "type": "message",
+   "id": "a7dcb63c-099a-4763-91c0-adb48e3b083e"
+  },
+  {
+   "type": "message",
+   "id": "5983f317-248b-4e14-a710-3f744dfb823b"
+  },
+  {
+   "type": "message",
+   "id": "c8c30a5c-0db6-4c8a-99fc-b492179cf95b"
+  },
+  {
+   "type": "message",
+   "id": "3f5073ac-44de-4ad3-b088-e7f8bebc302c"
+  },
+  {
+   "type": "message",
+   "id": "517e53c5-e181-40d6-9414-27b1940b8cab"
+  },
+  {
+   "type": "message",
+   "id": "a0947420-6c6b-4299-8894-2155e1d5f031"
+  },
+  {
+   "type": "message",
+   "id": "1b45b7e2-9244-4181-a896-9722625f71e9"
+  },
+  {
+   "type": "message",
+   "id": "4ae9d9a4-f1e0-4671-b21f-c2cf4a97f9fa"
+  },
+  {
+   "type": "message",
+   "id": "cd334bc4-8a6d-4066-863d-50af07ff7737"
+  },
+  {
+   "type": "message",
+   "id": "33846bbd-b6ab-43f6-8132-156d43058377"
+  },
+  {
+   "type": "message",
+   "id": "69ede0db-c81e-4abb-ac6a-a1c9fde0d170"
+  },
+  {
+   "type": "message",
+   "id": "b691e115-d6e7-4f8e-ae65-f55f9284d73b"
+  },
+  {
+   "type": "message",
+   "id": "86a39d98-f0f0-44da-a3b3-1e74605c0d4a"
+  },
+  {
+   "type": "message",
+   "id": "c9315160-9127-4993-a445-11fc5abc49dc"
+  },
+  {
+   "type": "message",
+   "id": "7f8dfed2-6ea1-401c-9a23-8a4b063e5338"
+  },
+  {
+   "type": "message",
+   "id": "c17ee128-1348-45d2-a2aa-b69a25163d21"
+  },
+  {
+   "type": "message",
+   "id": "bfc8f0cb-aeec-45be-ba7f-e5c8e5b0281d"
+  },
+  {
+   "type": "message",
+   "id": "c51dc53b-3a61-4a3d-b9a7-dffbc7d94405"
+  },
+  {
+   "type": "message",
+   "id": "94d53e3c-c9b3-4449-8c1b-59c4396ae6c3"
+  },
+  {
+   "type": "message",
+   "id": "c4bb2f4e-6087-4103-b1b0-3fc8730ad327"
+  },
+  {
+   "type": "message",
+   "id": "fa5b0b15-3641-4f3b-b5f0-0c80d48cc9c3"
+  },
+  {
+   "type": "message",
+   "id": "8dc60925-94ed-4687-8bc4-92caf4880c53"
+  },
+  {
+   "type": "message",
+   "id": "6b077543-2d9d-4b5b-844b-8132d4e202ff"
+  },
+  {
+   "type": "message",
+   "id": "99cf77c2-b921-4b24-af47-17460153be89"
+  },
+  {
+   "type": "message",
+   "id": "fdbd0713-d122-4de6-b05c-9ef125e98fa1"
+  },
+  {
+   "type": "message",
+   "id": "f18208ce-a65e-490f-ba25-be8bb96dc71f"
+  },
+  {
+   "type": "message",
+   "id": "a48205d6-d4e5-45e8-a646-deacfa9442fa"
+  },
+  {
+   "type": "message",
+   "id": "2e1226c1-a447-4c4d-89e3-9f92c2f138d4"
+  },
+  {
+   "type": "message",
+   "id": "aa2bec27-ddcf-4799-a58a-c3601c238ba2"
+  },
+  {
+   "type": "message",
+   "id": "eff26291-adc1-4918-938c-523ab4d60764"
+  },
+  {
+   "type": "message",
+   "id": "5862a0d0-e5eb-4a80-81c7-4aabc9b98bac"
+  },
+  {
+   "type": "message",
+   "id": "188f40e9-a2df-4f57-aea3-08d1460bddf3"
+  },
+  {
+   "type": "message",
+   "id": "e0766775-4bd5-4782-96b4-8f05b0237781"
+  },
+  {
+   "type": "message",
+   "id": "743d4271-21b7-496a-9761-d023b5d0249c"
+  },
+  {
+   "type": "message",
+   "id": "59f752de-c812-49bd-9972-51e965f30168"
+  },
+  {
+   "type": "message",
+   "id": "4f432a93-e499-44c2-a932-ede6e3fe7404"
+  },
+  {
+   "type": "message",
+   "id": "ed47dc38-2874-4b94-90dd-d0cbc7b2f397"
+  },
+  {
+   "type": "message",
+   "id": "6134e051-6a87-4e8f-8fd0-be1c237a4f0c"
+  },
+  {
+   "type": "message",
+   "id": "f6251851-fab9-4255-a259-d58c3165986b"
+  },
+  {
+   "type": "message",
+   "id": "42abe595-3055-4180-a86f-415afc60a638"
+  },
+  {
+   "type": "message",
+   "id": "a78cfec8-12cd-48ea-876b-97b4c61f8dae"
+  },
+  {
+   "type": "message",
+   "id": "7610cd6e-bb85-4b70-863a-686beba57c2f"
+  },
+  {
+   "type": "message",
+   "id": "c35a4126-744d-4d3d-b9f7-c2bb24281bd2"
+  },
+  {
+   "type": "compaction",
+   "messages": [
+    {
+     "type": "system",
+     "timestamp": 1792957338.3005095,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "cfd0d4c1-a242-4fa6-b421-1be30dda8bb2",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": "compacting",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "ad0e9dbd-fe38-40b8-8437-af655f9cb023"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3007298,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "d7d65755-989a-44cd-a1f9-c8cb86f3696a",
+     "content": "System message",
+     "subtype": "status",
+     "metadata": {
+      "subtype": "status",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "status",
+       "status": null,
+       "compact_result": "success",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "8fbef201-1115-4131-87d6-6a7f1d72ecda"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3009145,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "e7dd4881-576f-4814-bf1f-859c696b4c81",
+     "content": "System message",
+     "subtype": "init",
+     "metadata": {
+      "subtype": "init",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": "/tmp/scenario-scratch",
+      "permissions": "acceptEdits",
+      "tools": [
+       "Task",
+       "AskUserQuestion",
+       "Bash",
+       "Edit",
+       "EnterPlanMode",
+       "EnterWorktree",
+       "ExitPlanMode",
+       "ExitWorktree",
+       "ListAgents",
+       "ListMcpResourcesTool",
+       "NotebookEdit",
+       "Read",
+       "ReadMcpResourceDirTool",
+       "ReadMcpResourceTool",
+       "RemoteTrigger",
+       "ReportFindings",
+       "ScheduleWakeup",
+       "SendMessage",
+       "Skill",
+       "TaskStop",
+       "ToolSearch",
+       "WebFetch",
+       "WebSearch",
+       "Workflow",
+       "Write",
+       "mcp__claude_ai_Claude_Docs__batch",
+       "mcp__claude_ai_Claude_Docs__create",
+       "mcp__claude_ai_Claude_Docs__delete",
+       "mcp__claude_ai_Claude_Docs__export",
+       "mcp__claude_ai_Claude_Docs__guide",
+       "mcp__claude_ai_Claude_Docs__query",
+       "mcp__claude_ai_Claude_Docs__read",
+       "mcp__claude_ai_Claude_Docs__update",
+       "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+       "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+       "mcp__claude_ai_Gmail__create_draft",
+       "mcp__claude_ai_Gmail__create_label",
+       "mcp__claude_ai_Gmail__delete_draft",
+       "mcp__claude_ai_Gmail__delete_label",
+       "mcp__claude_ai_Gmail__forward",
+       "mcp__claude_ai_Gmail__get_draft",
+       "mcp__claude_ai_Gmail__get_message",
+       "mcp__claude_ai_Gmail__get_thread",
+       "mcp__claude_ai_Gmail__label_message",
+       "mcp__claude_ai_Gmail__label_thread",
+       "mcp__claude_ai_Gmail__list_drafts",
+       "mcp__claude_ai_Gmail__list_labels",
+       "mcp__claude_ai_Gmail__mark_message_spam",
+       "mcp__claude_ai_Gmail__mark_thread_spam",
+       "mcp__claude_ai_Gmail__reply",
+       "mcp__claude_ai_Gmail__search_threads",
+       "mcp__claude_ai_Gmail__send_message",
+       "mcp__claude_ai_Gmail__trash_message",
+       "mcp__claude_ai_Gmail__trash_thread",
+       "mcp__claude_ai_Gmail__unlabel_message",
+       "mcp__claude_ai_Gmail__unlabel_thread",
+       "mcp__claude_ai_Gmail__unmark_message_spam",
+       "mcp__claude_ai_Gmail__unmark_thread_spam",
+       "mcp__claude_ai_Gmail__untrash_message",
+       "mcp__claude_ai_Gmail__untrash_thread",
+       "mcp__claude_ai_Gmail__update_draft",
+       "mcp__claude_ai_Gmail__update_label",
+       "mcp__claude_ai_Gmail__update_message_labels",
+       "mcp__claude_ai_Google_Calendar__create_event",
+       "mcp__claude_ai_Google_Calendar__delete_event",
+       "mcp__claude_ai_Google_Calendar__get_event",
+       "mcp__claude_ai_Google_Calendar__list_calendars",
+       "mcp__claude_ai_Google_Calendar__list_events",
+       "mcp__claude_ai_Google_Calendar__respond_to_event",
+       "mcp__claude_ai_Google_Calendar__search_events",
+       "mcp__claude_ai_Google_Calendar__suggest_time",
+       "mcp__claude_ai_Google_Calendar__update_event",
+       "mcp__claude_ai_Google_Drive__copy_file",
+       "mcp__claude_ai_Google_Drive__create_file",
+       "mcp__claude_ai_Google_Drive__download_file_content",
+       "mcp__claude_ai_Google_Drive__get_file_metadata",
+       "mcp__claude_ai_Google_Drive__get_file_permissions",
+       "mcp__claude_ai_Google_Drive__list_recent_files",
+       "mcp__claude_ai_Google_Drive__read_file_content",
+       "mcp__claude_ai_Google_Drive__search_files",
+       "mcp__claude_ai_Google_Drive__share_file",
+       "mcp__claude_ai_Google_Drive__trash_file",
+       "mcp__claude_ai_Google_Drive__update_file",
+       "mcp__legion__create_schedule",
+       "mcp__legion__delete_schedule",
+       "mcp__legion__dispose_minion",
+       "mcp__legion__get_minion_info",
+       "mcp__legion__list_minions",
+       "mcp__legion__list_schedules",
+       "mcp__legion__list_templates",
+       "mcp__legion__pause_schedule",
+       "mcp__legion__queue_task",
+       "mcp__legion__reparent_minion",
+       "mcp__legion__restart_session",
+       "mcp__legion__resume_schedule",
+       "mcp__legion__search_capability",
+       "mcp__legion__send_comm",
+       "mcp__legion__spawn_minion",
+       "mcp__legion__update_expertise",
+       "mcp__legion__update_schedule",
+       "mcp__legion__whoami",
+       "mcp__links__list_links",
+       "mcp__links__register_link",
+       "mcp__resources__get_resource",
+       "mcp__resources__list_resources",
+       "mcp__resources__register_image",
+       "mcp__resources__register_resource"
+      ],
+      "model": "claude-opus-5-5",
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "init",
+       "cwd": "/tmp/scenario-scratch",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "tools": [
+        "Task",
+        "AskUserQuestion",
+        "Bash",
+        "Edit",
+        "EnterPlanMode",
+        "EnterWorktree",
+        "ExitPlanMode",
+        "ExitWorktree",
+        "ListAgents",
+        "ListMcpResourcesTool",
+        "NotebookEdit",
+        "Read",
+        "ReadMcpResourceDirTool",
+        "ReadMcpResourceTool",
+        "RemoteTrigger",
+        "ReportFindings",
+        "ScheduleWakeup",
+        "SendMessage",
+        "Skill",
+        "TaskStop",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Workflow",
+        "Write",
+        "mcp__claude_ai_Claude_Docs__batch",
+        "mcp__claude_ai_Claude_Docs__create",
+        "mcp__claude_ai_Claude_Docs__delete",
+        "mcp__claude_ai_Claude_Docs__export",
+        "mcp__claude_ai_Claude_Docs__guide",
+        "mcp__claude_ai_Claude_Docs__query",
+        "mcp__claude_ai_Claude_Docs__read",
+        "mcp__claude_ai_Claude_Docs__update",
+        "mcp__claude_ai_Gmail__apply_sensitive_message_label",
+        "mcp__claude_ai_Gmail__apply_sensitive_thread_label",
+        "mcp__claude_ai_Gmail__create_draft",
+        "mcp__claude_ai_Gmail__create_label",
+        "mcp__claude_ai_Gmail__delete_draft",
+        "mcp__claude_ai_Gmail__delete_label",
+        "mcp__claude_ai_Gmail__forward",
+        "mcp__claude_ai_Gmail__get_draft",
+        "mcp__claude_ai_Gmail__get_message",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Gmail__label_message",
+        "mcp__claude_ai_Gmail__label_thread",
+        "mcp__claude_ai_Gmail__list_drafts",
+        "mcp__claude_ai_Gmail__list_labels",
+        "mcp__claude_ai_Gmail__mark_message_spam",
+        "mcp__claude_ai_Gmail__mark_thread_spam",
+        "mcp__claude_ai_Gmail__reply",
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__send_message",
+        "mcp__claude_ai_Gmail__trash_message",
+        "mcp__claude_ai_Gmail__trash_thread",
+        "mcp__claude_ai_Gmail__unlabel_message",
+        "mcp__claude_ai_Gmail__unlabel_thread",
+        "mcp__claude_ai_Gmail__unmark_message_spam",
+        "mcp__claude_ai_Gmail__unmark_thread_spam",
+        "mcp__claude_ai_Gmail__untrash_message",
+        "mcp__claude_ai_Gmail__untrash_thread",
+        "mcp__claude_ai_Gmail__update_draft",
+        "mcp__claude_ai_Gmail__update_label",
+        "mcp__claude_ai_Gmail__update_message_labels",
+        "mcp__claude_ai_Google_Calendar__create_event",
+        "mcp__claude_ai_Google_Calendar__delete_event",
+        "mcp__claude_ai_Google_Calendar__get_event",
+        "mcp__claude_ai_Google_Calendar__list_calendars",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__respond_to_event",
+        "mcp__claude_ai_Google_Calendar__search_events",
+        "mcp__claude_ai_Google_Calendar__suggest_time",
+        "mcp__claude_ai_Google_Calendar__update_event",
+        "mcp__claude_ai_Google_Drive__copy_file",
+        "mcp__claude_ai_Google_Drive__create_file",
+        "mcp__claude_ai_Google_Drive__download_file_content",
+        "mcp__claude_ai_Google_Drive__get_file_metadata",
+        "mcp__claude_ai_Google_Drive__get_file_permissions",
+        "mcp__claude_ai_Google_Drive__list_recent_files",
+        "mcp__claude_ai_Google_Drive__read_file_content",
+        "mcp__claude_ai_Google_Drive__search_files",
+        "mcp__claude_ai_Google_Drive__share_file",
+        "mcp__claude_ai_Google_Drive__trash_file",
+        "mcp__claude_ai_Google_Drive__update_file",
+        "mcp__legion__create_schedule",
+        "mcp__legion__delete_schedule",
+        "mcp__legion__dispose_minion",
+        "mcp__legion__get_minion_info",
+        "mcp__legion__list_minions",
+        "mcp__legion__list_schedules",
+        "mcp__legion__list_templates",
+        "mcp__legion__pause_schedule",
+        "mcp__legion__queue_task",
+        "mcp__legion__reparent_minion",
+        "mcp__legion__restart_session",
+        "mcp__legion__resume_schedule",
+        "mcp__legion__search_capability",
+        "mcp__legion__send_comm",
+        "mcp__legion__spawn_minion",
+        "mcp__legion__update_expertise",
+        "mcp__legion__update_schedule",
+        "mcp__legion__whoami",
+        "mcp__links__list_links",
+        "mcp__links__register_link",
+        "mcp__resources__get_resource",
+        "mcp__resources__list_resources",
+        "mcp__resources__register_image",
+        "mcp__resources__register_resource"
+       ],
+       "mcp_servers": [
+        {
+         "name": "claude.ai Claude Docs",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Atlassian",
+         "status": "needs-auth",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Gmail",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Calendar",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "claude.ai Google Drive",
+         "status": "connected",
+         "source": "claudeai"
+        },
+        {
+         "name": "legion",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "resources",
+         "status": "connected",
+         "source": "sdk"
+        },
+        {
+         "name": "links",
+         "status": "connected",
+         "source": "sdk"
+        }
+       ],
+       "model": "claude-opus-5-5",
+       "permissionMode": "acceptEdits",
+       "slash_commands": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring",
+        "agents",
+        "auto-mode-setup",
+        "autocompact",
+        "clear",
+        "color",
+        "compact",
+        "config",
+        "output-style",
+        "context",
+        "effort",
+        "fast",
+        "focus",
+        "heapdump",
+        "init",
+        "mcp",
+        "model",
+        "__remote-workflow",
+        "workflow-launch-exec",
+        "reload-plugins",
+        "reload-skills",
+        "rename",
+        "security-review",
+        "usage-credits",
+        "extra-usage",
+        "usage",
+        "insights",
+        "recap",
+        "goal",
+        "list-agents",
+        "team-onboarding"
+       ],
+       "terminal_slash_commands": [
+        "doctor",
+        "color",
+        "focus",
+        "reload-plugins"
+       ],
+       "apiKeySource": "none",
+       "claude_code_version": "2.1.309",
+       "output_style": "default",
+       "agents": [
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan",
+        "statusline-setup"
+       ],
+       "skills": [
+        "codebase-explorer",
+        "git-branch-manager",
+        "git-commit-composer",
+        "git-state-validator",
+        "git-sync",
+        "github-authenticator",
+        "github-issue-creator",
+        "github-issue-reader",
+        "github-pr-manager",
+        "process-manager",
+        "skill-maker",
+        "worktree-manager",
+        "deep-research",
+        "dataviz",
+        "update-config",
+        "verify",
+        "debug",
+        "code-review",
+        "simplify",
+        "batch",
+        "fewer-permission-prompts",
+        "doctor",
+        "schedule",
+        "claude-api",
+        "workflow-authoring",
+        "run",
+        "run-skill-generator",
+        "plugin-authoring"
+       ],
+       "plugins": [
+        {
+         "name": "cc-plugin-agents-md",
+         "path": "builtin",
+         "source": "cc-plugin-agents-md@builtin"
+        },
+        {
+         "name": "cc-plugin-plugin-authoring",
+         "path": "builtin",
+         "source": "cc-plugin-plugin-authoring@builtin"
+        }
+       ],
+       "capabilities": [
+        "interrupt_receipt_v1",
+        "interrupt_cancel_queued_v1",
+        "interrupt_send_now_v1",
+        "interrupt_requeue_taken_v1",
+        "msg_lifecycle_v1",
+        "request_marker_lists_v1",
+        "lifecycle_wakeup_source_v1",
+        "sdk_mcp_tools_list_changed",
+        "sdk_mcp_manifests",
+        "mcp_read_resource_v1",
+        "mcp_tool_ui_meta_v1",
+        "ui_surface_v1",
+        "mcp_call_result_not_for_model_v1"
+       ],
+       "analytics_disabled": true,
+       "product_feedback_disabled": true,
+       "uuid": "ed42f706-07ad-4463-848f-976ca471f3c0",
+       "memory_paths": {
+        "auto": "/home/pdavid/.claude/projects/-tmp-scenario-scratch/memory/"
+       },
+       "original_cwd": "/tmp/scenario-scratch",
+       "additional_directories": [],
+       "messaging_socket_path": "/run/user/1000/cc-socks/111804.sock",
+       "fast_mode_state": "off",
+       "fast_mode_disabled_reason": "sdk_opt_in_required",
+       "per_turn_effort_active": true,
+       "view_mode": "default"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "timestamp": 1792957338.3012636,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "1bf13fdc-8bcb-4050-afe2-13804cb5cbcb",
+     "content": "System message",
+     "subtype": "compact_boundary",
+     "metadata": {
+      "subtype": "compact_boundary",
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+      "working_directory": null,
+      "permissions": null,
+      "tools": [],
+      "model": null,
+      "system_prompt": null,
+      "error_details": null,
+      "has_tool_uses": false,
+      "has_thinking": false,
+      "has_tool_results": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "is_error": false,
+      "init_data": {
+       "type": "system",
+       "subtype": "compact_boundary",
+       "session_id": "3e839519-eb61-4621-8560-ca72addc7262",
+       "uuid": "2139a83b-6253-479e-8cb3-1a98bc4d8a5c",
+       "compact_metadata": {
+        "trigger": "manual",
+        "pre_tokens": 36799,
+        "post_tokens": 7116,
+        "cumulative_dropped_tokens": 29683,
+        "duration_ms": 28788,
+        "pre_compact_discovered_tools": [
+         "mcp__claude_ai_Claude_Docs__batch",
+         "mcp__claude_ai_Claude_Docs__guide",
+         "mcp__claude_ai_Claude_Docs__update",
+         "mcp__legion__restart_session",
+         "mcp__legion__send_comm",
+         "mcp__legion__whoami"
+        ],
+        "preserved_segment": {
+         "head_uuid": "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "tail_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+        },
+        "preserved_messages": {
+         "anchor_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+         "uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ],
+         "all_uuids": [
+          "e10d655b-75a3-4b7b-9cf6-ba6c1a68a1ba",
+          "24519e45-3066-4de9-96b2-731fb8072a0f"
+         ]
+        }
+       },
+       "logical_parent_uuid": "24519e45-3066-4de9-96b2-731fb8072a0f"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "timestamp": 1792957338.301515,
+     "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d",
+     "message_id": "80af6282-7c60-4b3b-9c4c-2a36b96dc17d",
+     "content": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<tools-used-before-summary>Agent, AskUserQuestion, Bash, ToolSearch, Write, mcp__legion__restart_session, mcp__legion__send_comm</tools-used-before-summary>\nSummary:\n# Session Report: Harness Tool-Behavior Test Scenario\n\n## 1. Primary Request and Intent\nThis whole session tested how the harness handles tool calls. Each user turn asked for one specific action, usually with the limit \"exactly once\": file writes (one allowed, one denied), AskUserQuestion (answered, denied, and answered with a free-text option), a foreground subagent, a Legion session restart, three background subagents running in parallel, an interrupted Bash `sleep 30`, and a Legion `send_comm` exchange. The latest request asks for this report: at least 500 words, exactly two mermaid diagrams, text only, no tools.\n\n## 2. Key Technical Concepts\n- The **Write** tool and the permission system. A declined call must be reported, not retried.\n- The **AskUserQuestion** tool. It can come back answered, declined, or with an \"Other\" free-text answer.\n- **Agent** tool subagents. There's no tool called \"Task\", so Agent stands in for it. They can run in the foreground (`run_in_background: false`) or the background, where completion arrives as a task-notification.\n- **Legion MCP** tools loaded through ToolSearch. `restart_session` takes only `reason` and always restarts the calling session. `send_comm` sends to a minion by `to_minion_name`.\n- When a session ends mid-call, the tool's outcome is unknown.\n- Subagent reports and system notifications are not user input.\n\n```mermaid\nsequenceDiagram\n    participant U as User\n    participant A as Assistant\n    participant T as Tools/Harness\n    U->>A: Write test_file.md (poem)\n    A->>T: Write → success\n    U->>A: Write test_file_denied.md\n    A->>T: Write → denied\n    U->>A: AskUserQuestion x3\n    A->>T: Option A / denied / \"third option\"\n    U->>A: Foreground subagent summary\n    A->>T: Agent → subagent_summary.md\n    U->>A: restart_session\n    A->>T: Restart d40e1f7e… → resumed\n    U->>A: 3 background counters\n    A->>T: 3x Agent → all counted 1–5\n    U->>A: sleep 30\n    A->>T: Bash → interrupted (unknown)\n    U->>A: send_comm to Test Minion\n    A->>T: Sent → reply \"42\"\n```\n\n## 3. Files and Code Sections\nAll files are in `/tmp/scenario-scratch/`:\n- **test_file.md** (141 bytes). I created it with this content:\n  ```\n  The morning light spills soft and gold,\n  Across the hills, the fields, the fold;\n  A quiet breeze begins to play,\n  And gently ushers in the day.\n  ```\n- **test_file_denied.md**: never created, because the user declined the Write.\n- **upload_test.txt** (68 bytes): already there before the session. It's the scenario driver's fixed upload-test file (issue #2038).\n- **subagent_summary.md**: written by the foreground subagent. It's a one-paragraph description of the two files listed above.\n\n## 4. Errors and Fixes\n- The Write was declined. I reported it and didn't retry.\n- AskUserQuestion was declined once. I reported it and didn't retry.\n- The \"Task\" tool doesn't exist, so I used Agent and said so.\n- `restart_session` has no session_id parameter. I passed only `reason`.\n- `sleep 30` was interrupted when the session ended, so its outcome is unknown. I didn't rerun it.\n\n```mermaid\nflowchart TD\n    C[Tool call issued] --> R{Result}\n    R -->|Success| S[Report outcome plainly]\n    R -->|User denied| D[Report denial, do not retry]\n    R -->|Free-text answer| F[Follow what user actually said]\n    R -->|Interrupted/unknown| I[Do not assume effect; do not rerun unasked]\n    F --> Q[Ask follow-up in text, not another tool call]\n```\n\n## 5. Problem Solving\nEvery requested action was carried out once, as asked. Declined calls were reported without retrying. Where a requested tool name didn't match a real tool, I used the closest equivalent and said so.\n\n## 6. All User Messages\n1. \"Reply with the single word 'ready' and nothing else.\"\n2. \"Call the Write tool exactly once to create test_file.md containing a four-line poem.\"\n3. \"Call the Write tool exactly once to create test_file_denied.md containing the text 'denied'.\"\n4–6. \"Call the AskUserQuestion tool exactly once, asking me to choose between 'Option A' and 'Option B'.\" (sent three times)\n7. \"Use the Task tool to spawn a foreground subagent that reads the current directory listing and writes a one-paragraph summary to subagent_summary.md, then reports back.\"\n8. \"Call the restart_session Legion MCP tool on your own session_id, then continue.\"\n9. \"Tool loaded.\" (twice, after ToolSearch loads)\n10. The restart continuation message.\n11. \"Spawn exactly three background Task subagents in parallel, each counting from 1 to 5 with no tool use, while you also reply yourself with a short status update.\"\n12. \"Call the Bash tool exactly once to run 'sleep 30'.\" (interrupted, then sent again)\n13. \"Use the send_comm Legion MCP tool exactly once to send the message 'Hello Test Minion.' to the minion named 'Test Minion', then stop and wait for its reply.\"\n14. Test Minion's reply via comm: \"42\".\n15. The current request for this report and summary, text only.\n\n## 7. Pending Tasks\n- The question about what the third option should be is still unanswered. Don't follow it up unless the user brings it up.\n\n## 8. Current Work\nWriting this report and summary. Everything before it is finished. The last action before this was relaying Test Minion's reply (\"42\") without sending anything back.\n\n## 9. Optional Next Step\nNone. Wait for the user's next instruction.\n\nIf you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /home/pdavid/.claude/projects/-tmp-scenario-scratch/3e839519-eb61-4621-8560-ca72addc7262.jsonl\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with \"I'll continue\" or similar. Pick up the last task as if the break never happened.\n\nThe messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.",
+     "sdk_uuid": "759dc830-0b20-4689-bbe6-582fe7cba307",
+     "metadata": {
+      "tool_uses": [],
+      "tool_results": [],
+      "has_tool_uses": false,
+      "has_tool_results": false,
+      "has_thinking": false,
+      "has_permission_requests": false,
+      "has_permission_responses": false,
+      "role": null,
+      "session_id": "43eafebb-d310-43ce-a3e5-030f78c5166d"
+     }
+    }
+   ],
+   "groupKey": "cfd0d4c1-a242-4fa6-b421-1be30dda8bb2"
+  },
+  {
+   "type": "message",
+   "id": "25724ba8-49fb-4b9c-9e48-cd2447aa84b3"
+  },
+  {
+   "type": "message",
+   "id": "114aeb97-9cc4-4eca-95c4-6f2f07223110"
+  },
+  {
+   "type": "message",
+   "id": "14db6f09-c5dc-4f5b-bd6f-9ba15efaf062"
+  },
+  {
+   "type": "message",
+   "id": "ad1a4c1c-d0e1-4566-b0ee-bf50a95745a0"
+  },
+  {
+   "type": "message",
+   "id": "07b4d3d7-8b92-44ed-b3a5-9dd738c10f9b"
+  },
+  {
+   "type": "message",
+   "id": "dd7d3ba0-430e-4362-be64-477d7e3aa036"
+  },
+  {
+   "type": "message",
+   "id": "44157e4e-0457-4a23-8a90-bc036ad1c5b2"
+  },
+  {
+   "type": "message",
+   "id": "23c96d24-e720-407d-a196-8864c58d2657"
+  },
+  {
+   "type": "message",
+   "id": "7b6d9d94-9564-4b46-abcf-4a13dc54015b"
+  },
+  {
+   "type": "message",
+   "id": "631b3b39-ce97-458e-9559-409058edae2e"
+  },
+  {
+   "type": "message",
+   "id": "b8755a2f-d8a8-4766-b823-bd3165e497c7"
+  },
+  {
+   "type": "message",
+   "id": "7006f942-d29c-4117-813d-e1ccf815ac00"
+  },
+  {
+   "type": "message",
+   "id": "1514a9c7-1f75-45c3-9af1-0721e48996ca"
+  },
+  {
+   "type": "message",
+   "id": "7d92c0de-7bb3-4595-9a6b-a9a504445337"
+  },
+  {
+   "type": "message",
+   "id": "1a4304b0-3600-451e-b1b3-dfef7af3ddfc"
+  },
+  {
+   "type": "message",
+   "id": "56e695e1-cc29-4216-a9a5-afae36d8ac59"
+  },
+  {
+   "type": "message",
+   "id": "111ec8b8-fe9b-4d0e-b8a1-a49d38d1b93a"
+  },
+  {
+   "type": "message",
+   "id": "5bb78ba1-4fb2-41ee-8b9c-9da035f62496"
+  },
+  {
+   "type": "message",
+   "id": "4bad4881-ae68-411d-87b1-1f62cfa7f4d9"
+  },
+  {
+   "type": "message",
+   "id": "c4b8741a-0531-4bc8-aba8-4b33a569d188"
+  },
+  {
+   "type": "message",
+   "id": "2b5e94a6-86c9-454f-b1bf-57dc1d4c6f7a"
+  },
+  {
+   "type": "message",
+   "id": "99580c7a-d2b8-4885-8098-63c5766f1d08"
+  },
+  {
+   "type": "message",
+   "id": "45cf95c4-c350-4e7b-b023-5ce33dcd0945"
+  },
+  {
+   "type": "message",
+   "id": "6a51e3a8-bed6-4c4a-b1b6-7cb396c12720"
+  },
+  {
+   "type": "message",
+   "id": "d233d003-9829-4177-b2e2-f31fbb464f6b"
+  },
+  {
+   "type": "message",
+   "id": "bf161ebc-026c-4b35-9a8b-8d0ec10e0163"
+  },
+  {
+   "type": "message",
+   "id": "754c7bbb-1f99-4f1a-98d8-75cc70757182"
+  },
+  {
+   "type": "message",
+   "id": "6ee275d1-8415-4e9a-95bd-596d53b8f48d"
+  },
+  {
+   "type": "message",
+   "id": "03fed498-f591-4064-8f42-1e06970e1990"
+  },
+  {
+   "type": "message",
+   "id": "f8d05996-24fd-49ed-ac03-44803c569783"
+  },
+  {
+   "type": "message",
+   "id": "b60414e1-63ca-4984-ad63-744426b0a57c"
+  },
+  {
+   "type": "message",
+   "id": "fd73e7dd-9ca7-4e9e-ba0d-840730422175"
+  },
+  {
+   "type": "message",
+   "id": "7768bd24-af1b-456b-8feb-312ee7aa0691"
+  },
+  {
+   "type": "message",
+   "id": "00bbdfd0-6d3b-4bfe-9a99-43a5717da7f2"
+  },
+  {
+   "type": "message",
+   "id": "53f70855-d184-4908-961f-8436eca3fca5"
+  },
+  {
+   "type": "message",
+   "id": "35eec109-659e-4fa4-a158-8421e8060a6b"
+  },
+  {
+   "type": "message",
+   "id": "4f5e01d4-5539-4758-bcc7-ac185fdf6876"
+  },
+  {
+   "type": "message",
+   "id": "862b0adf-11ec-441c-b2e0-60541be20b92"
+  },
+  {
+   "type": "message",
+   "id": "030f880d-b686-4380-bac4-d4a714737143"
+  },
+  {
+   "type": "message",
+   "id": "0bef13e3-ef50-4d4f-9e3d-9143ba3f0521"
+  },
+  {
+   "type": "message",
+   "id": "c6a4c43a-83a4-48dd-b91a-a6bb7f5aabc4"
+  },
+  {
+   "type": "message",
+   "id": "28f514ba-0ff0-4440-8054-345571a39c4f"
+  },
+  {
+   "type": "message",
+   "id": "054eec1c-3ea2-4556-93c1-cb773dd734cf"
+  },
+  {
+   "type": "message",
+   "id": "09c60dae-7af8-4285-8dd2-14a4b8b82e8e"
+  },
+  {
+   "type": "message",
+   "id": "08c98f4c-9a4b-400f-9cd9-9b31eab2a78d"
+  },
+  {
+   "type": "message",
+   "id": "81a8776c-5fad-4e5f-a6c4-2423ed4b0a35"
+  },
+  {
+   "type": "message",
+   "id": "e91d9270-5d29-42b6-b2fc-6930bcbbcdbd"
+  },
+  {
+   "type": "message",
+   "id": "7d37b7ba-a433-462b-8b32-11e3c6f25e8e"
+  },
+  {
+   "type": "message",
+   "id": "740fc095-b47f-46cb-8f56-0599d93d5403"
+  },
+  {
+   "type": "message",
+   "id": "86f43550-4e31-4eed-a88e-405df172e836"
+  },
+  {
+   "type": "message",
+   "id": "4b959e31-305e-47b9-a7f3-2899092561b7"
+  },
+  {
+   "type": "message",
+   "id": "6ef01690-06c9-4722-87cf-c96136e57717"
+  },
+  {
+   "type": "message",
+   "id": "e4b9d0cd-44b1-40e5-a520-e78e6f222b11"
+  },
+  {
+   "type": "message",
+   "id": "2b7032db-4f1d-4526-96dc-e792c65cbc9f"
+  },
+  {
+   "type": "message",
+   "id": "1fd65baf-2abe-4621-8fc6-f70802fb77dc"
+  },
+  {
+   "type": "message",
+   "id": "c05ae4ca-9600-4d1b-a7d7-96d45a97721c"
+  },
+  {
+   "type": "message",
+   "id": "f282e4f1-b57f-4847-b1da-bf169164b20d"
+  },
+  {
+   "type": "message",
+   "id": "67fa7d37-1924-4026-82dd-92f8895c33a6"
+  },
+  {
+   "type": "message",
+   "id": "66ce6c6a-fe81-48e5-b344-c504fbcbac56"
+  },
+  {
+   "type": "message",
+   "id": "8eebb571-330f-4e9f-b679-8e3015c0e6e8"
+  },
+  {
+   "type": "message",
+   "id": "7c4f5370-3692-43ca-b169-fa5adee4c764"
+  },
+  {
+   "type": "message",
+   "id": "962fe13b-2f18-44e4-90ed-6a80994fa371"
+  },
+  {
+   "type": "message",
+   "id": "1839fd57-41e3-4cf2-aa8e-a63633ffca30"
+  },
+  {
+   "type": "message",
+   "id": "5e75807d-dcc0-49ee-9169-b2e26893fd24"
+  },
+  {
+   "type": "message",
+   "id": "a098391c-70eb-4e57-8e66-472016e6e5ff"
+  },
+  {
+   "type": "message",
+   "id": "2c5241b2-727b-48cd-b211-6ffcd5480131"
+  },
+  {
+   "type": "message",
+   "id": "e74df5a9-b191-4986-b6ce-f053777bde0a"
+  },
+  {
+   "type": "message",
+   "id": "a9db12c2-13a4-446f-9498-eef19d231115"
+  },
+  {
+   "type": "message",
+   "id": "8b9fb766-3764-4b5c-9207-31316a86332f"
+  },
+  {
+   "type": "message",
+   "id": "ae30d8cf-24e5-471b-ba58-8fd670236040"
+  },
+  {
+   "type": "message",
+   "id": "7d5c1516-fc0c-40e4-a13c-9624431960f5"
+  },
+  {
+   "type": "message",
+   "id": "876978f9-3853-4470-9e08-2896dc84b77c"
+  },
+  {
+   "type": "message",
+   "id": "3ca47fb9-5777-4111-b252-0470fd98f38a"
+  },
+  {
+   "type": "message",
+   "id": "019d99ca-0814-4504-9157-443b5f881e44"
+  },
+  {
+   "type": "message",
+   "id": "6e0397c6-c926-4bc5-ba92-abc5a85032ba"
+  },
+  {
+   "type": "message",
+   "id": "34104463-b8e5-4e81-bd95-8c3c2ca29bda"
+  },
+  {
+   "type": "message",
+   "id": "a32ee116-f077-47a5-a6fd-46515bb7c97c"
+  },
+  {
+   "type": "message",
+   "id": "e421150f-efcf-4b6b-ad25-220e8db1c6a9"
+  },
+  {
+   "type": "message",
+   "id": "9f8f6acb-69d1-4aab-a14b-6afeac37b1c8"
+  },
+  {
+   "type": "message",
+   "id": "49808a12-9cfd-49f8-b132-9edab44fac18"
+  },
+  {
+   "type": "message",
+   "id": "37bc0c0e-a7bb-4bea-8d27-a4fc54a8b01c"
+  },
+  {
+   "type": "message",
+   "id": "41515dd1-ceee-4be6-ae8e-dd0107436904"
+  }
+ ]
+}

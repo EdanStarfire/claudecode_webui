@@ -32,17 +32,23 @@ def _scan_file(path: Path, *, archive: bool = False) -> HistoryIndexState:
     return state
 
 
+def _groups(state: HistoryIndexState) -> list[list[str]]:
+    return [[k, s] for k, s in zip(state.compactions, state.group_states, strict=True)]
+
+
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_shared_case(case, tmp_path):
     state = reduce_records(case["records"], archive=case["archive"])
     assert state.turn_ids() == case["expected"]["turns"]
     assert state.compactions == case["expected"]["compactions"]
+    assert _groups(state) == case["expected"]["groups"]  # first-record key + state (issue #2415)
     # The prefiltered file scan must equal the in-memory full reduce.
     path = tmp_path / "messages.jsonl"
     _write_jsonl(path, case["records"])
     scanned = _scan_file(path, archive=case["archive"])
     assert scanned.turn_ids() == case["expected"]["turns"]
     assert scanned.compactions == case["expected"]["compactions"]
+    assert _groups(scanned) == case["expected"]["groups"]
     assert scanned.end == path.stat().st_size
 
 

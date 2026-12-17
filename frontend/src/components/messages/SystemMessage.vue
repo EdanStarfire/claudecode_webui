@@ -41,7 +41,7 @@
       <!-- Default system messages -->
       <template v-else>
         <span v-if="isStderr" class="pill-icon">&#x26A0;&#xFE0F;</span>
-        <span v-else-if="isCompactionStatus" class="pill-icon">&#x1F5DC;&#xFE0F;</span>
+        <span v-else-if="isCompactionStatus || label" class="pill-icon">&#x1F5DC;&#xFE0F;</span>
         <span v-else-if="isHook" class="pill-icon">&#x2699;&#xFE0F;</span>
         <span class="pill-text">{{ displayContent || fallbackLabel }}</span>
       </template>
@@ -101,6 +101,12 @@ const props = defineProps({
   message: {
     type: Object,
     required: true
+  },
+  // Issue #2415: CompactionEventGroup renders an open/interrupted compaction group with this row
+  // (the unchanged compaction status look) and its own wording.
+  label: {
+    type: String,
+    default: null
   }
 })
 
@@ -169,7 +175,7 @@ const retryBadge = computed(() => {
 
 // Pill class computation
 const pillClass = computed(() => ({
-  'pill-compaction': isCompactionStatus.value,
+  'pill-compaction': isCompactionStatus.value || !!props.label,
   'pill-stderr': isStderr.value,
   'pill-session-failed': isSessionFailed.value,
   'pill-hook': isHook.value && !isHookError.value,
@@ -224,6 +230,7 @@ const isHookError = computed(() => {
 })
 
 const displayContent = computed(() => {
+  if (props.label) return props.label
   if (isCompactionStatus.value) {
     return 'Context compaction in progress...'
   }

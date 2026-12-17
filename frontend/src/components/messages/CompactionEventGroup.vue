@@ -1,5 +1,15 @@
 <template>
-  <div class="msg-wrapper msg-system">
+  <!-- Issue #2415: a group that is still open (in progress) or ended without a continuation
+       (interrupted/failed) is one collapsed row in the existing compaction-status look; it
+       upgrades to the banner below reactively. -->
+  <div v-if="!isComplete" :data-compaction-state="state">
+    <SystemMessage
+      :message="messages[0]"
+      :label="state === 'in_progress' ? 'Context compaction in progress...' : 'Context compaction interrupted'"
+    />
+    <HookPillStrip v-if="preCompactHooks.length" :hooks="preCompactHooks" align="center" />
+  </div>
+  <div v-else class="msg-wrapper msg-system">
     <div class="msg-pill pill-compaction" @click="toggleCollapse" style="cursor: pointer;">
       <span class="pill-icon">&#x1F5DC;&#xFE0F;</span>
       <span class="pill-text">Context Compaction Event</span>
@@ -66,18 +76,24 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { formatTimestamp } from '@/utils/time'
 import { useResourceStore } from '@/stores/resource'
 import { useSessionStore } from '@/stores/session'
 import { useMessageStore } from '@/stores/message'
+import { isContinuation } from '@/utils/compactionGroups'
 import HookPillStrip from './HookPillStrip.vue'
+import SystemMessage from './SystemMessage.vue'
 
 const props = defineProps({
+  // The whole group span (issue #2415: any length, hooks and repeated statuses included)
   messages: {
     type: Array,
     required: true,
-    validator: (messages) => messages.length === 4 || messages.length === 5
+  },
+  state: {
+    type: String,
+    default: 'complete',
   },
   groupKey: {
     type: String,
@@ -92,7 +108,7 @@ const messageStore = useMessageStore()
 // Injected per-instance session id (provided by SessionView via MessageList).
 const viewSessionId = inject('viewSessionId', ref(null))
 
-// Issue #1350: PreCompact hooks attached to this compaction group
+// Issue #1350/#2415: every hook inside the group's span (PreCompact, SessionStart:compact, ...)
 const preCompactHooks = computed(() => {
   const sid = viewSessionId.value
   if (!sid || !props.groupKey) return []
@@ -108,16 +124,11 @@ function toggleCollapse() {
   isOpen.value = !isOpen.value
 }
 
-// Determine if this is a 5-message pattern (with init)
-const hasInitMessage = computed(() => {
-  return props.messages.length === 5 &&
-    props.messages[2]?.type === 'system' &&
-    props.messages[2]?.metadata?.subtype === 'init'
-})
+const isComplete = computed(() => props.state === 'complete')
 
-// Extract compact metadata from the boundary message
+// Boundary and continuation are found by subtype / prefix: the span has any length.
 const boundaryMessage = computed(() => {
-  return hasInitMessage.value ? props.messages[3] : props.messages[2]
+  return props.messages.find(m => m.type === 'system' && (m.subtype || m.metadata?.subtype) === 'compact_boundary')
 })
 
 const compactMetadata = computed(() => {
@@ -128,16 +139,15 @@ const preTokens = computed(() => {
   return compactMetadata.value.pre_tokens || 0
 })
 
-// Extract continuation content from the user message
 const continuationMessage = computed(() => {
-  return hasInitMessage.value ? props.messages[4] : props.messages[3]
+  return props.messages.find(isContinuation)
 })
 
 const continuationContent = computed(() => {
   return continuationMessage.value?.content || ''
 })
 
-// Use timestamp from the start message (message 1)
+// Use timestamp from the group's first record
 const formattedTimestamp = computed(() => {
   const timestamp = props.messages[0]?.timestamp
   return timestamp ? formatTimestamp(timestamp) : ''
@@ -173,7 +183,7 @@ const distillationDisabled = computed(() => {
 // 'pending'  → no resource yet and within 30s window, show spinner
 // 'failed'   → no resource after 30s, show muted indicator
 const summaryStatus = computed(() => {
-  if (distillationDisabled.value) return 'disabled'
+  if (distillationDisabled.value || !boundaryMessage.value) return 'disabled'
   if (summaryResource.value) return 'ready'
   if (isFailed.value) return 'failed'
   return 'pending'
@@ -189,8 +199,9 @@ function openSummary(event) {
 }
 
 // Issue #1628: Start the 30s pending→failed timer on mount if no resource exists yet.
-onMounted(() => {
-  if (summaryResource.value || distillationDisabled.value) return
+function startFailTimer() {
+  if (_failTimer != null || isFailed.value) return
+  if (!isComplete.value || summaryResource.value || distillationDisabled.value) return
   const bts = boundaryTimestamp.value
   if (bts == null) {
     isFailed.value = true
@@ -203,7 +214,11 @@ onMounted(() => {
     const remaining = (30 - elapsed) * 1000
     _failTimer = setTimeout(() => { isFailed.value = true }, remaining)
   }
-})
+}
+
+onMounted(startFailTimer)
+// Issue #2415: an in-progress pill upgrades to the banner in place (the continuation arrives)
+watch(isComplete, startFailTimer)
 
 onUnmounted(() => {
   if (_failTimer != null) {

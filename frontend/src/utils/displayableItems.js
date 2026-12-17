@@ -23,38 +23,39 @@ import { parseTimestamp, formatDateSeparatorLabel } from '@/utils/time'
 import { getEffectiveStatusForTool } from '@/composables/useToolStatus'
 import { getAgentColor, slugifyAgentName } from '@/composables/useAgentColor'
 import { resolveMessageId } from '@/search/messageSearch'
+import { findCompactionGroups } from '@/utils/compactionGroups'
 
 /**
  * Group messages into displayable items, detecting compaction event sequences
  * and attaching tools to their parent assistant messages
  * Returns array of:
  * - Regular messages: { type: 'message', message: {...}, attachedTools: [...] }
- * - Compaction events: { type: 'compaction', messages: [{...}, {...}, {...}, {...}] }
+ * - Compaction events: { type: 'compaction', messages: [span of 1..N records], groupKey,
+ *   state: 'complete' | 'in_progress' | 'interrupted', boundary, continuation }
  */
 export function buildDisplayableItems(ctx) {
   const messages = ctx.messages
   const items = []
+  const groupsByStart = new Map(findCompactionGroups(messages).map(g => [g.start, g]))
   let i = 0
 
   while (i < messages.length) {
     const msg = messages[i]
 
-    // Check for compaction event FIRST (before shouldDisplayMessage filter)
-    // This is critical because the status messages may be filtered by shouldDisplayMessage
-    if (isCompactionStart(msg, messages, i)) {
-      // Determine if this is a 4-message or 5-message pattern
-      const msg3 = messages[i + 2]
-      const hasInitMessage = msg3?.type === 'system' && msg3?.metadata?.subtype === 'init'
-      const messageCount = hasInitMessage ? 5 : 4
-
-      const compactionMessages = messages.slice(i, i + messageCount)
+    // Compaction groups are decided FIRST (before shouldDisplayMessage): their member records
+    // (statuses, hooks, boundary, continuation) must never surface as rows of their own.
+    const group = groupsByStart.get(i)
+    if (group) {
       items.push({
         type: 'compaction',
-        messages: compactionMessages,
-        // Issue #2030: the first record's message_id keys the group (PreCompact hook lookup)
-        groupKey: resolveMessageId(compactionMessages[0]),
+        messages: group.messages,
+        // Issue #2030: the first record's message_id keys the group (hook lookup)
+        groupKey: group.groupKey,
+        state: group.state,
+        boundary: group.boundary,
+        continuation: group.continuation,
       })
-      i += messageCount // Skip the compaction messages
+      i = group.end // Skip the whole span (issue #2415: any length, hooks included)
       continue
     }
 
@@ -499,86 +500,6 @@ function markMessageIdContinuations(items) {
   }
 
   return items
-}
-
-/**
- * Check if message at index i is the start of a compaction event
- * Pattern (with optional init message):
- * 1. System (subtype=status) - status = 'compacting'
- * 2. System (subtype=status) - status = null
- * 3. [OPTIONAL] System (subtype=init) - new session init after compaction
- * 4. System (subtype=compact_boundary)
- * 5. User (starts with "This session is being continued...")
- */
-function isCompactionStart(msg, messages, index) {
-  // Need at least 4 messages remaining (5 if init is present)
-  if (index + 3 >= messages.length) return false
-
-  const msg1 = messages[index]
-  const msg2 = messages[index + 1]
-  let msg3 = messages[index + 2]
-  let msg4 = messages[index + 3]
-  let msg5 = messages[index + 4]
-
-  // Message 1: System status=compacting
-  const isMsg1Valid =
-    msg1.type === 'system' &&
-    msg1.metadata?.subtype === 'status' &&
-    msg1.metadata?.init_data?.status === 'compacting'
-
-  // Message 2: System status=null
-  const isMsg2Valid =
-    msg2.type === 'system' &&
-    msg2.metadata?.subtype === 'status' &&
-    (msg2.metadata?.init_data?.status === null || msg2.metadata?.init_data?.status === undefined)
-
-  // Check if msg3 is an optional init message
-  const hasInitMessage = msg3?.type === 'system' && msg3?.metadata?.subtype === 'init'
-
-  // If init message present, shift the expected positions
-  if (hasInitMessage) {
-    // Pattern becomes: compacting, null, init, compact_boundary, continuation
-    if (index + 4 >= messages.length) return false
-
-    const isMsg3Init = true // We already checked this
-    const isMsg4Boundary =
-      msg4?.type === 'system' &&
-      msg4?.metadata?.subtype === 'compact_boundary'
-    const isMsg5Continuation =
-      msg5?.type === 'user' &&
-      msg5?.content?.startsWith('This session is being continued from a previous conversation')
-
-    // Debug logging
-    if (msg1.type === 'system' && msg1.metadata?.subtype === 'status') {
-      console.log('[Compaction Debug] Checking 5-message pattern (with init) at index', index)
-      console.log('  Msg1 (compacting):', isMsg1Valid)
-      console.log('  Msg2 (null status):', isMsg2Valid)
-      console.log('  Msg3 (init):', isMsg3Init)
-      console.log('  Msg4 (boundary):', isMsg4Boundary)
-      console.log('  Msg5 (continuation):', isMsg5Continuation)
-    }
-
-    return isMsg1Valid && isMsg2Valid && isMsg3Init && isMsg4Boundary && isMsg5Continuation
-  } else {
-    // Standard 4-message pattern: compacting, null, compact_boundary, continuation
-    const isMsg3Boundary =
-      msg3?.type === 'system' &&
-      msg3?.metadata?.subtype === 'compact_boundary'
-    const isMsg4Continuation =
-      msg4?.type === 'user' &&
-      msg4?.content?.startsWith('This session is being continued from a previous conversation')
-
-    // Debug logging
-    if (msg1.type === 'system' && msg1.metadata?.subtype === 'status') {
-      console.log('[Compaction Debug] Checking 4-message pattern (no init) at index', index)
-      console.log('  Msg1 (compacting):', isMsg1Valid)
-      console.log('  Msg2 (null status):', isMsg2Valid)
-      console.log('  Msg3 (boundary):', isMsg3Boundary)
-      console.log('  Msg4 (continuation):', isMsg4Continuation)
-    }
-
-    return isMsg1Valid && isMsg2Valid && isMsg3Boundary && isMsg4Continuation
-  }
 }
 
 /**

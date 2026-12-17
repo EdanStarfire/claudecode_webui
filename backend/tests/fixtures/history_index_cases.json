@@ -30,7 +30,8 @@
      "m1",
      "m3"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -64,7 +65,8 @@
      "m4",
      "m7"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -133,7 +135,8 @@
      "m13",
      "m14"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -172,7 +175,8 @@
      "m18",
      "m19"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -211,7 +215,8 @@
      "m23",
      "m24"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -259,7 +264,8 @@
      "m27",
      "m28"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -288,7 +294,8 @@
      "m29",
      "m30"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -349,6 +356,12 @@
     ],
     "compactions": [
      "m32"
+    ],
+    "groups": [
+     [
+      "m32",
+      "complete"
+     ]
     ]
    }
   },
@@ -422,6 +435,12 @@
     ],
     "compactions": [
      "m38"
+    ],
+    "groups": [
+     [
+      "m38",
+      "complete"
+     ]
     ]
    }
   },
@@ -477,6 +496,12 @@
     ],
     "compactions": [
      "m44"
+    ],
+    "groups": [
+     [
+      "m44",
+      "complete"
+     ]
     ]
    }
   },
@@ -532,12 +557,18 @@
     ],
     "compactions": [
      "m50"
+    ],
+    "groups": [
+     [
+      "m50",
+      "complete"
+     ]
     ]
    }
   },
   {
    "name": "incomplete_group_prefix_at_end",
-   "note": "an in-progress group is not a group yet",
+   "note": "an in-progress group is one pill (a group) from its first record",
    "archive": false,
    "records": [
     {
@@ -572,12 +603,20 @@
     "turns": [
      "m54"
     ],
-    "compactions": []
+    "compactions": [
+     "m55"
+    ],
+    "groups": [
+     [
+      "m55",
+      "in_progress"
+     ]
+    ]
    }
   },
   {
    "name": "lone_continuation_is_a_turn",
-   "note": "browser displays a continuation outside a group as a user row",
+   "note": "a continuation with no start is a group anchored at itself, never a user row (#2415)",
    "archive": false,
    "records": [
     {
@@ -599,15 +638,22 @@
    "expected": {
     "turns": [
      "m57",
-     "m58",
      "m59"
     ],
-    "compactions": []
+    "compactions": [
+     "m58"
+    ],
+    "groups": [
+     [
+      "m58",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "broken_group_falls_back",
-   "note": "",
+   "note": "statuses followed by a normal record are an interrupted group (one pill)",
    "archive": false,
    "records": [
     {
@@ -648,12 +694,20 @@
      "m62",
      "m63"
     ],
-    "compactions": []
+    "compactions": [
+     "m60"
+    ],
+    "groups": [
+     [
+      "m60",
+      "interrupted"
+     ]
+    ]
    }
   },
   {
    "name": "restarted_group_start",
-   "note": "first compacting record is plain; group starts at the second",
+   "note": "repeated compacting statuses are one group, keyed by the first",
    "archive": false,
    "records": [
     {
@@ -713,13 +767,19 @@
      "m69"
     ],
     "compactions": [
-     "m65"
+     "m64"
+    ],
+    "groups": [
+     [
+      "m64",
+      "complete"
+     ]
     ]
    }
   },
   {
    "name": "overlapping_group_prefix",
-   "note": "",
+   "note": "repeated compacting/null statuses are one group",
    "archive": false,
    "records": [
     {
@@ -783,7 +843,13 @@
    "expected": {
     "turns": [],
     "compactions": [
-     "m72"
+     "m70"
+    ],
+    "groups": [
+     [
+      "m70",
+      "complete"
+     ]
     ]
    }
   },
@@ -850,12 +916,18 @@
     ],
     "compactions": [
      "m76"
+    ],
+    "groups": [
+     [
+      "m76",
+      "complete"
+     ]
     ]
    }
   },
   {
    "name": "other_status_breaks_group",
-   "note": "",
+   "note": "any other status is tolerated inside a group (#2415)",
    "archive": false,
    "records": [
     {
@@ -906,15 +978,21 @@
     }
    ],
    "expected": {
-    "turns": [
-     "m86"
+    "turns": [],
+    "compactions": [
+     "m82"
     ],
-    "compactions": []
+    "groups": [
+     [
+      "m82",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "assistant_inside_group_breaks_it",
-   "note": "browser matches consecutive LIST entries: the continuation row is then a displayable turn",
+   "note": "an assistant record ends the group; the boundary + continuation after it are a second group",
    "archive": false,
    "records": [
     {
@@ -968,15 +1046,27 @@
    ],
    "expected": {
     "turns": [
-     "m87",
-     "m92"
+     "m87"
     ],
-    "compactions": []
+    "compactions": [
+     "m88",
+     "m91"
+    ],
+    "groups": [
+     [
+      "m88",
+      "interrupted"
+     ],
+     [
+      "m91",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "hook_inside_group_breaks_it",
-   "note": "a hook system record between members is a list entry in the browser",
+   "note": "hook records inside a group are absorbed (#2415)",
    "archive": false,
    "records": [
     {
@@ -1037,15 +1127,22 @@
    "expected": {
     "turns": [
      "m93",
-     "m98",
      "m99"
     ],
-    "compactions": []
+    "compactions": [
+     "m94"
+    ],
+    "groups": [
+     [
+      "m94",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "permission_inside_group_breaks_it",
-   "note": "",
+   "note": "permission records end the group; boundary + continuation are a second group",
    "archive": false,
    "records": [
     {
@@ -1091,15 +1188,26 @@
     }
    ],
    "expected": {
-    "turns": [
-     "m104"
+    "turns": [],
+    "compactions": [
+     "m100",
+     "m103"
     ],
-    "compactions": []
+    "groups": [
+     [
+      "m100",
+      "interrupted"
+     ],
+     [
+      "m103",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "result_inside_5_group_breaks_it",
-   "note": "",
+   "note": "a result ends the group; boundary + continuation are a second group",
    "archive": false,
    "records": [
     {
@@ -1157,15 +1265,26 @@
     }
    ],
    "expected": {
-    "turns": [
-     "m110"
+    "turns": [],
+    "compactions": [
+     "m105",
+     "m109"
     ],
-    "compactions": []
+    "groups": [
+     [
+      "m105",
+      "interrupted"
+     ],
+     [
+      "m109",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "hidden_carrier_inside_group_breaks_it",
-   "note": "a hidden carrier is still a list entry between members",
+   "note": "a hidden carrier is a normal record: it ends the group",
    "archive": false,
    "records": [
     {
@@ -1219,10 +1338,22 @@
    ],
    "expected": {
     "turns": [
-     "m111",
-     "m116"
+     "m111"
     ],
-    "compactions": []
+    "compactions": [
+     "m112",
+     "m115"
+    ],
+    "groups": [
+     [
+      "m112",
+      "interrupted"
+     ],
+     [
+      "m115",
+      "complete"
+     ]
+    ]
    }
   },
   {
@@ -1285,12 +1416,18 @@
     ],
     "compactions": [
      "m119"
+    ],
+    "groups": [
+     [
+      "m119",
+      "complete"
+     ]
     ]
    }
   },
   {
    "name": "group_without_continuation_is_not_a_group",
-   "note": "",
+   "note": "boundary without continuation, then a normal user: an interrupted group, not a banner",
    "archive": false,
    "records": [
     {
@@ -1339,12 +1476,20 @@
      "m123",
      "m127"
     ],
-    "compactions": []
+    "compactions": [
+     "m124"
+    ],
+    "groups": [
+     [
+      "m124",
+      "interrupted"
+     ]
+    ]
    }
   },
   {
    "name": "truncated_group_head_missing",
-   "note": "boundary + continuation without the status pair: continuation is a turn",
+   "note": "boundary + continuation without the status pair: a group anchored at the boundary",
    "archive": false,
    "records": [
     {
@@ -1368,10 +1513,17 @@
    ],
    "expected": {
     "turns": [
-     "m129",
      "m130"
     ],
-    "compactions": []
+    "compactions": [
+     "m128"
+    ],
+    "groups": [
+     [
+      "m128",
+      "complete"
+     ]
+    ]
    }
   },
   {
@@ -1480,12 +1632,22 @@
     "compactions": [
      "m132",
      "m136"
+    ],
+    "groups": [
+     [
+      "m132",
+      "complete"
+     ],
+     [
+      "m136",
+      "complete"
+     ]
     ]
    }
   },
   {
    "name": "result_after_transparent_tool_call_breaks",
-   "note": "tool_call is transparent but the result record is a list entry",
+   "note": "tool_call is transparent but a result record ends the group",
    "archive": false,
    "records": [
     {
@@ -1538,15 +1700,26 @@
     }
    ],
    "expected": {
-    "turns": [
-     "m147"
+    "turns": [],
+    "compactions": [
+     "m142",
+     "m146"
     ],
-    "compactions": []
+    "groups": [
+     [
+      "m142",
+      "interrupted"
+     ],
+     [
+      "m146",
+      "complete"
+     ]
+    ]
    }
   },
   {
    "name": "requesting_then_restart",
-   "note": "requesting is dropped; the first compacting is followed by compacting -> restart",
+   "note": "requesting is dropped; the repeated compacting statuses are one group",
    "archive": false,
    "records": [
     {
@@ -1610,7 +1783,13 @@
    "expected": {
     "turns": [],
     "compactions": [
-     "m150"
+     "m148"
+    ],
+    "groups": [
+     [
+      "m148",
+      "complete"
+     ]
     ]
    }
   },
@@ -1686,6 +1865,12 @@
     ],
     "compactions": [
      "m155"
+    ],
+    "groups": [
+     [
+      "m155",
+      "complete"
+     ]
     ]
    }
   },
@@ -1725,7 +1910,8 @@
      "m162",
      "m165"
     ],
-    "compactions": []
+    "compactions": [],
+    "groups": []
    }
   },
   {
@@ -1785,6 +1971,12 @@
     "turns": [],
     "compactions": [
      "m166"
+    ],
+    "groups": [
+     [
+      "m166",
+      "complete"
+     ]
     ]
    }
   },
@@ -1845,6 +2037,1955 @@
     "turns": [],
     "compactions": [
      "m171"
+    ],
+    "groups": [
+     [
+      "m171",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "interleaved_hooks_and_repeated_compacting",
+   "note": "issue #2415: 3x compacting, 2x hook_started, 2x hook_response, null, boundary, continuation = ONE group",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m201",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m202",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m203",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m204",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m205",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m206",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "2"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m207",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m208",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "2"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m209",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m210",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m211",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m212",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m201",
+     "m212"
+    ],
+    "compactions": [
+     "m202"
+    ],
+    "groups": [
+     [
+      "m202",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "precompact_and_sessionstart_hooks_with_init",
+   "note": "hooks before and after init, all inside the span",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m213",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m214",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m215",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m216",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m217",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m218",
+     "content": "System message",
+     "metadata": {
+      "subtype": "init"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m219",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "2"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m220",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "2"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m221",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m222",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m223",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m213",
+     "m223"
+    ],
+    "compactions": [
+     "m214"
+    ],
+    "groups": [
+     [
+      "m214",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hooks_after_continuation_are_outside_the_group",
+   "note": "the continuation closes the group; later hooks are plain rows",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m224",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m225",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m226",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m227",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "system",
+     "message_id": "m228",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m229",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m230",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m224",
+     "m230"
+    ],
+    "compactions": [
+     "m225"
+    ],
+    "groups": [
+     [
+      "m225",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "failed_group_followed_by_assistant",
+   "note": "no boundary: an interrupted group; the assistant is not swallowed",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m231",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m232",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m233",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m234",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "assistant",
+     "message_id": "m235",
+     "content": "ok",
+     "metadata": {
+      "tool_uses": []
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m236",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m231",
+     "m236"
+    ],
+    "compactions": [
+     "m232"
+    ],
+    "groups": [
+     [
+      "m232",
+      "interrupted"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcompact_boundary_alone_is_not_a_group",
+   "note": "a different subtype: never a start",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m237",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m238",
+     "content": "Microcompacted",
+     "metadata": {
+      "subtype": "microcompact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m239",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m237",
+     "m239"
+    ],
+    "compactions": [],
+    "groups": []
+   }
+  },
+  {
+   "name": "microcompact_boundary_inside_group_is_tolerated",
+   "note": "never starts, ends or closes a group",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m240",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m241",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m242",
+     "content": "Microcompacted",
+     "metadata": {
+      "subtype": "microcompact_boundary"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m243",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m244",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m245",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m246",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m240",
+     "m246"
+    ],
+    "compactions": [
+     "m241"
+    ],
+    "groups": [
+     [
+      "m241",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "assistant_before_and_after_group_not_swallowed",
+   "note": "AC9: normal turns around a group stay turns/rows",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m247",
+     "content": "a"
+    },
+    {
+     "type": "assistant",
+     "message_id": "m248",
+     "content": "ok",
+     "metadata": {
+      "tool_uses": []
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m249",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m250",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m251",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m252",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "assistant",
+     "message_id": "m253",
+     "content": "ok",
+     "metadata": {
+      "tool_uses": []
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m254",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m247",
+     "m254"
+    ],
+    "compactions": [
+     "m249"
+    ],
+    "groups": [
+     [
+      "m249",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "client_launched_breaks_group",
+   "note": "a restart is not part of a compaction: interrupted group, then boundary + continuation",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m255",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m256",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m257",
+     "content": "Claude Code Launched",
+     "metadata": {
+      "subtype": "client_launched"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m258",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m259",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m260",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m261",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m255",
+     "m261"
+    ],
+    "compactions": [
+     "m256",
+     "m259"
+    ],
+    "groups": [
+     [
+      "m256",
+      "interrupted"
+     ],
+     [
+      "m259",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "interrupt_breaks_group",
+   "note": "interrupt ends the group",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m262",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m263",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m264",
+     "content": "Interrupted",
+     "metadata": {
+      "subtype": "interrupt"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m265",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m266",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m267",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m262",
+     "m267"
+    ],
+    "compactions": [
+     "m263",
+     "m265"
+    ],
+    "groups": [
+     [
+      "m263",
+      "interrupted"
+     ],
+     [
+      "m265",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "other_system_records_inside_group_are_tolerated",
+   "note": "all system records except client_launched/session_failed/interrupt",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m268",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m269",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m270",
+     "content": "t",
+     "metadata": {
+      "subtype": "task_started"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m271",
+     "content": "r",
+     "metadata": {
+      "subtype": "rate_limit"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m272",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m273",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m274",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m275",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m268",
+     "m275"
+    ],
+    "compactions": [
+     "m269"
+    ],
+    "groups": [
+     [
+      "m269",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "session_failed_before_group_is_plain",
+   "note": "",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m276",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m277",
+     "content": "failed",
+     "metadata": {
+      "subtype": "session_failed"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m278",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m279",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m280",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m281",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m276"
+    ],
+    "compactions": [
+     "m278"
+    ],
+    "groups": [
+     [
+      "m278",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "session_failed_breaks_group",
+   "note": "",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m282",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m283",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m284",
+     "content": "failed",
+     "metadata": {
+      "subtype": "session_failed"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m285",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m286",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m282"
+    ],
+    "compactions": [
+     "m283",
+     "m285"
+    ],
+    "groups": [
+     [
+      "m283",
+      "interrupted"
+     ],
+     [
+      "m285",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "open_group_with_hooks_at_end",
+   "note": "in progress: one pill",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m287",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m288",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m289",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m290",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "1"
+     }
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m287"
+    ],
+    "compactions": [
+     "m288"
+    ],
+    "groups": [
+     [
+      "m288",
+      "in_progress"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "boundary_without_continuation_at_end",
+   "note": "booked but not closed: one pill",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m291",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m292",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m293",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m291"
+    ],
+    "compactions": [
+     "m292"
+    ],
+    "groups": [
+     [
+      "m292",
+      "in_progress"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "back_to_back_groups_with_hooks",
+   "note": "the continuation closes the first group; the next compacting starts another",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m294",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m295",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m296",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m297",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "system",
+     "message_id": "m298",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m299",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m300",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m301",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m302",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m303",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m304",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m294",
+     "m304"
+    ],
+    "compactions": [
+     "m295",
+     "m298"
+    ],
+    "groups": [
+     [
+      "m295",
+      "complete"
+     ],
+     [
+      "m298",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "tolerated_records_before_a_boundary_only_group",
+   "note": "a group with no compacting start is anchored at its boundary",
+   "archive": false,
+   "records": [
+    {
+     "type": "system",
+     "message_id": "m305",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m306",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m307",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m308",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m309",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m309"
+    ],
+    "compactions": [
+     "m307"
+    ],
+    "groups": [
+     [
+      "m307",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hidden_user_record_ends_group",
+   "note": "any user record that is not the continuation ends a group",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m310",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m311",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m312",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "hook_id": "1"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m313",
+     "content": "Tool loaded."
+    },
+    {
+     "type": "system",
+     "message_id": "m314",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m315",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m310"
+    ],
+    "compactions": [
+     "m311",
+     "m314"
+    ],
+    "groups": [
+     [
+      "m311",
+      "interrupted"
+     ],
+     [
+      "m314",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hooks_before_boundary",
+   "note": "hooks between the statuses and the boundary",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m401",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m402",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m403",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "PreCompact",
+       "hook_name": "h"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m404",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "PreCompact",
+       "hook_name": "h"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m405",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m406",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m407",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m408",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m401",
+     "m408"
+    ],
+    "compactions": [
+     "m402"
+    ],
+    "groups": [
+     [
+      "m402",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hooks_after_boundary",
+   "note": "hooks between the boundary and the continuation",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m409",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m410",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m411",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m412",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m413",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "SessionStart",
+       "hook_name": "SessionStart:compact"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m414",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "SessionStart",
+       "hook_name": "SessionStart:compact"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m415",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m416",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m409",
+     "m416"
+    ],
+    "compactions": [
+     "m410"
+    ],
+    "groups": [
+     [
+      "m410",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "compacting_x3_no_hooks",
+   "note": "repeated compacting statuses, no hooks (T2)",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m417",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m418",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m419",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m420",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m421",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m422",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m423",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m424",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m417",
+     "m424"
+    ],
+    "compactions": [
+     "m418"
+    ],
+    "groups": [
+     [
+      "m418",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "init_before_hooks",
+   "note": "init, then hooks, then the boundary",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m425",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m426",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m427",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m428",
+     "content": "System message",
+     "metadata": {
+      "subtype": "init"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m429",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "SessionStart",
+       "hook_name": "SessionStart:compact"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m430",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "SessionStart",
+       "hook_name": "SessionStart:compact"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m431",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m432",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m433",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m425",
+     "m433"
+    ],
+    "compactions": [
+     "m426"
+    ],
+    "groups": [
+     [
+      "m426",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "init_after_hooks",
+   "note": "hooks, then init, then the boundary",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m434",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m435",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m436",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "PreCompact",
+       "hook_name": "h"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m437",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "PreCompact",
+       "hook_name": "h"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m438",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m439",
+     "content": "System message",
+     "metadata": {
+      "subtype": "init"
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m440",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m441",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "user",
+     "message_id": "m442",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m434",
+     "m442"
+    ],
+    "compactions": [
+     "m435"
+    ],
+    "groups": [
+     [
+      "m435",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "sessionstart_compact_hook_after_continuation",
+   "note": "the hooks are outside the span (attached by name in the browser), the group is unchanged",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m443",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m444",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m445",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m446",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m447",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "system",
+     "message_id": "m448",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "SessionStart",
+       "hook_name": "SessionStart:compact"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m449",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "SessionStart",
+       "hook_name": "SessionStart:compact"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m450",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m443",
+     "m450"
+    ],
+    "compactions": [
+     "m444"
+    ],
+    "groups": [
+     [
+      "m444",
+      "complete"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "hook_after_continuation_other_event",
+   "note": "a non-compact hook after the continuation is a plain row",
+   "archive": false,
+   "records": [
+    {
+     "type": "user",
+     "message_id": "m451",
+     "content": "a"
+    },
+    {
+     "type": "system",
+     "message_id": "m452",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": "compacting"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m453",
+     "content": "System message",
+     "metadata": {
+      "subtype": "status",
+      "init_data": {
+       "status": null
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m454",
+     "content": "Conversation compacted",
+     "metadata": {
+      "subtype": "compact_boundary"
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m455",
+     "content": "This session is being continued from a previous conversation that ran out of context."
+    },
+    {
+     "type": "system",
+     "message_id": "m456",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_started",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "UserPromptSubmit",
+       "hook_name": "other"
+      }
+     }
+    },
+    {
+     "type": "system",
+     "message_id": "m457",
+     "content": "hook",
+     "metadata": {
+      "subtype": "hook_response",
+      "init_data": {
+       "hook_id": "h",
+       "hook_event": "UserPromptSubmit",
+       "hook_name": "other"
+      }
+     }
+    },
+    {
+     "type": "user",
+     "message_id": "m458",
+     "content": "b"
+    }
+   ],
+   "expected": {
+    "turns": [
+     "m451",
+     "m458"
+    ],
+    "compactions": [
+     "m452"
+    ],
+    "groups": [
+     [
+      "m452",
+      "complete"
+     ]
     ]
    }
   }

@@ -379,3 +379,63 @@ describe('aggregateHookStatus', () => {
     expect(aggregateHookStatus(hooks)).toBe('mixed')
   })
 })
+
+describe('hooks around and inside compaction groups (issue #2415)', () => {
+  const sys = (id, metadata) => ({ type: 'system', message_id: id, timestamp: ts(), content: '', metadata })
+  const status = (id, s) => sys(id, { subtype: 'status', init_data: { status: s } })
+  const hook = (id, kind, hookId, event, name = 'h') =>
+    sys(id, { subtype: kind, init_data: { hook_id: hookId, hook_event: event, hook_name: name, exit_code: 0 } })
+  const cont = (id) => ({
+    type: 'user', message_id: id, timestamp: ts(), metadata: {},
+    content: 'This session is being continued from a previous conversation that ran out of context.',
+  })
+
+  it('attaches every hook inside the span to the group, whatever its hook_event, once', () => {
+    const messages = [
+      clientLaunched(), status('c1', 'compacting'), status('c2', 'compacting'),
+      hook('hs1', 'hook_started', 'a', 'SessionStart'), hook('hs2', 'hook_started', 'b', 'PreCompact'),
+      hook('hr1', 'hook_response', 'a', 'SessionStart'), hook('hr2', 'hook_response', 'b', 'PreCompact'),
+      status('n', null), sys('b1', { subtype: 'compact_boundary' }), cont('cont'),
+    ]
+    const r = correlateHooks(messages)
+    expect(r.hooksByCompactionKey.get('c1')).toHaveLength(2)
+    expect(r.hooksOnClientLaunched).toHaveLength(0)
+    for (const id of ['hs1', 'hs2', 'hr1', 'hr2']) expect(r.attachedHookMessageIds.has(id)).toBe(true)
+    expect(r.unattachedHookMessageIds.size).toBe(0)
+    expect(r.hooksByCompactionKey.get('c1').map(h => h.status)).toEqual(['success', 'success'])
+  })
+
+  it('a PreCompact hook directly before the group and a SessionStart:compact hook directly after attach too', () => {
+    const messages = [
+      clientLaunched(),
+      hook('hs0', 'hook_started', 'p', 'PreCompact', 'PreCompact:auto'), hook('hr0', 'hook_response', 'p', 'PreCompact', 'PreCompact:auto'),
+      status('c1', 'compacting'), status('n', null), sys('b1', { subtype: 'compact_boundary' }), cont('cont'),
+      hook('hs9', 'hook_started', 's', 'SessionStart', 'SessionStart:compact'), hook('hr9', 'hook_response', 's', 'SessionStart', 'SessionStart:compact'),
+    ]
+    const r = correlateHooks(messages)
+    expect(r.hooksByCompactionKey.get('c1')).toHaveLength(2)
+    expect(r.hooksOnClientLaunched).toHaveLength(0)
+    expect(['hs0', 'hr0', 'hs9', 'hr9'].every(id => r.attachedHookMessageIds.has(id))).toBe(true)
+  })
+
+  it('a PreCompact hook that follows the continuation attaches to the group it follows', () => {
+    const messages = [
+      clientLaunched(), status('c1', 'compacting'), status('n', null), sys('b1', { subtype: 'compact_boundary' }), cont('cont'),
+      hook('hs9', 'hook_started', 'p', 'PreCompact'), hook('hr9', 'hook_response', 'p', 'PreCompact'),
+    ]
+    const r = correlateHooks(messages)
+    expect(r.hooksByCompactionKey.get('c1')).toHaveLength(1)
+    expect(r.hooksOnClientLaunched).toHaveLength(0)
+    expect(r.attachedHookMessageIds.has('hr9')).toBe(true)
+  })
+
+  it('a SessionStart hook not named compact after the continuation keeps the client_launched fallback', () => {
+    const messages = [
+      clientLaunched(), status('c1', 'compacting'), status('n', null), sys('b1', { subtype: 'compact_boundary' }), cont('cont'),
+      hook('hs9', 'hook_started', 's', 'SessionStart', 'SessionStart:startup'),
+    ]
+    const r = correlateHooks(messages)
+    expect(r.hooksByCompactionKey.get('c1')).toBeUndefined()
+    expect(r.hooksOnClientLaunched).toHaveLength(1)
+  })
+})
