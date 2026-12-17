@@ -1,11 +1,12 @@
 <template>
   <!-- Issue #2415: a group that is still open (in progress) or ended without a continuation
-       (interrupted/failed) is one collapsed pill; it upgrades to the banner below reactively. -->
-  <div v-if="!isComplete" class="msg-wrapper msg-system" :data-compaction-state="state">
-    <div class="msg-pill pill-compaction">
-      <span class="pill-icon">&#x1F5DC;&#xFE0F;</span>
-      <span class="pill-text">{{ state === 'in_progress' ? 'Context compaction in progress...' : 'Context compaction interrupted' }}</span>
-    </div>
+       (interrupted/failed) is one collapsed row in the existing compaction-status look; it
+       upgrades to the banner below reactively. -->
+  <div v-if="!isComplete" :data-compaction-state="state">
+    <SystemMessage
+      :message="messages[0]"
+      :label="state === 'in_progress' ? 'Context compaction in progress...' : 'Context compaction interrupted'"
+    />
     <HookPillStrip v-if="preCompactHooks.length" :hooks="preCompactHooks" align="center" />
   </div>
   <div v-else class="msg-wrapper msg-system">
@@ -82,6 +83,7 @@ import { useSessionStore } from '@/stores/session'
 import { useMessageStore } from '@/stores/message'
 import { isContinuation } from '@/utils/compactionGroups'
 import HookPillStrip from './HookPillStrip.vue'
+import SystemMessage from './SystemMessage.vue'
 
 const props = defineProps({
   // The whole group span (issue #2415: any length, hooks and repeated statuses included)
