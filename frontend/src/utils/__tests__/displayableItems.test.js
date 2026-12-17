@@ -237,3 +237,66 @@ describe('no-island pipeline is unchanged (issue #2030 stage 3 PR 3C-1)', () => 
     expect(build(messages, { openBefore: true })).toEqual(plain)
   })
 })
+
+describe('compaction groups with interleaved records (issue #2415)', () => {
+  const sys = (id, sec, metadata) => ({ type: 'system', message_id: id, content: '', timestamp: ts(sec), metadata })
+  const status = (id, sec, s) => sys(id, sec, { subtype: 'status', init_data: { status: s } })
+  const hook = (id, sec, kind, h) => sys(id, sec, { subtype: kind, init_data: { hook_id: h, hook_event: 'SessionStart', exit_code: 0 } })
+  const CONT = 'This session is being continued from a previous conversation that ran out of context.'
+
+  function issueShape() {
+    return [
+      user('u1', 0), assistant('a1', 1),
+      status('c1', 2, 'compacting'), status('c2', 3, 'compacting'), status('c3', 4, 'compacting'),
+      hook('hs1', 5, 'hook_started', 'x'), hook('hs2', 5, 'hook_started', 'y'),
+      hook('hr1', 6, 'hook_response', 'x'), hook('hr2', 6, 'hook_response', 'y'),
+      status('n1', 7, null), sys('b1', 8, { subtype: 'compact_boundary' }),
+      user('cont', 9, CONT), assistant('a2', 10), user('u2', 11),
+    ]
+  }
+
+  it('renders the issue shape as ONE compaction item and never shows the continuation as a user row', () => {
+    const items = build(issueShape(), { isHookMessageAttached: (id) => id.startsWith('h') })
+    expect(items.filter(i => i.type === 'compaction')).toHaveLength(1)
+    const group = items.find(i => i.type === 'compaction')
+    expect(group.groupKey).toBe('c1')
+    expect(group.messages.map(m => m.message_id)).toEqual(
+      ['c1', 'c2', 'c3', 'hs1', 'hs2', 'hr1', 'hr2', 'n1', 'b1', 'cont'])
+    expect(group.state).toBe('complete')
+    const userRows = items.filter(i => i.type === 'message' && i.message.type === 'user').map(i => i.message.message_id)
+    expect(userRows).toEqual(['u1', 'u2'])
+    expect(items.some(i => i.type === 'message' && i.message.metadata?.subtype === 'status')).toBe(false)
+  })
+
+  it('does not render hook rows that sit inside a group span, whatever the correlation says', () => {
+    const items = build(issueShape())
+    expect(items.some(i => i.type === 'message' && /^h[sr]/.test(i.message.message_id))).toBe(false)
+  })
+
+  it('an in-progress run is one item that upgrades to complete when the continuation arrives (AC8)', () => {
+    const base = [user('u1', 0), status('c1', 1, 'compacting')]
+    expect(build(base).filter(i => i.type === 'compaction').map(i => i.state)).toEqual(['in_progress'])
+    const more = [...base, status('c2', 2, 'compacting'), status('c3', 3, 'compacting')]
+    expect(build(more).filter(i => i.type === 'compaction')).toHaveLength(1)
+    const done = [...more, status('n1', 4, null), sys('b1', 5, { subtype: 'compact_boundary' }), user('cont', 6, CONT)]
+    const items = build(done)
+    expect(items.filter(i => i.type === 'compaction').map(i => i.state)).toEqual(['complete'])
+    expect(getItemKey(items.find(i => i.type === 'compaction'))).toBe('c:c1')
+  })
+
+  it('a failed compaction is one interrupted item and the next assistant message is a normal row', () => {
+    const items = build([user('u1', 0), status('c1', 1, 'compacting'), status('n1', 2, null), assistant('a1', 3)])
+    expect(items.filter(i => i.type === 'compaction').map(i => i.state)).toEqual(['interrupted'])
+    expect(items.some(i => i.type === 'message' && i.message.message_id === 'a1')).toBe(true)
+  })
+
+  it('AC6: the plain 4-record pattern is unchanged', () => {
+    const messages = [user('u1', 0), status('c1', 1, 'compacting'), status('n1', 2, null),
+      sys('b1', 3, { subtype: 'compact_boundary' }), user('cont', 4, CONT), user('u2', 5)]
+    const items = build(messages)
+    const group = items.find(i => i.type === 'compaction')
+    expect(group.messages.map(m => m.message_id)).toEqual(['c1', 'n1', 'b1', 'cont'])
+    expect(group.groupKey).toBe('c1')
+    expect(getItemKey(group)).toBe('c:c1')
+  })
+})

@@ -45,6 +45,21 @@
    "compactions": [
     "cfd0d4c1-a242-4fa6-b421-1be30dda8bb2"
    ]
+  },
+  "compaction_hooks": {
+   "turns": [
+    "a603f828-6e65-4427-9975-7930ece1164f",
+    "87de963e-851b-4b3c-86b2-1f2f6441cd2d",
+    "1c23bf8f-7d38-4d3f-850a-d6b3a71fa421",
+    "3d4e16d7-7d7b-4b8d-b746-0f41841db5f1",
+    "61fdc3f4-887d-4130-8604-8110c3af1d2e"
+   ],
+   "compactions": [
+    "6ec85421-1100-4f37-a550-c29814d5808c",
+    "262cded2-cd5c-4909-a037-53d7de7adeff",
+    "eb38a6d2-e124-45cd-8afb-3a6ef5f178f5",
+    "7631f02f-880b-4ed6-9255-b4756a5190e7"
+   ]
   }
  }
 }
