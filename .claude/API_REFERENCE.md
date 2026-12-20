@@ -194,6 +194,48 @@ create/template update, 400 on profile/template config); a secret the relay mere
 
 ---
 
+### Portfolio Endpoints (issue #2430)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/portfolio/stints` | Session stints for a time window, built from `lifecycle` rows of the audit store (read-only; rows are never pruned or modified). Query: `since`, `until` (required; epoch seconds or ISO-8601 with offset/`Z`), `project_id` (optional). Window: `since < until`, at most 90 days. Returns every session that currently exists (deleted sessions are never returned) with `{session_id, project_id, created_at, first_seen_at, has_lifecycle_rows, last_activity_at, current_state, current_is_processing, stints[{type, start, end, end_inferred?}]}`. All times are epoch seconds (float). |
+
+**Stint rules.** A stint runs from one lifecycle row to the session's NEXT lifecycle row of any state and is typed by that first row: `processing` (state `active` and `is_processing` true), `paused`, `error`. Other states (created, starting, active idle, terminating, terminated) produce no stint and end the preceding one, so no stint spans a stopped period. Adjacent stints of the same type are merged. Stints that cross `since` or `until` are returned whole (real `start`/`end`, not clipped); the client clips while drawing. A stint that is still running has `end: null` and ends at `server_time` (returned in the response); if the live session no longer matches the last row (for example after a Backend crash), the stint is closed at the session's last update and carries `end_inferred: true`; a live paused/error/processing state with no matching row yet (unflushed flip, or processing begun before this endpoint shipped) is returned as an open stint starting at the session's last update.
+**History.** `first_seen_at` = earliest lifecycle row of the session (any time), else `created_at`; `has_lifecycle_rows: false` means the session predates the audit store or has no rows: draw a dotted lifeline from `created_at`. Rows exist only since the audit store began; there is no backfill. Processing flips were not audited between #2184 and #2430, so `processing` stints exist from the deploy of #2430 forward only (older history shows `paused` / `error` stints only).
+**Limits** (also returned in `limits`): window <= 90 days, <= 1000 sessions in scope, <= 200,000 lifecycle rows in the window, <= 20,000 stints returned (about 2 MB). Exceeding a size limit is rejected, never truncated.
+**Errors** (`detail` is `{code, message, ...}`): 400 `invalid_time` (missing or malformed `since`/`until`), 400 `invalid_window` (`since >= until`), 400 `window_too_large` (`max_window_days: 90`), 413 `response_too_large` (`limit` is `sessions`, `rows` or `stints`, `max`, `actual` = the count when the limit was hit; narrow the window or filter by `project_id`), 503 `audit_unavailable` (audit store disabled, failed to initialise or a read failed; never a partial or empty success).
+
+Example: `GET /api/portfolio/stints?since=1764979200&until=1766188800&project_id=a1b2`
+
+```json
+{
+  "server_time": 1766188800.25,
+  "since": 1764979200.0,
+  "until": 1766188800.0,
+  "limits": {"max_window_days": 90, "max_sessions": 1000, "max_rows": 200000, "max_stints": 20000},
+  "sessions": [
+    {
+      "session_id": "5f0c…",
+      "project_id": "a1b2…",
+      "created_at": 1764000000.0,
+      "first_seen_at": 1764000012.5,
+      "has_lifecycle_rows": true,
+      "last_activity_at": 1766188700.0,
+      "current_state": "active",
+      "current_is_processing": true,
+      "stints": [
+        {"type": "processing", "start": 1766187000.0, "end": 1766187400.5},
+        {"type": "paused", "start": 1766187400.5, "end": 1766187460.0},
+        {"type": "processing", "start": 1766188600.0, "end": null}
+      ]
+    },
+    {"session_id": "9d41…", "project_id": "a1b2…", "created_at": 1765500000.0,
+     "first_seen_at": 1765500000.0, "has_lifecycle_rows": false,
+     "last_activity_at": null, "current_state": "created", "current_is_processing": false, "stints": []}
+  ]
+}
+```
+
 ## Event Streaming (HTTP Long-Polling)
 
 Issue #498 replaced WebSockets with HTTP long-polling across both tiers; issue #2063 (epic

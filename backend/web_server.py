@@ -980,6 +980,18 @@ class BackendApp:
             self.coordinator.session_manager.add_state_change_callback(
                 self._audit_writer.on_session_state_change
             )
+            # Issue #2430: processing flips (start_turn/end_turn) fire only the
+            # processing-change callback, so audit them too.
+            _sm = self.coordinator.session_manager
+
+            def _audit_session_lookup(session_id: str):
+                s = _sm._active_sessions.get(session_id)
+                if s is None:
+                    return None
+                return (s.state.value, s.project_id)
+
+            self._audit_writer.set_session_lookup(_audit_session_lookup)
+            _sm.add_processing_change_callback(self._audit_writer.on_session_processing_change)
             self._watchdog.on_alert.append(self._on_watchdog_alert_audit)
             self.coordinator.legion_system.comm_router.audit_writer = self._audit_writer
             self._audit_writer.start()
