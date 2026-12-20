@@ -1,0 +1,123 @@
+<template>
+  <div
+    class="pf-row pf-group-row"
+    role="row"
+    tabindex="0"
+    data-pf-row
+    data-testid="portfolio-group-row"
+    :data-project-id="row.id"
+    :aria-level="1"
+    :aria-expanded="row.expanded ? 'true' : 'false'"
+    :aria-label="ariaLabel"
+    :data-selected="selection.active && selection.isSelected(row.key) ? 'true' : null"
+    @click="$emit('toggle', row.key)"
+    @keydown.enter.self.prevent="$emit('toggle', row.key)"
+    @keydown.space.self.prevent="$emit('toggle', row.key)"
+  >
+    <div class="pf-cell pf-cell-name" role="gridcell">
+      <button
+        type="button"
+        class="pf-caret"
+        data-testid="portfolio-caret"
+        :aria-expanded="row.expanded ? 'true' : 'false'"
+        :aria-label="`${row.expanded ? 'Collapse' : 'Expand'} ${row.name}`"
+        @click.stop="$emit('toggle', row.key)"
+      >
+        <span class="pf-caret-glyph" :class="{ open: row.expanded }" aria-hidden="true">&#9656;</span>
+      </button>
+      <span class="pf-group-name" :title="row.name">{{ row.name }}</span>
+      <span class="pf-group-count">{{ row.sessionCount }}</span>
+      <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
+    </div>
+    <div class="pf-cell pf-cell-track" role="gridcell" />
+    <div class="pf-cell pf-cell-activity" role="gridcell">
+      <template v-if="hasCounts">
+        <span
+          v-for="c in counts"
+          :key="c.key"
+          class="pf-sum"
+          :class="`pf-sum-${c.key}`"
+          :title="c.title"
+          :data-testid="`portfolio-sum-${c.key}`"
+        >
+          <PortfolioStatusDot :status="c.status" />
+          <span class="pf-sum-n">{{ c.n }}</span>
+        </span>
+      </template>
+      <span v-else class="pf-recent" data-testid="portfolio-group-recent">{{ summary.recent }}</span>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
+import { groupSummary } from '@/utils/portfolioLabels'
+import { displayStatus } from '@/utils/portfolioStatus'
+import PortfolioStatusDot from './PortfolioStatusDot.vue'
+
+// Issue #2429: project group row. A click anywhere on it toggles; the caret button toggles itself.
+const props = defineProps({
+  row: { type: Object, required: true },
+  nowMs: { type: Number, required: true },
+})
+defineEmits(['toggle'])
+const selection = usePortfolioSelection()
+const summary = computed(() => groupSummary(props.row.items, props.nowMs))
+const hasCounts = computed(() => summary.value.error + summary.value.paused + summary.value.processing > 0)
+const counts = computed(() => {
+  const s = summary.value
+  return [
+    { key: 'error', n: s.error, title: `${s.error} in error`, status: displayStatus({ state: 'error' }) },
+    { key: 'paused', n: s.paused, title: `${s.paused} paused on you`, status: displayStatus({ state: 'paused' }) },
+    { key: 'processing', n: s.processing, title: `${s.processing} processing`, status: displayStatus({ state: 'active', is_processing: true }) },
+  ].filter((c) => c.n > 0)
+})
+const ariaLabel = computed(() => {
+  const s = summary.value
+  const parts = [`${props.row.name}`, `${props.row.sessionCount} sessions`]
+  if (s.error) parts.push(`${s.error} in error`)
+  if (s.paused) parts.push(`${s.paused} paused on you`)
+  if (s.processing) parts.push(`${s.processing} processing`)
+  if (!hasCounts.value) parts.push(`last activity ${s.recent}`)
+  return parts.join(', ')
+})
+</script>
+
+<style scoped>
+.pf-group-row {
+  cursor: pointer;
+  background: var(--pf-panel);
+  border-top: 1px solid var(--pf-line);
+  font-weight: 600;
+}
+.pf-group-row .pf-cell-name,
+.pf-group-row .pf-cell-activity { background: var(--pf-panel); }
+.pf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-group-count {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pf-muted);
+  padding: 0 6px;
+  border: 1px solid var(--pf-line);
+  border-radius: 9px;
+}
+.pf-group-cwd {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--bs-font-monospace, monospace);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--pf-muted);
+}
+.pf-sum { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; font-size: 12px; font-weight: 700; color: var(--pf-text); white-space: nowrap; }
+.pf-recent { font-size: 12px; font-weight: 400; color: var(--pf-muted); }
+@media (max-width: 767.98px) {
+  .pf-group-cwd { display: none; }
+  .pf-sum { margin-left: 2px; font-size: 11px; }
+}
+</style>

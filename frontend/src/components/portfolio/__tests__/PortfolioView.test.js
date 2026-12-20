@@ -55,7 +55,7 @@ describe('PortfolioView', () => {
       sessions: [sess('a', { is_processing: true }), sess('b'), sess('c'), sess('loose')],
     })
     expect(getByTestId('portfolio-scope-bar')).toBeTruthy()
-    expect(getByTestId('portfolio-timeline').textContent).toContain('The timeline arrives in a later step.')
+    expect(getByTestId('portfolio-rows').getAttribute('role')).toBe('treegrid')
     expect(getByTestId('portfolio-footer').textContent.replace(/\s+/g, ' ').trim())
       .toBe('Portfolio · 4 sessions · 1 processing')
     expect(getByTestId('portfolio-project-select').textContent).toContain('All projects')
@@ -84,6 +84,27 @@ describe('PortfolioView', () => {
     await fireEvent.click(getByTestId('portfolio-project-select'))
     const opts = getAllByRole('option').map((o) => o.textContent.replace(/\s+/g, ' ').trim())
     expect(opts).toEqual(['All projects 2', 'Alpha 2'])
+  })
+
+  describe('rows (P2, issue #2429)', () => {
+    it('footer count equals the visible session rows incl. No project, hierarchy, cycle, orphan', async () => {
+      const { getByTestId, container } = await setup({
+        projects: [P('p1', 'Alpha', ['a']), P('p2', 'Beta', [], 1)],
+        sessions: [
+          sess('lead', { project_id: 'p1', is_overseer: true }),
+          sess('kid', { project_id: 'p1', parent_overseer_id: 'lead', state: 'error' }),
+          sess('c1', { project_id: 'p2', parent_overseer_id: 'c2' }),
+          sess('c2', { project_id: 'p2', parent_overseer_id: 'c1', state: 'terminated' }),
+          sess('orph', { project_id: 'p2', parent_overseer_id: 'lead' }),
+          sess('loose', { project_id: 'gone', is_processing: true }),
+        ],
+      })
+      const rows = container.querySelectorAll('[data-testid="portfolio-session-row"]')
+      expect(rows.length).toBe(6)
+      expect(getByTestId('portfolio-footer').textContent.replace(/\s+/g, ' ')).toContain('Portfolio · 6 sessions · 1 processing')
+      expect(container.querySelector('[data-session-id="kid"]').getAttribute('aria-level')).toBe('3')
+      expect(container.textContent).toContain('No project')
+    })
   })
 
   describe('unknown / deleted project (D-E)', () => {

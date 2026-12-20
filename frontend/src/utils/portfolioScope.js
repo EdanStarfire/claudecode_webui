@@ -24,6 +24,28 @@ export function isProcessing(session) {
   return !!session && session.state === 'active' && !!session.is_processing
 }
 
+export const NO_PROJECT_ID = '__none__'
+const validId = (v) => typeof v === 'string' && v.length > 0
+
+/**
+ * Assign each non-ephemeral session to a project: session.project_id if that project exists, else
+ * the project listing it in session_ids, else the synthetic "No project" bucket.
+ * @returns {Map<string, object[]>} projectId (or NO_PROJECT_ID) -> sessions
+ */
+export function assignSessions(projects, sessions) {
+  const byId = new Map(projects.map((p) => [p.project_id, p]))
+  const listed = new Map()
+  for (const p of projects) for (const sid of p.session_ids || []) if (!listed.has(sid)) listed.set(sid, p.project_id)
+  const out = new Map()
+  for (const s of sessions) {
+    if (!s || !validId(s.session_id) || s.is_ephemeral) continue
+    const pid = byId.has(s.project_id) ? s.project_id : listed.get(s.session_id) || NO_PROJECT_ID
+    if (!out.has(pid)) out.set(pid, [])
+    out.get(pid).push(s)
+  }
+  return out
+}
+
 function countList(sessionList) {
   let processing = 0
   for (const s of sessionList) if (isProcessing(s)) processing++
@@ -31,29 +53,21 @@ function countList(sessionList) {
 }
 
 /**
- * Counts for a scope. All = every session in the store (project-less sessions included);
- * a project = its session_ids that exist in the store.
+ * Counts for a scope, from the same session assignment the Portfolio rows use (so footer == rows).
+ * All = every non-ephemeral session (project-less ones included); a project = the sessions assigned
+ * to it. Ephemeral (scheduled) sessions are excluded, as in the overview.
  * @returns {{total: number, processing: number}}
  */
 export function countSessions(scope, projects, sessionsMap) {
-  if (scope === ALL_SCOPE || !scope) return countList(Array.from(sessionsMap.values()))
-  const project = projects.get(scope)
-  if (!project) return { total: 0, processing: 0 }
-  const list = []
-  for (const sid of project.session_ids || []) {
-    const s = sessionsMap.get(sid)
-    if (s) list.push(s)
-  }
-  return countList(list)
+  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()))
+  if (scope === ALL_SCOPE || !scope) return countList(Array.from(assigned.values()).flat())
+  return countList(assigned.get(scope) || [])
 }
 
 /** Per-project session totals for the dropdown: Map(projectId -> total). */
 export function projectCounts(projects, sessionsMap) {
+  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()))
   const out = new Map()
-  for (const [id, project] of projects) {
-    let n = 0
-    for (const sid of project.session_ids || []) if (sessionsMap.has(sid)) n++
-    out.set(id, n)
-  }
+  for (const id of projects.keys()) out.set(id, (assigned.get(id) || []).length)
   return out
 }

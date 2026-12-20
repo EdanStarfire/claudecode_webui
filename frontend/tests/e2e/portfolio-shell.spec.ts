@@ -197,7 +197,7 @@ test.describe('Portfolio shell (#2428)', () => {
   test('AC: text pairs reach 4.5:1 in all four themes (rendered)', async ({ browser }) => {
     test.setTimeout(120_000);
     const TARGETS: ContrastTarget[] = [
-      { name: 'Placeholder text', selector: '.pf-placeholder' },
+      { name: 'Session row name', selector: '[data-session-id] .pf-name' },
       { name: 'Breadcrumb', selector: '.pf-breadcrumb' },
       { name: 'Dropdown trigger label', selector: '[data-testid=portfolio-project-select] .pf-select-label' },
       { name: 'Dropdown trigger count', selector: '[data-testid=portfolio-project-select] .pf-select-count' },

@@ -6,7 +6,8 @@
       @dismiss-notice="noticeVisible = false"
     />
     <main class="pf-timeline" data-testid="portfolio-timeline">
-      <p class="pf-placeholder">{{ placeholderText }}</p>
+      <PortfolioRows v-if="showRows" :scope="resolved.scope" />
+      <p v-else class="pf-placeholder">{{ placeholderText }}</p>
     </main>
     <PortfolioFooter :total="counts.total" :processing="counts.processing" />
   </div>
@@ -21,6 +22,7 @@ import { useUIStore } from '@/stores/ui'
 import { ALL_SCOPE, countSessions, resolveScope } from '@/utils/portfolioScope'
 import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
+import PortfolioRows from './PortfolioRows.vue'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
 //   scope (this stage) / control (P6, not rendered yet) / timeline (P2+) / selection (P9) / footer.
@@ -63,14 +65,15 @@ const scopeName = computed(() => {
   return projectStore.projects.get(resolved.value.scope)?.name || 'this project'
 })
 
+const showRows = computed(() => loaded.value && counts.value.total > 0)
+
 const placeholderText = computed(() => {
   if (uiStore.appDataStatus === 'loading') return 'Loading projects…'
   if (uiStore.appDataStatus === 'failed') return 'Projects could not be loaded.'
   if (projectStore.projects.size === 0) {
     return 'No projects yet. Create a project from the project bar to see it here.'
   }
-  if (counts.value.total === 0) return `No sessions in ${scopeName.value} yet.`
-  return 'The timeline arrives in a later step.'
+  return `No sessions in ${scopeName.value} yet.`
 })
 </script>
 
@@ -93,9 +96,10 @@ const placeholderText = computed(() => {
   grid-area: timeline;
   min-height: 0;
   overflow: auto;
-  padding: 16px 12px;
   background: var(--pf-bg);
 }
+
+.pf-timeline:has(.pf-placeholder) { padding: 16px 12px; }
 
 .pf-placeholder {
   margin: 0;

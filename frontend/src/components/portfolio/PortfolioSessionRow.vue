@@ -1,0 +1,128 @@
+<template>
+  <div
+    class="pf-row pf-session-row"
+    :class="{ 'pf-muted-row': status.muted }"
+    role="row"
+    tabindex="0"
+    data-pf-row
+    data-testid="portfolio-session-row"
+    :data-session-id="row.id"
+    :data-status="status.key"
+    :aria-level="row.depth + 1"
+    :aria-expanded="row.hasChildren ? (row.expanded ? 'true' : 'false') : null"
+    :aria-label="ariaLabel"
+    :title="tooltip"
+    :data-selected="selection.active && selection.isSelected(row.key) ? 'true' : null"
+    @click="onClick"
+    @keydown.enter.self.prevent="open"
+    @keydown.space.self.prevent="open"
+  >
+    <div class="pf-cell pf-cell-name" role="gridcell" :style="{ paddingLeft: `calc(8px + ${row.depth - 1} * var(--pf-indent))` }">
+      <button
+        v-if="row.hasChildren"
+        type="button"
+        class="pf-caret"
+        data-testid="portfolio-caret"
+        :aria-expanded="row.expanded ? 'true' : 'false'"
+        :aria-label="`${row.expanded ? 'Collapse' : 'Expand'} ${name}`"
+        @click.stop="$emit('toggle', row.key)"
+      >
+        <span class="pf-caret-glyph" :class="{ open: row.expanded }" aria-hidden="true">&#9656;</span>
+      </button>
+      <span v-else class="pf-caret-spacer" aria-hidden="true" />
+      <PortfolioStatusDot :status="status" :unread="row.unread" />
+      <span v-if="row.hasChildren" class="pf-crown" title="Has child sessions" aria-hidden="true">&#9819;</span>
+      <span class="pf-name">{{ name }}</span>
+      <span v-if="role" class="pf-role" :title="role">— {{ role }}</span>
+      <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
+        {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
+      </span>
+    </div>
+    <div class="pf-cell pf-cell-track" role="gridcell" />
+    <div class="pf-cell pf-cell-activity" role="gridcell">
+      <span class="pf-label" :class="{ 'pf-bold': label.bold }" :data-status-label="status.key" data-testid="portfolio-label">{{ label.text }}</span>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { isInteractiveClick, usePortfolioSelection } from '@/composables/usePortfolioSelection'
+import { displayStatus } from '@/utils/portfolioStatus'
+import { activityMs, sessionLabel } from '@/utils/portfolioLabels'
+import PortfolioStatusDot from './PortfolioStatusDot.vue'
+
+// Issue #2429: session row. Row click opens the session (D7); the caret and any interactive child
+// (button, link, input, [data-pf-no-open]) never do.
+const props = defineProps({
+  row: { type: Object, required: true },
+  nowMs: { type: Number, required: true },
+  sinceMs: { type: Number, default: null },
+})
+defineEmits(['toggle'])
+const router = useRouter()
+const selection = usePortfolioSelection()
+
+const session = computed(() => props.row.session)
+const status = computed(() => displayStatus(session.value))
+const str = (v) => (typeof v === 'string' ? v : '')
+const name = computed(() => str(session.value.name) || String(session.value.session_id))
+const role = computed(() => str(session.value.role))
+const label = computed(() =>
+  sessionLabel({
+    status: status.value.key,
+    unread: props.row.unread,
+    sinceMs: props.row.unread && !['paused', 'error', 'stopped'].includes(status.value.key)
+      ? parseMs(session.value.last_completion_at) : props.sinceMs,
+    nowMs: props.nowMs,
+    quietSinceMs: activityMs(session.value),
+  })
+)
+const tooltip = computed(() => str(session.value.latest_message).trim() || undefined)
+const ariaLabel = computed(
+  () => `${name.value}, ${status.value.label}${props.row.unread ? ', unread' : ''}, ${label.value.text}`
+)
+
+function parseMs(v) {
+  const t = typeof v === 'number' ? v : Date.parse(v)
+  return Number.isFinite(t) ? t : null
+}
+function open() {
+  router.push({ name: 'session', params: { sessionId: props.row.id } })
+}
+function onClick(e) {
+  if (isInteractiveClick(e)) return
+  open()
+}
+</script>
+
+<style scoped>
+.pf-session-row { cursor: pointer; background: var(--pf-card); border-top: 1px solid var(--pf-line); }
+.pf-session-row .pf-cell-name,
+.pf-session-row .pf-cell-activity { background: var(--pf-card); }
+.pf-session-row:hover,
+.pf-session-row:hover .pf-cell-name,
+.pf-session-row:hover .pf-cell-activity { background: var(--pf-accent-soft); }
+.pf-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-muted-row .pf-name { color: var(--pf-muted); }
+.pf-role,
+.pf-children {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--pf-muted);
+}
+.pf-role { flex: 0 1 auto; }
+.pf-children { flex: none; }
+.pf-crown { flex: none; font-size: 13px; color: var(--pf-muted); }
+.pf-label { font-size: 12px; color: var(--pf-muted); white-space: nowrap; }
+.pf-label.pf-bold { font-weight: 700; color: var(--pf-text); }
+@media (max-width: 767.98px) {
+  .pf-role,
+  .pf-crown,
+  .pf-children-word { display: none; }
+}
+</style>
