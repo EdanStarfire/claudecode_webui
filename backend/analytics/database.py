@@ -48,6 +48,10 @@ CREATE INDEX IF NOT EXISTS idx_audit_project_ts
     ON audit_events(project_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_session_turn
     ON audit_events(session_id, turn_id);
+-- Issue #2430: point lookups of a session's lifecycle rows (stints API) must not walk
+-- other event types or other sessions' lifecycle rows. Additive; existing rows untouched.
+CREATE INDEX IF NOT EXISTS idx_audit_session_type_ts
+    ON audit_events(session_id, event_type, timestamp DESC);
 
 CREATE TABLE IF NOT EXISTS turn_usage (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,

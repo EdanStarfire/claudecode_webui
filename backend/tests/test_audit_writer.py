@@ -589,3 +589,79 @@ async def test_flat_tool_call_running_status_emits_nothing():
     """Mirrors ToolCallUpdate's running-state skip (noise, covered by started/permission)."""
     rows = await _run_flat_tool_call("running")
     assert rows == []
+
+
+# ------------------------------------------------------------------
+# Issue #2430: processing flips are audited as lifecycle rows
+# ------------------------------------------------------------------
+
+def _lifecycle_writer(db, sessions):
+    writer = AuditWriter(db)
+    writer.set_session_lookup(lambda sid: sessions.get(sid))
+    writer.start()
+    return writer
+
+
+@pytest.mark.asyncio
+async def test_issue_2430_processing_hook_writes_lifecycle_rows():
+    import json
+    db = MockDB()
+    writer = _lifecycle_writer(db, {"s1": ("active", "p1")})
+    await writer.on_session_processing_change("s1", True)
+    await writer.on_session_processing_change("s1", True)  # duplicate: deduped
+    await writer.on_session_processing_change("s1", False)
+    await asyncio.sleep(0.3)
+    await writer.stop()
+    rows = [r for r in db.rows if r[6] == "lifecycle"]
+    assert [(r[8], json.loads(r[11])["is_processing"]) for r in rows] == [
+        ("active", True), ("active", False),
+    ]
+    assert rows[0][3] == "p1"  # project_id
+    assert rows[0][5] is None  # turn_id
+
+
+@pytest.mark.asyncio
+async def test_issue_2430_processing_hook_shares_dedupe_with_state_hook():
+    db = MockDB()
+    writer = _lifecycle_writer(db, {"s1": ("active", None)})
+    state = type("S", (), {"value": "active"})()
+    await writer.on_session_state_change("s1", state, is_processing=True)
+    await writer.on_session_processing_change("s1", True)  # same pair: no double row
+    await asyncio.sleep(0.3)
+    await writer.stop()
+    assert len([r for r in db.rows if r[6] == "lifecycle"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_issue_2430_processing_hook_ignores_unknown_and_stopped_sessions():
+    db = MockDB()
+    writer = _lifecycle_writer(db, {"t": ("terminated", None), "e": ("error", None)})
+    await writer.on_session_processing_change("missing", True)
+    await writer.on_session_processing_change("t", False)
+    await writer.on_session_processing_change("e", False)
+    await asyncio.sleep(0.3)
+    await writer.stop()
+    assert db.rows == []
+
+
+@pytest.mark.asyncio
+async def test_issue_2430_processing_hook_never_raises():
+    db = MockDB()
+    writer = AuditWriter(db)
+
+    def boom(_sid):
+        raise RuntimeError("lookup failed")
+
+    writer.set_session_lookup(boom)
+    await writer.on_session_processing_change("s1", True)  # must not raise
+    await writer.stop()
+
+
+@pytest.mark.asyncio
+async def test_issue_2430_processing_hook_noop_without_db_or_lookup():
+    writer = AuditWriter(None)
+    writer.set_session_lookup(lambda sid: ("active", None))
+    await writer.on_session_processing_change("s1", True)
+    writer2 = AuditWriter(MockDB())  # no lookup injected
+    await writer2.on_session_processing_change("s1", True)
+    assert writer2._batch == []

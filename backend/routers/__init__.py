@@ -23,6 +23,7 @@ from . import (
     mcp,
     permissions,
     poll,
+    portfolio,
     profiles,
     projects,
     provider_catalog,
@@ -47,6 +48,7 @@ def register_all(app: FastAPI, webui) -> None:
     app.include_router(client_debug.build_router(webui))
     app.include_router(config.build_router(webui))
     app.include_router(poll.build_router(webui))
+    app.include_router(portfolio.build_router(webui))
     app.include_router(permissions.build_router(webui))
     app.include_router(filesystem.build_router(webui))
     app.include_router(skills.build_router(webui))

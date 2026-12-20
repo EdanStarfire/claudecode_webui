@@ -66,6 +66,7 @@ class AuditWriter:
         # (state_name, is_processing) per session — skip identical consecutive events
         self._session_state_cache: dict[str, tuple[str, bool]] = {}
         self.on_flush: Callable[[], Awaitable[None]] | None = None
+        self._session_lookup: Callable[[str], tuple[str, str | None] | None] | None = None
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -101,28 +102,60 @@ class AuditWriter:
             return
         try:
             state_name = new_state.value if hasattr(new_state, "value") else str(new_state)
-            current = (state_name, is_processing)
-            if self._session_state_cache.get(session_id) == current:
-                return  # Nothing changed — skip duplicate
-            self._session_state_cache[session_id] = current
-            # Close any open turn when session terminates
-            if state_name in ("terminated", "error"):
-                self._tracker.on_result(session_id)
-                self._session_state_cache.pop(session_id, None)
-            self._enqueue(
-                session_id=session_id,
-                project_id=project_id,
-                legion_id=None,
-                turn_id=None,
-                event_type="lifecycle",
-                tool_name=None,
-                status=state_name,
-                summary=_truncate(f"Session state → {state_name}"),
-                message_id=None,
-                extra={"state": state_name, "is_processing": is_processing},
-            )
+            self._record_lifecycle(session_id, state_name, is_processing, project_id)
         except Exception:
             logger.exception("AuditWriter.on_session_state_change error (non-fatal)")
+
+    def set_session_lookup(
+        self, lookup: Callable[[str], tuple[str, str | None] | None]
+    ) -> None:
+        """Inject ``lookup(session_id) -> (state_name, project_id) | None`` (issue #2430)."""
+        self._session_lookup = lookup
+
+    async def on_session_processing_change(self, session_id: str, is_processing: bool) -> None:
+        """Called by SessionManager when only ``is_processing`` flipped (issue #2430).
+
+        Since #2184 turn start/end fire the processing-change callback instead of the
+        state-change one, so without this hook no lifecycle row carries is_processing=true.
+        Writes the same lifecycle row shape (and shares the dedupe cache) as a state change.
+        Never raises: a failure here must not affect turn handling.
+        """
+        if self._db is None or self._session_lookup is None:
+            return
+        try:
+            found = self._session_lookup(session_id)
+            if found is None:
+                return
+            state_name, project_id = found
+            if state_name in ("terminated", "error"):
+                return  # owned by the state-change hook (no turn can run there)
+            self._record_lifecycle(session_id, state_name, bool(is_processing), project_id)
+        except Exception:
+            logger.exception("AuditWriter.on_session_processing_change error (non-fatal)")
+
+    def _record_lifecycle(
+        self, session_id: str, state_name: str, is_processing: bool, project_id: str | None
+    ) -> None:
+        current = (state_name, is_processing)
+        if self._session_state_cache.get(session_id) == current:
+            return  # Nothing changed — skip duplicate
+        self._session_state_cache[session_id] = current
+        # Close any open turn when session terminates
+        if state_name in ("terminated", "error"):
+            self._tracker.on_result(session_id)
+            self._session_state_cache.pop(session_id, None)
+        self._enqueue(
+            session_id=session_id,
+            project_id=project_id,
+            legion_id=None,
+            turn_id=None,
+            event_type="lifecycle",
+            tool_name=None,
+            status=state_name,
+            summary=_truncate(f"Session state → {state_name}"),
+            message_id=None,
+            extra={"state": state_name, "is_processing": is_processing},
+        )
 
     # ------------------------------------------------------------------
     # Hook: DataStorageManager.on_append (message-level events)
