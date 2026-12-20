@@ -665,3 +665,57 @@ async def test_issue_2430_processing_hook_noop_without_db_or_lookup():
     writer2 = AuditWriter(MockDB())  # no lookup injected
     await writer2.on_session_processing_change("s1", True)
     assert writer2._batch == []
+
+
+@pytest.mark.asyncio
+async def test_issue_2430_state_change_after_flip_writes_row_and_cache_consistent():
+    import json
+    db = MockDB()
+    sessions = {"s1": ("active", None)}
+    writer = _lifecycle_writer(db, sessions)
+    await writer.on_session_processing_change("s1", True)
+    state = type("S", (), {"value": "paused"})()
+    sessions["s1"] = ("paused", None)
+    await writer.on_session_state_change("s1", state, is_processing=True)
+    await writer.on_session_processing_change("s1", True)  # same (paused, True): deduped
+    await writer.on_session_processing_change("s1", False)  # (paused, False): new row
+    await asyncio.sleep(0.3)
+    await writer.stop()
+    got = [(r[8], json.loads(r[11])["is_processing"]) for r in db.rows if r[6] == "lifecycle"]
+    assert got == [("active", True), ("paused", True), ("paused", False)]
+
+
+class _FailingDB(MockDB):
+    async def execute_write_many(self, sql, rows):
+        raise RuntimeError("store unavailable")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_db", [lambda: None, _FailingDB])
+async def test_issue_2430_start_end_turn_unaffected_by_unavailable_store(tmp_path, make_db):
+    """start_turn/end_turn with the real hook wired never fail when the store is
+    missing (db=None) or every flush raises."""
+    import uuid
+
+    from backend.session_config import SessionConfig
+    from backend.session_manager import SessionManager
+
+    manager = SessionManager(tmp_path)
+    await manager.initialize()
+    writer = AuditWriter(make_db())
+    writer.set_session_lookup(
+        lambda sid: (lambda s: (s.state.value, s.project_id) if s else None)(
+            manager._active_sessions.get(sid))
+    )
+    manager.add_processing_change_callback(writer.on_session_processing_change)
+    writer.start()
+    sid = str(uuid.uuid4())
+    await manager.create_session(sid, config=SessionConfig(working_directory="/test/project"))
+    await manager.start_session(sid)
+    await manager.mark_session_active(sid)
+    assert await manager.start_turn(sid) is True
+    assert await manager.end_turn(sid) is True
+    await asyncio.sleep(0.3)
+    await writer.stop()  # flush failure is swallowed
+    info = await manager.get_session_info(sid)
+    assert info.is_processing is False
