@@ -417,12 +417,9 @@ function toggleAudit() {
 @media (max-width: 480px) {
   .header-row1 { padding: 0 8px; }
   .header-brand { gap: 4px; }
-  .header-right { gap: 4px; }
+  .header-right { gap: 3px; }
 }
 
-@media (max-width: 400px) {
-  .header-right { gap: 2px; }
-}
 
 @keyframes pulse-error {
   0%, 100% { opacity: 1; }

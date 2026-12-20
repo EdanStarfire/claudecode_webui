@@ -90,30 +90,39 @@ function onKeydown(e, i) {
 </script>
 
 <style scoped>
+/* Compact, quiet two-state switch (beta-style feature). The visual segment is 22px tall; the touch
+   hit area is decoupled from it by a transparent 32px ::before, so layout and visuals do not grow. */
 .pf-view-switch {
   display: inline-flex;
   border: 1px solid var(--pf-line);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--pf-panel);
+  border-radius: 4px;
+  background: transparent;
   flex-shrink: 0;
 }
 
 .pf-view-switch-seg {
-  min-height: 32px;
-  padding: 0 12px;
+  position: relative;
+  height: 22px;
+  padding: 0 7px;
   border: 0;
+  border-radius: 3px;
   background: transparent;
-  color: var(--pf-text);
-  font-size: 12px;
+  color: var(--pf-text); /* sits on the header surface: text/header is a gated pair */
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 22px;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.pf-view-switch-seg + .pf-view-switch-seg {
-  border-left: 1px solid var(--pf-line);
+.pf-view-switch-seg::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 32px;
+  transform: translateY(-50%);
 }
 
 .pf-view-switch-seg.active {
@@ -124,15 +133,10 @@ function onKeydown(e, i) {
 .pf-view-switch-seg:focus-visible {
   /* the global `button:focus { outline: none !important }` would hide the ring */
   outline: 2px solid var(--pf-accent) !important;
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
 @media (max-width: 480px) {
-  .pf-view-switch-seg { padding: 0 8px; }
-}
-
-/* 360px header: the seven existing right-side controls keep their size; the switch gives way. */
-@media (max-width: 400px) {
-  .pf-view-switch-seg { padding: 0 6px; font-size: 11px; }
+  .pf-view-switch-seg { padding: 0 6px; }
 }
 </style>

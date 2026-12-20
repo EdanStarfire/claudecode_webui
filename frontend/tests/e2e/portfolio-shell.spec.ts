@@ -237,10 +237,48 @@ test.describe('Portfolio shell (#2428)', () => {
             const el = document.querySelector('.header-row1')!;
             return [...el.querySelectorAll('button, .header-indicator')].map((n) => (n as HTMLElement).getBoundingClientRect().right);
           });
-          for (const r of right) expect(r).toBeLessThanOrEqual(vp.width);
+          // the row ends inside its 8px padding at 360 (no special-casing needed any more)
+          for (const r of right) expect(r).toBeLessThanOrEqual(vp.width - 8);
           await context.close();
         }
       }
+    }
+  });
+
+  test('switch is compact (22px / 11px) with a >= 32px hit area that does not move layout', async ({ browser }) => {
+    for (const vp of [DESKTOP, PHONE_360]) {
+      const { context, page } = await open(browser, 'light', vp, '/');
+      await expect(page.getByRole('radiogroup', { name: 'View' })).toBeVisible({ timeout: 20_000 });
+      const m = await page.evaluate(() => {
+        const segs = [...document.querySelectorAll('.pf-view-switch-seg')] as HTMLElement[];
+        return segs.map((el) => {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          const b = getComputedStyle(el, '::before');
+          const cx = r.left + r.width / 2;
+          // 4px above and below the 22px visual segment is still inside the 32px (5px each side) hit area
+          const above = document.elementFromPoint(cx, r.top - 4);
+          const below = document.elementFromPoint(cx, r.bottom + 4);
+          return {
+            h: r.height, font: cs.fontSize, padL: parseFloat(cs.paddingLeft), hit: parseFloat(b.height),
+            aboveIsSelf: above === el, belowIsSelf: below === el,
+          };
+        });
+      });
+      for (const s of m) {
+        expect(s.h).toBeLessThanOrEqual(24);
+        expect(s.font).toBe('11px');
+        expect(s.padL).toBeLessThanOrEqual(8);
+        expect(s.hit).toBeGreaterThanOrEqual(32);
+        expect(s.aboveIsSelf && s.belowIsSelf).toBe(true);
+      }
+      // a real pointer press just outside the visual segment still selects it (hit area is live, not just CSS)
+      const box = (await page.getByRole('radio', { name: 'Portfolio' }).boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y - 4);
+      await expect(page.getByRole('radio', { name: 'Portfolio' })).toHaveAttribute('aria-checked', 'true');
+      const header = await page.evaluate(() => document.querySelector('.header-row1')!.getBoundingClientRect().height);
+      expect(header).toBe(42); // the switch does not grow the header
+      await context.close();
     }
   });
 
