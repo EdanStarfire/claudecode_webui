@@ -6,7 +6,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-const FIXTURES_DIR = path.join(REPO_ROOT, 'src', 'tests', 'fixtures');
+const FIXTURES_DIR = path.join(REPO_ROOT, 'backend', 'tests', 'fixtures');
 const TEST_DATA_DIR = process.env.E2E_DATA_DIR ?? path.join(REPO_ROOT, 'data-e2e');
 const BACKEND_PORT = Number(process.env.E2E_BACKEND_PORT ?? 8011);
 const FRONTEND_PORT = Number(process.env.E2E_FRONTEND_PORT ?? 5179);
@@ -55,7 +55,12 @@ export default defineConfig({
       timeout: 60_000,
       stdout: 'pipe',
       stderr: 'pipe',
-      env: { PYTHONUNBUFFERED: '1' },
+      env: {
+        PYTHONUNBUFFERED: '1',
+        // Headless hosts: skip native keyring prompts, use the file keyring with a throwaway password.
+        PYTHON_KEYRING_BACKEND: process.env.PYTHON_KEYRING_BACKEND ?? 'keyring.backends.fail.Keyring',
+        CC_WEBUI_KEYRING_PASSWORD: process.env.CC_WEBUI_KEYRING_PASSWORD ?? 'e2e-test-password',
+      },
     },
     {
       command: `npm run dev -- --port ${FRONTEND_PORT} --strictPort`,

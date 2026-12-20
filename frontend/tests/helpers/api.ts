@@ -22,7 +22,7 @@ export async function createProject(api: APIRequestContext, name = 'e2e-project'
 }
 
 /**
- * Create a session whose `name` matches a fixture directory in src/tests/fixtures/.
+ * Create a session whose `name` matches a fixture directory in backend/tests/fixtures/.
  * Mock SDK factory resolves `name` → fixture dir (see web_server._mock_factory_for_fixtures).
  */
 export async function createSession(
