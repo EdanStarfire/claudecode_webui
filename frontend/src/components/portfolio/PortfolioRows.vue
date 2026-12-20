@@ -7,6 +7,7 @@
     data-testid="portfolio-rows"
     :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px` }"
     @keydown="onKeydown"
+    @scroll.passive="onScroll"
     @pointermove="onPointer"
     @pointerleave="tip?.hide()"
   >
@@ -32,7 +33,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -113,7 +114,7 @@ function observeTrack() {
   if (!cell) return
   const measure = () => {
     const w = cell.clientWidth
-    if (w > 0) trackPx.value = w
+    if (w > 0) { trackPx.value = w; nextTick(scrollToNow) }
   }
   measure()
   if (typeof ResizeObserver !== 'undefined') {
@@ -124,6 +125,7 @@ function observeTrack() {
 function onVisible() { if (document.visibilityState === 'visible') stints.reconcile() }
 onMounted(() => {
   observeTrack()
+  nextTick(scrollToNow)
   document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {
@@ -134,6 +136,7 @@ onBeforeUnmount(() => {
 watch(() => pollingStore.uiState, (next, prev) => {
   if (next === 'connected' && prev && prev !== 'connected' && prev !== 'idle' && prev !== 'connecting') stints.reconcile()
 })
+watch(() => stints.status, () => nextTick(scrollToNow))
 watch(() => props.scope, (scope) => stints.load({ projectId: scope === 'all' ? null : scope }), { immediate: true })
 
 const compare = (a, b) => {
@@ -158,6 +161,28 @@ const model = computed(() =>
 )
 
 const grid = ref(null)
+// Default scroll (issue #2436): when the track is wider than the grid (phones), open on its right
+// edge so "Now" and the recent stints are in view, unless the user has scrolled themselves.
+let userScrolled = false
+let lastProgrammatic = null
+let lastLeft = 0
+function scrollToNow() {
+  const el = grid.value
+  if (!el || userScrolled) return
+  const max = el.scrollWidth - el.clientWidth
+  if (max <= 0) return
+  lastProgrammatic = max
+  lastLeft = max
+  el.scrollLeft = max
+}
+function onScroll(e) {
+  // vertical scrolling fires the same event: only a horizontal change is a user scroll
+  const left = e.target.scrollLeft
+  if (Math.abs(left - lastLeft) <= 1) return
+  lastLeft = left
+  if (lastProgrammatic !== null && Math.abs(e.target.scrollLeft - lastProgrammatic) <= 1) return
+  userScrolled = true
+}
 function onKeydown(e) {
   const rowEl = e.target?.closest?.('[data-pf-row]')
   if (!rowEl || e.target !== rowEl) return

@@ -8,7 +8,7 @@
     >
       <span v-if="t.showLabel" class="pf-axis-label" data-testid="portfolio-axis-label">{{ t.label }}</span>
     </span>
-    <span class="pf-axis-now" :style="{ left: `${nowX}px` }" data-testid="portfolio-axis-now">Now</span>
+    <span class="pf-axis-now" data-testid="portfolio-axis-now">Now</span>
   </div>
 </template>
 
@@ -18,11 +18,10 @@ import { usePortfolioTrack } from '@/composables/usePortfolioTrack'
 import { axisTicks } from '@/utils/portfolioTimeline'
 
 // Issue #2436 (P4): day labels (local midnights) and the right-aligned "Now" label in the sticky
-// header's track cell. Labels within 44 px of "Now" are dropped by axisTicks (AC2).
+// header's track cell. Labels that would reach "Now" are dropped by axisTicks (AC2). "Now" is anchored to the cell's right edge (always fully inside it).
 const ctx = usePortfolioTrack()
 const scale = computed(() => ctx?.scale.value ?? null)
 const ticks = computed(() => (scale.value ? axisTicks(scale.value, ctx.nowMs.value) : []))
-const nowX = computed(() => (scale.value ? scale.value.x(ctx.nowMs.value) : 0))
 </script>
 
 <style scoped>
@@ -32,7 +31,8 @@ const nowX = computed(() => (scale.value ? scale.value.x(ctx.nowMs.value) : 0))
 .pf-axis-now {
   position: absolute;
   top: 50%;
-  transform: translate(calc(-100% - 6px), -50%);
+  right: 6px;
+  transform: translateY(-50%);
   font-weight: 700;
   color: var(--pf-text);
   white-space: nowrap;

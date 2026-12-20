@@ -12,7 +12,10 @@ export const TRACK_MIN_PX = 600
 export const MIN_STINT_PX = 1.5
 export const MERGE_GAP_PX = 1.5
 export const QUIET_TAIL_MS = 2 * MIN_MS
-export const NOW_LABEL_CLEARANCE_PX = 44
+// A day label starts 3 px right of its midnight line and is up to ~40 px wide; the "Now" label is
+// ~28 px wide, ends 6 px before the track edge and wants a 6 px gap: the label must be dropped when
+// the tick is closer than 3 + 40 + 6 + 28 + 6 (+ margin) to the now x.
+export const NOW_LABEL_CLEARANCE_PX = 88
 
 /** Draw order: warnings last so they stay on top. */
 export const STINT_TYPES = ['processing', 'paused', 'error']
@@ -196,7 +199,7 @@ const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /**
  * Local-midnight day ticks (browser time zone; midnights are built through Date so DST days of 23/25
- * hours stay on midnight). Labels within 44 px of the "Now" label are dropped (`showLabel` false).
+ * hours stay on midnight). Labels whose box would reach the "Now" label (closer than NOW_LABEL_CLEARANCE_PX) are dropped (`showLabel` false).
  */
 export function axisTicks(scale, nowMs) {
   const ticks = []

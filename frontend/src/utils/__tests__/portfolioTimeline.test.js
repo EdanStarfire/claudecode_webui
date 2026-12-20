@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   createScale, buildTrackScale, visibleRange, clipSegment, mergeStints, drawRects, unionStints,
   applyTransition, buildLifeline, axisTicks, stintTooltip, formatSpan, normalizeSessionStints,
-  computeOffsetMs, openStintStart, DAY_MS, HOUR_MS, MIN_MS,
+  computeOffsetMs, openStintStart, NOW_LABEL_CLEARANCE_PX, DAY_MS, HOUR_MS, MIN_MS,
 } from '@/utils/portfolioTimeline'
 
 const st = (type, startMs, endMs, inferred = false) => ({ type, startMs, endMs, inferred })
@@ -130,7 +130,7 @@ describe('axisTicks', () => {
     expect(ticks[0].label).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}$/)
     for (const t of ticks) expect(new Date(t.t).getHours()).toBe(0)
     const nowX = scale.x(NOW)
-    for (const t of ticks) expect(t.showLabel).toBe(Math.abs(nowX - t.x) >= 44)
+    for (const t of ticks) expect(t.showLabel).toBe(Math.abs(nowX - t.x) >= NOW_LABEL_CLEARANCE_PX)
   })
   it('stays on local midnight across a DST change', () => {
     const prev = process.env.TZ

@@ -174,6 +174,49 @@ test.describe('Portfolio timeline track (#2436)', () => {
     await context.close();
   });
 
+  test('axis: "Now" is fully inside the track cell and clear of every day label (1440/390/360)', async ({ browser }) => {
+    for (const vp of VIEWPORTS) {
+      for (const theme of ['light', 'sensitive-dark'] as Theme[]) {
+        const { context, page } = await open(browser, theme, vp.size);
+        const cell = (await page.locator('.pf-header-row .pf-cell-track').boundingBox())!;
+        const now = (await page.getByTestId('portfolio-axis-now').boundingBox())!;
+        expect(now.x, `${theme} ${vp.name}`).toBeGreaterThanOrEqual(cell.x);
+        expect(now.x + now.width, `${theme} ${vp.name}`).toBeLessThanOrEqual(cell.x + cell.width);
+        for (const b of await page.getByTestId('portfolio-axis-label').all()) {
+          const l = (await b.boundingBox())!;
+          const apart = l.x + l.width <= now.x - 4 || l.x >= now.x + now.width + 4;
+          expect(apart, `${theme} ${vp.name}: label at ${l.x} overlaps Now at ${now.x}`).toBe(true);
+          expect(l.x + l.width, `${vp.name} label inside cell`).toBeLessThanOrEqual(cell.x + cell.width);
+        }
+        // the closest drawn label sits left of Now by a visible gap
+        await context.close();
+      }
+    }
+  });
+
+  test('phones open scrolled to the right edge: "Now" is visible on load; a user scroll is kept', async ({ browser }) => {
+    for (const vp of [PHONE_360, VIEWPORTS[1].size]) {
+      const { context, page } = await open(browser, 'light', vp);
+      const grid = page.getByTestId('portfolio-rows');
+      await expect.poll(() => grid.evaluate((el) => Math.round(el.scrollLeft))).toBeGreaterThan(100);
+      const now = (await page.getByTestId('portfolio-axis-now').boundingBox())!;
+      const act = (await page.locator('.pf-header-row .pf-cell-activity').boundingBox())!;
+      expect(now.x).toBeGreaterThanOrEqual(0);
+      expect(now.x + now.width).toBeLessThanOrEqual(act.x + 0.5);
+      expect(now.x + now.width).toBeLessThanOrEqual(vp.width);
+      // the newest stint is in view, not the empty "Mon 7" end
+      const paused = (await row(page, 'trk-paused').locator('[data-stint][data-type=paused][data-open=true]').boundingBox())!;
+      expect(paused.x).toBeGreaterThanOrEqual(0);
+      // a user scroll is respected when data reloads
+      await grid.evaluate((el) => { el.scrollLeft = 0; el.dispatchEvent(new Event('scroll')); });
+      mode = 'ok';
+      await page.getByTestId('portfolio-rows').evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForTimeout(800);
+      expect(await grid.evaluate((el) => el.scrollLeft)).toBe(0);
+      await context.close();
+    }
+  });
+
   test('stints, markers, lifelines and the union bar render; states asserted', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
     await assertStates(page);
@@ -227,6 +270,13 @@ test.describe('Portfolio timeline track (#2436)', () => {
         expect(await noHScroll(page), `${theme} ${vp.name}`).toBe(true);
         await assertStates(page);
         await shot(page, theme, vp.name, '1-default');
+        if (SHOTS_DIR) {
+          // axis close-up: the header's track cell with the Now label (right part)
+          const c = (await page.locator('.pf-header-row .pf-cell-track').boundingBox())!;
+          const act = (await page.locator('.pf-header-row .pf-cell-activity').boundingBox())!;
+          const x0 = Math.max(0, Math.min(c.x + c.width - 280, vp.size.width - 280));
+          await page.screenshot({ path: path.join(SHOTS_DIR, `${theme}__${vp.name}__axis-crop.png`), clip: { x: x0, y: c.y - 2, width: Math.min(280 + act.width, vp.size.width - x0), height: c.height + 40 } });
+        }
         await row(page, 'trk-paused').locator('[data-stint][data-type=paused][data-open=true]').hover();
         await expect(page.getByTestId('portfolio-stint-tooltip')).toBeVisible();
         await shot(page, theme, vp.name, '2-tooltip');
