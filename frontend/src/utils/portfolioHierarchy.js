@@ -89,7 +89,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     for (const arr of kids.values()) arr.sort(compare)
     const descendants = (id) => (kids.get(id) || []).reduce((n, c) => n + 1 + descendants(c.session_id), 0)
 
-    const items = g.list.map((s) => ({ status: displayStatus(s).key, activityMs: activityMs(s) }))
+    const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
     const gKey = projectKey(g.id)
     const expanded = !collapsed.has(gKey)
     rows.push({

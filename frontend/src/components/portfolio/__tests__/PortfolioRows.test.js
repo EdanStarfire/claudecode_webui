@@ -208,14 +208,16 @@ describe('PortfolioRows', () => {
 
   it('T9: an active selection context changes nothing but a data hook', async () => {
     const base = await setup({ sessions: [S('lead'), S('kid', { parent_overseer_id: 'lead' })] })
-    const before = base.container.innerHTML
+    // The track's pixel positions follow the clock (issue #2436): compare the structure only.
+    const norm = (h) => h.replace(/left: [\d.]+px/g, 'left: Npx')
+    const before = norm(base.container.innerHTML)
     base.unmount?.()
     const sel = await setup({
       sessions: [S('lead'), S('kid', { parent_overseer_id: 'lead' })],
       provide: { [PORTFOLIO_SELECTION]: { active: true, isSelected: () => true } },
     })
     // PortfolioRows provides its own inert context, so an outer one must not break it either.
-    expect(sel.container.innerHTML.replace(/ data-selected="true"/g, '')).toBe(before)
+    expect(norm(sel.container.innerHTML.replace(/ data-selected="true"/g, ''))).toBe(before)
   })
 
   it('unread parity (T7): flag === sessionStore.isUnreviewed; no second predicate in portfolio files', async () => {
@@ -240,5 +242,34 @@ describe('PortfolioRows', () => {
   it('does not throw on garbage session data', async () => {
     const { container } = await setup({ sessions: [S('a', { parent_overseer_id: 5, name: null, latest_message: 7 }), { session_id: 'z' }] })
     expect(container.querySelectorAll('[data-testid="portfolio-session-row"]').length).toBe(2)
+  })
+})
+
+describe('PortfolioRows scroller structure (issue #2436, AC4/AC1/AC24)', () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const rowsSrc = readFileSync(path.join(dir, 'PortfolioRows.vue'), 'utf8')
+  const viewSrc = readFileSync(path.join(dir, 'PortfolioView.vue'), 'utf8')
+  const rule = (src, sel) => {
+    const m = src.match(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))
+    return m ? m[1] : ''
+  }
+
+  it('.pf-grid is the single scroller; .pf-timeline no longer scrolls', () => {
+    const grid = rule(rowsSrc, '.pf-grid')
+    expect(grid).toMatch(/overflow:\s*auto/)
+    expect(grid).toMatch(/height:\s*100%/)
+    expect(grid).toMatch(/--pf-track-min:\s*600px/)
+    expect(rule(viewSrc, '.pf-timeline')).not.toMatch(/overflow:\s*auto/)
+  })
+
+  it('header is sticky top, name/activity cells are sticky, every row has the same min width', () => {
+    expect(rule(rowsSrc, '.pf-grid .pf-header-row')).toMatch(/position:\s*sticky;\s*top:\s*0/)
+    expect(rule(rowsSrc, '.pf-grid .pf-cell-name')).toMatch(/position:\s*sticky;\s*left:\s*0/)
+    expect(rule(rowsSrc, '.pf-grid .pf-cell-activity')).toMatch(/position:\s*sticky;\s*right:\s*0/)
+    expect(rule(rowsSrc, '.pf-grid .pf-row')).toMatch(/width:\s*max\(100%,\s*calc\(var\(--pf-name-w\) \+ var\(--pf-track-min\) \+ var\(--pf-act-w\)\)\)/)
+  })
+
+  it('phone widths stay 168/100 px', () => {
+    expect(rowsSrc).toMatch(/--pf-name-w:\s*168px;\s*--pf-act-w:\s*100px/)
   })
 })

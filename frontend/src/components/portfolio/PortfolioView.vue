@@ -5,6 +5,12 @@
       :notice="noticeVisible"
       @dismiss-notice="noticeVisible = false"
     />
+    <PortfolioStintsNotice
+      class="pf-notice-area"
+      :notice="stints.notice"
+      @retry="stints.retry()"
+      @dismiss="stints.dismissNotice()"
+    />
     <main class="pf-timeline" data-testid="portfolio-timeline">
       <PortfolioRows v-if="showRows" :scope="resolved.scope" />
       <p v-else class="pf-placeholder">{{ placeholderText }}</p>
@@ -23,6 +29,8 @@ import { ALL_SCOPE, countSessions, resolveScope } from '@/utils/portfolioScope'
 import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
 import PortfolioRows from './PortfolioRows.vue'
+import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
+import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
 //   scope (this stage) / control (P6, not rendered yet) / timeline (P2+) / selection (P9) / footer.
@@ -32,6 +40,7 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUIStore()
+const stints = usePortfolioStintsStore()
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 const resolved = computed(() =>
@@ -82,9 +91,10 @@ const placeholderText = computed(() => {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto;
   grid-template-areas:
     'scope'
+    'notice'
     'timeline'
     'footer';
   overflow: hidden;
@@ -92,10 +102,12 @@ const placeholderText = computed(() => {
   color: var(--pf-text);
 }
 
+.pf-notice-area { grid-area: notice; }
+
 .pf-timeline {
   grid-area: timeline;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   background: var(--pf-bg);
 }
 
