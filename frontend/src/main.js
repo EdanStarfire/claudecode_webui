@@ -9,6 +9,9 @@ import './assets/styles.css'
 // Import shared tool theme tokens
 import './assets/tool-theme.css'
 
+// Portfolio theme tokens (issue #2428)
+import './assets/portfolio-theme.css'
+
 // Create Vue app
 const app = createApp(App)
 

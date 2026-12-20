@@ -3,6 +3,7 @@
     <div class="header-brand">
       <img class="header-logo" src="/favicon-32x32.png" alt="ccWebUI logo" width="20" height="20">
       <h1 class="header-title">ccWebUI</h1>
+      <PortfolioViewSwitch />
     </div>
     <div class="header-right">
       <div
@@ -84,6 +85,7 @@ import { usePollingStore } from '@/stores/polling'
 import { useSessionStore } from '@/stores/session'
 import { useRoute, useRouter } from 'vue-router'
 import TrayDropdown from './TrayDropdown.vue'
+import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
 import { useLongPress } from '@/composables/useLongPress'
 import { flushDebugBuffer } from '@/composables/useDebugBuffer'
 
@@ -205,8 +207,11 @@ function isSpecialRoute(path) {
   return path.startsWith('/settings/') || path === '/analytics' || path === '/audit'
 }
 
-watch(() => route.path, (path) => {
-  if (!isSpecialRoute(path)) uiStore.setLastContentRoute(path)
+// Issue #2428: /portfolio keeps its `?project=` scope when the owner leaves and re-enters through the
+// Settings / Analytics / Audit toggles, so it stores the full path there (every other route: path only).
+watch(() => [route.path, route.fullPath], ([path, fullPath]) => {
+  if (isSpecialRoute(path)) return
+  uiStore.setLastContentRoute(path === '/portfolio' ? fullPath : path)
 }, { immediate: true })
 
 function toggleSettings() {
@@ -401,6 +406,22 @@ function toggleAudit() {
   border-color: #6366f1;
   color: var(--bs-link-color);
   background: rgba(99, 102, 241, 0.1);
+}
+
+/* Issue #2428: the brand block now holds the view switch; keep the whole row inside 360px. The title
+   goes first (logo and switch stay), then padding and gaps tighten. No header control is removed. */
+@media (max-width: 575px) {
+  .header-title { display: none; }
+}
+
+@media (max-width: 480px) {
+  .header-row1 { padding: 0 8px; }
+  .header-brand { gap: 4px; }
+  .header-right { gap: 4px; }
+}
+
+@media (max-width: 400px) {
+  .header-right { gap: 2px; }
 }
 
 @keyframes pulse-error {

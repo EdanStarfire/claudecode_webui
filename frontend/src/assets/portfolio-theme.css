@@ -1,0 +1,103 @@
+/*
+ * Portfolio theme tokens (issue #2428, stage P1 of the staged Portfolio build).
+ *
+ * This is the ONLY Portfolio file allowed to contain colour literals (enforced by
+ * src/__tests__/portfolioNoColorLiterals.test.js). Every Portfolio component uses var(--pf-*) only.
+ *
+ * Literal tokens per theme: --pf-accent-btn, --pf-on-accent and the six status colours
+ * (--pf-st-processing/paused/error/idle/unread/stopped). Everything else is derived from the
+ * app's existing --bs-* theme variables, so cycling the theme restyles the page with no JS.
+ *
+ * Token list: --pf-bg --pf-card --pf-panel --pf-line --pf-text --pf-muted --pf-header --pf-accent
+ *   --pf-accent-btn --pf-on-accent --pf-accent-soft --pf-st-processing --pf-st-paused --pf-st-error
+ *   --pf-st-idle --pf-st-unread --pf-st-stopped --pf-st-unread-edge
+ *
+ * Derivation (shared, :root-independent; applied under every [data-bs-theme]):
+ *   bg = body-bg; card = body-bg (light themes) / secondary-bg (dark themes); panel = secondary-bg;
+ *   line = border-color; text = body-color; muted = 78% text over bg; header = tertiary-bg;
+ *   accent = 85% link-color + 15% emphasis-color; accent-soft = 14% accent over bg;
+ *   st-unread-edge = 50% st-unread + 50% text.
+ *
+ * STATUS IS NEVER COLOUR ONLY (AC14). Shape / label table (P2's portfolioStatus util contract):
+ *   status      base shape                                   text label       token
+ *   processing  filled circle (pulse only when               "Processing"     --pf-st-processing
+ *               prefers-reduced-motion: no-preference)
+ *   paused      half-filled circle                           "Paused on you"  --pf-st-paused
+ *   error       triangle (accessible text carries "!")       "Error"          --pf-st-error
+ *   idle        ring (hollow circle)                         "Idle"           --pf-st-idle
+ *   stopped     square                                       "Stopped"        --pf-st-stopped
+ *   unread      RING OVERLAY around/next to any base shape   "Unread"         --pf-st-unread
+ *               (a modifier, not a base). Drawn as a 2px ring in --pf-st-unread plus a 1px edge on its
+ *               outer and inner side in --pf-st-unread-edge, e.g.
+ *               box-shadow: 0 0 0 1px var(--pf-st-unread-edge), inset 0 0 0 1px var(--pf-st-unread-edge)
+ * Every glyph has an adjacent visible text label or aria-label/tooltip. Labels use --pf-text.
+ *
+ * Gates (src/assets/__tests__/portfolioTheme.test.js): text pairs >= 4.5:1; status colours >= 3:1 on
+ * bg/card/panel except the single exemption (sensitive-light, unread) at >= 2.4:1; unread edge >= 3:1
+ * everywhere; pairwise dE76 >= 9; unread~error >= 15 under protanopia/deuteranopia.
+ */
+
+[data-bs-theme="light"],
+[data-bs-theme="dark"],
+[data-bs-theme="sensitive-light"],
+[data-bs-theme="sensitive-dark"] {
+  --pf-bg: var(--bs-body-bg);
+  --pf-card: var(--bs-body-bg);
+  --pf-panel: var(--bs-secondary-bg);
+  --pf-line: var(--bs-border-color);
+  --pf-text: var(--bs-body-color);
+  --pf-muted: color-mix(in srgb, var(--bs-body-color) 78%, var(--bs-body-bg));
+  --pf-header: var(--bs-tertiary-bg);
+  --pf-accent: color-mix(in srgb, var(--bs-link-color) 85%, var(--bs-emphasis-color));
+  --pf-accent-soft: color-mix(in srgb, var(--pf-accent) 14%, var(--pf-bg));
+  --pf-st-unread-edge: color-mix(in srgb, var(--pf-st-unread) 50%, var(--pf-text));
+}
+
+[data-bs-theme="dark"],
+[data-bs-theme="sensitive-dark"] {
+  --pf-card: var(--bs-secondary-bg);
+}
+
+[data-bs-theme="light"] {
+  --pf-accent-btn: #0b5ed7;
+  --pf-on-accent: #ffffff;
+  --pf-st-processing: #7c3aed;
+  --pf-st-paused: #b38600;
+  --pf-st-error: #dc2626;
+  --pf-st-idle: #475569;
+  --pf-st-unread: #e8630a;
+  --pf-st-stopped: #6b7280;
+}
+
+[data-bs-theme="dark"] {
+  --pf-accent-btn: #4f46e5;
+  --pf-on-accent: #ffffff;
+  --pf-st-processing: #a78bfa;
+  --pf-st-paused: #fbbf24;
+  --pf-st-error: #f87171;
+  --pf-st-idle: #94a3b8;
+  --pf-st-unread: #fb923c;
+  --pf-st-stopped: #7c8aa0;
+}
+
+[data-bs-theme="sensitive-light"] {
+  --pf-accent-btn: #b71c1c;
+  --pf-on-accent: #ffffff;
+  --pf-st-processing: #6d28d9;
+  --pf-st-paused: #a37700;
+  --pf-st-error: #b71c1c;
+  --pf-st-idle: #0f6b5f;
+  --pf-st-unread: #f97316;
+  --pf-st-stopped: #6b5b5b;
+}
+
+[data-bs-theme="sensitive-dark"] {
+  --pf-accent-btn: #c62828;
+  --pf-on-accent: #ffffff;
+  --pf-st-processing: #d8b4fe;
+  --pf-st-paused: #ffcc80;
+  --pf-st-error: #ff6b6b;
+  --pf-st-idle: #a5d6a7;
+  --pf-st-unread: #fb923c;
+  --pf-st-stopped: #b09a9a;
+}

@@ -1,0 +1,181 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { fireEvent } from '@testing-library/vue'
+import { flushPromises } from '@vue/test-utils'
+import { renderWithStores } from '@/test-utils/render'
+import PortfolioView from '@/components/portfolio/PortfolioView.vue'
+import { useProjectStore } from '@/stores/project'
+import { useSessionStore } from '@/stores/session'
+import { useUIStore } from '@/stores/ui'
+
+vi.mock('@/utils/api', () => ({
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn() },
+  apiGet: vi.fn(), getAuthToken: vi.fn(),
+}))
+
+// Growing Portfolio smoke test (issue #2428, ground rule 7): later stages add their cases here.
+const stub = { template: '<div />' }
+const routes = [
+  { path: '/', name: 'home', component: stub },
+  { path: '/portfolio', name: 'portfolio', component: PortfolioView },
+  { path: '/project/:projectId', name: 'project', component: stub },
+]
+
+let errorSpy
+beforeEach(() => {
+  localStorage.clear()
+  errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  expect(errorSpy).not.toHaveBeenCalled()
+  errorSpy.mockRestore()
+})
+
+const sess = (id, extra = {}) => ({ session_id: id, state: 'active', is_processing: false, ...extra })
+
+async function setup({ path = '/portfolio', status = 'loaded', projects = [], sessions = [] } = {}) {
+  const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: path })
+  await r.router.isReady()
+  await r.router.push(path)
+  const pStore = useProjectStore(r.pinia)
+  const sStore = useSessionStore(r.pinia)
+  const ui = useUIStore(r.pinia)
+  pStore.projects = new Map(projects.map((p) => [p.project_id, p]))
+  sStore.sessions = new Map(sessions.map((s) => [s.session_id, s]))
+  ui.setAppDataStatus(status)
+  await flushPromises()
+  return { ...r, pStore, sStore, ui }
+}
+
+const P = (id, name, session_ids = [], order = 0) => ({ project_id: id, name, session_ids, order })
+
+describe('PortfolioView', () => {
+  it('renders the regions, footer counts and All scope', async () => {
+    const { getByTestId } = await setup({
+      projects: [P('p1', 'Alpha', ['a', 'b']), P('p2', 'Beta', ['c'], 1)],
+      sessions: [sess('a', { is_processing: true }), sess('b'), sess('c'), sess('loose')],
+    })
+    expect(getByTestId('portfolio-scope-bar')).toBeTruthy()
+    expect(getByTestId('portfolio-timeline').textContent).toContain('The timeline arrives in a later step.')
+    expect(getByTestId('portfolio-footer').textContent.replace(/\s+/g, ' ').trim())
+      .toBe('Portfolio · 4 sessions · 1 processing')
+    expect(getByTestId('portfolio-project-select').textContent).toContain('All projects')
+  })
+
+  it('scopes to one project from ?project=', async () => {
+    const { getByTestId } = await setup({
+      path: '/portfolio?project=p1',
+      projects: [P('p1', 'Alpha', ['a', 'b']), P('p2', 'Beta', ['c'], 1)],
+      sessions: [sess('a'), sess('b'), sess('c')],
+    })
+    expect(getByTestId('portfolio-project-select').getAttribute('aria-label')).toBe('Project scope: Alpha')
+    expect(getByTestId('portfolio-footer').textContent).toContain('Portfolio · 2 sessions · 0 processing')
+  })
+
+  it('footer and dropdown counts update live without reload (AC8/AC9)', async () => {
+    const { getByTestId, sStore, pStore, getAllByRole } = await setup({
+      projects: [P('p1', 'Alpha', ['a'])],
+      sessions: [sess('a')],
+    })
+    expect(getByTestId('portfolio-footer').textContent).toContain('1 sessions')
+    sStore.sessions = new Map([...sStore.sessions, ['n', sess('n', { is_processing: true })]])
+    pStore.projects.get('p1').session_ids = ['a', 'n']
+    await flushPromises()
+    expect(getByTestId('portfolio-footer').textContent).toContain('Portfolio · 2 sessions · 1 processing')
+    await fireEvent.click(getByTestId('portfolio-project-select'))
+    const opts = getAllByRole('option').map((o) => o.textContent.replace(/\s+/g, ' ').trim())
+    expect(opts).toEqual(['All projects 2', 'Alpha 2'])
+  })
+
+  describe('unknown / deleted project (D-E)', () => {
+    it('falls back to All, rewrites the URL and shows a dismissible notice', async () => {
+      const { getByTestId, router, queryByTestId, getByRole } = await setup({
+        path: '/portfolio?project=ghost',
+        projects: [P('p1', 'Alpha', ['a'])],
+        sessions: [sess('a')],
+      })
+      expect(router.currentRoute.value.fullPath).toBe('/portfolio')
+      expect(getByTestId('portfolio-notice').getAttribute('role')).toBe('status')
+      expect(getByTestId('portfolio-notice').textContent).toContain('Project not found — showing all projects.')
+      expect(getByTestId('portfolio-footer').textContent).toContain('1 sessions')
+      await fireEvent.click(getByRole('button', { name: 'Dismiss notice' }))
+      expect(queryByTestId('portfolio-notice')).toBeNull()
+    })
+
+    it('does not flash the notice or rewrite the URL while data is loading (cold load)', async () => {
+      const { queryByTestId, router, ui, pStore } = await setup({
+        path: '/portfolio?project=p1', status: 'loading',
+      })
+      expect(queryByTestId('portfolio-notice')).toBeNull()
+      expect(router.currentRoute.value.query.project).toBe('p1')
+      pStore.projects = new Map([['p1', P('p1', 'Alpha')]])
+      ui.setAppDataStatus('loaded')
+      await flushPromises()
+      expect(queryByTestId('portfolio-notice')).toBeNull()
+      expect(router.currentRoute.value.query.project).toBe('p1')
+    })
+
+    it('a project deleted while open falls back to All with the notice', async () => {
+      const { queryByTestId, getByTestId, pStore, router } = await setup({
+        path: '/portfolio?project=p1',
+        projects: [P('p1', 'Alpha', ['a'])],
+        sessions: [sess('a')],
+      })
+      expect(queryByTestId('portfolio-notice')).toBeNull()
+      pStore.projects = new Map()
+      await flushPromises()
+      expect(getByTestId('portfolio-notice')).toBeTruthy()
+      expect(router.currentRoute.value.fullPath).toBe('/portfolio')
+    })
+
+    it('a bad project typed while the page is open shows the notice', async () => {
+      const { getByTestId, router } = await setup({
+        path: '/portfolio?project=p1',
+        projects: [P('p1', 'Alpha', ['a'])],
+        sessions: [sess('a')],
+      })
+      await router.push({ path: '/portfolio', query: { project: 'ghost' } })
+      await flushPromises()
+      expect(getByTestId('portfolio-notice')).toBeTruthy()
+      expect(router.currentRoute.value.fullPath).toBe('/portfolio')
+    })
+
+    it('picking a scope clears the notice', async () => {
+      const { getByTestId, queryByTestId, router } = await setup({
+        path: '/portfolio?project=ghost',
+        projects: [P('p1', 'Alpha', ['a'])],
+        sessions: [sess('a')],
+      })
+      expect(getByTestId('portfolio-notice')).toBeTruthy()
+      await router.push({ path: '/portfolio', query: { project: 'p1' } })
+      await flushPromises()
+      expect(queryByTestId('portfolio-notice')).toBeNull()
+    })
+  })
+
+  describe('empty and loading states (AC11)', () => {
+    it('loading', async () => {
+      const { getByTestId } = await setup({ status: 'loading' })
+      expect(getByTestId('portfolio-timeline').textContent).toContain('Loading projects…')
+      expect(getByTestId('portfolio-footer').textContent).toContain('Portfolio · 0 sessions · 0 processing')
+    })
+    it('failed', async () => {
+      const { getByTestId } = await setup({ status: 'failed' })
+      expect(getByTestId('portfolio-timeline').textContent).toContain('Projects could not be loaded.')
+    })
+    it('no projects', async () => {
+      const { getByTestId, getByRole, getAllByRole } = await setup()
+      expect(getByTestId('portfolio-timeline').textContent)
+        .toContain('No projects yet. Create a project from the project bar to see it here.')
+      await fireEvent.click(getByRole('button', { name: /Project scope/ }))
+      expect(getAllByRole('option').map((o) => o.textContent.replace(/\s+/g, ' ').trim())).toEqual(['All projects 0'])
+    })
+    it('project with no sessions', async () => {
+      const { getByTestId } = await setup({ path: '/portfolio?project=p1', projects: [P('p1', 'Alpha')] })
+      expect(getByTestId('portfolio-timeline').textContent).toContain('No sessions in Alpha yet.')
+    })
+    it('all projects with no sessions', async () => {
+      const { getByTestId } = await setup({ projects: [P('p1', 'Alpha')] })
+      expect(getByTestId('portfolio-timeline').textContent).toContain('No sessions in all projects yet.')
+    })
+  })
+})
