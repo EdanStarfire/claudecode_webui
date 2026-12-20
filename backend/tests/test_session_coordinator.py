@@ -3622,9 +3622,14 @@ class TestIssue2193PR6EnqueueMessageMigration:
 
     @pytest.mark.asyncio
     async def test_enqueue_message_accepts_sender_type_override(
-        self, temp_coordinator, sample_session_config
+        self, temp_coordinator, sample_session_config, monkeypatch
     ):
         from backend.models.legion_models import SenderType
+
+        # SCHEDULE items sleep min_wait_seconds before and min_idle_seconds after the send; this
+        # test only checks that the override is accepted, not those settles
+        monkeypatch.setattr("backend.delivery_gate.DEFAULT_MIN_WAIT_SECONDS", 0)
+        monkeypatch.setattr("backend.delivery_gate.DEFAULT_MIN_IDLE_SECONDS", 0)
 
         coordinator = temp_coordinator
         session_id = await coordinator.create_session(**sample_session_config)

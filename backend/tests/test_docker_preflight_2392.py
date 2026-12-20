@@ -78,6 +78,17 @@ def cache():
     return dp._HostCheckCache()
 
 
+@pytest.fixture
+def scaled(monkeypatch):
+    """Issue #2445: scale every preflight timeout by 0.4 so the 'hang' tests wait seconds, not
+    ten; each test scales its budget and wall-clock bound by the same factor (same assertions)."""
+    monkeypatch.setattr(dp, "RESOLVE_TIMEOUT_SECONDS", 4.0 * 0.4)
+    monkeypatch.setattr(dp, "VERIFY_TIMEOUT_SECONDS", 5.0 * 0.4)
+    monkeypatch.setattr(dp, "MIN_STEP_SECONDS", 3.0 * 0.4)
+    monkeypatch.setattr(dp, "FULL_STEP_SLACK", 0.5 * 0.4)
+    return 0.4
+
+
 async def check(cache, **kw):
     return await dp.check_container_host_reachable(URL, cache=cache, **kw)
 
@@ -94,13 +105,13 @@ async def test_reachable_ok_two_docker_calls(shim, cache):
 
 
 @pytest.mark.asyncio
-async def test_unreachable_fails_within_budget(shim, cache):
+async def test_unreachable_fails_within_budget(shim, cache, scaled):
     shim.set("wget", "hang")
     t = time.monotonic()
-    r = await check(cache, budget=5.0)
+    r = await check(cache, budget=5.0 * scaled)
     assert r.status == "unreachable"
     assert r.address == "192.168.5.2"
-    assert time.monotonic() - t < 9
+    assert time.monotonic() - t < 9 * scaled
 
 
 @pytest.mark.asyncio
@@ -128,13 +139,13 @@ async def test_bridge_gateway_alternate(shim, cache):
 
 
 @pytest.mark.asyncio
-async def test_all_bad_bounded_by_budget(shim, cache):
+async def test_all_bad_bounded_by_budget(shim, cache, scaled):
     shim.set("wget", "hang")
     shim.set("bridge", "172.17.0.1")
     t = time.monotonic()
-    r = await check(cache, budget=5.0)
+    r = await check(cache, budget=5.0 * scaled)
     assert r.status == "unreachable"
-    assert time.monotonic() - t < 10
+    assert time.monotonic() - t < 10 * scaled
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -179,10 +190,10 @@ async def test_address_resolves_but_callback_refused_fails(shim, cache):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("resolve", ["error", "hang"])
-async def test_probe_failure_is_skipped(shim, cache, resolve):
+async def test_probe_failure_is_skipped(shim, cache, resolve, scaled):
     shim.set("resolve", resolve)
     shim.set("wget", "timeout")
-    r = await check(cache, budget=6.0)
+    r = await check(cache, budget=6.0 * scaled)
     assert r.status == "skipped"
 
 
@@ -238,12 +249,12 @@ async def test_http_error_status_is_not_a_failure(shim, cache):
 
 
 @pytest.mark.asyncio
-async def test_truncated_step_timeout_is_inconclusive(shim, cache):
+async def test_truncated_step_timeout_is_inconclusive(shim, cache, scaled):
     shim.set("wget", "hang")
     t = time.monotonic()
-    r = await check(cache, budget=3.5)  # step cut to 3.5 s: slow start, not a verdict
+    r = await check(cache, budget=3.5 * scaled)  # step cut to 3.5 s (scaled): slow start, not a verdict
     assert r.status == "skipped"
-    assert time.monotonic() - t < 8
+    assert time.monotonic() - t < 8 * scaled
 
 
 @pytest.mark.asyncio

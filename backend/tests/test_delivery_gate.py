@@ -969,8 +969,9 @@ class TestAC8AutoStart:
         assert _status_of(coord, "s1", comm.comm_id) == "failed"
 
     @pytest.mark.asyncio
-    async def test_auto_start_true_default_on_dormant_target_still_auto_starts(self, tmp_path):
+    async def test_auto_start_true_default_on_dormant_target_still_auto_starts(self, tmp_path, monkeypatch):
         """Regression guard against the make_comm() default change itself."""
+        monkeypatch.setattr("backend.delivery_gate.READINESS_SETTLE_SECONDS", 0.0)  # skip 5 s settle
         info = _make_session_info(state=SessionState.CREATED)
         coord = _make_coordinator(info, tmp_path)
         gate = DeliveryGate(coord)

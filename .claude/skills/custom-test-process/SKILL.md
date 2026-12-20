@@ -100,22 +100,34 @@ fi
 
 ### 4. Run Unit Tests
 
-Both test suites — the split is real, they cover different processes:
+**PR test gate (single rule, same text in CLAUDE.md and `.claude/skills/custom-test-process/SKILL.md`)**:
+the gate is ONE command, `uv run python scripts/test_gate.py --run`. It diffs against the merge-base
+with `main`, selects the tests the diff can affect (import graph + the path map and safety rules in
+`scripts/test_groups.toml`), runs them in parallel (`pytest -n <workers> --dist worksteal`, workers =
+`TEST_WORKERS` or `min(4, cores - floor(load))`), runs vitest when `frontend/` changed (the equivalence
+producer runs first), prints a summary block and exits non-zero on any failure. Never pick tests by hand
+for the PR gate and paste the script's summary block into the PR. Unmapped files under
+`backend/`/`src/`/`shared/` and wide diffs (> 60% of default test time) run the full parallel default
+suite; safety files (`conftest.py`, `pyproject.toml`, `uv.lock`, SDK/CLI pins, `backend/tests/fixtures/**`,
+the gate script itself) run `--full`. Slow tests run only through the script's triggers or `--full`.
+`uv run python scripts/test_gate.py --full --report` (all groups incl. slow, then vitest; writes
+`data/test_runs/<ts>/summary.txt`) is local and owner-triggered: required before releases and after
+SDK/CLI/dependency bumps, and run periodically; there is no CI. `--explain <path>` shows what a change
+would select and why; `--list-groups` / `--group NAME` run one named group. Selection cannot see dynamic
+imports with computed names or code started in a subprocess; those are covered by group triggers and
+the fail-safe. Every `@pytest.mark.slow` test must belong to a slow group in `scripts/test_groups.toml`
+(`shared/tests/test_groups_guard.py` enforces it).
 
 ```bash
-uv run pytest backend/tests/ src/tests/ -v
-(cd frontend && npx vitest run --pool=forks --no-file-parallelism)
+uv run python scripts/test_gate.py --run
 ```
 
-The `--pool=forks --no-file-parallelism` flags hedge a previously observed
-sandbox bus-error crash under vitest's default worker-thread pool — cost is
-longer runtime (~2x), not correctness.
-
-The pytest pass also regenerates the equivalence-fixture data vitest's
-`equivalence.test.js` consumes (`backend/tests/test_equivalence_replay_generation.py`,
-issue #2037 Stage B, writing to `backend/tests/fixtures/generated/`, gitignored) — the
-two suites aren't fully independent, pytest must run first for vitest to exercise
-fresh data instead of the older committed `backend/tests/fixtures/raw/` fallback.
+The gate runs vitest itself (`npx vitest run --pool=forks --no-file-parallelism`, the flags hedge a
+previously observed sandbox bus-error crash under vitest's default worker-thread pool) when
+`frontend/` changed, and the equivalence producer
+(`backend/tests/test_equivalence_replay_generation.py`, writing the gitignored
+`backend/tests/fixtures/generated/`) always runs before vitest. Run `npm install --legacy-peer-deps`
+first (step 3) when `frontend/node_modules` is missing.
 
 ### 5. Verify Health/Ready Endpoints
 
@@ -161,8 +173,7 @@ Frontend<->Backend hop should need it.
   (confirmed via `/ready`, not just `/health` — see step 1)
 - Two distinct real processes are actually running (`ps aux` check, step 5) —
   don't just trust a green health check; confirm the process split is real
-- Both pytest suites pass (`backend/tests/` and `src/tests/`)
-- vitest run passes (in addition to both pytest suites)
+- `uv run python scripts/test_gate.py --run` exits 0 and its summary block is in the PR
 - No regressions introduced
 
 ## Usage by Generic Skills

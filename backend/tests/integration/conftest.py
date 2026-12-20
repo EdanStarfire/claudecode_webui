@@ -19,7 +19,7 @@ from backend.session_coordinator import SessionCoordinator
 
 
 @pytest.fixture
-async def legion_test_env(request):
+async def legion_test_env(request, tmp_path):
     """
     Create isolated legion testing environment with real components.
 
@@ -42,7 +42,8 @@ async def legion_test_env(request):
         - create_minion: Helper function to create test minions
     """
     # Setup: Create test data directory
-    data_dir = Path("test_data_mcp")
+    # Per-test tmp dir (not a cwd-relative dir shared between xdist workers, issue #2445)
+    data_dir = tmp_path / "test_data_mcp"
     data_dir.mkdir(exist_ok=True)
 
     # Initialize real SessionCoordinator (which creates LegionSystem)

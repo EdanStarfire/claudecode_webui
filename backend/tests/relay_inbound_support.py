@@ -465,8 +465,10 @@ def make_inbound(tmp_path: Path, *, handles: dict[str, str] | None = None, facto
 async def settle(env, *, until=None, rounds: int = 200) -> None:
     """Let the worker/supervisor tasks run until idle (or ``until()``). Real time passes between
     rounds because state/audit writes go through ``asyncio.to_thread``."""
-    deadline = asyncio.get_running_loop().time() + 5.0
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
     quiet = 0
+    quiet_since = 0.0
     for _ in range(rounds * 50):
         await asyncio.sleep(0.002)
         if until is not None:
@@ -474,8 +476,12 @@ async def settle(env, *, until=None, rounds: int = 200) -> None:
                 return
             continue
         if not env.service.state.inflight and env.service._queue.empty():
+            if quiet == 0:
+                quiet_since = loop.time()
             quiet += 1
-            if quiet >= 5:
+            # idle for 5 rounds AND 60 ms of wall time: under parallel load the to_thread audit/state
+            # writes can lag far behind five 2 ms rounds (issue #2445 flakes)
+            if quiet >= 5 and loop.time() - quiet_since >= 0.06:
                 return
         else:
             quiet = 0
