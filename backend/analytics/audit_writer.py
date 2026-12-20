@@ -92,6 +92,11 @@ class AuditWriter:
         await self._flush_now()
         logger.info("AuditWriter stopped")
 
+    async def flush(self) -> None:
+        """Write any batched rows now (issue #2437: the history backfill fixes its region end
+        right after a flush, so no live row older than that is still in memory)."""
+        await self._flush_now()
+
     # ------------------------------------------------------------------
     # Hook: session state changes (from SessionManager)
     # ------------------------------------------------------------------

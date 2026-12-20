@@ -280,6 +280,7 @@ class BackendApp:
         # Expose for router access
         self.analytics_db = self._analytics_db
         self.audit_writer = self._audit_writer
+        self.history_backfill = None  # issue #2437: set in initialize() when enabled
         # EventQueue to wake long-poll on new audit events
         self.audit_queue = EventQueue()
 
@@ -997,6 +998,18 @@ class BackendApp:
             self._audit_writer.start()
             self._audit_writer.on_flush = self._wake_audit_queue
             logger.info("Audit subsystem initialized")
+            # Issue #2437: automatic Portfolio history backfill (config analytics.history_backfill)
+            try:
+                if self.tenant_context.load_config().analytics.history_backfill:
+                    from .analytics.history_backfill.service import HistoryBackfillService
+
+                    self.history_backfill = HistoryBackfillService(
+                        self._analytics_db, self.coordinator.session_manager, self._audit_writer
+                    )
+                    self.history_backfill.start()
+            except Exception:
+                logger.exception("History backfill failed to start (non-fatal)")
+                self.history_backfill = None
         except Exception:
             logger.exception("Audit subsystem failed to initialize — audit will be unavailable")
             self._audit_writer = AuditWriter(None)
@@ -1517,6 +1530,9 @@ class BackendApp:
             await sweeper.stop()
         # Issue #1387: Stop vault refresh manager
         await self.coordinator.vault_refresh_manager.stop()
+        # Issue #2437: stop the history backfill (current chunk is atomic: rolled back or committed)
+        if getattr(self, "history_backfill", None) is not None:
+            await self.history_backfill.stop()
         # Issue #1130: Stop session watchdog service
         if self._watchdog is not None:
             await self._watchdog.stop()

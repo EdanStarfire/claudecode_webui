@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from .history_backfill import store
+
 if TYPE_CHECKING:
     from .database import AnalyticsDB
 
@@ -25,6 +27,13 @@ MAX_STINTS = 20_000
 _ID_CHUNK = 200
 
 STINT_TYPES = ("processing", "paused", "error")
+
+# Issue #2437: additive history fields; both degrade to these when the backfill is unavailable
+UNKNOWN_HISTORY: dict[str, Any] = {"coverage": "unknown", "covered_from": None}
+IDLE_REBUILD: dict[str, Any] = {
+    "state": "idle", "sessions_total": 0, "sessions_done": 0, "sessions_unrebuildable": 0,
+    "generation": 0,
+}
 
 
 class StintsError(Exception):
@@ -197,9 +206,10 @@ def _chunks(items: list[str], n: int):
 class StintsQueryService:
     """Read-only stints query over the audit store."""
 
-    def __init__(self, db: AnalyticsDB, session_manager: Any) -> None:
+    def __init__(self, db: AnalyticsDB, session_manager: Any, backfill: Any = None) -> None:
         self._db = db
         self._sm = session_manager
+        self._backfill = backfill  # HistoryBackfillService | None (issue #2437)
 
     async def query(
         self, since: float, until: float, project_id: str | None = None
@@ -234,6 +244,7 @@ class StintsQueryService:
         prior = await self._edge_rows(ids, since, before=True)
         after = await self._edge_rows(ids, until, before=False)
         first_seen = await self._first_seen(ids)
+        coverage = await self._coverage(ids)
 
         out: list[dict[str, Any]] = []
         total_stints = 0
@@ -262,6 +273,7 @@ class StintsQueryService:
                 "current_state": state,
                 "current_is_processing": live_proc,
                 "stints": stints,
+                "history": coverage.get(sid, dict(UNKNOWN_HISTORY)),
             })
 
         return {
@@ -273,7 +285,25 @@ class StintsQueryService:
                 "max_rows": MAX_ROWS, "max_stints": MAX_STINTS,
             },
             "sessions": out,
+            "history_rebuild": (
+                self._backfill.history_rebuild() if self._backfill is not None
+                else dict(IDLE_REBUILD)
+            ),
         }
+
+    async def _coverage(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Per-session ``history`` objects (issue #2437); ``{}`` (-> unknown) when unavailable."""
+        if self._backfill is None:
+            return {}
+        try:
+            rows = await store.load_many(self._db, ids)
+        except Exception:
+            return {}
+        active = self._backfill.active_session_id
+        out: dict[str, dict[str, Any]] = {}
+        for sid in ids:
+            out[sid] = store.api_coverage(rows.get(sid), active)
+        return out
 
     async def _edge_rows(
         self, ids: list[str], bound: float, before: bool

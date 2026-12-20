@@ -271,6 +271,15 @@ class PerformanceConfig:
 
 
 @dataclass
+class AnalyticsConfig:
+    """Analytics subsystem switches (issue #2437)."""
+
+    # Automatic rebuild of Portfolio lifecycle history from messages.jsonl. When false the
+    # service does not run and the stints API reports state idle / coverage unknown.
+    history_backfill: bool = True
+
+
+@dataclass
 class AppConfig:
     networking: NetworkingConfig = field(default_factory=NetworkingConfig)
     features: FeaturesConfig = field(default_factory=FeaturesConfig)
@@ -282,6 +291,7 @@ class AppConfig:
     pricing: PricingConfig = field(default_factory=PricingConfig)
     history_retention: HistoryRetentionConfig = field(default_factory=HistoryRetentionConfig)
     performance: PerformanceConfig = field(default_factory=PerformanceConfig)
+    analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
 
     @classmethod
     def from_dict(cls, data: dict) -> "AppConfig":
@@ -379,6 +389,10 @@ class AppConfig:
             search_workers=perf_data.get("search_workers", 2),
             search_max_flights_per_session=perf_data.get("search_max_flights_per_session", 2),
         )
+        analytics_data = data.get("analytics", {})
+        analytics = AnalyticsConfig(
+            history_backfill=bool(analytics_data.get("history_backfill", True)),
+        )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
         return cls(
@@ -392,6 +406,7 @@ class AppConfig:
             pricing=pricing,
             history_retention=history_retention,
             performance=performance,
+            analytics=analytics,
         )
 
     def to_dict(self) -> dict:
@@ -488,6 +503,13 @@ class AppConfig:
                 "history_index_wait_s": self.performance.history_index_wait_s,
                 "search_workers": self.performance.search_workers,
                 "search_max_flights_per_session": self.performance.search_max_flights_per_session,
+            },
+            "analytics": {
+                "_comment": (
+                    "Issue #2437: history_backfill = rebuild Portfolio timeline history from "
+                    "messages.jsonl in the background (false = off; stints API reports idle)."
+                ),
+                "history_backfill": self.analytics.history_backfill,
             },
         }
 
