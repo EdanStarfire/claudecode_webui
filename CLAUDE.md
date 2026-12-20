@@ -1238,8 +1238,10 @@ Config `analytics.history_backfill` (default true); when false the service does 
   next display user (inferred: not every failure sets `SessionState.ERROR`). File order wins; derived times are clamped
   monotone (real captures invert timestamps by milliseconds); turns less than 2 s apart are coalesced. Assistant lines
   are never JSON-decoded (regex on the header). A permission request time is the `awaiting_permission` record's timestamp
-  (milliseconds early; accepted). A `_type` record -> `unrebuildable` (`legacy_format`), >= 100 undecodable lines ->
-  `corrupt_history`, a torn last line is tolerated.
+  (milliseconds early; accepted). A `_type` record -> `unrebuildable` (`legacy_format`), >= 100 genuinely non-JSON lines AND > 1% of the
+  candidate (prefilter-matched) lines -> `corrupt_history`; a header-regex miss falls back to a full decode, a valid record without a usable
+  timestamp is ignored, ISO / numeric-string timestamps are coerced; a torn last line is tolerated. The dry run prints per-session
+  diagnostics (category counts + first 3 offsets/byte lengths, never content).
 - **Rows** are the live row shape (`event_type='lifecycle'`, `status active|paused|error`, `extra_json`
   `{"state","is_processing","backfilled":true,"backfill_v":1}`), `message_id = 'bf:<kind>:<source message id>:<micros>'`
   (live rows have `message_id IS NULL`); partial unique index `idx_audit_backfill_key` + `INSERT OR IGNORE` as the last
