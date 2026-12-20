@@ -115,3 +115,88 @@ describe('portfolioStints store', () => {
     expect(store.byId.has('a')).toBe(true)
   })
 })
+
+describe('portfolioStints store: history rebuild (issue #2437)', () => {
+  const rb = (extra = {}) => ({ state: 'running', sessions_total: 12, sessions_done: 3, sessions_unrebuildable: 1, generation: 4, ...extra })
+
+  it('parses history_rebuild and per-session history; absent fields degrade to idle/unknown', async () => {
+    apiGet.mockResolvedValueOnce({ ...ok([sess('a', { history: { coverage: 'rebuilding', covered_from: 50, reason: 'x' } }), sess('b')]), history_rebuild: rb() })
+    await store.load({})
+    expect(store.historyRebuild).toEqual({ state: 'running', total: 12, done: 3, unrebuildable: 1, generation: 4 })
+    expect(store.byId.get('a').history).toEqual({ coverage: 'rebuilding', coveredFromMs: 50000, reason: 'x' })
+    expect(store.byId.get('b').history).toEqual({ coverage: 'unknown', coveredFromMs: null, reason: null })
+    apiGet.mockResolvedValueOnce(ok([sess('a')]))
+    await store.load({})
+    expect(store.historyRebuild.state).toBe('idle')
+    apiGet.mockResolvedValueOnce({ ...ok([]), history_rebuild: { state: 'bogus', sessions_total: -3 } })
+    await store.load({})
+    expect(store.historyRebuild).toMatchObject({ state: 'idle', total: 0, generation: null })
+  })
+
+  it('refresh() is silent: no loading flip, same scope, replaces the base', async () => {
+    apiGet.mockResolvedValueOnce({ ...ok([sess('a')]), history_rebuild: rb() })
+    await store.load({ projectId: 'p1' })
+    const seen = []
+    const stop = store.$subscribe(() => seen.push(store.status))
+    apiGet.mockResolvedValueOnce({ ...ok([sess('a', { stints: [] }), sess('c')]), history_rebuild: rb({ generation: 5 }) })
+    await store.refresh()
+    stop()
+    expect(seen).not.toContain('loading')
+    expect(store.status).toBe('ready')
+    expect(apiGet.mock.calls[1][1].params.project_id).toBe('p1')
+    expect([...store.byId.keys()]).toEqual(['a', 'c'])
+    expect(store.baseGeneration).toBe(5)
+  })
+
+  it('refresh() keeps an overlay transition that happened while it was in flight', async () => {
+    apiGet.mockResolvedValueOnce(ok([sess('a', { stints: [] })]))
+    await store.load({})
+    let resolve
+    apiGet.mockReturnValueOnce(new Promise((r) => { resolve = r }))
+    const p = store.refresh()
+    store.recordTransition('a', { prevKey: 'idle', nextKey: 'processing', atMs: 1000 })
+    resolve(ok([sess('a', { stints: [] }), sess('b')]))
+    await p
+    expect(store.byId.get('a').stints).toHaveLength(1)
+    expect(store.byId.get('a').stints[0]).toMatchObject({ type: 'processing', endMs: null })
+    expect(store.byId.has('b')).toBe(true)
+  })
+
+  it('refresh() ignores a response overtaken by a scope change or a newer refresh; errors are silent', async () => {
+    apiGet.mockResolvedValueOnce(ok([sess('a')]))
+    await store.load({})
+    let r1
+    apiGet.mockReturnValueOnce(new Promise((r) => { r1 = r }))
+    const p1 = store.refresh()
+    apiGet.mockResolvedValueOnce(ok([sess('p2only')]))
+    await store.load({ projectId: 'p2' })
+    r1(ok([sess('stale')]))
+    await p1
+    expect([...store.byId.keys()]).toEqual(['p2only'])
+    apiGet.mockRejectedValueOnce(new Error('net'))
+    await expect(store.refresh()).resolves.toBeUndefined()
+    expect(store.status).toBe('ready')
+    expect(store.notice).toBeNull()
+  })
+
+  it('refresh() keeps the 413 notice of a partial load and does nothing before ready', async () => {
+    await store.refresh()
+    expect(apiGet).not.toHaveBeenCalled()
+    apiGet.mockRejectedValueOnce(err(413, { code: 'response_too_large' })).mockResolvedValueOnce(ok([sess('a')]))
+    await store.load({})
+    apiGet.mockResolvedValueOnce(ok([sess('a')]))
+    await store.refresh()
+    expect(store.status).toBe('partial')
+    expect(store.notice.text).toMatch(/last 7 days/)
+    const p = apiGet.mock.calls[2][1].params
+    expect(Math.round((p.until - p.since) / 86400)).toBe(FALLBACK_DAYS)
+  })
+
+  it('fetchRebuild() normalizes the light endpoint and returns null on error', async () => {
+    apiGet.mockResolvedValueOnce({ history_rebuild: rb() })
+    expect(await store.fetchRebuild()).toMatchObject({ state: 'running', done: 3 })
+    expect(apiGet).toHaveBeenLastCalledWith('/api/portfolio/history-rebuild')
+    apiGet.mockRejectedValueOnce(new Error('x'))
+    expect(await store.fetchRebuild()).toBeNull()
+  })
+})
