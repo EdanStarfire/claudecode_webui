@@ -121,14 +121,17 @@ def build_session_stints(
     until: float,
     live_type: str | None,
     inferred_end: float | None,
+    live_since: float | None = None,
 ) -> list[dict[str, Any]]:
     """Build the stints of one session.
 
     ``rows`` holds the window rows plus the prior and next row (any order).
     ``live_type`` is the stint type of the live session; ``inferred_end`` is the
-    close time used when the last row's stint is no longer live.
+    close time used when the last row's stint is no longer live; ``live_since`` is when
+    the live state began (the session's last update), used to open a live stint that has
+    no lifecycle row yet (flip not flushed, or started before processing flips were audited).
     """
-    if not rows:
+    if not rows and live_type is None:
         return []
     ordered = sorted(rows, key=lambda r: (r.timestamp, r.id))
     # Identical timestamps: the later id wins (the earlier one would be zero length)
@@ -139,6 +142,7 @@ def build_session_stints(
         else:
             rows_u.append(r)
 
+    last_type = row_type(rows_u[-1].state, rows_u[-1].is_processing) if rows_u else None
     segments: list[dict[str, Any]] = []
     for i, r in enumerate(rows_u):
         t = row_type(r.state, r.is_processing)
@@ -163,6 +167,13 @@ def build_session_stints(
                 prev["end_inferred"] = True
             continue
         segments.append(seg)
+
+    last_ts = rows_u[-1].timestamp if rows_u else 0.0
+    # Only when the last row is the session's true last (no later row beyond `until`)
+    if live_type is not None and live_type != last_type and last_ts <= until:
+        start = max(last_ts, live_since) if live_since is not None else last_ts
+        if start > 0:
+            segments.append({"type": live_type, "start": start, "end": None})
 
     return [
         s for s in segments
@@ -234,7 +245,7 @@ class StintsQueryService:
             updated = _epoch(getattr(s, "updated_at", None))
             inferred = min(updated, server_time) if updated is not None else None
             stints = build_session_stints(
-                rows, since, until, row_type(state, live_proc), inferred
+                rows, since, until, row_type(state, live_proc), inferred, updated
             )
             total_stints += len(stints)
             if total_stints > MAX_STINTS:

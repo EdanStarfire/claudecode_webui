@@ -347,3 +347,33 @@ def test_builder_pure_clock_step_never_negative():
 def test_builder_stale_inferred_never_before_start():
     out = build_session_stints([_r(100, "paused")], 0, 1000, None, 50)
     assert out == []
+
+
+@pytest.mark.asyncio
+async def test_live_state_without_matching_row_is_open_stint(env):
+    # processing began before processing flips were audited: last row is active/idle
+    add(env,
+        make_session("a", state=SessionState.ACTIVE, proc=True, updated=T0 + 50),
+        make_session("b", state=SessionState.PAUSED, updated=T0 + 70))
+    await seed(env.db, [lc("a", T0 + 10, "active", False)])
+    r = await get(env, T0, T0 + 1000)
+    assert stints(r, "a") == [{"type": "processing", "start": T0 + 50, "end": None}]
+    assert stints(r, "b") == [{"type": "paused", "start": T0 + 70, "end": None}]
+
+
+@pytest.mark.asyncio
+async def test_live_mismatch_closes_old_stint_and_opens_new(env):
+    add(env, make_session("a", state=SessionState.PAUSED, updated=T0 + 50))
+    await seed(env.db, [lc("a", T0 + 10, "active", True)])
+    assert stints(await get(env, T0, T0 + 1000), "a") == [
+        {"type": "processing", "start": T0 + 10, "end": T0 + 50, "end_inferred": True},
+        {"type": "paused", "start": T0 + 50, "end": None},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_live_stint_not_invented_before_next_row(env):
+    # a row after `until` exists: the window is historical, no live synthesis
+    add(env, make_session("a", state=SessionState.PAUSED, updated=T0 + 500))
+    await seed(env.db, [lc("a", T0 + 10, "active", False), lc("a", T0 + 200, "paused")])
+    assert stints(await get(env, T0, T0 + 100), "a") == []

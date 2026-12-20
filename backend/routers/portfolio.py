@@ -39,11 +39,11 @@ def build_router(webui) -> APIRouter:
             return JSONResponse(status_code=e.status, content={"detail": e.detail})
 
         db = getattr(webui, "analytics_db", None)
-        if db is None or not db._initialized:
+        if db is None or not db._initialized or db._read_conn is None:
             return _unavailable()
         service = StintsQueryService(db, webui.service.get_session_manager())
         try:
-            return await service.query(window[0], window[1], project_id)
+            return await service.query(window[0], window[1], project_id or None)
         except StintsError as e:
             return JSONResponse(status_code=e.status, content={"detail": e.detail})
         except (sqlite3.Error, RuntimeError):
