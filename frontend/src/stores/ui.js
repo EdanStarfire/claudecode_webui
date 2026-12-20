@@ -16,6 +16,18 @@ function writeStorage(key, value) {
   try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value)) } catch {}
 }
 
+// Issue #2428: Overview | Portfolio view preference (per browser). Read synchronously when the
+// store is created because the router guard runs on the very first navigation, before App mounts.
+export const VIEW_MODE_KEY = 'webui-view-mode'
+export const VIEW_MODES = ['overview', 'portfolio']
+
+function readViewMode() {
+  try {
+    const v = localStorage.getItem(VIEW_MODE_KEY)
+    return VIEW_MODES.includes(v) ? v : 'overview'
+  } catch { return 'overview' }
+}
+
 // Panel state defaults: links + tasks + resources expanded by default, all weights equal
 // Issue #1530: links panel defaults expanded=true (ambient visibility even when empty)
 const DEFAULT_PANEL_STATE = {
@@ -146,6 +158,16 @@ export const useUIStore = defineStore('ui', () => {
 
   // Issue #1130: Watchdog alert queue (session_watchdog_alert events from UI poll)
   const watchdogAlerts = ref([])
+
+  // Issue #2428: 'overview' | 'portfolio'. The router redirects /project/:id to /portfolio while
+  // 'portfolio' is chosen (router/index.js).
+  const viewMode = ref(readViewMode())
+
+  function setViewMode(mode) {
+    if (!VIEW_MODES.includes(mode)) return
+    viewMode.value = mode
+    try { localStorage.setItem(VIEW_MODE_KEY, mode) } catch {}
+  }
 
   // Issue #1977: initial app data (projects/sessions) load outcome — lets LoadStatusBanner
   // show an honest empty state instead of a silent blank app when the load fails, and lets
@@ -567,6 +589,7 @@ export const useUIStore = defineStore('ui', () => {
   // ========== RETURN ==========
   return {
     // State
+    viewMode,
     rightSidebarCollapsed,
     rightSidebarWidth,
     rightSidebarPanels,
@@ -662,6 +685,7 @@ export const useUIStore = defineStore('ui', () => {
     setCompactBreadcrumbRows,
     fetchCapabilities,
     setLastContentRoute,
+    setViewMode,
     schedulesGroupBy,
     schedulesCollapsedGroups,
     setSchedulesGroupBy,

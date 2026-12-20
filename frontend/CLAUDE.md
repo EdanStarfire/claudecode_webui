@@ -46,7 +46,8 @@ frontend/
 │   │   └── tools/                   # Per-tool-type rendering handlers — see TOOL_HANDLERS.md
 │   └── assets/
 │       ├── styles.css             # Global styles
-│       └── tool-theme.css         # Tool handler CSS variables
+│       ├── tool-theme.css         # Tool handler CSS variables
+│       └── portfolio-theme.css    # Portfolio --pf-* tokens (the only literal-colour file for Portfolio)
 ├── vite.config.js                 # Dev server + proxy + build config
 ├── index.html                     # Entry point
 └── package.json                   # Dependencies
@@ -60,9 +61,12 @@ Hash-based routing (`createWebHashHistory`):
 |------|-----------|---------|
 | `/` | `NoSessionSelected` | Landing page |
 | `/project/:projectId` | `ProjectOverview` | Project management |
+| `/portfolio` | `PortfolioView` | Portfolio page (issue #2428, P1 shell); scope via `?project=<id>`; full-width (right sidebar hidden through `isFullWidthRoute`) |
 | `/session/:sessionId` | `SessionView` | Chat interface |
 | `/session/:sessionId/archive/:archiveId` | `SessionView` | Archived session (read-only) |
 | `/archive/agent/:agentId/:archiveId` | `SessionView` | Deleted agent archive (read-only) |
+
+**Overview | Portfolio redirect (issue #2428, D-A).** `ui.viewMode` (`'overview' | 'portfolio'`, `localStorage['webui-view-mode']`, read synchronously at store creation because the router guard runs before App mounts) is switched by `layout/PortfolioViewSwitch.vue` in the header brand block (deliberately compact and quiet, beta-style: 22 px segments, 11 px font, 7 px padding, idle segment plain text, selected segment filled with `--pf-accent-btn`; the >= 32 px touch hit area comes from a transparent 32 px `::before` so it neither enlarges the visual nor shifts the header; `role=radiogroup`, arrow keys and the `!important` focus ring are kept). 360 px header: the title hides <= 575 px and padding/gaps tighten <= 480 px (3 px right-side gap, 6 px switch padding); there is no <= 400 px special case. `router.beforeEach` first checks `to.name === 'project' && viewMode === 'portfolio'` and re-navigates with `next({path: '/portfolio', query: {project}, replace: true})`; this covers EVERY `/project/<id>` navigation (pushes, router-links, bookmarks and typed hashes alike: while Portfolio is chosen a `#/project/X` bookmark lands on the Portfolio). The redirect precedes the settings dirty guard, which then evaluates the real `/portfolio` destination; the `from.name && to.path === from.path` query-only skip is untouched. `router.afterEach` sets the preference to `portfolio` whenever `/portfolio` is entered, so the switch never contradicts the page. `router/__tests__/portfolioRedirect.test.js` lists the five known `router.push` sites that target `/project/<id>` and fails when a new one appears. Switch navigation (D-B): Portfolio from `/project/X` -> `/portfolio?project=X`, from `/` -> `/portfolio`, other routes preference only; Overview from `/portfolio?project=X` -> `/project/X`, from bare `/portfolio` -> `/`, other routes preference only. `HeaderRow1` stores `route.fullPath` (not just the path) as `lastContentRoute` for `/portfolio` so the scope survives the Settings/Analytics/Audit toggles.
 
 Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3 PR 3F): `MessageList.vue` lands on that message after the newest window loaded — scrolled to when loaded, otherwise ONE bounded `around_id` island through `historyBackfill.jumpAround` (slow link: one confirm naming the ~0.5 MB window) — aligns it to the top and pulses its row; the param stays in the URL (a refresh re-lands) until another navigation (`beginTurnJump`) drops it. An unknown / expired / hidden id shows the notice "Couldn't find that message in the history" (`historyBackfill.showNotice`, the overlay described under `useHistoryBackfill.js`) and drops the param. "Copy link to message" (`components/messages/CopyLinkButton.vue`, in the header line of user and assistant messages; `utils/messageLink.js` builds `<origin>/<path>#<route>?msg=<id>` for the live, archive and deleted-agent views and copies with an `execCommand` fallback for plain http). A cold load of an archive route waits for the session list (`SessionView.waitForProjectId`) instead of showing nothing.
 
@@ -112,6 +116,7 @@ Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3
 #### `ui.js` — UI state & persistence
 - **State**: `rightSidebarCollapsed`, `rightSidebarWidth`, `rightSidebarActiveTab`, `browsingProjectId`, `expandedStacks` (Set), `autoScrollEnabled`, `isRedBackground`, `activeModal`, `restartInProgress`
 - **Persistence**: localStorage with `webui-sidebar-` prefix
+- **View mode (issue #2428)**: `viewMode` + `setViewMode(mode)`, persisted in `localStorage['webui-view-mode']`, invalid values fall back to `overview`
 - **Key actions**: `toggleRightSidebar()`, `setBrowsingProject()`, `toggleStack()`, `showModal()`, `hideModal()`, `showRestartModal()`
 
 ### Queue, Schedule & Resource Stores (3)
@@ -367,6 +372,7 @@ New components go into the existing matching folder below; add a new folder row 
 | `legion/` | Multi-agent minion tree navigation and minion detail modal |
 | `messages/` | Message list and per-type message rendering (user/assistant/system/thinking), input area, attachments, timeline banners |
 | `messages/tools/` | Activity timeline: per-message tool-call nodes, expansion detail, inline permission prompt, hook execution list |
+| `portfolio/` | Portfolio page (issue #2428): `PortfolioView` (grid frame: scope / timeline / footer; later stages add the control and selection regions), `PortfolioScopeBar`, `PortfolioProjectSelect` (custom listbox with live counts), `PortfolioFooter`. Scope and counts: `utils/portfolioScope.js` (`resolveScope` returns `pending` until `appDataStatus === 'loaded'`, so a cold load never flashes the unknown-project notice). The header switch lives in `layout/PortfolioViewSwitch.vue` |
 | `project/` | Project overview view and create/edit dialogs |
 | `session/` | Chat interface container, session info/manage dialogs, per-session MCP server detail |
 | `settings/` | Settings editor shell: layout, sidebar navigation, toolbar, dirty-guard modal, field source markers |
@@ -374,6 +380,10 @@ New components go into the existing matching folder below; add a new folder row 
 | `statusbar/` | Session state/processing indicator and API rate limit badge |
 | `tasks/` | Right sidebar panels: SDK task list, git diff summary, edit history, proxy access log, resource gallery, message queue |
 | `tools/` | Per-tool-type rendering handlers (Read/Edit/Bash/Agent/etc.) — see [TOOL_HANDLERS.md](../TOOL_HANDLERS.md) |
+
+## Portfolio theme tokens (issue #2428)
+
+All Portfolio colours come from `assets/portfolio-theme.css` (`--pf-*`, defined for all four themes). Only that file may hold colour literals: `accent-btn`, `on-accent` and the six status colours per theme; everything else is derived from `--bs-*`. `src/__tests__/portfolioNoColorLiterals.test.js` scans every file whose path matches `/portfolio/i` (components, utils, stores, CSS) for hex, `rgb()/hsl()/...` and CSS named colours and has no escape hatch (comments are ignored). `src/assets/__tests__/portfolioTheme.test.js` holds the contrast and distinguishability gates (sensitive-light unread has the one documented fill exemption; the derived `--pf-st-unread-edge` carries the 3:1 for the unread ring). Status is never colour only; shape/label table (the P2 contract, also in the theme-file header): processing = filled circle "Processing"; paused = half-filled circle "Paused on you"; error = triangle "Error"; idle = hollow ring "Idle"; stopped = square "Stopped"; unread = ring overlay modifier "Unread" (2 px ring + 1 px `--pf-st-unread-edge` on both sides). Portfolio components use `var(--pf-*)` plus `transparent`/`currentColor`/`inherit` only.
 
 ## Naming Conventions
 

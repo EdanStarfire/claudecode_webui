@@ -1,8 +1,10 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
+import { useUIStore } from '../stores/ui'
 import NoSessionSelected from '../components/session/NoSessionSelected.vue'
 import SessionView from '../components/session/SessionView.vue'
 import ProjectOverview from '../components/project/ProjectOverview.vue'
+import PortfolioView from '../components/portfolio/PortfolioView.vue'
 import AuditView from '../components/audit/AuditView.vue'
 import AnalyticsView from '../components/analytics/AnalyticsView.vue'
 import SettingsLayout from '../components/settings/SettingsLayout.vue'
@@ -34,6 +36,12 @@ const routes = [
     name: 'project',
     component: ProjectOverview,
     props: true
+  },
+  {
+    // Issue #2428 (Portfolio P1). Scope via `?project=<id>`; the view reads route.query.project.
+    path: '/portfolio',
+    name: 'portfolio',
+    component: PortfolioView
   },
   {
     path: '/session/:sessionId',
@@ -156,6 +164,15 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from, next) => {
+  // Issue #2428 (D-A): while Portfolio is the chosen view, every /project/<id> navigation (any
+  // router.push, router-link, bookmark or typed hash) lands on /portfolio?project=<id>. Runs BEFORE
+  // the dirty guard below on purpose: `replace: true` re-enters this guard with to=/portfolio, so the
+  // dirty guard still evaluates the real destination, and the query-only skip is untouched. The
+  // redirect only matches name === 'project', so it cannot loop.
+  if (to.name === 'project' && useUIStore().viewMode === 'portfolio') {
+    next({ path: '/portfolio', query: { project: to.params.projectId }, replace: true })
+    return
+  }
   // A query-only change on the same path (e.g. Library > Relays `?tab=`) does not leave the editing
   // area, so unsaved edits are not at risk and the guard stays out of the way.
   if (from.name && to.path === from.path) {
@@ -170,6 +187,12 @@ router.beforeEach((to, from, next) => {
   } else {
     next()
   }
+})
+
+// Entering /portfolio by any means (switch, URL, redirect) makes Portfolio the chosen view, so the
+// header switch never contradicts the page. After the navigation succeeded (a blocked one changes nothing).
+router.afterEach((to) => {
+  if (to.name === 'portfolio') useUIStore().setViewMode('portfolio')
 })
 
 export default router
