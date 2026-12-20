@@ -185,7 +185,7 @@ class MessageHistoryReader(Protocol):
         progress: list[int] | None = None, regex: bool = False,
         skip_line: Callable[[bytes, int, int], bool] | None = None,
         include_unterminated: bool = True, throttle: float = 0.0, start: int = 0,
-        on_unparsable: Callable[[], None] | None = None,
+        on_unparsable: Callable[[int, int], None] | None = None,
     ) -> Iterator[tuple[int, int, dict]]: ...
 
     def search(
@@ -377,7 +377,7 @@ class FileMessageHistoryReader:
         progress: list[int] | None = None, regex: bool = False,
         skip_line: Callable[[bytes, int, int], bool] | None = None,
         include_unterminated: bool = True, throttle: float = 0.0, start: int = 0,
-        on_unparsable: Callable[[], None] | None = None,
+        on_unparsable: Callable[[int, int], None] | None = None,
     ) -> Iterator[tuple[int, int, dict]]:
         """Like :meth:`iter_matching` but yields ``(start_offset, end_offset, record)``.
 
@@ -394,8 +394,8 @@ class FileMessageHistoryReader:
         ``throttle`` > 0 it sleeps ``throttle`` x the batch's busy time (duty cycle
         1 / (1 + throttle)), so a long scan leaves the event loop thread GIL headroom.
         ``start`` is the byte offset the scan begins at; it must be a line start (the end offset
-        of an earlier yielded record, or 0). Offsets stay absolute. ``on_unparsable()`` is called
-        for every matching line that is not valid JSON (it neither yields nor raises).
+        of an earlier yielded record, or 0). Offsets stay absolute. ``on_unparsable(offset, length)`` is
+        called for every matching line that is not valid JSON (it neither yields nor raises).
         """
         needles = tuple(p.encode() for p in prefilters)
         pattern = _needle_pattern(needles, regex)
@@ -437,7 +437,7 @@ class FileMessageHistoryReader:
                     if record is not None:
                         yield consumed + line_start, consumed + line_end + 1, record
                     elif on_unparsable is not None:
-                        on_unparsable()
+                        on_unparsable(consumed + line_start, line_end - line_start + 1)
                     pos = line_end + 1
                 carry = data[complete:]
                 consumed += complete

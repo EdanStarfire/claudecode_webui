@@ -14,9 +14,11 @@ captures).
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from ...history_index import _CARRIER_RE, _HAS_TOOL_RESULTS_RE, is_display_user
@@ -24,6 +26,15 @@ from ...message_history_reader import _COMPACTION_CONTINUATION_PREFIX
 
 COALESCE_GAP_SECONDS = 2.0
 CORRUPT_LINE_LIMIT = 100
+CORRUPT_LINE_FRACTION = 0.01  # corrupt = >= LIMIT undecodable lines AND > 1% of candidate lines
+OVERSIZED_LINE_BYTES = 1024 * 1024
+DIAG_SAMPLES = 3
+# diagnostic categories (counts + first offsets / lengths only, never content)
+NOT_JSON = "not_json"  # decode failed, no header fast path involved (corrupt)
+MISS_DECODE_FAILED = "header_miss_decode_failed"  # header regex missed, fallback decode failed (corrupt)
+MISS_DECODED = "header_miss_decoded_ok"  # header regex missed, fallback decode worked (fine)
+NO_TIMESTAMP = "no_usable_timestamp"  # valid JSON without a usable timestamp (fine, ignored)
+OVERSIZED = "oversized_line"  # informational: decoded / failed line over 1 MiB
 
 PROCESSING = "processing"
 PAUSED = "paused"
@@ -42,6 +53,27 @@ _TID_RE = re.compile(rb'"tool_use_id"\s*:\s*"([^"\\]+)"')
 _AWAITING_RE = re.compile(rb'"status"\s*:\s*"awaiting_permission"')
 _SUBTYPE_RE = re.compile(rb'"subtype"\s*:\s*"(?:client_launched|interrupt|session_failed)"')
 _HEAD_BYTES = 600
+
+
+def coerce_timestamp(value: Any) -> float | None:
+    """Epoch seconds from a stored timestamp (number, numeric string or ISO-8601), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
+    if isinstance(value, str) and value.strip():
+        text = value.strip()
+        try:
+            out = float(text)
+            return out if math.isfinite(out) else None
+        except ValueError:
+            pass
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return dt.timestamp()
+    return None
 
 
 @dataclass
@@ -122,10 +154,37 @@ class Deriver:
         self.paused = 0
         self.errors = 0
         self.unclosed = 0
-        self.skipped = 0
+        self.skipped = 0  # lines that are genuinely not valid JSON (the only corruption signal)
+        self.lines_seen = 0  # candidate lines the prefilter matched
+        self.diag: dict[str, dict[str, Any]] = {}
+        self._miss_pending = False
         self.scan_end = 0
         self._held: Unit | None = None
         self._ready: list[Unit] = []
+
+    # -- diagnostics ---------------------------------------------------------------------------
+
+    def note(self, category: str, offset: int | None, length: int) -> None:
+        bucket = self.diag.setdefault(category, {"count": 0, "first": []})
+        bucket["count"] += 1
+        if len(bucket["first"]) < DIAG_SAMPLES:
+            bucket["first"].append((offset, length))
+
+    def on_unparsable(self, offset: int, length: int) -> None:
+        """Reader callback: a matched line that is not valid JSON."""
+        self.skipped += 1
+        self.note(MISS_DECODE_FAILED if self._miss_pending else NOT_JSON, offset, length)
+        if length > OVERSIZED_LINE_BYTES:
+            self.note(OVERSIZED, offset, length)
+        self._miss_pending = False
+
+    @property
+    def is_corrupt(self) -> bool:
+        """Relative policy: a few torn lines in a huge file never make a session unrebuildable."""
+        return (
+            self.skipped >= CORRUPT_LINE_LIMIT
+            and self.skipped > CORRUPT_LINE_FRACTION * max(self.lines_seen, 1)
+        )
 
     # -- clock ---------------------------------------------------------------------------------
 
@@ -252,9 +311,14 @@ class Deriver:
 
     def feed_record(self, start: int, end: int, record: dict) -> None:
         rtype = record.get("type")
-        ts = record.get("timestamp")
-        if not isinstance(ts, (int, float)) or isinstance(ts, bool):
-            self.skipped += 1
+        if self._miss_pending:
+            self._miss_pending = False
+            self.note(MISS_DECODED, start, end - start)
+        if end - start > OVERSIZED_LINE_BYTES:
+            self.note(OVERSIZED, start, end - start)
+        ts = coerce_timestamp(record.get("timestamp"))
+        if ts is None:
+            self.note(NO_TIMESTAMP, start, end - start)
             return
         if rtype == "user":
             content = record.get("content")
@@ -293,15 +357,16 @@ class Deriver:
 
     def skip_line(self, data: bytes, start: int, end: int) -> bool:
         """``iter_records_with_offsets`` hook: True when the line was fully handled / irrelevant."""
+        self.lines_seen += 1
         if not data.startswith(b'{"type": "', start):
             return False  # unknown layout: decode
         head_end = min(end, start + _HEAD_BYTES)
         if data.startswith(b'{"type": "assistant"', start):
             m = _TS_RE.search(data, start, head_end)
-            if m is None:
-                self.skipped += 1
-            else:
-                self.on_start(float(m.group(1)), f"t{m.group(1).decode()}", display_user=False)
+            if m is None:  # never corruption: fall back to a full decode
+                self._miss_pending = True
+                return False
+            self.on_start(float(m.group(1)), f"t{m.group(1).decode()}", display_user=False)
             return True
         if data.startswith(b'{"type": "user"', start):
             if _HAS_TOOL_RESULTS_RE.search(data, start, end) and _CARRIER_RE.search(
@@ -336,18 +401,12 @@ def iter_units(
     generator is exhausted ``deriver.scan_end`` is the offset consumed.
     """
     progress = [start]
-
-    def bump() -> None:
-        deriver.skipped += 1
-
     for _s, end, record in reader.iter_records_with_offsets(
         PREFILTERS, cancel=cancel, progress=progress, regex=True, skip_line=deriver.skip_line,
-        include_unterminated=False, throttle=throttle, start=start, on_unparsable=bump,
+        include_unterminated=False, throttle=throttle, start=start, on_unparsable=deriver.on_unparsable,
     ):
         deriver.feed_record(_s, end, record)
         yield from deriver.take()
-        if deriver.skipped >= CORRUPT_LINE_LIMIT:
-            return
     deriver.scan_end = progress[0]
     if cancel is not None and cancel.is_set():
         return

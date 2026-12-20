@@ -1,5 +1,6 @@
 """Derivation rules of the history backfill (issue #2437, A1)."""
 import glob
+import json
 import re
 from pathlib import Path
 
@@ -127,7 +128,7 @@ def test_torn_last_line_is_tolerated(tmp_path):
 def test_corrupt_lines_counted_and_limit_stops_scan(tmp_path):
     bad = ['{"type": "user", "broken'] * CORRUPT_LINE_LIMIT
     d, _, _ = derive(tmp_path, [hb.user(T), *bad, hb.result(T + 3)])
-    assert d.skipped >= CORRUPT_LINE_LIMIT
+    assert d.skipped >= CORRUPT_LINE_LIMIT and d.is_corrupt
     d, st, _ = derive(tmp_path, [hb.user(T), *bad[:3], hb.result(T + 3)])
     assert d.skipped == 3 and spans(st) == [(PROCESSING, 0, 3)]
 
@@ -187,3 +188,71 @@ def test_committed_fixtures_derive_without_negative_intervals(path):
     results = len(re.findall(r'^\{"type": "result"', Path(path).read_text(), re.M))
     assert d.turns <= results + d.unclosed + 1
     assert d.skipped == 0
+
+
+def late_ts_assistant(ts, pad=2000, text="résumé 日本語 \U0001f600"):
+    """Real-shaped assistant line whose timestamp lies beyond the 600-byte header window."""
+    return json.dumps({"type": "assistant", "content": text + "x" * pad,
+                       "message_id": "m-late", "timestamp": ts}, ensure_ascii=False)
+
+
+def test_header_regex_miss_falls_back_to_decode_and_is_never_corruption(tmp_path):
+    recs = []
+    for i in range(150):  # more than the corruption limit
+        s = T + i * 100
+        recs += [hb.user(s), late_ts_assistant(s + 1), hb.result(s + 9)]
+    d, st, _ = derive(tmp_path, recs)
+    assert d.skipped == 0 and not d.is_corrupt
+    assert d.turns == 150 and d.diag["header_miss_decoded_ok"]["count"] == 150
+    assert len(d.diag["header_miss_decoded_ok"]["first"]) == 3
+    # an assistant line (timestamp past the window) STARTS a turn when idle
+    d, st, _ = derive(tmp_path, [late_ts_assistant(T + 1), hb.result(T + 9)])
+    assert spans(st) == [(PROCESSING, 1, 9)]
+
+
+def test_header_miss_whose_decode_fails_is_counted_as_corrupt_category(tmp_path):
+    broken = '{"type": "assistant", "content": "' + "x" * 900 + '", "timest'
+    d, _, _ = derive(tmp_path, [hb.user(T), broken, hb.result(T + 3)])
+    assert d.skipped == 1 and d.diag["header_miss_decode_failed"]["count"] == 1
+    off, length = d.diag["header_miss_decode_failed"]["first"][0]
+    assert off > 0 and length == len(broken) + 1
+
+
+def test_iso_and_string_timestamps_are_used_and_missing_ones_are_not_corruption(tmp_path):
+    iso = lambda ts: __import__("datetime").datetime.fromtimestamp(  # noqa: E731
+        ts, __import__("datetime").UTC).isoformat()
+    recs = [{**hb.user(0), "timestamp": iso(T)}, {**hb.result(0), "timestamp": str(T + 5)}]
+    recs += [{**hb.user(0), "timestamp": None}] * 150  # valid JSON, no usable time
+    d, st, _ = derive(tmp_path, recs)
+    assert spans(st) == [(PROCESSING, 0, 5)]
+    assert d.skipped == 0 and d.diag["no_usable_timestamp"]["count"] == 150
+    assert not d.is_corrupt
+
+
+def test_few_torn_lines_in_a_large_file_do_not_mark_corruption(tmp_path):
+    good = []
+    for i in range(6000):
+        good += [hb.user(T + i * 10), hb.result(T + i * 10 + 5)]
+    bad = ['{"type": "user", "broken'] * 120
+    d, _, _ = derive(tmp_path, [*good[:6000], *bad, *good[6000:]])
+    assert d.skipped == 120 and d.lines_seen > 12_000 and not d.is_corrupt
+    d, _, _ = derive(tmp_path, [hb.user(T), hb.result(T + 1), *bad])
+    assert d.is_corrupt  # mostly garbage
+
+
+def test_oversized_and_unicode_lines_are_decoded_and_flagged(tmp_path):
+    big = hb.user(T + 1, "ü" * 600_000)  # > 1 MiB of UTF-8
+    d, st, _ = derive(tmp_path, [hb.user(T), big, hb.result(T + 5)])
+    assert spans(st) == [(PROCESSING, 0, 5)] and d.skipped == 0
+    assert d.diag["oversized_line"]["count"] == 1
+
+
+def test_real_shaped_session_mix_has_zero_skipped(tmp_path):
+    recs = []
+    for i in range(20):
+        s = T + i * 50
+        recs += [hb.user(s), hb.assistant(s + 1), hb.awaiting(s + 2, f"t{i}"),
+                 hb.tool_call(s + 4, f"t{i}", "running", response_at=s + 4),
+                 hb.carrier(s + 5), late_ts_assistant(s + 6), hb.result(s + 9)]
+    d, _, _ = derive(tmp_path, recs, torn='{"type": "assistant", "timest')
+    assert d.skipped == 0 and d.turns == 20 and d.paused == 20

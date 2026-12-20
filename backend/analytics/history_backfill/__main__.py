@@ -20,7 +20,7 @@ from pathlib import Path
 from ...message_history_reader import FileMessageHistoryReader
 from ...models.messages import LegacyMessageFormatError
 from .compose import TooManyRowsError, existing_pieces_for_dry_run
-from .derive import CORRUPT_LINE_LIMIT, Deriver, iter_units
+from .derive import Deriver, iter_units
 
 DUTY_CYCLE = 1 / 3
 INDEX_OVERHEAD = 1.3
@@ -53,6 +53,7 @@ def analyze_session(conn: sqlite3.Connection | None, session_id: str, path: Path
     out = {
         "session": session_id, "mib": 0.0, "turns": 0, "paused": 0, "errors": 0, "unclosed": 0,
         "skipped": 0, "corrupt": False, "rows": 0, "status": "complete", "seconds": 0.0,
+        "lines": 0, "diag": {},
     }
     if not path.exists():
         out["status"] = "unrebuildable:history_missing"
@@ -73,8 +74,9 @@ def analyze_session(conn: sqlite3.Connection | None, session_id: str, path: Path
         return out
     out["seconds"] = time.perf_counter() - t0
     out.update(turns=deriver.turns, paused=deriver.paused, errors=deriver.errors,
-               unclosed=deriver.unclosed, skipped=deriver.skipped)
-    if deriver.skipped >= CORRUPT_LINE_LIMIT:
+               unclosed=deriver.unclosed, skipped=deriver.skipped, lines=deriver.lines_seen,
+               diag=deriver.diag)
+    if deriver.is_corrupt:
         out["corrupt"] = True
         out["status"] = "unrebuildable:corrupt_history"
         return out
@@ -89,9 +91,21 @@ def analyze_session(conn: sqlite3.Connection | None, session_id: str, path: Path
     return out
 
 
+def list_session_ids(sessions_dir: Path) -> list[str]:
+    """Session directories only: dot-directories and entries without ``state.json`` /
+    ``messages.jsonl`` (e.g. ``.legacy_pre_1230``) are not sessions."""
+    if not sessions_dir.is_dir():
+        return []
+    return sorted(
+        p.name for p in sessions_dir.iterdir()
+        if p.is_dir() and not p.name.startswith(".")
+        and ((p / "state.json").exists() or (p / "messages.jsonl").exists())
+    )
+
+
 def dry_run(data_dir: Path, only: str | None, out=sys.stdout) -> dict:
     sessions_dir = data_dir / "sessions"
-    ids = sorted(p.name for p in sessions_dir.iterdir() if p.is_dir()) if sessions_dir.is_dir() else []
+    ids = list_session_ids(sessions_dir)
     if only:
         ids = [i for i in ids if i == only]
     conn = _open_ro(data_dir / "analytics.db")
@@ -99,12 +113,17 @@ def dry_run(data_dir: Path, only: str | None, out=sys.stdout) -> dict:
     avg = _avg_row_bytes(conn)
     if conn is not None:
         conn.close()
-    cols = ("session", "mib", "turns", "paused", "errors", "unclosed", "skipped", "corrupt",
-            "rows", "status")
+    cols = ("session", "mib", "turns", "paused", "errors", "unclosed", "lines", "skipped",
+            "corrupt", "rows", "status")
     print("\t".join(cols), file=out)
     for r in results:
         print("\t".join(
             f"{r[c]:.1f}" if c == "mib" else str(r[c]) for c in cols), file=out)
+    for r in results:  # counts, offsets and byte lengths only: never content
+        for category, bucket in sorted(r["diag"].items()):
+            first = " ".join(f"@{o}+{n}" for o, n in bucket["first"])
+            print(f"DIAG {r['session']} {category} count={bucket['count']} first={first}",
+                  file=out)
     total_rows = sum(r["rows"] for r in results)
     total_mib = sum(r["mib"] for r in results)
     scan_s = sum(r["seconds"] for r in results)

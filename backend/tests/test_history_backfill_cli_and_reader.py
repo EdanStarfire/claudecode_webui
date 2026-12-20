@@ -98,8 +98,8 @@ def test_unparsable_callback_and_content_free_warning(tmp_path, caplog):
     count = []
     with caplog.at_level(logging.DEBUG):
         got = list(FileMessageHistoryReader(path).iter_records_with_offsets(
-            ('"user"',), on_unparsable=lambda: count.append(1)))
-    assert len(got) == 2 and count == [1]
+            ('"user"',), on_unparsable=lambda o, n: count.append((o, n))))
+    assert len(got) == 2 and len(count) == 1 and count[0][1] > 10
     assert CANARY not in caplog.text and "Failed to parse message line" in caplog.text
 
 
@@ -127,3 +127,22 @@ async def test_backfill_logs_never_contain_message_content(tmp_path, caplog):
     await db.close()
     assert "history backfill: session=" in caplog.text
     assert CANARY not in caplog.text
+
+
+def test_dry_run_skips_non_session_entries_and_prints_diagnostics_without_content(tmp_path):
+    data = make_data_dir(tmp_path)
+    (data / "sessions" / ".legacy_pre_1230").mkdir()
+    (data / "sessions" / "stray_dir").mkdir()
+    (data / "sessions" / "sa" / "state.json").write_text("{}")
+    late = ('{"type": "assistant", "content": "' + CANARY * 100
+            + '", "message_id": "m", "timestamp": ' + str(T + 2) + "}")
+    hb.write_history(data / "sessions" / "sd" / "messages.jsonl",
+                     [hb.user(T), late, '{"type": "user", "content": "' + CANARY, hb.result(T + 9)])
+    out = io.StringIO()
+    totals = cli.dry_run(data, None, out)
+    text = out.getvalue()
+    assert cli.list_session_ids(data / "sessions") == ["sa", "sb", "sd"]
+    assert ".legacy" not in text and "stray_dir" not in text and totals["sessions"] == 3
+    assert "DIAG sd header_miss_decoded_ok count=1 first=@" in text
+    assert "DIAG sd not_json count=1" in text
+    assert CANARY not in text

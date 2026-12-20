@@ -25,7 +25,7 @@ from ...message_history_reader import FileMessageHistoryReader
 from ...models.messages import LegacyMessageFormatError
 from . import store
 from .compose import TooManyRowsError, apply_chunk
-from .derive import CORRUPT_LINE_LIMIT, Deriver, Stint, iter_units
+from .derive import Deriver, Stint, iter_units
 from .store import COMPLETE, PENDING, RUNNING, UNREBUILDABLE, Coverage
 
 logger = logging.getLogger(__name__)
@@ -380,7 +380,7 @@ class HistoryBackfillService:
 
     @staticmethod
     def _final_status(deriver: Deriver) -> tuple[str, str | None]:
-        if deriver.skipped >= CORRUPT_LINE_LIMIT:
+        if deriver.is_corrupt:
             return UNREBUILDABLE, "corrupt_history"
         return COMPLETE, None
 
