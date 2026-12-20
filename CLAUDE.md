@@ -1221,6 +1221,63 @@ their own gateway). **Deviation from the literal AC8 text**, by decision. Manage
 `routing_conflict` system message to the transcript (`MessagePipeline.send_routing_conflict_message`, the #1982 pattern, no frontend
 change), once per start/restart/reset. Not checked: Windows registry policy, macOS MDM profiles, server-delivered managed settings.
 
+## Portfolio history backfill (issue #2437)
+
+Lifecycle rows only exist since #2430, so the Portfolio timeline would show nothing before it. A background
+service (`backend/analytics/history_backfill/`, `HistoryBackfillService`) rebuilds `processing | paused | error`
+history from each session's `messages.jsonl` into `audit_events`, automatically, with no migration step.
+Config `analytics.history_backfill` (default true); when false the service does not run and the stints API reports
+`history_rebuild.state = "idle"` and `coverage = "unknown"`.
+
+- **Derivation** (`derive.py`, pure state machine, content-free): a turn opens at a display user record
+  (`history_index.is_display_user`, never a compaction continuation, tool-result carrier or subagent prompt) or an
+  `assistant` record while idle; it closes at `result`, `system/interrupt`, `type=error`, or a process boundary
+  (`client_launched` / `session_failed` / EOF: end = last record time seen, downtime is never claimed). `awaiting_permission`
+  until the resolving `tool_call` record of the same `tool_use_id` (`permission_response_at`, else its timestamp) is a paused
+  interval (siblings unioned, clipped to the turn). `session_failed` -> error interval until `client_launched` or the
+  next display user (inferred: not every failure sets `SessionState.ERROR`). File order wins; derived times are clamped
+  monotone (real captures invert timestamps by milliseconds); turns less than 2 s apart are coalesced. Assistant lines
+  are never JSON-decoded (regex on the header). A permission request time is the `awaiting_permission` record's timestamp
+  (milliseconds early; accepted). A `_type` record -> `unrebuildable` (`legacy_format`), >= 100 undecodable lines ->
+  `corrupt_history`, a torn last line is tolerated.
+- **Rows** are the live row shape (`event_type='lifecycle'`, `status active|paused|error`, `extra_json`
+  `{"state","is_processing","backfilled":true,"backfill_v":1}`), `message_id = 'bf:<kind>:<source message id>:<micros>'`
+  (live rows have `message_id IS NULL`); partial unique index `idx_audit_backfill_key` + `INSERT OR IGNORE` as the last
+  idempotence guard. Backfill writes bypass `AuditWriter`.
+- **Gap-fill, never overwrite** (`compose.py`): the coverage existing rows already draw (the shipped `build_session_stints`) is
+  subtracted from each derived stint and only uncovered pieces become rows; live rows are never updated or deleted, live wins
+  every conflict (pre-#2430 `paused` rows, `active/true` fragments, `completed` rows at the result's timestamp). A new row never
+  shares a timestamp with an existing one (`+1e-6`), an end row is skipped when an existing row lies within 2 s after it, a
+  start row when an existing same-type row starts within 2 s, and trimmed pieces under 2 s are dropped. A rerun therefore writes
+  nothing. Nothing at or after the run's region end (time at run start, after an `AuditWriter.flush()`) is derived; an open turn at
+  EOF of a processing / paused / starting session is skipped (live owns it). Rows and the checkpoint commit in ONE transaction
+  under the AnalyticsDB write lock (`AnalyticsDB.locked_write`), the existing rows are re-read inside it before every chunk.
+- **Coverage table** `history_backfill` (one row per session): `status pending|running|complete|unrebuildable`, `history_id`
+  (reader `probe()`), `scan_offset` (checkpoint, a quiescent point: no open turn or permission), `scan_size`, `region_end`,
+  `first_ts` (`covered_from`: before it no message history exists; after `region_end` rows are live), counters, `reason`,
+  `algo_version`. A `complete` session is rescanned only if `history_id` changed (reset/replace), the file shrank, or
+  `ALGO_VERSION` was bumped; appended content is never rescanned (the live writer covers it). `unrebuildable` retries only when the
+  file fingerprint changes. Resume seeks to `scan_offset` with a clean state machine.
+- **Triggers**: startup and a 10-minute reconcile (new / restored sessions, UC2) classify every session (one SELECT + one
+  `probe()` each); `GET /api/portfolio/stints` calls `prioritize(ids)` (non-complete sessions jump the queue, never blocks);
+  `POST /api/portfolio/history-rebuild {session_id, mode}` forces `resume` or `full` (`full` deletes only that session's `bf:` rows).
+- **Resource bounds** (module docstring of `service.py`): one worker, sessions sequential; scan duty cycle 33% (`SCAN_THROTTLE` = 2);
+  <= 500 rows per transaction (`MAX_CHUNK_STINTS` = 250 stints) + 50 ms sleep; slice 20 s or 256 MiB then checkpoint and requeue at the
+  tail; 0.5 s between sessions; scan in a worker thread; cancel honoured per 1 MiB batch (shutdown, forced rebuild); memory = one
+  batch + <= 500 pending rows + the session's lifecycle rows around a chunk (cap 200k).
+- **API** (additive, `.claude/API_REFERENCE.md`): per session `history {coverage, covered_from, reason?}`, top level
+  `history_rebuild {state, sessions_total, sessions_done, sessions_unrebuildable, generation}`, `GET /api/portfolio/history-rebuild`.
+- **Logging**: one INFO line per session (`history backfill: session=<id> status=.. turns=.. rows=.. skipped_lines=.. bytes=.. ms=..`)
+  and a run summary; errors log session id, reason code and exception class only. Message content is never logged (the reader's
+  parse-failure warning now logs the file label, length and error class instead of the line head).
+- **Dry run / rollback**: `uv run python -m backend.analytics.history_backfill --data-dir <dir> --dry-run [--session ID]` is strictly
+  read-only (`analytics.db` opened `mode=ro`) and prints counts only: per-session table, rows to write, estimated `analytics.db` growth
+  (rows x measured average row bytes + 30%) and time at the duty cycle. Rollback: stop the Backend, back up `analytics.db`, then
+  `--rollback --yes` (or `DELETE FROM audit_events WHERE event_type='lifecycle' AND message_id LIKE 'bf:%'; DELETE FROM history_backfill;`);
+  live rows are untouched. After a rollback the service rebuilds on next start unless `analytics.history_backfill` is false.
+- **Limits**: archives and reset-truncated history are not covered (only what the live file holds); a changed file adds rows only for
+  uncovered gaps (use `full` or rollback to rebuild from scratch); terminated is not derivable (only a boundary).
+
 ## Verifying Configuration
 
 The injected env dict is logged at debug level by `claude_sdk.py` when `--debug-sdk` is enabled.

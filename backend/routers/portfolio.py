@@ -8,7 +8,12 @@ from fastapi.responses import JSONResponse
 
 from shared.exception_handlers import handle_exceptions
 
-from ..analytics.stints_query import StintsError, StintsQueryService, parse_window
+from ..analytics.stints_query import (
+    IDLE_REBUILD,
+    StintsError,
+    StintsQueryService,
+    parse_window,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,13 +46,53 @@ def build_router(webui) -> APIRouter:
         db = getattr(webui, "analytics_db", None)
         if db is None or not db._initialized or db._read_conn is None:
             return _unavailable()
-        service = StintsQueryService(db, webui.service.get_session_manager())
+        backfill = getattr(webui, "history_backfill", None)
+        service = StintsQueryService(db, webui.service.get_session_manager(), backfill)
         try:
-            return await service.query(window[0], window[1], project_id or None)
+            result = await service.query(window[0], window[1], project_id or None)
+            if backfill is not None:  # non-blocking: incomplete sessions jump the queue
+                backfill.prioritize([s["session_id"] for s in result["sessions"]])
+            return result
         except StintsError as e:
             return JSONResponse(status_code=e.status, content={"detail": e.detail})
         except (sqlite3.Error, RuntimeError):
             logger.exception("Portfolio stints read failed")
             return _unavailable()
+
+    @router.get("/api/portfolio/history-rebuild")
+    @handle_exceptions("portfolio history rebuild")
+    async def get_history_rebuild():
+        """Progress of the automatic history backfill (issue #2437); never a 503."""
+        backfill = getattr(webui, "history_backfill", None)
+        return {
+            "history_rebuild": (
+                backfill.history_rebuild() if backfill is not None else dict(IDLE_REBUILD)
+            )
+        }
+
+    @router.post("/api/portfolio/history-rebuild")
+    @handle_exceptions("portfolio history rebuild force")
+    async def force_history_rebuild(body: dict):
+        """Force a rebuild of one session: ``{session_id, mode: "resume"|"full"}``."""
+        session_id = body.get("session_id")
+        mode = body.get("mode", "resume")
+        if not isinstance(session_id, str) or not session_id or mode not in ("resume", "full"):
+            return JSONResponse(status_code=422, content={"detail": {
+                "code": "invalid_request",
+                "message": "session_id (string) and mode ('resume' or 'full') are required",
+            }})
+        backfill = getattr(webui, "history_backfill", None)
+        if backfill is None:
+            return JSONResponse(status_code=503, content={"detail": {
+                "code": "history_backfill_unavailable",
+                "message": "History backfill is not running",
+            }})
+        try:
+            await backfill.force(session_id, mode)
+        except KeyError:
+            return JSONResponse(status_code=404, content={"detail": {
+                "code": "session_not_found", "message": "Unknown session",
+            }})
+        return {"queued": True, "history_rebuild": backfill.history_rebuild()}
 
     return router

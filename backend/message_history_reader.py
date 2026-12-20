@@ -184,7 +184,8 @@ class MessageHistoryReader(Protocol):
         self, prefilters: tuple[str, ...], *, cancel: Any = None,
         progress: list[int] | None = None, regex: bool = False,
         skip_line: Callable[[bytes, int, int], bool] | None = None,
-        include_unterminated: bool = True, throttle: float = 0.0,
+        include_unterminated: bool = True, throttle: float = 0.0, start: int = 0,
+        on_unparsable: Callable[[], None] | None = None,
     ) -> Iterator[tuple[int, int, dict]]: ...
 
     def search(
@@ -375,7 +376,8 @@ class FileMessageHistoryReader:
         self, prefilters: tuple[str, ...], *, cancel: Any = None,
         progress: list[int] | None = None, regex: bool = False,
         skip_line: Callable[[bytes, int, int], bool] | None = None,
-        include_unterminated: bool = True, throttle: float = 0.0,
+        include_unterminated: bool = True, throttle: float = 0.0, start: int = 0,
+        on_unparsable: Callable[[], None] | None = None,
     ) -> Iterator[tuple[int, int, dict]]:
         """Like :meth:`iter_matching` but yields ``(start_offset, end_offset, record)``.
 
@@ -391,6 +393,9 @@ class FileMessageHistoryReader:
         prefilters as regex fragments. Between 1 MiB batches the scan yields the GIL; with
         ``throttle`` > 0 it sleeps ``throttle`` x the batch's busy time (duty cycle
         1 / (1 + throttle)), so a long scan leaves the event loop thread GIL headroom.
+        ``start`` is the byte offset the scan begins at; it must be a line start (the end offset
+        of an earlier yielded record, or 0). Offsets stay absolute. ``on_unparsable()`` is called
+        for every matching line that is not valid JSON (it neither yields nor raises).
         """
         needles = tuple(p.encode() for p in prefilters)
         pattern = _needle_pattern(needles, regex)
@@ -400,7 +405,9 @@ class FileMessageHistoryReader:
             return
         with f:
             carry = b""
-            consumed = 0  # file offset of the first byte of `carry`
+            consumed = max(0, start)  # file offset of the first byte of `carry`
+            if consumed:
+                f.seek(consumed)
             while True:
                 if cancel is not None and cancel.is_set():
                     return
@@ -429,6 +436,8 @@ class FileMessageHistoryReader:
                     record = self._parse(data[line_start:line_end])
                     if record is not None:
                         yield consumed + line_start, consumed + line_end + 1, record
+                    elif on_unparsable is not None:
+                        on_unparsable()
                     pos = line_end + 1
                 carry = data[complete:]
                 consumed += complete
@@ -509,7 +518,11 @@ class FileMessageHistoryReader:
         try:
             record = json.loads(line)
         except (json.JSONDecodeError, UnicodeDecodeError) as e:
-            logger.warning("Failed to parse message line: %r... Error: %s", line[:100], e)
+            # Never log line content (it is user data): length and error class only.
+            logger.warning(
+                "Failed to parse message line in %s: %d bytes, %s", self._label, len(line),
+                type(e).__name__,
+            )
             return None
         if not isinstance(record, dict):
             return None

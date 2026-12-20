@@ -53,6 +53,29 @@ CREATE INDEX IF NOT EXISTS idx_audit_session_turn
 CREATE INDEX IF NOT EXISTS idx_audit_session_type_ts
     ON audit_events(session_id, event_type, timestamp DESC);
 
+-- Issue #2437: history backfill. Rows written by the backfill carry message_id 'bf:...'
+-- (live lifecycle rows have message_id NULL); the partial unique index is the last-line
+-- idempotence guard for INSERT OR IGNORE and matches no pre-existing row.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_backfill_key
+    ON audit_events(session_id, message_id) WHERE message_id LIKE 'bf:%';
+
+CREATE TABLE IF NOT EXISTS history_backfill (
+    session_id    TEXT PRIMARY KEY,
+    status        TEXT    NOT NULL,
+    history_id    TEXT,
+    scan_offset   INTEGER NOT NULL DEFAULT 0,
+    scan_size     INTEGER NOT NULL DEFAULT 0,
+    region_end    REAL,
+    first_ts      REAL,
+    last_ts       REAL,
+    turns         INTEGER NOT NULL DEFAULT 0,
+    rows_written  INTEGER NOT NULL DEFAULT 0,
+    skipped_lines INTEGER NOT NULL DEFAULT 0,
+    reason        TEXT,
+    algo_version  INTEGER NOT NULL DEFAULT 1,
+    updated_at    REAL    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS turn_usage (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id            TEXT    NOT NULL,
@@ -213,6 +236,46 @@ class AnalyticsDB:
     def _sync_write_many(self, sql: str, rows: list) -> None:
         self._write_conn.executemany(sql, rows)
         self._write_conn.commit()
+
+    async def execute_transaction(
+        self, statements: list[tuple[str, tuple | list]]
+    ) -> int:
+        """Run several statements under one lock hold and one commit (issue #2437).
+
+        Rolls back everything on error. Returns the total number of rows changed.
+        """
+        if not statements:
+            return 0
+        if not self._initialized:
+            raise RuntimeError("AnalyticsDB not initialized")
+        async with self._write_lock:
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, self._sync_transaction, statements)
+
+    def _sync_transaction(self, statements: list[tuple[str, tuple | list]]) -> int:
+        conn = self._write_conn
+        changed = 0
+        try:
+            for sql, params in statements:
+                cur = conn.execute(sql, params)
+                changed += max(cur.rowcount, 0)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        return changed
+
+    async def locked_write(self, fn):
+        """Run ``fn(conn)`` (sync, may read and write) under the write lock, in an executor.
+
+        The caller owns commit/rollback. Used by the history backfill to read the
+        coverage and write its rows with no live flush in between (issue #2437).
+        """
+        if not self._initialized:
+            raise RuntimeError("AnalyticsDB not initialized")
+        async with self._write_lock:
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, fn, self._write_conn)
 
     # ------------------------------------------------------------------
     # Read helpers
