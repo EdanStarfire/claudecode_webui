@@ -182,7 +182,9 @@ test.describe('Portfolio rows (#2429)', () => {
       const r = (await row(page, 'kid-error').boundingBox())!;
       const label = (await row(page, 'kid-error').getByTestId('portfolio-label').boundingBox())!;
       expect(label.x + label.width).toBeLessThanOrEqual(vp.width + 0.5);
-      expect(r.width).toBeLessThanOrEqual(vp.width + 0.5);
+      // #2436: the row is as wide as name + 600 px track + activity and scrolls inside the grid; the grid itself fits.
+      expect(r.width).toBeGreaterThanOrEqual(600);
+      expect((await page.getByTestId('portfolio-rows').boundingBox())!.width).toBeLessThanOrEqual(vp.width + 0.5);
       await context.close();
     }
   });

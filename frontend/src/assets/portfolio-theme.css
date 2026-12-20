@@ -10,7 +10,7 @@
  *
  * Token list: --pf-bg --pf-card --pf-panel --pf-line --pf-text --pf-muted --pf-header --pf-accent
  *   --pf-accent-btn --pf-on-accent --pf-accent-soft --pf-st-processing --pf-st-paused --pf-st-error
- *   --pf-st-idle --pf-st-unread --pf-st-stopped --pf-st-unread-edge
+ *   --pf-st-idle --pf-st-unread --pf-st-stopped --pf-st-unread-edge --pf-grid --pf-grid-strong --pf-now
  *
  * Derivation (shared, :root-independent; applied under every [data-bs-theme]):
  *   bg = body-bg; card = body-bg (light themes) / secondary-bg (dark themes); panel = secondary-bg;
@@ -30,6 +30,8 @@
  *               (a modifier, not a base). Drawn as a 2px ring in --pf-st-unread plus a 1px edge on its
  *               outer and inner side in --pf-st-unread-edge, e.g.
  *               box-shadow: 0 0 0 1px var(--pf-st-unread-edge), inset 0 0 0 1px var(--pf-st-unread-edge)
+ * Stint encoding on the track (issue #2436, AC19; patterns in components/portfolio/PortfolioTrackDefs.vue):
+ *   processing = solid bar; paused = diagonal hatch; error = cross-hatch + 2px top edge in --pf-text.
  * Every glyph has an adjacent visible text label or aria-label/tooltip. Labels use --pf-text.
  *
  * Gates (src/assets/__tests__/portfolioTheme.test.js): text pairs >= 4.5:1; status colours >= 3:1 on
@@ -51,6 +53,10 @@
   --pf-accent: color-mix(in srgb, var(--bs-link-color) 85%, var(--bs-emphasis-color));
   --pf-accent-soft: color-mix(in srgb, var(--pf-accent) 14%, var(--pf-bg));
   --pf-st-unread-edge: color-mix(in srgb, var(--pf-st-unread) 50%, var(--pf-text));
+  /* Timeline track (issue #2436): grid lines, midnight lines and the now line, all derived. */
+  --pf-grid: color-mix(in srgb, var(--pf-line) 55%, transparent);
+  --pf-grid-strong: color-mix(in srgb, var(--pf-muted) 40%, transparent);
+  --pf-now: var(--pf-accent);
 }
 
 [data-bs-theme="dark"],

@@ -5,24 +5,34 @@
     role="treegrid"
     aria-label="Portfolio sessions"
     data-testid="portfolio-rows"
+    :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px` }"
     @keydown="onKeydown"
+    @pointermove="onPointer"
+    @pointerleave="tip?.hide()"
   >
+    <PortfolioTrackDefs />
     <PortfolioRowsHeader />
     <template v-for="row in model.rows" :key="row.key">
-      <PortfolioGroupRow v-if="row.type === 'group'" :row="row" :now-ms="now" @toggle="toggle" />
+      <PortfolioGroupRow v-if="row.type === 'group'" :row="row" :now-ms="trackNow" :child-entries="childEntries(row)" @toggle="toggle" />
       <PortfolioSessionRow
         v-else
         :row="row"
-        :now-ms="now"
-        :since-ms="sinceMs(row.session)"
+        :now-ms="trackNow"
+        :since-ms="sinceFor(row.session)"
+        :entry="entryOf(row.id)"
         @toggle="toggle"
       />
     </template>
+    <div class="pf-track-overlay" aria-hidden="true" data-testid="portfolio-track-overlay">
+      <span v-for="t in ticks" :key="t.t" class="pf-ov-line" :style="{ left: `${t.x}px` }" />
+      <span class="pf-ov-now" :style="{ left: `${nowX}px` }" data-testid="portfolio-now-line" />
+    </div>
+    <PortfolioStintTooltip ref="tip" />
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -32,7 +42,15 @@ import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { providePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { usePortfolioStatusSince } from '@/composables/usePortfolioStatusSince'
+import { usePollingStore } from '@/stores/polling'
+import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { usePortfolioLiveStints } from '@/composables/usePortfolioLiveStints'
+import { providePortfolioTrack } from '@/composables/usePortfolioTrack'
+import { axisTicks, buildTrackScale, openStintStart, TRACK_MIN_PX } from '@/utils/portfolioTimeline'
+import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioRowsHeader from './PortfolioRowsHeader.vue'
+import PortfolioTrackDefs from './PortfolioTrackDefs.vue'
+import PortfolioStintTooltip from './PortfolioStintTooltip.vue'
 import PortfolioGroupRow from './PortfolioGroupRow.vue'
 import PortfolioSessionRow from './PortfolioSessionRow.vue'
 
@@ -50,6 +68,73 @@ providePortfolioSelection()
 
 const allSessions = computed(() => Array.from(sessionStore.sessions.values()))
 const { sinceMs } = usePortfolioStatusSince(() => allSessions.value)
+
+// Issue #2436 (P4): timeline track. Stint base from GET /api/portfolio/stints (no polling), live
+// overlay from the session store, server-aligned now on the shared 60 s tick (+ a bump on every
+// stint change so an opened stint never starts to the right of "now").
+const stints = usePortfolioStintsStore()
+const pollingStore = usePollingStore()
+const bump = ref(0)
+const trackNow = computed(() => { now.value; bump.value; return stints.alignedNow() })
+const trackPx = ref(TRACK_MIN_PX)
+const scale = computed(() => buildTrackScale({ nowMs: trackNow.value, viewportPx: trackPx.value }))
+providePortfolioTrack({
+  scale, nowMs: trackNow, state: computed(() => stints.status),
+})
+const ticks = computed(() => axisTicks(scale.value, trackNow.value))
+const nowX = computed(() => scale.value.x(trackNow.value))
+usePortfolioLiveStints(() => allSessions.value, stints)
+watch(() => stints.byId, () => { bump.value++ })
+
+const entryOf = (id) => stints.byId.get(id)
+const childEntries = (groupRow) =>
+  (groupRow.items || []).map((it) => entryOf(it.id)).filter(Boolean)
+// AC22: label age = start of the open stint of the current status (survives a reload), else the
+// page-observed transition / activity chain.
+function sinceFor(session) {
+  const key = displayStatus(session).key
+  if (key === 'paused' || key === 'error') {
+    const start = openStintStart(entryOf(session?.session_id), key)
+    if (start !== null) return start
+  }
+  return sinceMs(session)
+}
+
+const tip = ref(null)
+function onPointer(e) {
+  const el = e.target?.closest?.('[data-stint]')
+  if (el) tip.value?.show(el.getAttribute('data-tip'), e.clientX, e.clientY)
+  else tip.value?.hide()
+}
+
+let ro = null
+function observeTrack() {
+  const cell = grid.value?.querySelector('.pf-header-row .pf-cell-track')
+  if (!cell) return
+  const measure = () => {
+    const w = cell.clientWidth
+    if (w > 0) trackPx.value = w
+  }
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    ro = new ResizeObserver(measure)
+    ro.observe(cell)
+  }
+}
+function onVisible() { if (document.visibilityState === 'visible') stints.reconcile() }
+onMounted(() => {
+  observeTrack()
+  document.addEventListener('visibilitychange', onVisible)
+})
+onBeforeUnmount(() => {
+  ro?.disconnect()
+  document.removeEventListener('visibilitychange', onVisible)
+})
+// Reconcile when the poll transport comes back (events may have been missed meanwhile).
+watch(() => pollingStore.uiState, (next, prev) => {
+  if (next === 'connected' && prev && prev !== 'connected' && prev !== 'idle' && prev !== 'connecting') stints.reconcile()
+})
+watch(() => props.scope, (scope) => stints.load({ projectId: scope === 'all' ? null : scope }), { immediate: true })
 
 const compare = (a, b) => {
   const dir = uiStore.agentSortDirection === 'desc' ? -1 : 1
@@ -96,8 +181,13 @@ function onKeydown(e) {
   --pf-name-w: 320px;
   --pf-act-w: 124px;
   --pf-indent: 18px;
+  --pf-track-min: 600px;
+  position: relative;
+  /* Issue #2436: the ONE scroller (both axes), so the sticky header and the sticky name/activity
+     columns stick to a box that actually scrolls. */
+  height: 100%;
   min-width: 0;
-  overflow-x: auto;
+  overflow: auto;
   color: var(--pf-text);
 }
 .pf-grid .pf-row {
@@ -105,8 +195,10 @@ function onKeydown(e) {
   grid-template-columns: var(--pf-name-w) minmax(0, 1fr) var(--pf-act-w);
   align-items: stretch;
   height: var(--pf-row-h);
+  width: max(100%, calc(var(--pf-name-w) + var(--pf-track-min) + var(--pf-act-w)));
   box-sizing: border-box;
-  overflow: hidden;
+  /* clip, not hidden: hidden would make the row the scroller its sticky cells stick to. */
+  overflow: clip;
   font-size: 13px;
 }
 .pf-grid .pf-row { position: relative; }
@@ -120,6 +212,18 @@ function onKeydown(e) {
   pointer-events: none;
   border: 2px solid var(--pf-accent);
 }
+.pf-grid .pf-cell-track { position: relative; }
+.pf-grid .pf-track-overlay {
+  position: absolute;
+  left: var(--pf-name-w);
+  top: 28px;
+  width: var(--pf-track-w, 600px);
+  height: calc(var(--pf-rows, 0) * var(--pf-row-h));
+  z-index: 0;
+  pointer-events: none;
+}
+.pf-grid .pf-ov-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--pf-grid); }
+.pf-grid .pf-ov-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pf-now); }
 .pf-grid .pf-cell {
   min-width: 0;
   display: flex;

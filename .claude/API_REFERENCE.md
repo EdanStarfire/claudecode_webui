@@ -205,6 +205,8 @@ create/template update, 400 on profile/template config); a secret the relay mere
 **Limits** (also returned in `limits`): window <= 90 days, <= 1000 sessions in scope, <= 200,000 lifecycle rows in the window, <= 20,000 stints returned (about 2 MB). Exceeding a size limit is rejected, never truncated.
 **Errors** (`detail` is `{code, message, ...}`): 400 `invalid_time` (missing or malformed `since`/`until`), 400 `invalid_window` (`since >= until`), 400 `window_too_large` (`max_window_days: 90`), 413 `response_too_large` (`limit` is `sessions`, `rows` or `stints`, `max`, `actual` = the count when the limit was hit; narrow the window or filter by `project_id`), 503 `audit_unavailable` (audit store disabled, failed to initialise or a read failed; never a partial or empty success).
 
+**Client behavior (issue #2436, Portfolio P4).** The timeline track requests the last 17 days (14 shown + 3 margin) with `since`/`until` in epoch seconds, adds `project_id` when scoped, and aligns its clock with `server_time` (offset = server_time - request midpoint). 413 on the All scope is retried once with 7 days (the UI says so); 413 on a project or on the retry shows a notice and an empty track; 503 and network errors show "Timeline data unavailable" with Retry. No polling: refetch on scope change, Retry, tab visible again and poll-transport reconnect.
+
 Example: `GET /api/portfolio/stints?since=1764979200&until=1766188800&project_id=a1b2`
 
 ```json

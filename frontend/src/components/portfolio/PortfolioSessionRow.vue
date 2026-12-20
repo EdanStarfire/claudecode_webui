@@ -38,7 +38,17 @@
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
       </span>
     </div>
-    <div class="pf-cell pf-cell-track" role="gridcell" />
+    <div class="pf-cell pf-cell-track" role="gridcell">
+      <PortfolioTrack
+        kind="session"
+        :entry="entry"
+        :status="status"
+        :unread="row.unread"
+        :created-ms="parseMs(session.created_at)"
+        :activity-ms="activityMs(session)"
+        :live="status.key !== 'stopped'"
+      />
+    </div>
     <div class="pf-cell pf-cell-activity" role="gridcell">
       <span class="pf-label" :class="{ 'pf-bold': label.bold }" :data-status-label="status.key" data-testid="portfolio-label">{{ label.text }}</span>
     </div>
@@ -51,7 +61,9 @@ import { useRouter } from 'vue-router'
 import { isInteractiveClick, usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { activityMs, sessionLabel } from '@/utils/portfolioLabels'
+import { stintSummary } from '@/utils/portfolioTimeline'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
+import PortfolioTrack from './PortfolioTrack.vue'
 
 // Issue #2429: session row. Row click opens the session (D7); the caret and any interactive child
 // (button, link, input, [data-pf-no-open]) never do.
@@ -59,6 +71,7 @@ const props = defineProps({
   row: { type: Object, required: true },
   nowMs: { type: Number, required: true },
   sinceMs: { type: Number, default: null },
+  entry: { type: Object, default: null },
 })
 defineEmits(['toggle'])
 const router = useRouter()
@@ -80,8 +93,9 @@ const label = computed(() =>
   })
 )
 const tooltip = computed(() => str(session.value.latest_message).trim() || undefined)
+const stintText = computed(() => stintSummary(props.entry?.stints, props.nowMs))
 const ariaLabel = computed(
-  () => `${name.value}, ${status.value.label}${props.row.unread ? ', unread' : ''}, ${label.value.text}`
+  () => `${name.value}, ${status.value.label}${props.row.unread ? ', unread' : ''}, ${label.value.text}${stintText.value ? `, ${stintText.value}` : ''}`
 )
 
 function parseMs(v) {

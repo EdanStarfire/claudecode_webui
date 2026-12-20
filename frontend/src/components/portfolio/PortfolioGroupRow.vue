@@ -29,7 +29,9 @@
       <span class="pf-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
     </div>
-    <div class="pf-cell pf-cell-track" role="gridcell" />
+    <div class="pf-cell pf-cell-track" role="gridcell">
+      <PortfolioTrack kind="group" :child-entries="childEntries" />
+    </div>
     <div class="pf-cell pf-cell-activity" role="gridcell">
       <template v-if="hasCounts">
         <span
@@ -55,11 +57,13 @@ import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { groupSummary } from '@/utils/portfolioLabels'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
+import PortfolioTrack from './PortfolioTrack.vue'
 
 // Issue #2429: project group row. A click anywhere on it toggles; the caret button toggles itself.
 const props = defineProps({
   row: { type: Object, required: true },
   nowMs: { type: Number, required: true },
+  childEntries: { type: Array, default: () => [] },
 })
 defineEmits(['toggle'])
 const selection = usePortfolioSelection()

@@ -6,13 +6,14 @@
     :data-selected="selection.active && selection.isSelected('header') ? 'true' : null"
   >
     <div class="pf-cell pf-cell-name" role="columnheader">Session</div>
-    <div class="pf-cell pf-cell-track" role="presentation" />
+    <div class="pf-cell pf-cell-track" role="presentation"><PortfolioTrackAxis /></div>
     <div class="pf-cell pf-cell-activity" role="columnheader"><span class="pf-hide-phone">Last activity</span><span class="pf-show-phone">Activity</span></div>
   </div>
 </template>
 
 <script setup>
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
+import PortfolioTrackAxis from './PortfolioTrackAxis.vue'
 
 // Issue #2429: sticky column header. Selection-aware hook only (P9 adds the checkbox).
 const selection = usePortfolioSelection()
