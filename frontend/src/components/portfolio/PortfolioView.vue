@@ -15,7 +15,10 @@
       <PortfolioRows v-if="showRows" :scope="resolved.scope" />
       <p v-else class="pf-placeholder">{{ placeholderText }}</p>
     </main>
-    <PortfolioFooter :total="counts.total" :processing="counts.processing" />
+    <div class="pf-bottom">
+      <PortfolioHistoryRebuild :rebuild="stints.historyRebuild" />
+      <PortfolioFooter :total="counts.total" :processing="counts.processing" />
+    </div>
   </div>
 </template>
 
@@ -30,7 +33,9 @@ import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
 import PortfolioRows from './PortfolioRows.vue'
 import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
+import PortfolioHistoryRebuild from './PortfolioHistoryRebuild.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { usePortfolioHistoryRebuild } from '@/composables/usePortfolioHistoryRebuild'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
 //   scope (this stage) / control (P6, not rendered yet) / timeline (P2+) / selection (P9) / footer.
@@ -41,6 +46,8 @@ const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUIStore()
 const stints = usePortfolioStintsStore()
+// Issue 2437: bounded progress poll while a history rebuild runs.
+usePortfolioHistoryRebuild(stints)
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 const resolved = computed(() =>
@@ -103,6 +110,7 @@ const placeholderText = computed(() => {
 }
 
 .pf-notice-area { grid-area: notice; }
+.pf-bottom { grid-area: footer; display: flex; flex-direction: column; }
 
 .pf-timeline {
   grid-area: timeline;

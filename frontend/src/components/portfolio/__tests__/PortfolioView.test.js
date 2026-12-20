@@ -6,6 +6,8 @@ import PortfolioView from '@/components/portfolio/PortfolioView.vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
+import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { apiGet } from '@/utils/api'
 
 vi.mock('@/utils/api', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn() },
@@ -197,6 +199,69 @@ describe('PortfolioView', () => {
     it('all projects with no sessions', async () => {
       const { getByTestId } = await setup({ projects: [P('p1', 'Alpha')] })
       expect(getByTestId('portfolio-timeline').textContent).toContain('No sessions in all projects yet.')
+    })
+  })
+
+  // Issue #2437: history rebuild indicator + silent refresh.
+  describe('history rebuild (issue #2437)', () => {
+    const rb = (o = {}) => ({ state: 'running', sessions_total: 12, sessions_done: 3, sessions_unrebuildable: 0, generation: 1, ...o })
+    const res = (history_rebuild) => ({
+      server_time: Date.now() / 1000, since: 1, until: 2, history_rebuild,
+      sessions: [{ session_id: 'a', created_at: 100, first_seen_at: 100, has_lifecycle_rows: true, stints: [] }],
+    })
+
+    it('shows running counts, preserves scroll/focus/selection across a refresh, then clears when idle', async () => {
+      apiGet.mockResolvedValue(res(rb()))
+      const { getByTestId, queryByTestId, container } = await setup({
+        projects: [P('p1', 'Alpha', ['a', 'b'])], sessions: [sess('a'), sess('b')],
+      })
+      await flushPromises()
+      expect(getByTestId('portfolio-history-rebuild').textContent.trim()).toBe('Rebuilding history… 3 of 12')
+      const stints = usePortfolioStintsStore()
+      const grid = container.querySelector('.pf-grid')
+      grid.scrollTop = 37
+      grid.scrollLeft = 91
+      const focusable = container.querySelector('[data-testid="portfolio-session-row"]')
+      focusable.setAttribute('tabindex', '0')
+      focusable.focus()
+      const selectedBefore = [...container.querySelectorAll('[data-selected="true"]')].map((e) => e.getAttribute('data-session-id'))
+      const statuses = []
+      const stop = stints.$subscribe(() => statuses.push(stints.status))
+      apiGet.mockResolvedValue(res(rb({ generation: 2, sessions_done: 7 })))
+      await stints.refresh()
+      await flushPromises()
+      expect(getByTestId('portfolio-history-rebuild').textContent.trim()).toBe('Rebuilding history… 7 of 12')
+      expect(statuses).not.toContain('loading')
+      expect(container.querySelector('.pf-grid')).toBe(grid)
+      expect(grid.scrollTop).toBe(37)
+      expect(grid.scrollLeft).toBe(91)
+      expect(document.activeElement).toBe(focusable)
+      expect([...container.querySelectorAll('[data-selected="true"]')].map((e) => e.getAttribute('data-session-id'))).toEqual(selectedBefore)
+      apiGet.mockResolvedValue(res({ state: 'idle', sessions_total: 12, sessions_done: 12, generation: 3 }))
+      await stints.refresh()
+      await flushPromises()
+      stop()
+      expect(queryByTestId('portfolio-history-rebuild')).toBeNull()
+      expect(grid.scrollTop).toBe(37)
+    })
+
+    it('coexists with the 413 notice', async () => {
+      apiGet.mockImplementation(async (url, o) => {
+        const days = (o.params.until - o.params.since) / 86400
+        if (days > 8) throw Object.assign(new Error('x'), { status: 413, data: { detail: { code: 'response_too_large' } } })
+        return res(rb())
+      })
+      const { getByTestId } = await setup({ projects: [P('p1', 'Alpha', ['a'])], sessions: [sess('a')] })
+      await flushPromises()
+      expect(getByTestId('portfolio-stints-notice').textContent).toContain('last 7 days')
+      expect(getByTestId('portfolio-history-rebuild').textContent).toContain('Rebuilding history')
+    })
+
+    it('an old backend without the field never shows the indicator', async () => {
+      apiGet.mockResolvedValue({ ...res(undefined), history_rebuild: undefined })
+      const { queryByTestId } = await setup({ projects: [P('p1', 'Alpha', ['a'])], sessions: [sess('a')] })
+      await flushPromises()
+      expect(queryByTestId('portfolio-history-rebuild')).toBeNull()
     })
   })
 })

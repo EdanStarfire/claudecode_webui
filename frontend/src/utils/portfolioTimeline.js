@@ -76,6 +76,31 @@ export function normalizeSessionStints(s) {
     firstSeenMs: ms(s?.first_seen_at),
     hasLifecycle: !!s?.has_lifecycle_rows,
     stints,
+    history: normalizeHistory(s?.history),
+  }
+}
+
+export const HISTORY_COVERAGE = ['complete', 'rebuilding', 'pending', 'partial', 'unrebuildable', 'unknown']
+
+/** Issue #2437: per-session history coverage; absent / unknown values degrade to 'unknown' (old backend). */
+export function normalizeHistory(h) {
+  const coverage = HISTORY_COVERAGE.includes(h?.coverage) ? h.coverage : 'unknown'
+  return {
+    coverage,
+    coveredFromMs: finite(h?.covered_from) ? h.covered_from * 1000 : null,
+    reason: typeof h?.reason === 'string' && h.reason ? h.reason : null,
+  }
+}
+
+/** Issue #2437: top-level rebuild progress; absent / malformed -> idle (old backend). */
+export function normalizeRebuild(r) {
+  const n = (v) => (finite(v) && v >= 0 ? Math.floor(v) : 0)
+  return {
+    state: r?.state === 'running' ? 'running' : 'idle',
+    total: n(r?.sessions_total),
+    done: n(r?.sessions_done),
+    unrebuildable: n(r?.sessions_unrebuildable),
+    generation: finite(r?.generation) ? r.generation : null,
   }
 }
 
