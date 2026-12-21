@@ -93,7 +93,8 @@ async function rewrite(page: Page) {
     stintRequests += 1;
     if (mode === '503') return route.fulfill({ status: 503, json: { detail: { code: 'audit_unavailable', message: 'Audit subsystem not available' } } });
     if (mode === '413') {
-      const wide = Number(new URL(route.request().url()).searchParams.get('until')) - Number(new URL(route.request().url()).searchParams.get('since')) > 8 * D;
+      // issue #2438: a 413 is bisected; time older than 10 days stays too large, the newer half loads
+      const wide = Number(new URL(route.request().url()).searchParams.get('since')) < nowS() - 10 * D;
       if (wide) return route.fulfill({ status: 413, json: { detail: { code: 'response_too_large', limit: 'stints', max: 20000, actual: 30000, hint: 'narrow the window' } } });
     }
     return route.fulfill({ json: fixture() });
@@ -150,7 +151,7 @@ async function assertStates(page: Page) {
 
 test.describe('Portfolio timeline track (#2436)', () => {
   test('AC4: header stays sticky while 110+ rows scroll; the grid is the one scroller', async ({ browser }) => {
-    const { context, page } = await open(browser, 'light', { width: 1440, height: 500 });
+    const { context, page } = await open(browser, 'light', { width: 1440, height: 620 });
     const grid = page.getByTestId('portfolio-rows');
     expect(await grid.evaluate((el) => el.scrollHeight > el.clientHeight + 500)).toBe(true);
     expect(await page.getByTestId('portfolio-timeline').evaluate((el) => getComputedStyle(el).overflowY)).not.toBe('auto');
@@ -448,11 +449,12 @@ test.describe('Portfolio timeline track (#2436)', () => {
     await context.close();
   });
 
-  test('413 on All retries with 7 days and says so', async ({ browser }) => {
+  test('413: the too-large range is bisected, the rest draws, the notice says what is missing', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
     mode = '413';
     await page.reload();
-    await expect(page.getByTestId('portfolio-stints-notice')).toContainText('Showing the last 7 days', { timeout: 20_000 });
+    await expect(page.getByTestId('portfolio-stints-notice')).toContainText(/Too many stints for .*Pick a project or use a shorter range/, { timeout: 20_000 });
+    await expect(row(page, 'trk-paused')).toBeVisible();
     await context.close();
   });
 

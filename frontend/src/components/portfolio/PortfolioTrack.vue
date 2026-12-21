@@ -85,7 +85,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { hasRowObserver, observeRowVisibility, usePortfolioTrack } from '@/composables/usePortfolioTrack'
-import { buildLifeline, drawRects, endMarkerSpec, markerGeometry, stintTooltip, TRACK_METRICS, unionStints } from '@/utils/portfolioTimeline'
+import { buildLifeline, drawRects, endMarkerSpec, markerGeometry, cullStints, mergePieces, stintTooltip, TRACK_METRICS, unionPieces } from '@/utils/portfolioTimeline'
 
 // Issue #2436 (P4): the track cell of one row, a single inline <svg> (aria-hidden; the row's
 // aria-label carries the text). Sessions: lifeline, quiet tail, stints, end marker. Groups: an
@@ -153,15 +153,20 @@ const tail = computed(() => {
   return x2 > x1 ? { x1, x2 } : null
 })
 
+// Group bar: the data-only union is cached per data / now (it does not depend on the scale), only the
+// merge and the cull run per pan / zoom frame.
+const pieces = computed(() => (isGroup.value ? unionPieces(props.childEntries.map((e) => e.stints), nowMs.value) : null))
 const stints = computed(() => {
   if (isGroup.value) {
-    return unionStints(props.childEntries.map((e) => e.stints), scale.value.pxPerMs, nowMs.value)
+    const sc = scale.value
+    const near = cullStints(pieces.value, { fromMs: sc.originMs, toMs: sc.t(sc.widthPx) }, sc.pxPerMs, nowMs.value)
+    return mergePieces(near, sc.pxPerMs, nowMs.value)
   }
   return props.entry?.stints ?? []
 })
 const rects = computed(() => (scale.value ? drawRects(stints.value, scale.value, nowMs.value) : []))
 
-const nowX = computed(() => scale.value?.x(scale.value.endMs) ?? 0)
+const nowX = computed(() => scale.value?.x(nowMs.value) ?? 0)
 const geo = computed(() => markerGeometry(metrics.value.marker))
 const marker = computed(() => {
   if (isGroup.value || !props.status || !scale.value) return null
@@ -174,7 +179,10 @@ const marker = computed(() => {
   if (!spec) return null
   // Keep the whole marker (unread outer edge included) inside the track at the left end.
   const minX = geo.value.unread.outer + 1
-  return { spec, x: Math.round(Math.max(scale.value.x(spec.atMs ?? nowMs.value), minX) * 100) / 100 }
+  const rawX = scale.value.x(spec.atMs ?? nowMs.value)
+  // Panned away: a marker wholly outside the cell is not drawn (it would pile up at the left edge).
+  if (rawX < -geo.value.unread.outer || rawX > width.value + geo.value.unread.outer) return null
+  return { spec, x: Math.round(Math.max(rawX, minX) * 100) / 100 }
 })
 const trianglePath = computed(() => `M${geo.value.triangle.points.map(([x, y]) => `${x} ${y}`).join('L')}Z`)
 const fillStyle = computed(() => ({ fill: `var(${props.status?.token})` }))

@@ -246,16 +246,30 @@ describe('PortfolioTrack', () => {
     expect(track(container, 'a').querySelectorAll('[data-stint]').length).toBe(1)
   })
 
-  it('413 on All shows the 7-day sentence', async () => {
-    const err = Object.assign(new Error('x'), { status: 413, data: { detail: { code: 'response_too_large' } } })
-    apiGet.mockRejectedValueOnce(err).mockResolvedValueOnce(api([A('a', [])]))
+  it('413 bisects and still draws; a range that stays too large shows the notice (issue #2438)', async () => {
+    const err = Object.assign(new Error('x'), { status: 413, data: { detail: { code: 'response_too_large', limit: 'stints' } } })
+    apiGet.mockRejectedValueOnce(err).mockResolvedValueOnce(api([A('a', [])])).mockResolvedValueOnce(api([A('a', [])]))
     const r = renderWithStores(PortfolioView, { routes })
     await r.router.isReady()
     useProjectStore(r.pinia).projects = new Map([['p1', P('p1', 'Alpha')]])
     useSessionStore(r.pinia).sessions = new Map([['a', S('a')]])
     useUIStore(r.pinia).appDataStatus = 'loaded'
     await flushPromises()
-    expect(r.getByTestId('portfolio-stints-notice').textContent).toMatch(/Showing the last 7 days/)
+    expect(apiGet).toHaveBeenCalledTimes(3)
+    expect(r.queryByTestId('portfolio-stints-notice')).toBeNull()
+  })
+
+  it('413 on every piece shows the too-large notice with no Retry', async () => {
+    const err = Object.assign(new Error('x'), { status: 413, data: { detail: { code: 'response_too_large', limit: 'sessions' } } })
+    apiGet.mockRejectedValue(err)
+    const r = renderWithStores(PortfolioView, { routes })
+    await r.router.isReady()
+    useProjectStore(r.pinia).projects = new Map([['p1', P('p1', 'Alpha')]])
+    useSessionStore(r.pinia).sessions = new Map([['a', S('a')]])
+    useUIStore(r.pinia).appDataStatus = 'loaded'
+    await flushPromises()
+    expect(r.getByTestId('portfolio-stints-notice').textContent).toMatch(/Too many stints for .*Pick a project/)
+    expect(r.queryByTestId('portfolio-stints-retry')).toBeNull()
   })
 
   it('perf: 500 sessions x 40 stints stays bounded', async () => {

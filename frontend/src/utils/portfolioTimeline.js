@@ -12,10 +12,6 @@ export const TRACK_MIN_PX = 600
 export const MIN_STINT_PX = 1.5
 export const MERGE_GAP_PX = 1.5
 export const QUIET_TAIL_MS = 2 * MIN_MS
-// A day label starts 3 px right of its midnight line and is up to ~40 px wide; the "Now" label is
-// ~28 px wide, ends 6 px before the track edge and wants a 6 px gap: the label must be dropped when
-// the tick is closer than 3 + 40 + 6 + 28 + 6 (+ margin) to the now x.
-export const NOW_LABEL_CLEARANCE_PX = 88
 // Issue #2448: the now line sits this far left of the track's right edge so the end marker (unread
 // outer radius 1.32 x 8 = 10.5 + 1 px half line + ~4 px air) never leaves the track cell. The
 // inset is part of the scale seam: P5 (zoom/pan) must keep passing it through buildTrackScale.
@@ -153,9 +149,14 @@ export function mergeStints(stints, pxPerMs, nowMs = null, mergeGapPx = MERGE_GA
   return out
 }
 
-/** Rects for one row: open stints end at now, min width 1.5 px, culled to `range`, warnings last. */
-export function drawRects(stints, scale, nowMs, range = { fromMs: scale.originMs, toMs: scale.endMs }) {
-  const merged = mergeStints(stints, scale.pxPerMs, nowMs)
+/**
+ * Rects for one row: open stints end at now, min width 1.5 px, culled to `range` BEFORE merging (the
+ * range is padded by the merge gap), warnings last. The default range is the whole track cell.
+ */
+export function drawRects(stints, scale, nowMs, range = { fromMs: scale.originMs, toMs: scale.t(scale.widthPx) }) {
+  const near = cullStints(stints, range, scale.pxPerMs, nowMs)
+  const merged = mergeStints(near, scale.pxPerMs, nowMs)
+  const nowX = scale.x(nowMs)
   const rects = []
   for (const m of merged) {
     const endMs = m.endMs === null ? nowMs : m.endMs
@@ -165,39 +166,67 @@ export function drawRects(stints, scale, nowMs, range = { fromMs: scale.originMs
     const x1 = scale.x(clipped.endMs)
     const w = Math.max(MIN_STINT_PX, x1 - x0)
     // A stint forced to the minimum width keeps its END (the open one sits at the now line, inside
-    // the track) instead of poking out past the right edge.
-    const x = w > x1 - x0 ? Math.min(x0, scale.x(scale.endMs) - w) : x0
+    // the track) instead of poking out past the now line.
+    const x = w > x1 - x0 ? Math.min(x0, Math.max(nowX, x1) - w) : x0
     rects.push({ ...m, open: m.endMs === null, x, w })
   }
   rects.sort((a, b) => PRIORITY[a.type] - PRIORITY[b.type] || a.startMs - b.startMs)
   return rects
 }
 
-/** Combined group bar: per-interval priority error > paused > processing, then merged. */
-export function unionStints(childLists, pxPerMs, nowMs) {
-  const all = []
+/**
+ * Data-only part of the group bar: per-interval priority error > paused > processing over all child
+ * stints (open ones end at nowMs). Independent of the scale, so a caller can cache it per data / now.
+ */
+export function unionPieces(childLists, nowMs) {
+  const items = []
   for (const list of childLists) {
     for (const s of list) {
       const endMs = s.endMs === null ? nowMs : s.endMs
-      if (endMs >= s.startMs) all.push({ type: s.type, startMs: s.startMs, endMs, inferred: !!s.inferred })
+      if (endMs > s.startMs) items.push({ type: s.type, startMs: s.startMs, endMs, inferred: !!s.inferred })
     }
   }
-  if (!all.length) return []
-  const bounds = [...new Set(all.flatMap((s) => [s.startMs, s.endMs]))].sort((a, b) => a - b)
+  if (!items.length) return []
+  // Sweep over the interval bounds (O(n log n)): per type the active items in start order; the top
+  // priority type with an active item owns the interval.
+  const events = []
+  items.forEach((it, i) => { events.push({ t: it.startMs, add: true, i }); events.push({ t: it.endMs, add: false, i }) })
+  events.sort((a, b) => a.t - b.t || (a.add === b.add ? 0 : a.add ? 1 : -1)) // ends before starts at one instant
+  const active = { processing: new Map(), paused: new Map(), error: new Map() }
   const pieces = []
-  for (let i = 0; i < bounds.length - 1; i++) {
-    const a = bounds[i]
-    const b = bounds[i + 1]
-    let top = null
-    for (const s of all) {
-      if (s.startMs <= a && s.endMs >= b && (!top || PRIORITY[s.type] > PRIORITY[top.type])) top = s
+  let k = 0
+  while (k < events.length) {
+    const t = events[k].t
+    for (; k < events.length && events[k].t === t; k++) {
+      const e = events[k]
+      if (e.add) active[items[e.i].type].set(e.i, items[e.i])
+      else active[items[e.i].type].delete(e.i)
     }
-    if (top) pieces.push({ type: top.type, startMs: a, endMs: b, inferred: top.inferred })
+    if (k >= events.length) break
+    const next = events[k].t
+    const type = ['error', 'paused', 'processing'].find((ty) => active[ty].size)
+    if (type && next > t) pieces.push({ type, startMs: t, endMs: next, inferred: active[type].values().next().value.inferred })
   }
+  return pieces
+}
+
+/** Pieces overlapping `range` (padded by the merge gap): what a pan / zoom frame still has to merge. */
+export function cullStints(list, range, pxPerMs, nowMs = null) {
+  const padMs = (MERGE_GAP_PX * 2) / pxPerMs
+  return list.filter((s) => (s.endMs === null ? (nowMs ?? s.startMs) : s.endMs) >= range.fromMs - padMs && s.startMs <= range.toMs + padMs)
+}
+
+/** Per-frame part: merge neighbours of the (already cached) pieces. */
+export function mergePieces(pieces, pxPerMs, nowMs) {
   // Adjacent same-type pieces always touch, so mergeStints (gap < 1.5 px) joins them.
   return mergeStints(pieces, pxPerMs, nowMs).map((m) => ({
     type: m.type, startMs: m.startMs, endMs: m.endMs, inferred: m.approxEnd,
   }))
+}
+
+/** Combined group bar: per-interval priority error > paused > processing, then merged. */
+export function unionStints(childLists, pxPerMs, nowMs) {
+  return mergePieces(unionPieces(childLists, nowMs), pxPerMs, nowMs)
 }
 
 /** Reducer for the live overlay: close the open stint at atMs, open one for a stint-type status. */
@@ -276,28 +305,94 @@ export function endMarkerSpec({ statusKey, shape, unread = false, lifeline = nul
 // ---- axis -------------------------------------------------------------------------------------
 
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTH_NAME = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const pad2 = (n) => String(n).padStart(2, '0')
+export const TICK_MIN_GAP_PX = 78
+export const NOW_LABEL_WIDTH_PX = 28
+const LABEL_CHAR_PX = 6.4
+
+const utcDay = (d) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS)
+const dayLabel = (d) => `${WEEKDAY[d.getDay()]} ${d.getDate()}`
+const dateLabel = (d) => `${MONTH_NAME[d.getMonth()]} ${d.getDate()}`
 
 /**
- * Local-midnight day ticks (browser time zone; midnights are built through Date so DST days of 23/25
- * hours stay on midnight). Labels whose box would reach the "Now" label (closer than NOW_LABEL_CLEARANCE_PX) are dropped (`showLabel` false).
+ * THE tick table (the one place to edit tick steps and label formats; the owner's spec 6.1 was not
+ * available, these are the planner's reading). One entry per step, smallest first:
+ *  - `ms`: nominal interval (selection only; ticks come from local Date arithmetic so DST days stay aligned)
+ *  - `hours`: for hour steps, local hours h with h % hours === 0
+ *  - `onDay(d)`: for day-or-longer steps, does the local midnight `d` carry a tick
+ *  - `format(d, hour)`: {label, strong}
  */
-export function axisTicks(scale, nowMs) {
-  const ticks = []
-  const d = new Date(scale.originMs)
+export const TICK_LADDER = [
+  { id: '1h', ms: HOUR_MS, hours: 1 },
+  { id: '3h', ms: 3 * HOUR_MS, hours: 3 },
+  { id: '6h', ms: 6 * HOUR_MS, hours: 6 },
+  { id: '12h', ms: 12 * HOUR_MS, hours: 12 },
+  { id: '1d', ms: DAY_MS, onDay: () => true, format: (d) => ({ label: dayLabel(d), strong: true }) },
+  { id: '2d', ms: 2 * DAY_MS, onDay: (d) => utcDay(d) % 2 === 0, format: (d) => ({ label: dayLabel(d), strong: true }) },
+  { id: '1w', ms: 7 * DAY_MS, onDay: (d) => d.getDay() === 1, format: (d) => ({ label: dateLabel(d), strong: true }) },
+  { id: '2w', ms: 14 * DAY_MS, onDay: (d) => d.getDay() === 1 && Math.floor((utcDay(d) - 4) / 7) % 2 === 0, format: (d) => ({ label: dateLabel(d), strong: true }) },
+  {
+    id: '1mo', ms: 30.4 * DAY_MS, onDay: (d) => d.getDate() === 1,
+    format: (d) => ({ label: d.getMonth() === 0 ? `Jan ${d.getFullYear()}` : MONTH_NAME[d.getMonth()], strong: true }),
+  },
+]
+const hourFormat = (d, h) => (h === 0 ? { label: dayLabel(d), strong: true } : { label: `${pad2(h)}:00`, strong: false })
+
+/** Smallest ladder entry whose interval is at least `minGapPx` wide at `pxPerMs`. */
+export function selectTick(pxPerMs, minGapPx = TICK_MIN_GAP_PX) {
+  return TICK_LADDER.find((e) => e.ms * pxPerMs >= minGapPx) ?? TICK_LADDER[TICK_LADDER.length - 1]
+}
+
+/** Local ticks of `entry` in [fromMs, toMs], generated per local day (DST safe). */
+function generateTicks(entry, fromMs, toMs) {
+  const out = []
+  const d = new Date(fromMs)
   d.setHours(0, 0, 0, 0)
-  if (d.getTime() < scale.originMs) d.setDate(d.getDate() + 1)
-  const nowX = scale.x(nowMs)
-  while (d.getTime() <= scale.endMs) {
-    const t = d.getTime()
-    const x = scale.x(t)
-    ticks.push({
-      t, x, strong: true,
-      label: `${WEEKDAY[d.getDay()]} ${d.getDate()}`,
-      showLabel: Math.abs(nowX - x) >= NOW_LABEL_CLEARANCE_PX,
-    })
+  const end = toMs
+  for (let guard = 0; d.getTime() <= end && guard < 400; guard++) {
+    const y = d.getFullYear()
+    const m = d.getMonth()
+    const day = d.getDate()
+    if (entry.hours) {
+      for (let h = 0; h < 24; h += entry.hours) {
+        const t = new Date(y, m, day, h).getTime()
+        if (new Date(t).getHours() !== h) continue // nonexistent (spring forward)
+        out.push({ t, ...hourFormat(d, h) })
+        const again = t + HOUR_MS
+        if (new Date(again).getHours() === h) out.push({ t: again, ...hourFormat(d, h) }) // fall back: twice
+      }
+    } else if (entry.onDay(d)) {
+      out.push({ t: d.getTime(), ...entry.format(d) })
+    }
     d.setDate(d.getDate() + 1)
+    d.setHours(0, 0, 0, 0)
   }
-  return ticks
+  return out.filter((t) => t.t >= fromMs && t.t <= toMs).sort((a, b) => a.t - b.t)
+}
+
+/**
+ * Adaptive axis ticks for the visible range (+ one step of margin). `showLabel` is false when the
+ * label box would overlap the "Now" label box; with now outside the track nothing is dropped.
+ */
+export function axisTicks(scale, nowMs, { range = null } = {}) {
+  const entry = selectTick(scale.pxPerMs)
+  const from = range ? range.fromMs : scale.originMs
+  const to = range ? range.toMs : scale.t(scale.widthPx)
+  const step = entry.ms
+  const nowX = scale.x(nowMs)
+  const nowInside = nowX >= 0 && nowX <= scale.widthPx
+  const out = []
+  for (const t of generateTicks(entry, from - step, to + step)) {
+    const x = scale.x(t.t)
+    const w = t.label.length * LABEL_CHAR_PX
+    const overlapsNow = nowInside && x + 3 < nowX + NOW_LABEL_WIDTH_PX / 2 + 6 && x + 3 + w > nowX - NOW_LABEL_WIDTH_PX / 2 - 6
+    // The one step of margin only makes sure a label that starts left of the cell still shows; ticks
+    // wholly outside the cell are not returned.
+    if (x > scale.widthPx || x + 3 + w < 0) continue
+    out.push({ t: t.t, x, strong: t.strong, label: t.label, showLabel: !overlapsNow && x + 3 + w <= scale.widthPx, step: entry.id })
+  }
+  return out
 }
 
 // ---- text -------------------------------------------------------------------------------------

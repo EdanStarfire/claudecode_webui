@@ -5,6 +5,7 @@
       :notice="noticeVisible"
       @dismiss-notice="noticeVisible = false"
     />
+    <PortfolioControlBar v-if="showRows" class="pf-control-area" />
     <PortfolioStintsNotice
       class="pf-notice-area"
       :notice="stints.notice"
@@ -32,13 +33,15 @@ import { ALL_SCOPE, countSessions, resolveScope } from '@/utils/portfolioScope'
 import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
 import PortfolioRows from './PortfolioRows.vue'
+import PortfolioControlBar from './PortfolioControlBar.vue'
 import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
 import PortfolioHistoryRebuild from './PortfolioHistoryRebuild.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { providePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioHistoryRebuild } from '@/composables/usePortfolioHistoryRebuild'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
-//   scope (this stage) / control (P6, not rendered yet) / timeline (P2+) / selection (P9) / footer.
+//   scope / control (time controls, P5; P6 adds the left side) / notice / timeline / selection (P9) / footer.
 // Everything here is computed over the existing stores: no polling, no fetches.
 const route = useRoute()
 const router = useRouter()
@@ -48,6 +51,8 @@ const uiStore = useUIStore()
 const stints = usePortfolioStintsStore()
 // Issue 2437: bounded progress poll while a history rebuild runs.
 usePortfolioHistoryRebuild(stints)
+// Issue #2438: the time view (zoom / pan / range) is shared by the control bar and the rows.
+providePortfolioTimeView()
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 const resolved = computed(() =>
@@ -98,9 +103,10 @@ const placeholderText = computed(() => {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto auto 1fr auto;
   grid-template-areas:
     'scope'
+    'control'
     'notice'
     'timeline'
     'footer';
@@ -109,6 +115,7 @@ const placeholderText = computed(() => {
   color: var(--pf-text);
 }
 
+.pf-control-area { grid-area: control; }
 .pf-notice-area { grid-area: notice; }
 .pf-bottom { grid-area: footer; display: flex; flex-direction: column; }
 
