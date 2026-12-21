@@ -55,10 +55,14 @@ function parentMap(list, cmp) {
  * @param {Set<string>} p.collapsed keys (`p:<id>` / `s:<id>`)
  * @param {(a: object, b: object) => number} p.compare sibling order
  * @param {(id: string) => boolean} [p.isUnread]
+ * @param {((session: object, group: {id: string, name: string}) => boolean) | null} [p.filter]
+ *   issue #2439: when set, every match is a flat root at depth 1 (no parents, no session carets), empty
+ *   groups are dropped, group items / counts cover the SHOWN sessions only (`totalCount` = unfiltered).
+ *   `p:` collapse is honoured, `s:` keys are neither read nor written; `collapsed` is never mutated.
  * @returns {{rows: object[], counts: {sessions: number, processing: number},
- *           byProject: Map<string, {sessions: number, processing: number}>}}
+ *           byProject: Map<string, {sessions: number, processing: number}>, shown: number, filtered: boolean}}
  */
-export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false }) {
+export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null }) {
   const assigned = assignSessions(projects, sessions)
   const groups = []
   for (const p of projects) {
@@ -72,10 +76,17 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
   const rows = []
   const byProject = new Map()
   const all = []
+  let shown = 0
   for (const g of groups) {
+    g.totalCount = g.list.length
+    if (filter) {
+      g.list = g.list.filter((s) => filter(s, g))
+      if (!g.list.length) continue
+    }
+    shown += g.list.length
     byProject.set(g.id, countOf(g.list))
     all.push(...g.list)
-    const parent = parentMap(g.list, compare)
+    const parent = filter ? new Map() : parentMap(g.list, compare)
     const kids = new Map()
     const roots = []
     for (const s of g.list) {
@@ -94,13 +105,13 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     const expanded = !collapsed.has(gKey)
     rows.push({
       type: 'group', key: gKey, id: g.id, name: g.name, cwd: g.cwd, depth: 0, synthetic: !!g.synthetic,
-      expanded, sessionCount: g.list.length, items,
+      expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items,
     })
     if (!expanded) continue
     const walk = (s, depth) => {
       const children = kids.get(s.session_id) || []
       const key = sessionKey(s.session_id)
-      const open = !collapsed.has(key)
+      const open = filter ? true : !collapsed.has(key)
       rows.push({
         type: 'session', key, id: s.session_id, session: s, projectId: g.id, depth,
         hasChildren: children.length > 0, childCount: children.length,
@@ -111,5 +122,5 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     }
     for (const r of roots) walk(r, 1)
   }
-  return { rows, counts: countOf(all), byProject }
+  return { rows, counts: countOf(all), byProject, shown, filtered: !!filter }
 }

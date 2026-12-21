@@ -53,15 +53,22 @@ function countList(sessionList) {
 }
 
 /**
- * Counts for a scope, from the same session assignment the Portfolio rows use (so footer == rows).
- * All = every non-ephemeral session (project-less ones included); a project = the sessions assigned
- * to it. Ephemeral (scheduled) sessions are excluded, as in the overview.
+ * The sessions of a scope, from the same assignment the Portfolio rows use (so footer == rows == status
+ * counts). All = every non-ephemeral session (project-less ones included); a project = the sessions
+ * assigned to it.
+ */
+export function sessionsInScope(scope, projects, sessionsMap) {
+  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()))
+  if (scope === ALL_SCOPE || !scope) return Array.from(assigned.values()).flat()
+  return assigned.get(scope) || []
+}
+
+/**
+ * Counts for a scope. Ephemeral (scheduled) sessions are excluded, as in the overview.
  * @returns {{total: number, processing: number}}
  */
 export function countSessions(scope, projects, sessionsMap) {
-  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()))
-  if (scope === ALL_SCOPE || !scope) return countList(Array.from(assigned.values()).flat())
-  return countList(assigned.get(scope) || [])
+  return countList(sessionsInScope(scope, projects, sessionsMap))
 }
 
 /** Per-project session totals for the dropdown: Map(projectId -> total). */

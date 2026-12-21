@@ -79,7 +79,8 @@ const counts = computed(() => {
 })
 const ariaLabel = computed(() => {
   const s = summary.value
-  const parts = [`${props.row.name}`, `${props.row.sessionCount} sessions`]
+  const filtered = typeof props.row.totalCount === 'number'
+  const parts = [`${props.row.name}`, filtered ? `${props.row.sessionCount} of ${props.row.totalCount} sessions` : `${props.row.sessionCount} sessions`]
   if (s.error) parts.push(`${s.error} in error`)
   if (s.paused) parts.push(`${s.paused} paused on you`)
   if (s.processing) parts.push(`${s.processing} processing`)

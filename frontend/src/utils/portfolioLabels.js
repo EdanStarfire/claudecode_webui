@@ -19,8 +19,24 @@ function age(sinceMs, nowMs) {
 }
 
 /**
- * Label for the last-activity column. First match wins:
+ * The ONE first-match order behind both the last-activity label and the status counts (issue #2439):
  * starting, processing, paused, error, unread, stopped, quiet (idle >= 5 days), idle.
+ * `status` is the displayStatus key. Idle with unknown / non-finite activity stays `idle`.
+ * @returns {'starting'|'processing'|'paused'|'error'|'unread'|'stopped'|'quiet'|'idle'}
+ */
+export function labelKind({ status, unread = false, nowMs, quietSinceMs = null }) {
+  if (status === 'starting') return 'starting'
+  if (status === 'processing') return 'processing'
+  if (status === 'paused') return 'paused'
+  if (status === 'error') return 'error'
+  if (unread) return 'unread'
+  if (status === 'stopped') return 'stopped'
+  if (typeof quietSinceMs === 'number' && Number.isFinite(quietSinceMs) && nowMs - quietSinceMs >= QUIET_DAYS * DAY) return 'quiet'
+  return 'idle'
+}
+
+/**
+ * Label for the last-activity column (kinds per `labelKind`).
  * @param {{status: string, unread?: boolean, sinceMs?: number|null, nowMs: number,
  *          quietSinceMs?: number|null}} p
  *   sinceMs: age anchor of the current status; quietSinceMs: last activity (chain), for quiet/idle.
@@ -31,15 +47,18 @@ export function sessionLabel({ status, unread = false, sinceMs = null, nowMs, qu
     const a = age(sinceMs, nowMs)
     return a ? `${word} · ${a}` : word
   }
-  if (status === 'starting') return { text: 'starting…', bold: true }
-  if (status === 'processing') return { text: 'processing', bold: true }
-  if (status === 'paused') return { text: withAge('paused'), bold: true }
-  if (status === 'error') return { text: withAge('error'), bold: true }
-  if (unread) return { text: withAge('unread'), bold: true }
-  if (status === 'stopped') return { text: withAge('stopped'), bold: false }
+  switch (labelKind({ status, unread, nowMs, quietSinceMs })) {
+    case 'starting': return { text: 'starting…', bold: true }
+    case 'processing': return { text: 'processing', bold: true }
+    case 'paused': return { text: withAge('paused'), bold: true }
+    case 'error': return { text: withAge('error'), bold: true }
+    case 'unread': return { text: withAge('unread'), bold: true }
+    case 'stopped': return { text: withAge('stopped'), bold: false }
+    default: break
+  }
   const idleAge = age(quietSinceMs, nowMs)
   if (!idleAge) return { text: '—', bold: false }
-  if (nowMs - quietSinceMs >= QUIET_DAYS * DAY) return { text: `quiet ${idleAge}`, bold: true }
+  if (labelKind({ status: 'idle', nowMs, quietSinceMs }) === 'quiet') return { text: `quiet ${idleAge}`, bold: true }
   return { text: `${idleAge} ago`, bold: false }
 }
 
