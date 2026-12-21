@@ -233,3 +233,29 @@ describe('GeneralSection — Save blocked during cold-cache seed fetch (issue #2
     expect(saveDisabled(wrapper)).toBe(false)
   })
 })
+
+// Issue #2441 (P8, AC5): when model / permission changes take effect, by the session's state.
+describe('GeneralSection — settings timing note (issue #2441)', () => {
+  async function mountExisting(state) {
+    const url = '/settings/session/s1/general'
+    const rendered = renderWithStores(GeneralSection, { routes: ROUTES, initialRoute: url })
+    const { useSessionStore } = await import('@/stores/session')
+    useSessionStore(rendered.pinia).sessions.set('s1', makeSession({ session_id: 's1', project_id: 'proj-1', state }))
+    await rendered.router.push(url)
+    await flush()
+    return rendered
+  }
+  const note = () => document.querySelector('[data-testid="session-timing-note"]')?.textContent.trim() ?? null
+
+  it.each([['active', /apply to the running session now/], ['terminated', /apply at the next start/], ['paused', /apply at the next start/]])('%s', async (state, re) => {
+    await mountExisting(state)
+    expect(note()).toMatch(re)
+  })
+
+  it('no note while starting, and none for a new session', async () => {
+    await mountExisting('starting')
+    expect(note()).toBeNull()
+    await mountSeeded()
+    expect(note()).toBeNull()
+  })
+})

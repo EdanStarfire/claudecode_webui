@@ -144,7 +144,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
     const expanded = !collapsed.has(g.key)
     rows.push({
-      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, qualifier: g.qualifier ?? null, cwd: g.cwd, projectId: g.projectId, depth: 0,
+      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, qualifier: g.qualifier ?? null, cwd: g.cwd, projectId: g.projectId, ...(g.groupId ? { groupId: g.groupId } : {}), depth: 0,
       synthetic: !!g.synthetic, expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items,
     })
     if (expanded) emit([g.list], 1, g)

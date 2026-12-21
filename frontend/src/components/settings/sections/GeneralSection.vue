@@ -48,6 +48,13 @@
           </div>
         </div>
 
+        <div v-if="timingNote" class="field-row" data-testid="session-timing-note">
+          <label class="field-label"></label>
+          <div class="field-control">
+            <div class="text-muted small">{{ timingNote }}</div>
+          </div>
+        </div>
+
         <!-- Working Directory -->
         <div class="field-row">
           <label class="field-label">Working Directory</label>
@@ -224,6 +231,7 @@ import { useUIStore } from '@/stores/ui'
 import { useProjectStore } from '@/stores/project'
 import SettingsToolbar from '../SettingsToolbar.vue'
 import TagInputWidget from '../../configuration/fields/TagInputWidget.vue'
+import { settingsTimingNote } from '@/utils/sessionRules'
 
 const route = useRoute()
 const router = useRouter()
@@ -256,6 +264,9 @@ const entity = computed(() => {
 })
 
 const draft = computed(() => settingsStore.getDraft(areaKey.value))
+
+// AC5 (issue #2441): when model / permission changes take effect, for an existing session.
+const timingNote = computed(() => (isSessionMode.value && !isNew.value && entity.value ? settingsTimingNote(entity.value.state) : null))
 
 // Session mode: current template_id (from draft or entity)
 const currentTemplateId = computed(() => {

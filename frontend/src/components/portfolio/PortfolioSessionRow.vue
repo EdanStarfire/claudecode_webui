@@ -16,6 +16,7 @@
     @click="onClick"
     @keydown.enter.self.prevent="open"
     @keydown.space.self.prevent="open"
+    @keydown.self="onMenuKey"
   >
     <div class="pf-cell pf-cell-name" role="gridcell" :style="{ paddingLeft: `calc(8px + ${row.depth - 1} * var(--pf-indent))` }">
       <button
@@ -37,6 +38,13 @@
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
       </span>
+      <PortfolioMenuButton
+        ref="menuBtn"
+        :menu-id="`s:${row.id}`"
+        :label="`Actions for ${name}`"
+        :get-items="() => actions.sessionItems(row.id)"
+        :on-select="(key, ctx) => actions.runSession(key, row.id, ctx)"
+      />
     </div>
     <div class="pf-cell pf-cell-track" role="gridcell">
       <PortfolioTrack
@@ -56,7 +64,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { isInteractiveClick, usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { displayStatus } from '@/utils/portfolioStatus'
@@ -64,6 +72,8 @@ import { activityMs, sessionLabel } from '@/utils/portfolioLabels'
 import { stintSummary } from '@/utils/portfolioTimeline'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
+import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 
 // Issue #2429: session row. Row click opens the session (D7); the caret and any interactive child
 // (button, link, input, [data-pf-no-open]) never do.
@@ -76,6 +86,8 @@ const props = defineProps({
 defineEmits(['toggle'])
 const router = useRouter()
 const selection = usePortfolioSelection()
+const actions = usePortfolioActionsInject()
+const menuBtn = ref(null)
 
 const session = computed(() => props.row.session)
 const status = computed(() => displayStatus(session.value))
@@ -104,6 +116,10 @@ function parseMs(v) {
 }
 function open() {
   router.push({ name: 'session', params: { sessionId: props.row.id } })
+}
+// Shift+F10 / the ContextMenu key open the row's menu (the row itself must have focus).
+function onMenuKey(e) {
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); menuBtn.value?.openMenu() }
 }
 function onClick(e) {
   if (isInteractiveClick(e)) return

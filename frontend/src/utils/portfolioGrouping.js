@@ -72,7 +72,7 @@ export function groupByCustom(projects, assigned, scope) {
   const out = []
   for (const pg of proj) {
     if (pg.synthetic) {
-      out.push({ kind: 'custom', id: customGroupKey(NO_PROJECT_ID, '__none__'), key: `cg:${NO_PROJECT_ID}`, name: NO_PROJECT_NAME, label: NO_PROJECT_NAME, cwd: '', projectId: NO_PROJECT_ID, list: pg.list })
+      out.push({ kind: 'custom', id: customGroupKey(NO_PROJECT_ID, '__none__'), key: `cg:${NO_PROJECT_ID}`, name: NO_PROJECT_NAME, label: NO_PROJECT_NAME, cwd: '', projectId: NO_PROJECT_ID, groupId: '__none__', list: pg.list })
       continue
     }
     const project = projects.find((p) => p.project_id === pg.id)
@@ -88,7 +88,7 @@ export function groupByCustom(projects, assigned, scope) {
     }
     const mk = (gid, name, list) => ({
       kind: 'custom', id: customGroupKey(pg.id, gid), key: customGroupKey(pg.id, gid), name,
-      label: qualify ? `${pg.name} › ${name}` : name, qualifier: qualify ? pg.name : null, cwd: '', projectId: pg.id, list,
+      label: qualify ? `${pg.name} › ${name}` : name, qualifier: qualify ? pg.name : null, cwd: '', projectId: pg.id, groupId: gid, list,
     })
     for (const d of defs) out.push(mk(d.group_id, d.name || 'Untitled', lists.get(d.group_id)))
     out.push(mk('unassigned', UNASSIGNED_NAME, unassigned))

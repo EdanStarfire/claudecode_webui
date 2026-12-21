@@ -1,0 +1,82 @@
+// Portfolio action menus (issue #2441, P8): pure rule tables. Plain objects in, item descriptors out;
+// the caller maps `key` to an action. Item: {key, label, disabled?, hint?, danger?, divider?, heading?}.
+import { displayStatus } from '@/utils/portfolioStatus'
+import { isRestartable } from '@/utils/sessionRules'
+import { NO_PROJECT_ID } from '@/utils/portfolioScope'
+
+export const UNASSIGNED_ID = 'unassigned'
+const item = (key, label, extra = {}) => ({ key, label, ...extra })
+const divider = (key) => ({ key, divider: true })
+const heading = (key, label) => ({ key, heading: true, label })
+
+const stateOf = (session) => String(session?.state ?? '').toLowerCase()
+
+/**
+ * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
+ * Order: Open; Mark read | unread; Start / Restart / Stop; Edit, Manage, New from configuration; Move to.
+ */
+export function sessionMenuItems(session, { unread = false, project = null } = {}) {
+  if (!session) return []
+  const state = stateOf(session)
+  const status = displayStatus(session).key
+  const stopping = state === 'terminating'
+  const out = [item('open', 'Open session')]
+
+  if (session.last_completion_at) {
+    out.push(unread
+      ? item('mark-read', 'Mark read', { disabled: !!session.is_processing, hint: session.is_processing ? 'Not while processing' : undefined })
+      : item('mark-unread', 'Mark unread', { disabled: !!session.is_processing, hint: session.is_processing ? 'Not while processing' : undefined }))
+  }
+
+  if (status === 'stopped') {
+    out.push(item('start', 'Start', stopping ? { disabled: true, hint: 'Stopping…' } : {}))
+  }
+  // Restart: the backend rule (isRestartable) applies to live sessions (active, error); a stopped one uses Start.
+  if (status !== 'stopped' && (isRestartable(state) || status === 'starting')) {
+    out.push(item('restart', 'Restart', status === 'starting' ? { disabled: true, hint: 'Starting…' } : {}))
+  }
+  // Stop: processing, idle and paused (not error: Restart is the recovery there).
+  if (status === 'processing' || status === 'idle' || status === 'paused' || status === 'starting') {
+    out.push(item('stop', 'Stop', { danger: true, ...(status === 'starting' ? { disabled: true, hint: 'Starting…' } : {}) }))
+  }
+
+  out.push(divider('d1'), item('edit', 'Edit session…'), item('manage', 'Manage session…'),
+    item('new-from-config', 'New session from this configuration'))
+
+  if (project && project.id && project.id !== NO_PROJECT_ID && Array.isArray(project.groups) && project.groups.length > 0) {
+    const current = project.assignments?.[session.session_id] || UNASSIGNED_ID
+    const known = project.groups.some((g) => g.group_id === current)
+    const options = []
+    if (current !== UNASSIGNED_ID && known) options.push(item('move:unassigned', 'Unassigned'))
+    else if (!known && current !== UNASSIGNED_ID) { /* stale assignment: treated as Unassigned */ }
+    for (const g of project.groups) if (g.group_id !== current) options.push(item(`move:${g.group_id}`, g.name || 'Untitled'))
+    if (options.length > 0) out.push(divider('d2'), heading('move-h', 'Move to group'), ...options)
+  }
+  return out
+}
+
+/**
+ * Project group menu. `stopCount` = sessions a Stop all would act on; `resumeCount` = resumable from the
+ * fleet snapshot, or null when the snapshot could not be read.
+ */
+export function projectMenuItems({ project, stopCount = 0, resumeCount = 0, scopedToThis = false } = {}) {
+  if (!project || !project.id || project.id === NO_PROJECT_ID) return null
+  const out = [item('new-session', 'New session in project'), item('edit-project', 'Edit project…')]
+  if (!scopedToThis) out.push(item('only-project', 'Show only this project'))
+  out.push(divider('d1'))
+  if (resumeCount === null) out.push(item('resume', 'Resume (?)', { disabled: true, hint: 'Snapshot unavailable' }))
+  else out.push(item('resume', `Resume (${resumeCount})`, resumeCount === 0 ? { disabled: true, hint: 'Nothing to resume' } : {}))
+  out.push(item('stop-all', `Stop all (${stopCount})`, { danger: true, ...(stopCount === 0 ? { disabled: true, hint: 'Nothing to stop' } : {}) }))
+  return out
+}
+
+/** Custom group menu; `null` for anything that is not a real custom group. */
+export function groupMenuItems({ group, index = -1, count = 0 } = {}) {
+  if (!group || group.kind !== 'custom' || !group.groupId) return null
+  if (group.groupId === UNASSIGNED_ID || group.groupId === NO_PROJECT_ID || group.synthetic) return null
+  return [
+    item('rename-group', 'Rename group…'),
+    item('move-up', 'Move up', index <= 0 ? { disabled: true, hint: 'Already first' } : {}),
+    item('move-down', 'Move down', index < 0 || index >= count - 1 ? { disabled: true, hint: 'Already last' } : {}),
+  ]
+}

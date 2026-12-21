@@ -9,3 +9,20 @@ export const RESTARTABLE_STATES = Object.freeze(['ACTIVE', 'ERROR', 'TERMINATED'
 export function isRestartable(state) {
   return RESTARTABLE_STATES.includes(String(state ?? '').toUpperCase())
 }
+
+// Edit page note (issue #2441, AC5): when a model / permission change takes effect, by session state.
+// A live session (active: processing or idle) applies them now; a stopped or paused one at its next start.
+// No note for new sessions, unknown or transitional (starting / terminating) states.
+export function settingsTimingNote(state) {
+  switch (String(state ?? '').toLowerCase()) {
+    case 'active':
+      return 'Model and permission changes apply to the running session now.'
+    case 'paused':
+    case 'created':
+    case 'terminated':
+    case 'error':
+      return 'Model and permission changes apply at the next start of this session.'
+    default:
+      return null
+  }
+}
