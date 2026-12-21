@@ -15,6 +15,13 @@
         @click="resume"
       >Resume ({{ resumeLabel }})</button>
       <button
+        v-if="actions.selection"
+        type="button"
+        class="pf-opt-btn"
+        data-testid="portfolio-action-select"
+        @click="select"
+      >Select sessions…</button>
+      <button
         type="button"
         class="pf-opt-btn pf-opt-danger"
         :disabled="stopCount === 0 || anyBusy"
@@ -60,6 +67,8 @@ const resumeTitle = computed(() => {
 // focus returns to the ☰ button when the confirmation closes
 const opener = () => document.querySelector('[data-testid="portfolio-options-button"]')
 function run(key) { panel.close(); actions.runProject(key, scope.value, { returnFocus: opener() }) }
+// Select mode: close the panel first, then the selection bar appears (focus goes to the ☰ button, as for the confirmations)
+function select() { panel.close(); actions.selection.enter() }
 function stop() { panel.close(); fleet.value.askStop(ids.value, { returnFocus: opener() }) }
 function resume() { panel.close(); fleet.value.askResume(ids.value, { returnFocus: opener() }) }
 </script>

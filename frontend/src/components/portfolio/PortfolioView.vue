@@ -16,6 +16,7 @@
       <PortfolioRows v-if="showRows" :scope="resolved.scope" />
       <p v-else class="pf-placeholder">{{ placeholderText }}</p>
     </main>
+    <PortfolioSelectionBar />
     <PortfolioConfirmBar />
     <div ref="bottom" class="pf-bottom">
       <PortfolioHistoryRebuild :rebuild="stints.historyRebuild" />
@@ -42,6 +43,7 @@ import PortfolioControlBar from './PortfolioControlBar.vue'
 import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
 import PortfolioHistoryRebuild from './PortfolioHistoryRebuild.vue'
 import PortfolioConfirmBar from './PortfolioConfirmBar.vue'
+import PortfolioSelectionBar from './PortfolioSelectionBar.vue'
 import PortfolioToasts from './PortfolioToasts.vue'
 import PortfolioMenu from './PortfolioMenu.vue'
 import { providePortfolioActions } from '@/composables/usePortfolioActions'
@@ -51,6 +53,8 @@ import { providePortfolioViewOptions } from '@/composables/usePortfolioViewOptio
 import { providePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { providePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioHistoryRebuild } from '@/composables/usePortfolioHistoryRebuild'
+import { createPortfolioSelection, providePortfolioSelection } from '@/composables/usePortfolioSelection'
+import { providePortfolioEsc } from '@/composables/usePortfolioEsc'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
 //   scope / control (time controls, P5; P6 adds the left side) / notice / timeline / selection (P9) / footer.
@@ -70,6 +74,9 @@ providePortfolioFilters()
 // Issue #2440 (P7): grouping / sort / density (per browser). Issue #2462: the collapse state is per browser too.
 const viewOptions = providePortfolioViewOptions()
 const collapse = providePortfolioCollapse()
+// Issue #2458 (P9): ONE Esc listener for every dismissible layer (registered by the menu, confirmation bar,
+// options panel, project list and select mode); a Bootstrap dialog (uiStore.activeModal) is left alone.
+const esc = providePortfolioEsc({ isDialogOpen: () => !!uiStore.activeModal || !!document.querySelector('.modal.show') })
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 // Issue #2462: once per visit, after the app data has loaded (never before, an empty store would wipe the state),
@@ -85,10 +92,23 @@ const projectIdsInScope = computed(() => {
   const all = projectStore.orderedProjects.filter((p) => (p.session_ids || []).length > 0).map((p) => p.project_id)
   return resolved.value.scope === ALL_SCOPE ? all : all.filter((id) => id === resolved.value.scope)
 })
+// One assignment feeds the footer counts, the rows and the status counts (footer == rows == counts).
+const scopeSessions = computed(() =>
+  sessionsInScope(resolved.value.scope, projectStore.projects, sessionStore.sessions)
+)
+// Issue #2458 (P9): selection (instance state, cleared when the page unmounts). Selected ids that leave the
+// page scope (deleted, other scope) are pruned; ids a filter merely hides stay.
+const selection = createPortfolioSelection({
+  sessionOf: (id) => sessionStore.getSession(id),
+  isUnread: (id) => sessionStore.isUnreviewed(id),
+  liveIds: () => scopeSessions.value.map((s) => s.session_id),
+})
 const actions = providePortfolioActions({
   getScope: () => resolved.value.scope,
   getProjectIds: () => projectIdsInScope.value,
+  selection,
 })
+providePortfolioSelection(selection, { esc, confirmClosed: () => actions.confirm.state.value === 'closed' })
 // Resume counts come from the persisted fleet snapshot: read for the projects in scope (concurrency 4).
 watch(projectIdsInScope, (ids) => { actions.fleet.loadSnapshots(ids) }, { immediate: true })
 
@@ -98,23 +118,24 @@ let ro = null
 function measureBottom() {
   const root = bottom.value?.parentElement
   if (!root) return
-  const bar = root.querySelector('.pf-confirm')
-  root.style.setProperty('--pf-bottom-h', `${(bottom.value?.offsetHeight || 0) + (bar?.offsetHeight || 0)}px`)
+  // the confirmation bar and the selection bar share one grid slot (the hidden one measures 0)
+  const bars = root.querySelectorAll('.pf-confirm, .pf-selbar')
+  let barH = 0
+  for (const b of bars) barH += b.offsetHeight || 0
+  root.style.setProperty('--pf-bottom-h', `${(bottom.value?.offsetHeight || 0) + barH}px`)
 }
 onMounted(() => {
   measureBottom()
   if (typeof ResizeObserver !== 'undefined' && bottom.value) {
     ro = new ResizeObserver(measureBottom)
     ro.observe(bottom.value)
+    const selBar = bottom.value.parentElement?.querySelector('.pf-selbar')
+    if (selBar) ro.observe(selBar)
   }
 })
-watch(() => actions.confirm.state.value, () => nextTick(measureBottom))
+watch(() => [actions.confirm.state.value, selection.active], () => nextTick(measureBottom))
 onBeforeUnmount(() => ro?.disconnect())
 
-// One assignment feeds the footer counts, the rows and the status counts (footer == rows == counts).
-const scopeSessions = computed(() =>
-  sessionsInScope(resolved.value.scope, projectStore.projects, sessionStore.sessions)
-)
 const counts = computed(() => ({
   total: scopeSessions.value.length,
   processing: scopeSessions.value.filter(isProcessing).length,

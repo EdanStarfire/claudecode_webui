@@ -57,6 +57,7 @@ import { useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { ALL_SCOPE, countSessions, projectCounts } from '@/utils/portfolioScope'
+import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
 // Issue #2428 (D-D): custom listbox so every option can carry its live session count.
 const props = defineProps({
@@ -106,6 +107,8 @@ function close(refocus = true) {
   if (refocus) nextTick(() => trigger.value?.focus())
 }
 
+usePortfolioEscLayer({ id: 'projectSelect', priority: ESC_PRIORITY.projectSelect, isOpen: () => open.value, close: () => close() })
+
 function toggle() {
   if (open.value) close()
   else openList()
@@ -133,7 +136,6 @@ function onListKeydown(e) {
   else if (e.key === 'Home') { e.preventDefault(); activeIndex.value = 0 }
   else if (e.key === 'End') { e.preventDefault(); activeIndex.value = last }
   else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(options.value[activeIndex.value]) }
-  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
   else if (e.key === 'Tab') { close(false) }
   else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
     typeBuffer += e.key.toLowerCase()

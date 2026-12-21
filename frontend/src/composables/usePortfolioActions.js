@@ -1,4 +1,4 @@
-import { inject, provide, shallowRef } from 'vue'
+import { inject, provide, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore, buildSeedSessionRoute } from '@/stores/session'
@@ -10,6 +10,7 @@ import { createPortfolioMenu } from './usePortfolioMenu'
 import { createPortfolioConfirm } from './usePortfolioConfirm'
 import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
 import { createPortfolioFleet } from './usePortfolioFleet'
+import { moveAvailability, moveTargetItems } from '@/utils/portfolioSelection'
 
 // Portfolio actions (issue #2441, P8): the controllers (menu, toasts, confirm bar, fleet) and thin
 // action functions over the existing stores, provided once by PortfolioView so P9 (selection) reuses
@@ -18,7 +19,7 @@ export const PORTFOLIO_ACTIONS = Symbol('portfolio-actions')
 
 const errText = (e) => e?.data?.detail || e?.message || String(e)
 
-export function createPortfolioActions({ getScope = () => 'all', getProjectIds = () => [], toasts } = {}) {
+export function createPortfolioActions({ getScope = () => 'all', getProjectIds = () => [], toasts, selection = null } = {}) {
   const router = useRouter()
   const projectStore = useProjectStore()
   const sessionStore = useSessionStore()
@@ -54,7 +55,10 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   function sessionItems(sessionId) {
     const s = sessionStore.getSession(sessionId)
     if (!s) return []
-    const items = sessionMenuItems(s, { unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s) })
+    const items = sessionMenuItems(s, {
+      unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s),
+      ...(selection ? { selectable: true, descendants: Math.max(0, selection.subtreeOf(sessionId).length - 1) } : {}),
+    })
     if (!pending.value.has(sessionId)) return items
     return items.map((it) => (it.divider || it.heading ? it : { ...it, disabled: true, hint: 'Working…' }))
   }
@@ -66,6 +70,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       stopCount: fleet.stopCount(projectId),
       resumeCount: fleet.resumeCount(projectId),
       scopedToThis: getScope() === projectId,
+      ...(selection ? { selectCount: shownIdsOfProject(projectId).length } : {}),
     })
     if (!items || !fleet.isBusy(projectId)) return items
     return items.map((it) => (it.key === 'resume' || it.key === 'stop-all' ? { ...it, disabled: true, hint: 'In progress' } : it))
@@ -75,8 +80,10 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     const groups = p?.kanban_groups || []
     const index = groups.findIndex((g) => g.group_id === row.groupId)
     if (!p || index < 0) return null
-    return groupMenuItems({ group: row, index, count: groups.length })
+    return groupMenuItems({ group: row, index, count: groups.length, ...(selection ? { selectCount: row.items.length } : {}) })
   }
+
+  const shownIdsOfProject = (projectId) => selection.model.shownIds.filter((id) => selection.model.projectOf.get(id) === projectId)
 
   // ---- session ------------------------------------------------------------------------------------
   async function runSession(key, sessionId) {
@@ -86,6 +93,8 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     const fail = (verb, e) => toast.push({ kind: 'danger', text: `Could not ${verb} ${name}: ${errText(e)}` })
     switch (key) {
       case 'open': router.push({ name: 'session', params: { sessionId } }); return
+      case 'select': selection?.enter([sessionId]); return
+      case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
       case 'edit': router.push(`/settings/session/${sessionId}/general`); return
       case 'manage': uiStore.showModal('manage-session', { session: s }); return
       case 'new-from-config':
@@ -141,6 +150,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       case 'new-session': router.push(`/settings/session/__new__/general?project_id=${projectId}`); return
       case 'edit-project': uiStore.showModal('edit-project', { project: p }); return
       case 'only-project': router.push({ path: '/portfolio', query: { project: projectId } }); return
+      case 'select-all': selection?.enter(shownIdsOfProject(projectId)); return
       case 'stop-all': fleet.askStop([projectId], { returnFocus }); return
       case 'resume': await fleet.askResume([projectId], { returnFocus }); return
     }
@@ -151,6 +161,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     const p = projectStore.getProject(row.projectId)
     const group = (p?.kanban_groups || []).find((g) => g.group_id === row.groupId)
     if (!p || !group) return
+    if (key === 'select-all') { selection?.enter(row.items.map((it) => it.id)); return }
     if (key === 'move-up' || key === 'move-down') {
       try {
         await projectStore.moveKanbanGroup(p.project_id, group.group_id, key === 'move-up' ? -1 : 1)
@@ -183,7 +194,68 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     }
   }
 
+  // ---- selection batch (issue #2458, P9): non-destructive operations on the selected AND shown sessions ----
+  async function pool(list, limit, fn) {
+    const queue = [...list]
+    const worker = async () => { while (queue.length) await fn(queue.shift()) }
+    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker))
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+  const names = (list) => list.map((id) => nameOf(sessionStore.getSession(id)) || id).join(', ')
+  const batchBusy = ref(false)
+
+  /** Mark read on every selected-shown unread session (concurrency 6). Selection is kept. */
+  async function markReadSelected() {
+    if (!selection || batchBusy.value) return
+    const targets = [...selection.info.unread]
+    if (targets.length === 0) return
+    batchBusy.value = true
+    const failed = []
+    try {
+      await pool(targets, 6, async (id) => {
+        try { await sessionStore.markRead(id) } catch (e) { console.error('Mark read failed for', id, e); failed.push(id) }
+      })
+    } finally { batchBusy.value = false }
+    if (failed.length === 0) toast.push({ kind: 'success', text: `Marked ${targets.length} read` })
+    else toast.push({ kind: 'danger', text: `Marked ${targets.length - failed.length} of ${targets.length} read; ${failed.length} failed: ${names(failed)}` })
+  }
+
+  /** {enabled, reason} of Move to group for the current selection (D5). */
+  function moveState() {
+    if (!selection) return { enabled: false, reason: '' }
+    const pids = selection.info.projects
+    return moveAvailability(pids, pids.length === 1 ? projectInfoById(pids[0]) : null)
+  }
+  function projectInfoById(projectId) {
+    const p = projectStore.getProject(projectId)
+    return p ? { id: p.project_id, groups: p.kanban_groups || [], assignments: p.kanban_group_assignments || {} } : null
+  }
+  /** Menu items for Move to group (Unassigned + the project's groups, the common current group omitted). */
+  function moveItems() {
+    if (!moveState().enabled) return []
+    const project = projectInfoById(selection.info.projects[0])
+    return [{ key: 'move-h', heading: true, label: 'Move to group' }, ...moveTargetItems(project, selection.selectedShown)]
+  }
+  /** Move the selected-shown sessions into `gid` ('unassigned' = no group), one request at a time (each rewrites the project map). */
+  async function moveSelected(gid) {
+    if (!selection || batchBusy.value || !moveState().enabled) return
+    const project = projectInfoById(selection.info.projects[0])
+    const label = gid === 'unassigned' ? 'Unassigned' : project.groups.find((g) => g.group_id === gid)?.name || gid
+    const targets = selection.selectedShown.filter((id) => (project.assignments[id] || 'unassigned') !== gid)
+    if (targets.length === 0) { toast.push({ kind: 'info', text: `Already in ${label}` }); return }
+    batchBusy.value = true
+    const failed = []
+    try {
+      for (const id of targets) {
+        try { await projectStore.assignSessionKanbanGroup(project.id, id, gid === 'unassigned' ? null : gid) } catch (e) { console.error('Move failed for', id, e); failed.push(id) }
+      }
+    } finally { batchBusy.value = false }
+    if (failed.length === 0) toast.push({ kind: 'success', text: `Moved ${plural(targets.length, 'session', 'sessions')} to ${label}` })
+    else toast.push({ kind: 'danger', text: `Moved ${targets.length - failed.length} of ${targets.length} to ${label}; ${failed.length} failed: ${names(failed)}` })
+  }
+
   return {
+    selection, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
     enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, projectItems, groupItems, runSession, runProject, runGroup,
   }

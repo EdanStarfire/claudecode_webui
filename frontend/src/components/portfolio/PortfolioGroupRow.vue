@@ -18,6 +18,19 @@
     @keydown.self="onMenuKey"
   >
     <div class="pf-cell pf-cell-name" role="gridcell">
+      <label v-if="selection.active" class="pf-check" data-pf-no-open @click.stop>
+        <input
+          type="checkbox"
+          :checked="check === 'all'"
+          :indeterminate="check === 'some'"
+          :disabled="row.items.length === 0"
+          :aria-label="`Select ${shownName}`"
+          data-pf-no-open
+          data-testid="portfolio-group-check"
+          :data-check-state="check"
+          @click.stop="onCheck"
+        >
+      </label>
       <button
         type="button"
         class="pf-caret"
@@ -66,7 +79,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { groupSummary } from '@/utils/portfolioLabels'
 import { plural, pluralOf } from '@/utils/portfolioPlural'
@@ -96,6 +109,14 @@ const getItems = () => (isProject.value ? actions.projectItems(props.row.id) : a
 const onSelect = (key, ctx) => (isProject.value ? actions.runProject(key, props.row.id, ctx) : actions.runGroup(key, props.row, ctx))
 function onMenuKey(e) {
   if (hasMenu.value && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); menuBtn.value?.openMenu() }
+}
+// Tri-state of the shown members (collapsed ones included, D6); a click selects all or, when all are
+// already selected, deselects them. Re-synced afterwards because the native click resets `indeterminate`.
+const check = computed(() => selection.stateOf(props.row.key))
+function onCheck(e) {
+  const el = e.target
+  selection.toggleGroup(props.row.key)
+  nextTick(() => { el.checked = check.value === 'all'; el.indeterminate = check.value === 'some' })
 }
 const shownName = computed(() => props.row.label || props.row.name)
 const summary = computed(() => groupSummary(props.row.items, props.nowMs))

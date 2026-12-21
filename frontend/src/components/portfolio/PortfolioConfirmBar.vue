@@ -46,13 +46,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
+import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
 // Issue #2441 (P8): the single-slot confirmation bar in the grid's `selection` area (P9 reuses it).
 // Cancel / Esc in `confirming` perform nothing; while `running` Esc is ignored and the buttons are
-// disabled. Esc is handled in the capture phase while the bar is open (so the options panel's own Esc
-// never sees it), unless a menu is open: the menu is topmost and closes first.
+// disabled. Esc closes it through the page's Esc layer registry (only while `confirming`; a menu or
+// project list that is open closes first).
 const actions = usePortfolioActionsInject()
 const ctl = actions.confirm
 const spec = computed(() => ctl?.spec.value)
@@ -60,18 +61,7 @@ const open = computed(() => !!ctl && ctl.state.value !== 'closed' && !!spec.valu
 const running = computed(() => ctl?.state.value === 'running')
 const cancelBtn = ref(null)
 
-function onEsc(e) {
-  if (e.key !== 'Escape' || ctl.state.value !== 'confirming') return
-  if (actions.menus?.current.value) return
-  e.preventDefault()
-  e.stopPropagation()
-  ctl.cancel()
-}
-watch(open, (v) => {
-  if (v) document.addEventListener('keydown', onEsc, true)
-  else document.removeEventListener('keydown', onEsc, true)
-}, { immediate: true })
-onBeforeUnmount(() => document.removeEventListener('keydown', onEsc, true))
+usePortfolioEscLayer({ id: 'confirm', priority: ESC_PRIORITY.confirm, isOpen: () => ctl?.state.value === 'confirming', close: () => ctl.cancel() })
 
 // a new ask moves focus: Cancel for a destructive confirmation (the safe default), else the first field / Confirm
 watch(() => ctl?.focusTick.value, async () => {

@@ -38,11 +38,12 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { placeMenu } from '@/utils/menuPlacement'
+import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
 // Issue #2441 (P8): the one generic action menu of the Portfolio (items array; P9 reuses it). Teleported
 // to the page root with fixed positioning (rows clip their overflow). One open menu at a time, owned by
-// the controller. Esc is handled in the CAPTURE phase while open, so it never also reaches the options
-// panel's bubble-phase Esc; focus returns to the opening button. It closes on an outside pointerdown, an
+// the controller. Esc closes it through the page's Esc layer registry (topmost layer under a dialog and
+// the turn panel); focus returns to the opening button. It closes on an outside pointerdown, an
 // item select, a scroll outside the menu (ignored for 300 ms after opening), a resize, when its anchor
 // leaves the DOM and when its items disappear (the target was deleted).
 const SCROLL_GRACE_MS = 300
@@ -53,6 +54,7 @@ const items = computed(() => {
   const list = entry.value?.getItems?.()
   return Array.isArray(list) ? list : []
 })
+usePortfolioEscLayer({ id: 'menu', priority: ESC_PRIORITY.menu, isOpen: () => !!entry.value, close: () => close(true) })
 const menu = ref(null)
 const pos = ref(null)
 let openedAt = 0
@@ -98,12 +100,6 @@ function onKeydown(e) {
   }
 }
 
-function onEsc(e) {
-  if (e.key !== 'Escape') return
-  e.preventDefault()
-  e.stopPropagation()
-  close(true)
-}
 function onPointerDown(e) {
   const t = e.target
   if (!(t instanceof Node)) return
@@ -117,13 +113,11 @@ function onScroll(e) {
 }
 function onResize() { close(false) }
 function attach() {
-  document.addEventListener('keydown', onEsc, true)
   document.addEventListener('pointerdown', onPointerDown, true)
   window.addEventListener('scroll', onScroll, true)
   window.addEventListener('resize', onResize)
 }
 function detach() {
-  document.removeEventListener('keydown', onEsc, true)
   document.removeEventListener('pointerdown', onPointerDown, true)
   window.removeEventListener('scroll', onScroll, true)
   window.removeEventListener('resize', onResize)
