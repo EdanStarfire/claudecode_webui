@@ -583,26 +583,10 @@ async function confirmResetSession() {
   loadingMessage.value = 'Resetting session...'
 
   try {
-    const sessionId = session.value.session_id
-    const isCurrentSession = sessionStore.currentSessionId === sessionId
-    const response = await api.post(`/api/sessions/${sessionId}/reset`)
+    const response = await sessionStore.resetSession(session.value.session_id)
 
     if (response.success) {
       console.log('Session reset successfully')
-
-      // Only reconnect if this is the currently selected session
-      if (isCurrentSession) {
-        // Disconnect WebSocket to force reconnection (await to ensure old socket is fully closed)
-        await wsStore.disconnectSession()
-        wsStore.resetSessionCursor(sessionId)
-
-        // Clear current session to force selectSession to re-run (bypass early return)
-        sessionStore.currentSessionId = null
-
-        // Reconnect to session (fire-and-forget — connectSession is an infinite poll loop,
-        // awaiting selectSession would hang the modal forever)
-        sessionStore.selectSession(sessionId)
-      }
 
       // Close modal
       if (modalInstance) {

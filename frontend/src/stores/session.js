@@ -984,6 +984,31 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
+   * Reset a session (clears the conversation and restarts it). Returns the raw
+   * response; throws on request failure. Reconnects polling when the session is
+   * the current one.
+   */
+  async function resetSession(sessionId) {
+    const wasCurrent = currentSessionId.value === sessionId
+    const response = await api.post(`/api/sessions/${sessionId}/reset`)
+
+    if (response.success && wasCurrent) {
+      const pollingStore = usePollingStore()
+      // Disconnect to force reconnection (await so the old connection is fully closed)
+      await pollingStore.disconnectSession()
+      pollingStore.resetSessionCursor(sessionId)
+
+      // Clear current session to force selectSession to re-run (bypass early return)
+      currentSessionId.value = null
+
+      // Reconnect (fire-and-forget — connectSession is an infinite poll loop,
+      // awaiting selectSession would hang the caller forever)
+      selectSession(sessionId)
+    }
+    return response
+  }
+
+  /**
    * Terminate a session
    */
   async function terminateSession(sessionId) {
@@ -1190,6 +1215,7 @@ export const useSessionStore = defineStore('session', () => {
     addDirectory,
     startSession,
     restartSession,
+    resetSession,
     terminateSession,
     getSession,
     storeInitData,
