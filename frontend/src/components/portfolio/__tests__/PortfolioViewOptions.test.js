@@ -145,7 +145,7 @@ describe('grouping through the page', () => {
 })
 
 describe('collapse all / expand all and instance scope', () => {
-  it('collapse all collapses groups and parents; expand all restores; state resets on leaving the page', async () => {
+  it('collapse all collapses groups and parents; expand all restores; state survives leaving the page (#2462)', async () => {
     const r = await setup()
     await openPanel(r)
     await fireEvent.click(r.getByTestId('portfolio-collapse-all'))
@@ -160,7 +160,7 @@ describe('collapse all / expand all and instance scope', () => {
     await flushPromises()
     await r.router.push('/portfolio')
     await flushPromises()
-    expect(ids(r)).toEqual(['g:p:p1', 'alice', 'bob', 'g:p:p2', 'dave'])
+    expect(ids(r)).toEqual(['g:p:p1', 'g:p:p2'])
   })
   it('collapse state is kept per grouping', async () => {
     const r = await setup()

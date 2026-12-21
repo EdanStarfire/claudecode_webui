@@ -14,6 +14,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { plural } from '@/utils/portfolioPlural'
 
 // Issue #2437 (P4.5): quiet inline progress of the automatic history rebuild, above the footer
 // (below the rows, so it never shifts them) and independent of the 413 / 503 notice.
@@ -32,7 +33,7 @@ const text = computed(() => {
 const title = computed(() => {
   const n = props.rebuild?.unrebuildable || 0
   if (!n) return 'Older history is being rebuilt from session messages.'
-  return `${n} ${n === 1 ? 'session' : 'sessions'} could not be rebuilt`
+  return `${plural(n, 'session')} could not be rebuilt`
 })
 </script>
 

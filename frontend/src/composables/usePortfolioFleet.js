@@ -1,4 +1,5 @@
 import { shallowRef } from 'vue'
+import { plural, pluralOf } from '@/utils/portfolioPlural'
 import {
   captureStopTargets, normalizeBatchPrefs, planResume, reconcileStop, recordStopped,
   releaseStarted, runResumeBatches, runStopAll,
@@ -9,7 +10,6 @@ import {
 // providePortfolioActions. The persisted fleet snapshot (backend) is the only cross-surface state: it is
 // read per project (concurrency 4), re-read just before a confirm opens, and re-read after every operation.
 const CONCURRENCY = 4
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 const isMidTurn = (s) => !!s && (!!s.is_processing || String(s.state).toLowerCase() === 'paused')
 
 export function createPortfolioFleet({ legionStore, sessionStore, queueStore, projectStore, uiStore, toasts, confirm }) {
@@ -109,13 +109,13 @@ export function createPortfolioFleet({ legionStore, sessionStore, queueStore, pr
         return { kind: 'warning', text: `Stop request for ${o.name} timed out, but all ${plural(o.total, 'session')} were confirmed stopped.` }
       }
       if (o.stopped > 0) {
-        return { kind: 'warning', text: `Stop request for ${o.name} timed out, but ${o.stopped} of ${o.total} sessions were confirmed stopped.` }
+        return { kind: 'warning', text: `Stop request for ${o.name} timed out, but ${pluralOf(o.stopped, o.total, 'session')} were confirmed stopped.` }
       }
       return { kind: 'danger', text: `Stop all failed for ${o.name}: ${o.error}` }
     }
     if (o.failed.length > 0) {
       const names = o.failed.map((f) => `${f.name} (${f.err})`).join(', ')
-      return { kind: 'danger', text: `Stopped ${o.stopped} of ${o.total} sessions in ${o.name}. Failed: ${names}.` }
+      return { kind: 'danger', text: `Stopped ${pluralOf(o.stopped, o.total, 'session')} in ${o.name}. Failed: ${names}.` }
     }
     return { kind: 'success', text: `Stopped ${plural(o.stopped, 'session')} in ${o.name}.` }
   }
@@ -133,7 +133,7 @@ export function createPortfolioFleet({ legionStore, sessionStore, queueStore, pr
     const allConfirmed = bad.every((o) => o.timedOut && o.stopped === o.total && o.total > 0)
     return {
       kind: allConfirmed ? 'warning' : 'danger',
-      text: `${fullyOk.length + (allConfirmed ? bad.length : 0)} of ${outcomes.length} projects stopped${allConfirmed ? '' : '; failed'}: ${detail}.`,
+      text: `${pluralOf(fullyOk.length + (allConfirmed ? bad.length : 0), outcomes.length, 'project')} stopped${allConfirmed ? '' : '; failed'}: ${detail}.`,
     }
   }
 
@@ -251,7 +251,7 @@ export function createPortfolioFleet({ legionStore, sessionStore, queueStore, pr
       return { kind: 'success', text: multi ? `Resumed ${plural(ok, 'session')} in ${plural(outcomes.length, 'project')}.` : `Resumed ${plural(ok, 'session')} in ${outcomes[0].name}.` }
     }
     const names = multi ? failed.map((f) => `${f.name} (${f.project})`).join(', ') : failed.map((f) => f.name).join(', ')
-    return { kind: 'danger', text: `Resumed ${ok} of ${total} sessions; ${failed.length} failed: ${names}.` }
+    return { kind: 'danger', text: `Resumed ${pluralOf(ok, total, 'session')}; ${failed.length} failed: ${names}.` }
   }
 
   return {
