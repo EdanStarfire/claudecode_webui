@@ -215,7 +215,7 @@ def test_junit_counts(tmp_path):
 
 
 def test_serial_slow_group_runs_in_its_own_non_parallel_phase(repo):
-    cfg = {**CFG, "groups": {**CFG["groups"], "proxy_e2e": {**CFG["groups"]["proxy_e2e"], "serial": True}}}
+    cfg = {**CFG, "groups": {**CFG["groups"], "proxy_e2e": {**CFG["groups"]["proxy_e2e"], "parallel": False}}}
     s = sel(repo, ["backend/docker/proxy/addon.py"], cfg=cfg)
     cmds = dict(gate.plan_commands(s, 3, cfg))
     assert cmds["slow-serial"][:2] == ["-n", "0"] and "--dist" not in cmds["slow-serial"]
@@ -232,3 +232,39 @@ def test_slow_tests_are_not_selected_through_deep_import_chains(repo):
     assert "backend/tests/test_c.py" in s.default_files  # default tests follow the whole chain
     assert "backend/tests/test_e2e.py" not in s.slow_targets
     assert "backend/tests/test_e2e.py" in sel(repo, ["backend/c.py"]).slow_targets
+
+
+def test_run_exits_nonzero_and_prints_summary_when_a_phase_fails(repo, monkeypatch, capsys):
+    """--run with a stub runner: failing pytest phase -> exit 1, summary block with the failed id."""
+    cfg = gate.load_config(gate.ROOT)
+    failing = gate.PhaseResult("default", ["pytest"], 1, 1.0)
+    failing.junit = gate.JunitResult(tests=1, failed=1, cases=[("a.py", "a.py::test_x", "failed", 0.1)])
+
+    def stub_execute(sel, cfg_, workers, outdir, strict_proxy=False, results=None):
+        results.append(failing)
+        return results
+
+    monkeypatch.setattr(gate, "load_config", lambda root=None: cfg)
+    monkeypatch.setattr(gate, "changed_paths", lambda root, base: ("abc1234567", ["shared/tests/test_x.py"]))
+    monkeypatch.setattr(gate, "execute", stub_execute)
+    monkeypatch.setattr(gate.Graph, "build", classmethod(lambda cls, root=None: gate.Graph()))
+    assert gate.main(["--run"]) == 1
+    out = capsys.readouterr().out
+    assert "### Test gate summary" in out and "**FAIL**" in out and "FAILED a.py::test_x" in out
+
+
+def test_run_exits_zero_on_a_green_stub(repo, monkeypatch, capsys):
+    cfg = gate.load_config(gate.ROOT)
+    ok = gate.PhaseResult("default", ["pytest"], 0, 1.0)
+    ok.junit = gate.JunitResult(tests=2, cases=[])
+
+    def stub_execute(sel, cfg_, workers, outdir, strict_proxy=False, results=None):
+        results.append(ok)
+        return results
+
+    monkeypatch.setattr(gate, "load_config", lambda root=None: cfg)
+    monkeypatch.setattr(gate, "changed_paths", lambda root, base: ("abc1234567", ["shared/tests/test_x.py"]))
+    monkeypatch.setattr(gate, "execute", stub_execute)
+    monkeypatch.setattr(gate.Graph, "build", classmethod(lambda cls, root=None: gate.Graph()))
+    assert gate.main(["--run"]) == 0
+    assert "**PASS**" in capsys.readouterr().out

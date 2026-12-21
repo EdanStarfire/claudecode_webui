@@ -500,13 +500,13 @@ def pytest_args(workers: int, extra: list[str], junit: str | None = None) -> lis
 
 
 def serial_groups(cfg: dict) -> list[str]:
-    return sorted(n for n, spec in cfg["groups"].items() if spec.get("serial"))
+    return sorted(n for n, spec in cfg["groups"].items() if spec.get("parallel") is False)
 
 
 def plan_commands(sel: Selection, workers: int, cfg: dict | None = None) -> list[tuple[str, list[str]]]:
     """(label, argv-after-`pytest`) for each phase; empty list when nothing is selected.
 
-    Slow tests of groups marked ``serial = true`` in the toml run in their own ``-n 0`` phase.
+    Slow tests of groups marked ``parallel = false`` in the toml run in their own ``-n 0`` phase.
     """
     cfg = cfg or {"groups": {}}
     serial = serial_groups(cfg)
@@ -907,6 +907,17 @@ def run_full(cfg: dict, workers: int, report: bool, update_durations: bool) -> i
 # ---------------------------------------------------------------------------------------------
 
 
+def groups_markdown(cfg: dict) -> str:
+    rows = ["| group | kind | triggers (changed paths that select it) |", "|---|---|---|"]
+    for name, spec in sorted(cfg["groups"].items()):
+        kind = "slow" if spec.get("slow") else "default"
+        if spec.get("parallel") is False:
+            kind += ", serial"
+        triggers = ", ".join(f"`{t}`" for t in spec.get("triggers", [])) or "-"
+        rows.append(f"| `{name}` | {kind} | {triggers} |")
+    return "\n".join(rows)
+
+
 def replay(root: Path, cfg: dict, count: int, base: str, graph: Graph, durations: dict | None) -> int:
     shas = _git(root, "log", f"-{count}", "--first-parent", "--format=%H", base).split()
     shares = []
@@ -932,7 +943,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--report", action="store_true", help="with --full: write data/test_runs/<ts>/")
     ap.add_argument("--explain", metavar="PATH")
     ap.add_argument("--group")
-    ap.add_argument("--list-groups", action="store_true")
+    ap.add_argument("--list-groups", action="store_true", help="with --json: print the markdown group table")
     ap.add_argument("--update-durations", action="store_true")
     ap.add_argument("--replay-last", type=int, metavar="N")
     ap.add_argument("--json", action="store_true")
@@ -943,6 +954,9 @@ def main(argv: list[str] | None = None) -> int:
     base = args.base or cfg["settings"].get("base", "main")
     workers = current_workers()
 
+    if args.list_groups and args.json:  # markdown table copied verbatim into CLAUDE.md and the skill
+        print(groups_markdown(cfg))
+        return 0
     if args.list_groups:
         tests = list_test_files(ROOT)
         for name, spec in sorted(cfg["groups"].items()):

@@ -118,9 +118,42 @@ imports with computed names or code started in a subprocess; those are covered b
 the fail-safe. Every `@pytest.mark.slow` test must belong to a slow group in `scripts/test_groups.toml`
 (`shared/tests/test_groups_guard.py` enforces it).
 
+Commands (identical in `CLAUDE.md` and the skill; `shared/tests/test_docs_match_groups.py` checks the block below against `scripts/test_groups.toml`):
+
 ```bash
-uv run python scripts/test_gate.py --run
+uv run python scripts/test_gate.py --run               # the PR gate
+uv run python scripts/test_gate.py --full --report     # all groups incl. slow + vitest, writes data/test_runs/<ts>/summary.txt
+uv run python scripts/test_gate.py --group NAME        # one named group
+uv run python scripts/test_gate.py --explain PATH      # what a change to PATH selects, with the import chain
+uv run python scripts/test_gate.py --list-groups       # group names and sizes
+TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worker count / pytest-xdist distribution overrides
 ```
+
+<!-- groups:start -->
+| group | kind | triggers (changed paths that select it) |
+|---|---|---|
+| `archive` | default | `backend/archive_*.py`, `backend/legion/archive_manager.py` |
+| `archive_serialize` | slow | `backend/archive_coordinator.py`, `backend/archive_io.py` |
+| `docker_proxy` | default | `backend/docker/proxy/**`, `backend/docker/claude-docker`, `backend/docker_sidecar.py` |
+| `docker_proxy_e2e` | slow | `backend/docker/proxy/**`, `backend/docker/claude-docker` |
+| `entrypoints` | slow | `main.py`, `backend/main.py` |
+| `fixtures_equivalence` | default | `backend/fixture_export.py`, `backend/tests/fixtures/**` |
+| `frontend_api` | default | `src/**`, `main.py` |
+| `history` | default | `backend/message_history_reader.py`, `backend/history_*.py` |
+| `history_load` | slow | `backend/message_history_reader.py`, `backend/history_index.py`, `backend/history_search.py`, `backend/search_scan.py`, `backend/analytics/history_backfill/**`, `backend/tests/load/**` |
+| `legion` | default | `backend/legion/**` |
+| `litellm_provider` | default | `backend/litellm_*.py`, `backend/provider_*.py` |
+| `litellm_slow` | slow | `backend/litellm_*.py`, `backend/provider_catalog*.py` |
+| `mcp_tools_integration` | slow | `backend/legion/**`, `backend/mcp/**`, `backend/claude_sdk.py` |
+| `oauth_mcp` | default | `backend/mcp/**`, `backend/oauth_*.py` |
+| `permission` | default | `backend/permission_*.py` |
+| `permission_order` | slow | `backend/permission_service.py`, `backend/permission_resolver.py` |
+| `portfolio` | default | `backend/analytics/**` |
+| `relay` | default | `backend/relay/**`, `backend/mcp/relay_*.py` |
+| `scenario_driver` | slow | `backend/mock_sdk.py` |
+| `two_process_e2e` | slow, serial | `main.py`, `src/*.py`, `src/routers/**`, `backend/main.py`, `backend/routers/poll.py`, `shared/event_queue.py` |
+<!-- groups:end -->
+
 
 The gate runs vitest itself (`npx vitest run --pool=forks --no-file-parallelism`, the flags hedge a
 previously observed sandbox bus-error crash under vitest's default worker-thread pool) when

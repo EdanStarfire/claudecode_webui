@@ -72,10 +72,10 @@ triggers = [
 
 [groups.two_process_e2e]
 slow = true
-# Runs serially (-n 0): real Frontend+Backend subprocesses with time-boxed in-flight polls; under a
+# parallel = false: runs in a separate serial invocation (-n 0): real Frontend+Backend subprocesses with time-boxed in-flight polls; under a
 # 4-way parallel load test_live_session_restart_mid_poll_genuinely_in_flight failed 1 of 3 slow runs
 # (never in 3 serial runs). Each file takes ~110 s alone, so the wall cost is paid once.
-serial = true
+parallel = false
 tests = [
     "src/tests/test_live_two_process_e2e.py",
     "src/tests/test_fault_simulation.py",
