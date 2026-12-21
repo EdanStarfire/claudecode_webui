@@ -30,6 +30,7 @@ Covers:
 
 import json
 import logging
+import os
 import re
 import socket
 import threading
@@ -150,15 +151,23 @@ def oauth_test_server():
 # ---------------------------------------------------------------------------
 
 
+_EXCLUDED_DIRS = {
+    ".git", "node_modules", "frontend", ".venv", "venv", "worktrees", "dist", "tests",
+}
+
+
+def _is_excluded_dir(name: str) -> bool:
+    # data*: runtime/test data dirs (data, data_test, test_data are not source)
+    return name in _EXCLUDED_DIRS or name.startswith(("data", "test_data"))
+
+
 def _iter_production_python_files(repo_root: Path):
-    excluded_dirs = {".git", "node_modules", "frontend", ".venv", "venv"}
-    for path in repo_root.rglob("*.py"):
-        parts = path.relative_to(repo_root).parts
-        if "tests" in parts:
-            continue
-        if any(part in excluded_dirs for part in parts):
-            continue
-        yield path
+    """Walk only the real source tree; pruned so git worktrees under worktrees/ never count."""
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = [d for d in dirnames if not _is_excluded_dir(d)]
+        for name in filenames:
+            if name.endswith(".py"):
+                yield Path(dirpath) / name
 
 
 def test_ac1_exactly_three_call_sites_all_in_oauth_manager():
@@ -172,6 +181,25 @@ def test_ac1_exactly_three_call_sites_all_in_oauth_manager():
 
     assert len(call_sites) == 3
     assert all(str(p) == "backend/oauth_manager.py" for p in call_sites)
+
+
+def test_ac1_scan_ignores_worktrees_but_counts_a_fourth_real_call_site(tmp_path):
+    pattern = re.compile(r"\b(?:create_oauth_metadata_request|create_client_registration_request)\(")
+    call = "create_oauth_metadata_request(x)\n"
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / "oauth_manager.py").write_text(call * 3)
+    (tmp_path / "worktrees" / "issue-1" / "backend").mkdir(parents=True)
+    (tmp_path / "worktrees" / "issue-1" / "backend" / "oauth_manager.py").write_text(call * 3)
+
+    def count():
+        return sum(
+            len(pattern.findall(p.read_text()))
+            for p in _iter_production_python_files(tmp_path)
+        )
+
+    assert count() == 3
+    (tmp_path / "backend" / "other.py").write_text(call)
+    assert count() == 4
 
 
 def test_ac1_start_flow_sends_through_httpx2_async_client():

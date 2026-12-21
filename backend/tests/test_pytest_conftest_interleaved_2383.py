@@ -67,6 +67,7 @@ def test_interleaved_file_args_see_nested_conftest_fixtures(tmp_path, order):
 
 
 @pytest.mark.slow
+@pytest.mark.timeout(150)  # cold bytecode in a fresh checkout takes ~17 s alone; the 30 s default is too tight under load
 def test_repo_repro_command():
     result = _run_pytest(
         [
