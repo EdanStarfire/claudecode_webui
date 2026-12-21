@@ -11,6 +11,7 @@ import { createPortfolioConfirm } from './usePortfolioConfirm'
 import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
 import { createPortfolioFleet } from './usePortfolioFleet'
 import { moveAvailability, moveTargetItems } from '@/utils/portfolioSelection'
+import { createPortfolioBatch, pool } from './usePortfolioBatch'
 
 // Portfolio actions (issue #2441, P8): the controllers (menu, toasts, confirm bar, fleet) and thin
 // action functions over the existing stores, provided once by PortfolioView so P9 (selection) reuses
@@ -195,14 +196,12 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   // ---- selection batch (issue #2458, P9): non-destructive operations on the selected AND shown sessions ----
-  async function pool(list, limit, fn) {
-    const queue = [...list]
-    const worker = async () => { while (queue.length) await fn(queue.shift()) }
-    await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker))
-  }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
   const names = (list) => list.map((id) => nameOf(sessionStore.getSession(id)) || id).join(', ')
   const batchBusy = ref(false)
+  const batch = selection
+    ? createPortfolioBatch({ selection, fleet, sessionStore, queueStore, legionStore, uiStore, toasts: toast, confirm, busyFlag: batchBusy })
+    : null
 
   /** Mark read on every selected-shown unread session (concurrency 6). Selection is kept. */
   async function markReadSelected() {
@@ -255,7 +254,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   return {
-    selection, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
+    selection, batch, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
     enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, projectItems, groupItems, runSession, runProject, runGroup,
   }

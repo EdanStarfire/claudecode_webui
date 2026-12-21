@@ -255,7 +255,7 @@ export function createPortfolioFleet({ legionStore, sessionStore, queueStore, pr
   }
 
   return {
-    snapshots, busy, isBusy, loadSnapshot, loadSnapshots, stopCount, midTurnCount, resumeCount,
+    snapshots, busy, isBusy, setBusy, loadSnapshot, loadSnapshots, stopCount, midTurnCount, resumeCount,
     askStop, askResume, parsePrefs,
   }
 }

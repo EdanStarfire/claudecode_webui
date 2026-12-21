@@ -5,7 +5,7 @@ import { computed, nextTick, ref } from 'vue'
 // `running` it is refused (a destructive operation in flight is left to finish). Cancel / Esc only act
 // in `confirming`; `confirm` runs the action once (a second call while running is ignored).
 //
-// spec: {id, kind: 'stop'|'resume'|'custom', context?, text, confirmLabel, cancelLabel?, danger?,
+// spec: {id, kind: 'stop'|'resume'|'start'|'reset'|'custom', context?, text, confirmLabel, cancelLabel?, danger?,
 //        fields?: [{key, label, type: 'number'|'text', initial, min?, maxLength?}],
 //        validate?(values) -> string|null (inline error), onConfirm(values, {setProgress})}
 export function createPortfolioConfirm({ onRefused } = {}) {

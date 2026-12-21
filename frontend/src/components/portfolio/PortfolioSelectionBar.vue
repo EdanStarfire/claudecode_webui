@@ -24,6 +24,17 @@
         @click="selection.selectAllShown()"
       >Select all shown</button>
       <button
+        v-for="b in batchButtons"
+        :key="b.key"
+        type="button"
+        class="pf-selbar-btn"
+        :class="{ 'pf-selbar-danger': b.danger }"
+        :disabled="b.n === 0 || busy"
+        :title="b.n === 0 ? b.none : null"
+        :data-testid="`portfolio-selection-${b.key}`"
+        @click="b.run($event)"
+      >{{ b.label }} {{ b.n }}</button>
+      <button
         v-if="selection.info.unread.length > 0"
         type="button"
         class="pf-selbar-btn"
@@ -69,6 +80,17 @@ const empty = computed(() => selection.count === 0)
 const countText = computed(() => (empty.value ? 'Select sessions' : `${selection.shownCount} selected`))
 const allSelected = computed(() => selection.model.shownIds.length === 0 || selection.model.shownIds.every((id) => selection.ids.has(id)))
 const move = computed(() => actions.moveState?.() ?? { enabled: false, reason: '' })
+// Start / Stop / Reset N: counts are live (selected AND shown, applicable only); disabled at 0 with the reason.
+const batchButtons = computed(() => {
+  const b = actions.batch
+  if (!b || selection.shownCount === 0) return []
+  const c = b.counts()
+  return [
+    { key: 'start', label: 'Start', n: c.start, none: 'No selected session can be started', run: (e) => b.askStart({ returnFocus: e.currentTarget }) },
+    { key: 'stop', label: 'Stop', n: c.stop, none: 'No selected session can be stopped', danger: true, run: (e) => b.askStop({ returnFocus: e.currentTarget }) },
+    { key: 'reset', label: 'Reset', n: c.reset, none: 'No selected session can be reset', danger: true, run: (e) => b.askReset({ returnFocus: e.currentTarget }) },
+  ]
+})
 const MOVE_MENU_ID = 'selection-move'
 const moveOpen = computed(() => actions.menus?.current.value?.id === MOVE_MENU_ID)
 
@@ -127,6 +149,7 @@ function openMove() {
   font-size: 13px;
   cursor: pointer;
 }
+.pf-selbar-danger { border-color: var(--pf-st-error, var(--pf-line)); }
 .pf-selbar-btn:disabled { opacity: 0.5; cursor: default; }
 .pf-selbar-done { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 600; }
 .pf-selbar-btn:focus-visible, .pf-selbar-link:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
