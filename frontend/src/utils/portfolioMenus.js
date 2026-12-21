@@ -13,14 +13,20 @@ const stateOf = (session) => String(session?.state ?? '').toLowerCase()
 
 /**
  * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
- * Order: Open; Mark read | unread; Start / Restart / Stop; Edit, Manage, New from configuration; Move to.
+ * Order: Open; Select (+ Select with children); Mark read | unread; Start / Restart / Stop; Edit, Manage, New
+ * from configuration; Move to. `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
+ * count of the row (Select with children (N) only when > 0, N includes the session itself).
  */
-export function sessionMenuItems(session, { unread = false, project = null } = {}) {
+export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0 } = {}) {
   if (!session) return []
   const state = stateOf(session)
   const status = displayStatus(session).key
   const stopping = state === 'terminating'
   const out = [item('open', 'Open session')]
+  if (selectable) {
+    out.push(item('select', 'Select'))
+    if (descendants > 0) out.push(item('select-subtree', `Select with children (${descendants + 1})`))
+  }
 
   if (session.last_completion_at) {
     out.push(unread
@@ -57,13 +63,15 @@ export function sessionMenuItems(session, { unread = false, project = null } = {
 
 /**
  * Project group menu. `stopCount` = sessions a Stop all would act on; `resumeCount` = resumable from the
- * fleet snapshot, or null when the snapshot could not be read.
+ * fleet snapshot, or null when the snapshot could not be read. `selectCount` (issue #2458; null = no entry) =
+ * shown sessions of the project: "Select all (N)", disabled at 0.
  */
-export function projectMenuItems({ project, stopCount = 0, resumeCount = 0, scopedToThis = false } = {}) {
+export function projectMenuItems({ project, stopCount = 0, resumeCount = 0, scopedToThis = false, selectCount = null } = {}) {
   if (!project || !project.id || project.id === NO_PROJECT_ID) return null
   const out = [item('new-session', 'New session in project'), item('edit-project', 'Edit project…')]
   if (!scopedToThis) out.push(item('only-project', 'Show only this project'))
   out.push(divider('d1'))
+  if (selectCount !== null) out.push(item('select-all', `Select all (${selectCount})`, selectCount === 0 ? { disabled: true, hint: 'No sessions shown' } : {}))
   if (resumeCount === null) out.push(item('resume', 'Resume (?)', { disabled: true, hint: 'Snapshot unavailable' }))
   else out.push(item('resume', `Resume (${resumeCount})`, resumeCount === 0 ? { disabled: true, hint: 'Nothing to resume' } : {}))
   out.push(item('stop-all', `Stop all (${stopCount})`, { danger: true, ...(stopCount === 0 ? { disabled: true, hint: 'Nothing to stop' } : {}) }))
@@ -71,12 +79,15 @@ export function projectMenuItems({ project, stopCount = 0, resumeCount = 0, scop
 }
 
 /** Custom group menu; `null` for anything that is not a real custom group. */
-export function groupMenuItems({ group, index = -1, count = 0 } = {}) {
+export function groupMenuItems({ group, index = -1, count = 0, selectCount = null } = {}) {
   if (!group || group.kind !== 'custom' || !group.groupId) return null
   if (group.groupId === UNASSIGNED_ID || group.groupId === NO_PROJECT_ID || group.synthetic) return null
-  return [
+  const out = []
+  if (selectCount !== null) out.push(item('select-all', `Select all (${selectCount})`, selectCount === 0 ? { disabled: true, hint: 'No sessions shown' } : {}), divider('d1'))
+  out.push(
     item('rename-group', 'Rename group…'),
     item('move-up', 'Move up', index <= 0 ? { disabled: true, hint: 'Already first' } : {}),
     item('move-down', 'Move down', index < 0 || index >= count - 1 ? { disabled: true, hint: 'Already last' } : {}),
-  ]
+  )
+  return out
 }

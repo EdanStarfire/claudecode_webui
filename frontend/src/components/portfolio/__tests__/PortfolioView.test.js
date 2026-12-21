@@ -78,7 +78,7 @@ describe('PortfolioView', () => {
       projects: [P('p1', 'Alpha', ['a'])],
       sessions: [sess('a')],
     })
-    expect(getByTestId('portfolio-footer').textContent).toContain('1 sessions')
+    expect(getByTestId('portfolio-footer').textContent).toContain('1 session ·')
     sStore.sessions = new Map([...sStore.sessions, ['n', sess('n', { is_processing: true })]])
     pStore.projects.get('p1').session_ids = ['a', 'n']
     await flushPromises()
@@ -119,7 +119,7 @@ describe('PortfolioView', () => {
       expect(router.currentRoute.value.fullPath).toBe('/portfolio')
       expect(getByTestId('portfolio-notice').getAttribute('role')).toBe('status')
       expect(getByTestId('portfolio-notice').textContent).toContain('Project not found — showing all projects.')
-      expect(getByTestId('portfolio-footer').textContent).toContain('1 sessions')
+      expect(getByTestId('portfolio-footer').textContent).toContain('1 session ·')
       await fireEvent.click(getByRole('button', { name: 'Dismiss notice' }))
       expect(queryByTestId('portfolio-notice')).toBeNull()
     })

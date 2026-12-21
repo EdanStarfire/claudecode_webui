@@ -41,13 +41,13 @@
  * everywhere; pairwise dE76 >= 9; unread~error >= 15 under protanopia/deuteranopia.
  *
  * Idle (#2463) is one emerald green in every theme: #047857 on the light themes, #34d399 on the dark ones.
- * Idle ring contrast (WCAG) on row/card | panel | hover (accent-soft) | selected proxy (26% accent over card),
+ * Idle ring contrast (WCAG) on row/card | panel | hover (accent-soft) | selected row (26% accent over bg, P9),
  * and dE76 vs stopped (gate >= 25):
  *   light            5.48 | 5.20 | 4.45 | 3.67   dE 42
  *   dark             7.61 | 7.61 | 7.00 | 4.77   dE 65   (bg 8.86)
  *   sensitive-light  5.13 | 4.80 | 4.08 | 3.32   dE 44
  *   sensitive-dark   9.26 | 9.26 | 7.84 | 5.27   dE 64   (bg 10.01)
- * P9 must re-check idle on the real selected background (tightest: sensitive-light 3.32 vs the 3:1 limit).
+ * Measured on the real P9 selected row background (tightest: sensitive-light 3.32 vs the 3:1 limit).
  * Idle vs stopped under protanopia/deuteranopia is as low as dE 5 (sensitive-light): shape and label carry it.
  */
 

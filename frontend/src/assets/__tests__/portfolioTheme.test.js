@@ -222,9 +222,9 @@ describe('end marker halo (#2448)', () => {
 
 // Issue #2463: idle is one green family (emerald) in all four themes.
 describe('idle green (#2463)', () => {
-  // Proxy for the selected row background until P9 exists: accent at 26% over the card.
-  // P9 must re-check idle (and every status colour) on the real selected background.
-  const SELECTED_PROXY_PCT = 26
+  // The real selected-row background (P9, #2467), read from the component CSS.
+  const rowSrc = readFileSync(path.join(dir, '../../components/portfolio/PortfolioSessionRow.vue'), 'utf8')
+  const SELECTED_EXPR = rowSrc.match(/\[data-selected='true'\] \{ --pf-row-bg: (color-mix\([^;]*\)); \}/)?.[1]
   const LIGHT = ['light', 'sensitive-light']
   const hue = (rgb) => {
     const [, a, b] = lab(rgb)
@@ -239,9 +239,10 @@ describe('idle green (#2463)', () => {
     expect(vars['sensitive-dark']['--pf-st-idle']).toBe('#34d399')
   })
 
-  it.each(THEMES)('%s: idle >= 3:1 on bg, card, panel, hover and the selected proxy', (t) => {
+  it.each(THEMES)('%s: idle >= 3:1 on bg, card, panel, hover and the selected row', (t) => {
     const idle = tok(t, 'st-idle')
-    const selected = resolve(t, `color-mix(in srgb, var(--pf-accent) ${SELECTED_PROXY_PCT}%, var(--pf-card))`)
+    expect(SELECTED_EXPR, 'selected row background expression').toBeTruthy()
+    const selected = resolve(t, SELECTED_EXPR)
     for (const [name, bg] of [['bg', tok(t, 'bg')], ['card', tok(t, 'card')], ['panel', tok(t, 'panel')],
       ['hover', tok(t, 'accent-soft')], ['selected', selected]]) {
       expect(ratio(idle, bg), `${t} idle vs ${name}`).toBeGreaterThanOrEqual(3)

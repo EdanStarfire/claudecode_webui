@@ -18,6 +18,19 @@
     @keydown.self="onMenuKey"
   >
     <div class="pf-cell pf-cell-name" role="gridcell">
+      <label v-if="selection.active" class="pf-check" data-pf-no-open @click.stop>
+        <input
+          type="checkbox"
+          :checked="check === 'all'"
+          :indeterminate="check === 'some'"
+          :disabled="row.items.length === 0"
+          :aria-label="`Select ${shownName}`"
+          data-pf-no-open
+          data-testid="portfolio-group-check"
+          :data-check-state="check"
+          @click.stop="onCheck"
+        >
+      </label>
       <button
         type="button"
         class="pf-caret"
@@ -66,9 +79,10 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { groupSummary } from '@/utils/portfolioLabels'
+import { plural, pluralOf } from '@/utils/portfolioPlural'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
@@ -96,6 +110,14 @@ const onSelect = (key, ctx) => (isProject.value ? actions.runProject(key, props.
 function onMenuKey(e) {
   if (hasMenu.value && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); menuBtn.value?.openMenu() }
 }
+// Tri-state of the shown members (collapsed ones included, D6); a click selects all or, when all are
+// already selected, deselects them. Re-synced afterwards because the native click resets `indeterminate`.
+const check = computed(() => selection.stateOf(props.row.key))
+function onCheck(e) {
+  const el = e.target
+  selection.toggleGroup(props.row.key)
+  nextTick(() => { el.checked = check.value === 'all'; el.indeterminate = check.value === 'some' })
+}
 const shownName = computed(() => props.row.label || props.row.name)
 const summary = computed(() => groupSummary(props.row.items, props.nowMs))
 const hasCounts = computed(() => summary.value.error + summary.value.paused + summary.value.processing > 0)
@@ -110,7 +132,7 @@ const counts = computed(() => {
 const ariaLabel = computed(() => {
   const s = summary.value
   const filtered = typeof props.row.totalCount === 'number'
-  const parts = [shownName.value, filtered ? `${props.row.sessionCount} of ${props.row.totalCount} sessions` : `${props.row.sessionCount} sessions`]
+  const parts = [shownName.value, filtered ? pluralOf(props.row.sessionCount, props.row.totalCount, 'session') : plural(props.row.sessionCount, 'session')]
   if (s.error) parts.push(`${s.error} in error`)
   if (s.paused) parts.push(`${s.paused} paused on you`)
   if (s.processing) parts.push(`${s.processing} processing`)

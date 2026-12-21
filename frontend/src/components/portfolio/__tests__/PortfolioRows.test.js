@@ -201,18 +201,19 @@ describe('PortfolioRows', () => {
     expect(container.textContent).toContain('No project')
   })
 
-  it('T9: an active selection context changes nothing but a data hook', async () => {
+  it('T9: an active selection context changes nothing but its checkboxes and data hooks', async () => {
     const base = await setup({ sessions: [S('lead'), S('kid', { parent_overseer_id: 'lead' })] })
     // The track's pixel positions follow the clock (issue #2436): compare the structure only.
-    const norm = (h) => h.replace(/left: -?[\d.]+px/g, 'left: Npx')
+    const norm = (h) => h.replace(/left: -?[\d.]+px/g, 'left: Npx').replace(/<!--v-if-->/g, '')
     const before = norm(base.container.innerHTML)
     base.unmount?.()
     const sel = await setup({
       sessions: [S('lead'), S('kid', { parent_overseer_id: 'lead' })],
-      provide: { [PORTFOLIO_SELECTION]: { active: true, isSelected: () => true } },
+      provide: { [PORTFOLIO_SELECTION]: { active: true, isSelected: () => true, stateOf: () => 'none', model: { shownIds: [] } } },
     })
-    // PortfolioRows provides its own inert context, so an outer one must not break it either.
-    const after = norm(sel.container.innerHTML.replace(/ data-selected="true"/g, ''))
+    const after = norm(sel.container.innerHTML
+      .replace(/<label [^>]*pf-check[\s\S]*?<\/label>/g, '')
+      .replace(/ (data-selected|data-select-mode|aria-selected)="true"/g, ''))
     expect(after).toBe(before)
   })
 

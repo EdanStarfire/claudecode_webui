@@ -54,7 +54,7 @@ import { usePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioWindowLoader } from '@/composables/usePortfolioWindowLoader'
 import { usePortfolioTimeGestures } from '@/composables/usePortfolioTimeGestures'
 import { formatRangeText } from '@/utils/portfolioView'
-import { providePortfolioSelection } from '@/composables/usePortfolioSelection'
+import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { usePortfolioStatusSince } from '@/composables/usePortfolioStatusSince'
 import { usePollingStore } from '@/stores/polling'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
@@ -82,7 +82,7 @@ const viewOptions = usePortfolioViewOptionsInject()
 const collapse = usePortfolioCollapse()
 const collapsed = computed(() => collapse.collapsedFor(viewOptions.grouping.value))
 const toggle = (key) => collapse.toggle(viewOptions.grouping.value, key)
-providePortfolioSelection()
+const selection = usePortfolioSelection()
 
 const allSessions = computed(() => Array.from(sessionStore.sessions.values()))
 const { sinceMs } = usePortfolioStatusSince(() => allSessions.value)
@@ -188,6 +188,12 @@ const buildModel = (collapsedSet) =>
   })
 const model = computed(() => buildModel(collapsed.value))
 collapse.setRowsProvider(() => buildModel(new Set()).rows)
+// Issue #2458: the selection controller reads the CURRENT model (range order, group members, shown ids) and,
+// for "Select with children", the fully expanded rows, through this provider.
+selection.setModelProvider?.(() => ({
+  rows: model.value.rows, shownIds: model.value.shownIds, projectOf: model.value.projectOf,
+  expandedRows: () => buildModel(new Set()).rows,
+}))
 
 watch(() => model.value.shown, (shown) => filters.reportMatches(shown), { immediate: true })
 
@@ -332,6 +338,19 @@ function onKeydown(e) {
   cursor: pointer;
 }
 .pf-grid .pf-empty-clear:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+.pf-grid .pf-check {
+  flex: none;
+  width: 32px;
+  height: min(32px, var(--pf-row-h));
+  margin: 0 -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.pf-grid .pf-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--pf-accent-btn); cursor: pointer; }
+.pf-grid .pf-check input:disabled { cursor: default; }
+.pf-grid .pf-check input:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .pf-grid .pf-caret {
   flex: none;
   width: 32px;

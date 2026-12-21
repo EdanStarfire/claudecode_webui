@@ -316,8 +316,7 @@ const dayLabel = (d) => `${WEEKDAY[d.getDay()]} ${d.getDate()}`
 const dateLabel = (d) => `${MONTH_NAME[d.getMonth()]} ${d.getDate()}`
 
 /**
- * THE tick table (the one place to edit tick steps and label formats; the owner's spec 6.1 was not
- * available, these are the planner's reading). One entry per step, smallest first:
+ * THE tick table (the one place to edit tick steps and label formats; owner's spec 6.1). One entry per step, smallest first:
  *  - `ms`: nominal interval (selection only; ticks come from local Date arithmetic so DST days stay aligned)
  *  - `hours`: for hour steps, local hours h with h % hours === 0
  *  - `onDay(d)`: for day-or-longer steps, does the local midnight `d` carry a tick
@@ -329,7 +328,7 @@ export const TICK_LADDER = [
   { id: '6h', ms: 6 * HOUR_MS, hours: 6 },
   { id: '12h', ms: 12 * HOUR_MS, hours: 12 },
   { id: '1d', ms: DAY_MS, onDay: () => true, format: (d) => ({ label: dayLabel(d), strong: true }) },
-  { id: '2d', ms: 2 * DAY_MS, onDay: (d) => utcDay(d) % 2 === 0, format: (d) => ({ label: dayLabel(d), strong: true }) },
+  { id: '2d', ms: 2 * DAY_MS, onDay: (d) => utcDay(d) % 2 === 0, format: (d) => ({ label: dateLabel(d), strong: true }) },
   { id: '1w', ms: 7 * DAY_MS, onDay: (d) => d.getDay() === 1, format: (d) => ({ label: dateLabel(d), strong: true }) },
   { id: '2w', ms: 14 * DAY_MS, onDay: (d) => d.getDay() === 1 && Math.floor((utcDay(d) - 4) / 7) % 2 === 0, format: (d) => ({ label: dateLabel(d), strong: true }) },
   {
