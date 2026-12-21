@@ -29,7 +29,7 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _wait_healthy(port: int, proc: subprocess.Popen, label: str, deadline_seconds: float = 15) -> None:
+def _wait_healthy(port: int, proc: subprocess.Popen, label: str, deadline_seconds: float = 60) -> None:
     deadline = time.monotonic() + deadline_seconds
     last_error = None
     while time.monotonic() < deadline:
@@ -133,6 +133,7 @@ class TestEmbeddedModeNetworkBinding:
         assert "Network binding requires explicit configuration" in result.stdout
 
     @pytest.mark.slow
+    @pytest.mark.timeout(120)  # cold start (fresh checkout, no bytecode) takes ~15 s, more under load
     def test_embedded_invocation_boots_without_gate_approval(self, tmp_path):
         """--embedded must boot and become healthy on loopback with zero config
         approval — it isn't gated by check_network_binding at all (issue #1850)."""

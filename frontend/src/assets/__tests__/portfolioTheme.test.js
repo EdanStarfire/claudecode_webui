@@ -219,3 +219,49 @@ describe('end marker halo (#2448)', () => {
     }
   }
 })
+
+// Issue #2463: idle is one green family (emerald) in all four themes.
+describe('idle green (#2463)', () => {
+  // The real selected-row background (P9, #2467), read from the component CSS.
+  const rowSrc = readFileSync(path.join(dir, '../../components/portfolio/PortfolioSessionRow.vue'), 'utf8')
+  const SELECTED_EXPR = rowSrc.match(/\[data-selected='true'\] \{ --pf-row-bg: (color-mix\([^;]*\)); \}/)?.[1]
+  const LIGHT = ['light', 'sensitive-light']
+  const hue = (rgb) => {
+    const [, a, b] = lab(rgb)
+    return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360
+  }
+  const chroma = (rgb) => Math.hypot(...lab(rgb).slice(1))
+
+  it('uses the approved idle literals', () => {
+    expect(vars.light['--pf-st-idle']).toBe('#047857')
+    expect(vars.dark['--pf-st-idle']).toBe('#34d399')
+    expect(vars['sensitive-light']['--pf-st-idle']).toBe('#047857')
+    expect(vars['sensitive-dark']['--pf-st-idle']).toBe('#34d399')
+  })
+
+  it.each(THEMES)('%s: idle >= 3:1 on bg, card, panel, hover and the selected row', (t) => {
+    const idle = tok(t, 'st-idle')
+    expect(SELECTED_EXPR, 'selected row background expression').toBeTruthy()
+    const selected = resolve(t, SELECTED_EXPR)
+    for (const [name, bg] of [['bg', tok(t, 'bg')], ['card', tok(t, 'card')], ['panel', tok(t, 'panel')],
+      ['hover', tok(t, 'accent-soft')], ['selected', selected]]) {
+      expect(ratio(idle, bg), `${t} idle vs ${name}`).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it.each(THEMES)('%s: idle is a saturated green (hue 140-175, chroma >= 30, L* band by theme)', (t) => {
+    const idle = tok(t, 'st-idle')
+    const h = hue(idle)
+    const L = lab(idle)[0]
+    expect(h, `${t} hue`).toBeGreaterThanOrEqual(140)
+    expect(h, `${t} hue`).toBeLessThanOrEqual(175)
+    expect(chroma(idle), `${t} chroma`).toBeGreaterThanOrEqual(30)
+    const [lo, hi] = LIGHT.includes(t) ? [38, 52] : [70, 85]
+    expect(L, `${t} L*`).toBeGreaterThanOrEqual(lo)
+    expect(L, `${t} L*`).toBeLessThanOrEqual(hi)
+  })
+
+  it.each(THEMES)('%s: idle vs stopped dE76 >= 25', (t) => {
+    expect(dE(tok(t, 'st-idle'), tok(t, 'st-stopped'))).toBeGreaterThanOrEqual(25)
+  })
+})

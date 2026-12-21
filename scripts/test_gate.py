@@ -883,7 +883,31 @@ def write_durations(root: Path, cfg: dict, junit: JunitResult) -> Path:
     return path
 
 
+def full_preflight(root: Path) -> list[str]:
+    """Problems that make a full run produce misleading failures (issue #2455); empty when fine.
+
+    A detached HEAD fails the git-branch/commit API tests, a missing frontend/node_modules makes
+    npx try to install vitest.
+    """
+    problems = []
+    try:
+        branch = _git(root, "symbolic-ref", "--short", "-q", "HEAD").strip()
+    except RuntimeError:
+        branch = ""
+    if not branch:
+        problems.append("HEAD is detached: check out a branch (git switch -c <name>) before a full run")
+    if not (root / "frontend" / "node_modules").is_dir():
+        problems.append("frontend/node_modules is missing: run `npm ci` in frontend/ before a full run")
+    return problems
+
+
 def run_full(cfg: dict, workers: int, report: bool, update_durations: bool) -> int:
+    problems = full_preflight(ROOT)
+    if problems:
+        print("full run preflight failed (nothing was run):", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 2
     sel = Selection(verdict="full", vitest="full")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     run_dir = ROOT / "data" / "test_runs" / stamp

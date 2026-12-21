@@ -21,6 +21,7 @@ INSERT = (
     "turn_id, event_type, tool_name, status, summary, message_id, extra_json) "
     "VALUES (?, NULL, ?, 'p1', NULL, NULL, ?, NULL, ?, NULL, NULL, ?)"
 )
+PERF_BUDGET_SECONDS = 0.8
 DAY = 86400.0
 NOW = 1_766_000_000.0
 
@@ -75,7 +76,7 @@ async def test_perf_100_sessions_14_days(tmp_path, capsys, monkeypatch):
     client = await _client(db, sessions)
     times = []
     async with client:
-        for _ in range(5):
+        for _ in range(7):
             t = time.perf_counter()
             r = await client.get("/api/portfolio/stints",
                                  params={"since": NOW - 14 * DAY, "until": NOW})
@@ -86,7 +87,10 @@ async def test_perf_100_sessions_14_days(tmp_path, capsys, monkeypatch):
         print(f"\nPERF 100x14d rows={total} lifecycle={lifecycle} stints={n_stints} "
               f"min={min(times):.3f}s median={statistics.median(times):.3f}s "
               f"max={max(times):.3f}s")
-    assert statistics.median(times) < 1.0
+    # Load-tolerant (issue #2455): the fastest of 7 runs is the least disturbed by a busy host.
+    # Unloaded min is ~0.3 s, so 0.8 s leaves ~2.5x headroom for load while a real 3x
+    # regression (~0.95 s min) still fails; a median under load reached 1.06 s once.
+    assert min(times) < PERF_BUDGET_SECONDS
     await db.close()
 
 
