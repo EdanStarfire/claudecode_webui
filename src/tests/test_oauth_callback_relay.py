@@ -9,12 +9,23 @@ advance knowledge of Backend's dynamically-registered paths.
 """
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from src.web_server import ClaudeWebUI
+
+
+@pytest.fixture(autouse=True)
+def _debug_flags_off():
+    """to_http_exception() appends the exception text when debug_error_handler is on; another test
+    that configures logging globally must not change these exact-detail assertions (issue #2445,
+    found by a random-order run)."""
+    from shared import logging_config
+
+    with patch.object(logging_config, "_log_config", {}):
+        yield
 
 
 def _make_webui(reserved_paths=frozenset(), auth_middleware=None):
