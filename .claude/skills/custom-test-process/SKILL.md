@@ -118,6 +118,14 @@ imports with computed names or code started in a subprocess; those are covered b
 the fail-safe. Every `@pytest.mark.slow` test must belong to a slow group in `scripts/test_groups.toml`
 (`shared/tests/test_groups_guard.py` enforces it).
 
+**`--full` prerequisites (issue #2455)**: run it from a checkout with a checked-out **branch** (not a
+detached HEAD; the git branch/commit API tests need one) and an installed `frontend/node_modules`
+(`npm ci` in `frontend/`; otherwise `npx` tries to install vitest). `--full` (and the `--run` safety-rule
+fallback to it) exits 2 before running anything with a clear message when either is missing. The first run
+in a fresh checkout is slower (no cached bytecode, about 15-17 s for a backend cold start); the
+embedded-boot and pytest-repro slow tests carry explicit timeouts for that. Source-scanning tests must prune
+`worktrees/`, `.venv`, `node_modules`, `data*` and `dist`, so extra worktrees never change a result.
+
 Commands (identical in `CLAUDE.md` and the skill; `shared/tests/test_docs_match_groups.py` checks the block below against `scripts/test_groups.toml`):
 
 ```bash

@@ -268,3 +268,35 @@ def test_run_exits_zero_on_a_green_stub(repo, monkeypatch, capsys):
     monkeypatch.setattr(gate.Graph, "build", classmethod(lambda cls, root=None: gate.Graph()))
     assert gate.main(["--run"]) == 0
     assert "**PASS**" in capsys.readouterr().out
+
+
+def _git_repo(path):
+    run = lambda *a: subprocess.run(["git", *a], cwd=path, check=True, capture_output=True)  # noqa: E731
+    run("init", "-q", "-b", "main")
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i")
+    return run
+
+
+def test_full_preflight_clean_on_branch_with_node_modules(tmp_path):
+    _git_repo(tmp_path)
+    (tmp_path / "frontend" / "node_modules").mkdir(parents=True)
+    assert gate.full_preflight(tmp_path) == []
+
+
+def test_full_preflight_reports_detached_head_and_missing_node_modules(tmp_path):
+    run = _git_repo(tmp_path)
+    run("checkout", "-q", "--detach")
+    problems = gate.full_preflight(tmp_path)
+    assert any("detached" in p for p in problems)
+    assert any("node_modules" in p for p in problems)
+
+
+def test_full_run_fails_fast_before_running_anything(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(gate, "full_preflight", lambda root: ["HEAD is detached: x"])
+
+    def boom(*a, **k):
+        raise AssertionError("execute must not run when the preflight fails")
+
+    monkeypatch.setattr(gate, "execute", boom)
+    assert gate.run_full({}, 1, True, False) == 2
+    assert "HEAD is detached" in capsys.readouterr().err
