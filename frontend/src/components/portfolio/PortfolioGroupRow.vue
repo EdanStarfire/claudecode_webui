@@ -82,6 +82,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { groupSummary } from '@/utils/portfolioLabels'
+import { plural, pluralOf } from '@/utils/portfolioPlural'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
@@ -131,7 +132,7 @@ const counts = computed(() => {
 const ariaLabel = computed(() => {
   const s = summary.value
   const filtered = typeof props.row.totalCount === 'number'
-  const parts = [shownName.value, filtered ? `${props.row.sessionCount} of ${props.row.totalCount} sessions` : `${props.row.sessionCount} sessions`]
+  const parts = [shownName.value, filtered ? pluralOf(props.row.sessionCount, props.row.totalCount, 'session') : plural(props.row.sessionCount, 'session')]
   if (s.error) parts.push(`${s.error} in error`)
   if (s.paused) parts.push(`${s.paused} paused on you`)
   if (s.processing) parts.push(`${s.processing} processing`)

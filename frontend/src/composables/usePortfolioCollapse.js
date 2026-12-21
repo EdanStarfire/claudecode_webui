@@ -1,16 +1,21 @@
 import { inject, provide, ref } from 'vue'
 import { GROUPING_KEYS } from '@/utils/portfolioGrouping'
+import { readCollapse, writeCollapse } from '@/utils/portfolioPersist'
 
 // Collapse state (issue #2429, reworked by #2440): one key set per grouping (so switching groupings keeps
-// each state), created per page instance by PortfolioView and therefore reset when the page is left.
+// each state). Issue #2462: persisted per browser (`webui-portfolio-collapse`), so it survives leaving the page
+// and reloads; ids that no longer exist are pruned once the app data has loaded (`prune`).
 // Keys: `p:` / `st:` / `cg:` group keys, `s:` session keys (hierarchy only).
 export const PORTFOLIO_COLLAPSE = Symbol('portfolio-collapse')
 
 export function createPortfolioCollapse() {
-  const sets = ref(Object.fromEntries(GROUPING_KEYS.map((k) => [k, new Set()])))
+  const sets = ref(readCollapse())
   const keyOf = (grouping) => (GROUPING_KEYS.includes(grouping) ? grouping : 'project')
   const collapsedFor = (grouping) => sets.value[keyOf(grouping)]
-  function replace(grouping, next) { sets.value = { ...sets.value, [keyOf(grouping)]: next } }
+  function replace(grouping, next) {
+    sets.value = { ...sets.value, [keyOf(grouping)]: next }
+    writeCollapse(sets.value)
+  }
   function toggle(grouping, key) {
     const next = new Set(collapsedFor(grouping))
     if (next.has(key)) next.delete(key)
@@ -30,7 +35,20 @@ export function createPortfolioCollapse() {
     replace(grouping, next)
   }
   function expandAll(grouping) { replace(grouping, new Set()) }
-  return { sets, collapsedFor, toggle, collapseAll, expandAll, setRowsProvider }
+  /** Drop keys for which `exists(key)` is false (all groupings); writes only when something was removed. */
+  function prune(exists) {
+    let changed = false
+    const next = {}
+    for (const g of GROUPING_KEYS) {
+      const kept = [...sets.value[g]].filter((k) => exists(k))
+      if (kept.length !== sets.value[g].size) changed = true
+      next[g] = new Set(kept)
+    }
+    if (!changed) return
+    sets.value = next
+    writeCollapse(next)
+  }
+  return { sets, collapsedFor, toggle, collapseAll, expandAll, setRowsProvider, prune }
 }
 
 export function providePortfolioCollapse() {
