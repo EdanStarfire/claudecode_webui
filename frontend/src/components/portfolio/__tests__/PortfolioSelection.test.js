@@ -499,6 +499,22 @@ describe('compatibility matrix', () => {
     expect(countText()).toBe('Select sessions')
   })
 
+  it('a fetchSessions merge (in place, never an empty map) does not prune a selection; a session the backend dropped is pruned', async () => {
+    const r = await setup(three())
+    await enter('a')
+    await click(row('b'))
+    const all = ['a', 'b', 'c'].map((id) => ({ ...r.sStore.sessions.get(id), name: `${id}-renamed` }))
+    api.get.mockImplementation(async (url) => (url === '/api/sessions' ? { sessions: all } : { stopped_session_ids: [], processing_session_ids: [] }))
+    await r.sStore.fetchSessions()
+    await flushPromises()
+    expect(countText()).toBe('2 selected')
+    expect(row('a').getAttribute('aria-label')).toContain('a-renamed')
+    api.get.mockImplementation(async (url) => (url === '/api/sessions' ? { sessions: all.filter((s) => s.session_id !== 'b') } : {}))
+    await r.sStore.fetchSessions()
+    await flushPromises()
+    expect(countText()).toBe('1 selected')
+  })
+
   it('a confirmation (Rename group) swaps the bar; the selection survives Cancel and Confirm', async () => {
     const r = await setup({ ...three(), group: 'custom' })
     await enter('a')
