@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   createScale, buildTrackScale, visibleRange, clipSegment, mergeStints, drawRects, unionStints,
   applyTransition, buildLifeline, axisTicks, stintTooltip, formatSpan, normalizeSessionStints,
-  computeOffsetMs, openStintStart, NOW_LABEL_CLEARANCE_PX, DAY_MS, HOUR_MS, MIN_MS,
+  computeOffsetMs, openStintStart, NOW_LABEL_CLEARANCE_PX, TRACK_END_INSET_PX, TRACK_METRICS,
+  markerGeometry, endMarkerSpec, DAY_MS, HOUR_MS, MIN_MS,
 } from '@/utils/portfolioTimeline'
 
 const st = (type, startMs, endMs, inferred = false) => ({ type, startMs, endMs, inferred })
@@ -12,10 +13,23 @@ describe('scale', () => {
   it('maps time <-> px and never goes below 600 px', () => {
     const s = buildTrackScale({ nowMs: NOW, viewportPx: 300 })
     expect(s.widthPx).toBeCloseTo(600)
-    expect(s.x(NOW)).toBeCloseTo(600)
+    expect(s.x(NOW)).toBeCloseTo(600 - TRACK_END_INSET_PX)
     expect(s.x(s.originMs)).toBe(0)
     expect(s.t(s.x(NOW - 3 * DAY_MS))).toBeCloseTo(NOW - 3 * DAY_MS)
     expect(buildTrackScale({ nowMs: NOW, viewportPx: 1000 }).widthPx).toBeCloseTo(1000)
+  })
+  it('keeps a 16 px right inset (issue #2448) and an explicit inset is honoured', () => {
+    expect(TRACK_END_INSET_PX).toBe(16)
+    const s = buildTrackScale({ nowMs: NOW, viewportPx: 1000 })
+    expect(s.x(NOW)).toBeCloseTo(984)
+    expect(s.endMs).toBe(NOW)
+    expect(s.originMs).toBe(NOW - 14 * DAY_MS)
+    expect(buildTrackScale({ nowMs: NOW, viewportPx: 1000, rightInsetPx: 0 }).x(NOW)).toBeCloseTo(1000)
+  })
+  it('a tiny open stint keeps its end at or left of the now line', () => {
+    const s = buildTrackScale({ nowMs: NOW, viewportPx: 1000 })
+    const [r] = drawRects([st('processing', NOW - 1000, null)], s, NOW)
+    expect(r.x + r.w).toBeLessThanOrEqual(s.x(NOW) + 1e-9)
   })
   it('visibleRange and clipSegment', () => {
     const s = createScale({ originMs: 0, endMs: 1000, pxPerMs: 1 })
@@ -191,7 +205,50 @@ describe('API normalisation and clock alignment (AC9)', () => {
       const alignedNow = clientNow + offset
       const scale = buildTrackScale({ nowMs: alignedNow, viewportPx: 600 })
       const x = scale.x((serverNow - 3600) * 1000)
-      expect(x).toBeCloseTo(600 - (3600 * 1000 * 600) / (14 * DAY_MS), 3)
+      expect(x).toBeCloseTo(600 - TRACK_END_INSET_PX - (3600 * 1000 * (600 - TRACK_END_INSET_PX)) / (14 * DAY_MS), 3)
     }
+  })
+})
+
+describe('end marker (issue #2448)', () => {
+  it('geometry: R is size / 2 and everything fits the inset', () => {
+    for (const size of [16, 12]) {
+      const g = markerGeometry(size)
+      expect(g.halo).toBe(size / 2)
+      expect(g.ring.stroke).toBeGreaterThanOrEqual(1.5)
+      expect(g.unread.outer + 1).toBeLessThanOrEqual(TRACK_END_INSET_PX)
+      expect(g.pulse.r + g.pulse.stroke / 2).toBeLessThan(TRACK_END_INSET_PX)
+      expect(g.filled).toBeLessThan(g.halo)
+    }
+    expect(markerGeometry(16).R).toBe(8)
+    expect(markerGeometry(12).R).toBe(6)
+    expect(markerGeometry(16).unread.ringStroke).toBe(2.5)
+    expect(markerGeometry(12).unread.ringStroke).toBe(2)
+  })
+  it('density table', () => {
+    expect(TRACK_METRICS.normal).toEqual({ rowH: 34, barH: 14, marker: 16 })
+    expect(TRACK_METRICS.compact).toEqual({ rowH: 26, barH: 12, marker: 12 })
+  })
+  const life = { endMs: 123 }
+  it.each([
+    ['processing', 'filled', true], ['paused', 'half', true], ['error', 'triangle', false],
+    ['idle', 'ring', false], ['starting', 'ring', true],
+  ])('%s draws %s at the lifeline end (pulse %s)', (statusKey, shape, pulse) => {
+    expect(endMarkerSpec({ statusKey, shape, lifeline: life })).toEqual({ atMs: 123, shape, unread: false, pulse })
+  })
+  it('unread overlay only on idle and stopped', () => {
+    for (const k of ['processing', 'paused', 'error', 'starting']) {
+      expect(endMarkerSpec({ statusKey: k, shape: 'ring', unread: true, lifeline: life }).unread).toBe(false)
+    }
+    expect(endMarkerSpec({ statusKey: 'idle', shape: 'ring', unread: true, lifeline: life })).toMatchObject({ shape: 'ring', unread: true })
+  })
+  it('stopped: none, or the unread overlay alone at the last activity', () => {
+    expect(endMarkerSpec({ statusKey: 'stopped', shape: 'square', lifeline: life })).toBeNull()
+    expect(endMarkerSpec({ statusKey: 'stopped', shape: 'square', unread: true, lifeline: life }))
+      .toEqual({ atMs: 123, shape: null, unread: true, pulse: false })
+  })
+  it('without a lifeline atMs is null (the caller falls back to now)', () => {
+    expect(endMarkerSpec({ statusKey: 'idle', shape: 'ring' }).atMs).toBeNull()
+    expect(endMarkerSpec({ statusKey: 'stopped', shape: 'square' })).toBeNull()
   })
 })

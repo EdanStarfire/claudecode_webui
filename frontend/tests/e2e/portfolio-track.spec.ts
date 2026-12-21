@@ -33,6 +33,8 @@ const OVERRIDES: Record<string, (s: any) => any> = {
   'trk-paused': (s) => ({ ...s, state: 'paused', last_activity_at: iso(4 * MIN) }),
   'trk-error': (s) => ({ ...s, state: 'error', last_activity_at: iso(25 * MIN) }),
   'trk-unread': (s) => ({ ...s, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), last_activity_at: iso(H) }),
+  'trk-idle': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(H) }),
+  'trk-stopped-unread': (s) => ({ ...s, state: 'terminated', last_completion_at: iso(3 * D), last_viewed_at: iso(5 * D), last_activity_at: iso(3 * D) }),
   'trk-stopped': (s) => ({ ...s, state: 'terminated', last_activity_at: iso(3 * D) }),
   'trk-nolife': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(2 * H) }),
   'trk-busy': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(H) }),
@@ -67,6 +69,8 @@ function fixture() {
         { type: 'error', start: t - 25 * MIN, end: null },
       ]),
       one('trk-unread', [{ type: 'processing', start: t - 6 * H, end: t - 5 * H }]),
+      one('trk-idle', [{ type: 'processing', start: t - 4 * H, end: t - 3 * H }]),
+      one('trk-stopped-unread', [{ type: 'processing', start: t - 8 * D, end: t - 8 * D + H }]),
       one('trk-stopped', [{ type: 'processing', start: t - 8 * D, end: t - 8 * D + H }]),
       one('trk-nolife', [], { has_lifecycle_rows: false, first_seen_at: t - 9 * D, created_at: t - 9 * D }),
       one('trk-busy', busy),
@@ -228,6 +232,197 @@ test.describe('Portfolio timeline track (#2436)', () => {
     await row(page, 'trk-paused').locator('[data-stint][data-type=paused][data-open=true]').hover();
     await expect(page.getByTestId('portfolio-stint-tooltip')).toContainText(/Paused on you · .* – now/);
     await context.close();
+  });
+
+  test('#2448: end markers sit inside the track, above the now line, clear of the activity column (1440/360)', async ({ browser }) => {
+    for (const vp of [DESKTOP, PHONE_360]) {
+      for (const theme of ['light', 'sensitive-dark'] as Theme[]) {
+        const { context, page } = await open(browser, theme, vp);
+        const names = ['trk-proc', 'trk-paused', 'trk-error', 'trk-idle', 'trk-unread', 'trk-stopped-unread'];
+        for (const n of names) {
+          const r = row(page, n);
+          await r.scrollIntoViewIfNeeded();
+          const m = r.getByTestId('portfolio-end-marker');
+          await expect(m, `${theme} ${vp.width} ${n}`).toHaveCount(1);
+          const mb = (await m.locator('.pf-marker-halo').boundingBox())!;
+          const cell = (await r.locator('.pf-cell-track').boundingBox())!;
+          const act = (await r.locator('.pf-cell-activity').boundingBox())!;
+          expect(mb.x, n).toBeGreaterThanOrEqual(cell.x);
+          expect(mb.x + mb.width, n).toBeLessThanOrEqual(Math.min(cell.x + cell.width, act.x) + 0.5);
+          const cx = mb.x + mb.width / 2;
+          const cy = mb.y + mb.height / 2;
+          // painted above the grid's now-line overlay: the svg is before the overlay in the hit stack
+          const z = await page.evaluate(([x, y]) => {
+            const stack = document.elementsFromPoint(x, y);
+            const svgI = stack.findIndex((e) => e.classList?.contains('pf-track-svg') || e.closest?.('.pf-track-svg'));
+            const ovI = stack.findIndex((e) => e.classList?.contains('pf-track-overlay') || e.closest?.('.pf-track-overlay'));
+            return { svgI, ovI };
+          }, [cx, cy]);
+          if (z.svgI >= 0 && z.ovI >= 0) expect(z.svgI, n).toBeLessThan(z.ovI);
+        }
+        expect(await row(page, 'trk-stopped').getByTestId('portfolio-end-marker').count()).toBe(0);
+        // hovering the marker centre / left of it over the open stint shows the stint tooltip
+        const openStint = row(page, 'trk-paused').locator('[data-stint][data-type=paused][data-open=true]');
+        const mb = (await row(page, 'trk-paused').locator('.pf-marker-halo').boundingBox())!;
+        const ob = (await openStint.boundingBox())!;
+        await page.mouse.move(Math.max(ob.x + 1, mb.x - 3), ob.y + ob.height / 2);
+        await expect(page.getByTestId('portfolio-stint-tooltip')).toContainText(/Paused on you/);
+        await page.mouse.move(0, 0);
+        await context.close();
+      }
+    }
+  });
+
+  test('#2448: reduced motion stops the pulse and keeps a static ring; sticky columns stay above the svg when scrolled', async ({ browser }) => {
+    const { context, page } = await open(browser, 'dark', PHONE_360);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const ring = row(page, 'trk-proc').getByTestId('portfolio-marker-pulse');
+    expect(await ring.evaluate((e) => getComputedStyle(e).animationName)).toBe('none');
+    expect(await ring.evaluate((e) => getComputedStyle(e).opacity)).toBe('0.5');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    expect(await ring.evaluate((e) => getComputedStyle(e).animationName)).not.toBe('none');
+    const grid = page.getByTestId('portfolio-rows');
+    await grid.evaluate((el) => { el.scrollLeft = Math.round((el.scrollWidth - el.clientWidth) / 2); el.dispatchEvent(new Event('scroll')); });
+    const z = (sel: string) => row(page, 'trk-proc').locator(sel).evaluate((e) => Number(getComputedStyle(e).zIndex));
+    expect(await z('.pf-cell-name')).toBeGreaterThan(await row(page, 'trk-proc').locator('.pf-track-svg').evaluate((e) => Number(getComputedStyle(e).zIndex)));
+    expect(await z('.pf-cell-activity')).toBeGreaterThan(1);
+    await context.close();
+  });
+
+  test('#2448 evidence: right-edge crops per state, hover, scrolled frame, contact sheets, mockup comparison', async ({ browser }) => {
+    test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR to capture');
+    test.setTimeout(900_000);
+    mkdirSync(SHOTS_DIR!, { recursive: true });
+    const tag = process.env.E2E_DENSITY_TAG ?? 'normal';
+    const STATES: [string, string][] = [
+      ['processing', 'trk-proc'], ['paused', 'trk-paused'], ['error', 'trk-error'], ['idle', 'trk-idle'],
+      ['idle+unread', 'trk-unread'], ['stopped', 'trk-stopped'], ['stopped+unread', 'trk-stopped-unread'], ['no-lifecycle', 'trk-nolife'],
+    ];
+    // mockup row index (see MOCKUP_end_markers.html) per state; no-lifecycle compares with the legacy dotted row
+    const MOCK_ROW: Record<string, number> = { processing: 2, paused: 3, error: 4, idle: 5, 'idle+unread': 6, stopped: 8, 'stopped+unread': 9, 'no-lifecycle': 10 };
+    const MOCK_PANEL: Record<string, number> = { light: 2, dark: 3, 'sensitive-light': 4, 'sensitive-dark': 5 };
+    const b64 = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
+    const sheet = async (file: string, title: string, cells: { label: string; src: string; w?: number }[], cols: number, bg: string) => {
+      const pg = await browser.newPage({ viewport: { width: 1600, height: 800 } });
+      await pg.setContent(`<body style="margin:0;padding:14px;background:${bg};font:13px sans-serif;color:#888"><h3 style="margin:0 0 10px;color:#aaa">${title}</h3><div style="display:grid;grid-template-columns:repeat(${cols},auto);gap:10px 14px;justify-content:start">${cells.map((c) => `<figure style="margin:0"><img src="${c.src}" style="display:block;${c.w ? `width:${c.w}px;` : ''}border:1px solid #8884"><figcaption style="margin-top:3px">${c.label}</figcaption></figure>`).join('')}</div></body>`);
+      await pg.screenshot({ path: path.join(SHOTS_DIR!, file), fullPage: true });
+      await pg.close();
+    };
+    const mock = await browser.newPage({ viewport: { width: 1500, height: 4200 }, deviceScaleFactor: 3 });
+    await mock.goto('file:///tmp/p2448/mockup.html');
+    for (const theme of THEMES) {
+      for (const vp of [DESKTOP, PHONE_360]) {
+        const w = vp.width;
+        const { context, page } = await open(browser, theme, vp, { scale: 3 });
+        await assertStates(page);
+        await expect(row(page, 'trk-idle')).toContainText(/ago|quiet|idle/);
+        await expect(row(page, 'trk-stopped-unread')).toContainText(/stopped|unread/);
+        const crop = async (name: string, extra: { hover?: boolean } = {}) => {
+          const cw = name === 'trk-stopped-unread' ? 420 : 200;
+          const r = row(page, name);
+          await r.scrollIntoViewIfNeeded();
+          const cell = (await r.locator('.pf-cell-track').boundingBox())!;
+          const act = (await r.locator('.pf-cell-activity').boundingBox())!;
+          const right = Math.min(cell.x + cell.width, act.x);
+          const nb = (await r.locator('.pf-cell-name').boundingBox())!;
+          const left = Math.max(right - cw, nb.x + nb.width);
+          const rb = (await r.boundingBox())!;
+          // pointer over the activity cell (no horizontal scroll side effect of locator.hover)
+          if (extra.hover) await page.mouse.move(act.x + 8, rb.y + rb.height / 2);
+          else await page.mouse.move(0, 0);
+          return page.screenshot({ clip: { x: left, y: rb.y, width: right - left, height: rb.height } });
+        };
+        const mine: Record<string, Buffer> = {};
+        for (const [label, name] of STATES) mine[label] = await crop(name);
+        const hover = await crop('trk-idle', { hover: true });
+        const hoverP = await crop('trk-paused', { hover: true });
+        const scrolled = await (async () => {
+          const ctx2 = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
+          await applyThemeOnLoad(ctx2, theme);
+          const p2 = await ctx2.newPage();
+          await rewrite(p2);
+          await p2.goto('/#/portfolio');
+          await expect(p2.getByTestId('portfolio-rows')).toBeVisible({ timeout: 20_000 });
+          await expect(p2.locator('[data-session-id="' + ids['trk-paused'] + '"] [data-stint]')).toHaveCount(4, { timeout: 20_000 });
+          const g = p2.getByTestId('portfolio-rows');
+          await g.evaluate((el, frac) => { el.scrollLeft = Math.round((el.scrollWidth - el.clientWidth) * frac); el.dispatchEvent(new Event('scroll')); }, w > 700 ? 0.5 : 0.55);
+          await p2.waitForTimeout(300);
+          expect(await currentTheme(p2)).toBe(theme);
+          const buf = await p2.screenshot({ clip: { x: 0, y: 0, width: vp.width, height: 330 } });
+          await ctx2.close();
+          return buf;
+        })();
+        const bg = ['light', 'sensitive-light'].includes(theme) ? '#fff' : '#111';
+        await sheet(`sheet__${tag}__${theme}__${w}.png`, `#2448 ${tag} density, ${theme}, ${w}px: right-edge crops (3x)`,
+          [
+            ...STATES.map(([label]) => ({ label, src: b64(mine[label]) })),
+            { label: 'hover idle (halo = accent-soft)', src: b64(hover) },
+            { label: 'hover paused', src: b64(hoverP) },
+            { label: 'scrolled horizontally (sticky columns above svg)', src: b64(scrolled), w: Math.min(w, 520) },
+          ], 4, bg);
+        // side by side against the mockup panel of this theme
+        const panel = mock.locator('section.panel').nth(tag === 'compact' ? 6 : MOCK_PANEL[theme]);
+        const rows = panel.locator('.r');
+        const cells: { label: string; src: string }[] = [];
+        const mockRows: Record<string, number> = tag === 'compact' ? { processing: 1, paused: 2, idle: 3, stopped: 4, 'stopped+unread': 5 } : MOCK_ROW;
+        for (const [label] of STATES) {
+          if (mockRows[label] === undefined) { cells.push({ label: `${label}: mine (no mockup row)`, src: b64(mine[label]) }); continue; }
+          const mr = rows.nth(mockRows[label]).locator('.c.t');
+          const cw = label === 'stopped+unread' ? 420 : 200;
+          const mb = (await mr.boundingBox())!;
+          const buf = await mock.screenshot({ clip: { x: mb.x + mb.width - cw, y: mb.y, width: cw, height: mb.height } });
+          cells.push({ label: `${label}: mine`, src: b64(mine[label]) }, { label: `${label}: mockup`, src: b64(buf) });
+        }
+        await sheet(`compare__${tag}__${theme}__${w}.png`, `#2448 ${tag} ${theme} ${w}px: shipped (left) vs mockup (right)`, cells, 4, bg);
+        await context.close();
+      }
+    }
+    await mock.close();
+  });
+
+  test('#2448 v2: inset keeps the unread ring unclipped at max scroll; sticky columns stay above the svg mid-scroll; scrolled frames', async ({ browser }) => {
+    test.setTimeout(300_000);
+    const b64 = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
+    for (const vp of [DESKTOP, PHONE_360]) {
+      const frames: { label: string; src: string }[] = [];
+      for (const theme of ['dark', 'sensitive-light'] as Theme[]) {
+        const { context, page } = await open(browser, theme, vp, { scale: SHOTS_DIR ? 3 : 1 });
+        const grid = page.getByTestId('portfolio-rows');
+        const r = row(page, 'trk-unread');
+        await r.scrollIntoViewIfNeeded();
+        for (const where of ['max', 'mid'] as const) {
+          await grid.evaluate((el, w) => { el.scrollLeft = w === 'max' ? el.scrollWidth - el.clientWidth : Math.round((el.scrollWidth - el.clientWidth) / 2); el.dispatchEvent(new Event('scroll')); }, where);
+          await page.waitForTimeout(200);
+          const act = (await r.locator('.pf-cell-activity').boundingBox())!;
+          const name = (await r.locator('.pf-cell-name').boundingBox())!;
+          const halo = r.getByTestId('portfolio-end-marker').locator('.pf-unread-edge').first();
+          const hb = (await halo.boundingBox())!;
+          if (where === 'max') {
+            // outer unread ring fully inside the visible track, clear of the sticky activity column
+            expect(hb.x + hb.width, `${theme} ${vp.width} max`).toBeLessThanOrEqual(act.x + 0.5);
+            expect(hb.x, `${theme} ${vp.width} max`).toBeGreaterThanOrEqual(name.x + name.width - 0.5);
+          }
+          // the sticky name cell wins the hit test over the svg wherever they overlap
+          const topAtName = await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('.pf-cell-name') !== null, [name.x + name.width / 2, name.y + name.height / 2]);
+          expect(topAtName, `${theme} ${vp.width} ${where}`).toBe(true);
+          const topAtAct = await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('.pf-cell-activity') !== null, [act.x + act.width / 2, act.y + act.height / 2]);
+          expect(topAtAct).toBe(true);
+          expect(await currentTheme(page)).toBe(theme);
+          if (SHOTS_DIR) {
+            const rb = (await r.boundingBox())!;
+            frames.push({ label: `${theme}, scrollLeft ${where}, row trk-unread (idle+unread)`, src: b64(await page.screenshot({ clip: { x: 0, y: Math.max(0, rb.y - 34), width: vp.width, height: Math.min(rb.height + 68, 400) } })) });
+          }
+        }
+        await context.close();
+      }
+      if (SHOTS_DIR) {
+        mkdirSync(SHOTS_DIR, { recursive: true });
+        const pg = await browser.newPage({ viewport: { width: Math.min(vp.width * 2 + 40, 1800), height: 600 } });
+        await pg.setContent(`<body style="margin:0;padding:12px;background:#222;font:13px sans-serif;color:#bbb"><div style="display:grid;grid-template-columns:repeat(${vp.width > 700 ? 1 : 2},auto);gap:10px;justify-content:start">${frames.map((f) => `<figure style="margin:0"><img src="${f.src}" style="display:block;width:${vp.width}px;border:1px solid #888"><figcaption>${f.label} @${vp.width}</figcaption></figure>`).join('')}</div></body>`);
+        await pg.screenshot({ path: path.join(SHOTS_DIR, `scrolled__${vp.width}.png`), fullPage: true });
+        await pg.close();
+      }
+    }
   });
 
   test('live flip: a session starting to process draws a stint with no stints request', async ({ browser }) => {

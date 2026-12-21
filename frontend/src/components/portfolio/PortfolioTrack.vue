@@ -45,7 +45,7 @@
         <rect
           v-if="r.w < HIT_MIN_PX"
           class="pf-stint-hit"
-          :x="Math.max(0, Math.min(r.x + r.w / 2 - HIT_MIN_PX / 2, width - HIT_MIN_PX))"
+          :x="Math.max(0, Math.min(r.x + r.w / 2 - HIT_MIN_PX / 2, nowX - HIT_MIN_PX))"
           :y="mid - 8" :width="HIT_MIN_PX" height="16"
           v-bind="hitAttrs(r)"
         />
@@ -56,20 +56,27 @@
           data-testid="portfolio-error-edge"
         />
       </template>
-      <g v-if="marker" class="pf-end-marker" :class="{ 'pf-track-pulse': pulses }" :transform="`translate(${marker.x} ${mid})`" data-testid="portfolio-end-marker" :data-shape="status.shape">
-        <template v-if="unread">
-          <circle r="9" class="pf-unread-edge" />
-          <circle r="7.5" class="pf-unread-ring" />
-          <circle r="6" class="pf-unread-edge" />
+      <g
+        v-if="marker"
+        class="pf-end-marker"
+        :transform="`translate(${marker.x} ${mid})`"
+        data-testid="portfolio-end-marker"
+        :data-shape="marker.spec.shape ?? 'none'"
+      >
+        <circle v-if="marker.spec.pulse" class="pf-marker-pulse" :r="geo.pulse.r" :stroke-width="geo.pulse.stroke" :style="strokeStyle" data-testid="portfolio-marker-pulse" />
+        <circle class="pf-marker-halo" :r="geo.halo" data-testid="portfolio-marker-halo" />
+        <template v-if="marker.spec.unread">
+          <circle :r="geo.unread.outer" class="pf-unread-edge" />
+          <circle :r="geo.unread.ring" class="pf-unread-ring" :stroke-width="geo.unread.ringStroke" />
+          <circle :r="geo.unread.inner" class="pf-unread-edge" />
         </template>
-        <circle v-if="status.shape === 'filled'" r="4.5" :style="fillStyle" />
-        <circle v-else-if="status.shape === 'ring'" r="3.5" class="pf-m-ring" :style="strokeStyle" />
-        <g v-else-if="status.shape === 'half'">
-          <circle r="3.5" class="pf-m-ring" :style="strokeStyle" />
-          <path d="M0 -4.5A4.5 4.5 0 0 1 0 4.5Z" :style="fillStyle" />
+        <circle v-if="marker.spec.shape === 'filled'" :r="geo.filled" :style="fillStyle" />
+        <circle v-else-if="marker.spec.shape === 'ring'" :r="geo.ring.r" class="pf-m-ring" :stroke-width="geo.ring.stroke" :style="strokeStyle" />
+        <g v-else-if="marker.spec.shape === 'half'">
+          <circle :r="geo.half.r" class="pf-m-ring" :stroke-width="geo.half.stroke" :style="strokeStyle" />
+          <path :d="`M0 ${-geo.half.r}A${geo.half.r} ${geo.half.r} 0 0 1 0 ${geo.half.r}Z`" :style="fillStyle" />
         </g>
-        <path v-else-if="status.shape === 'triangle'" d="M0 -5.5L5.5 4.5H-5.5Z" :style="fillStyle" />
-        <rect v-else x="-4" y="-4" width="8" height="8" :style="fillStyle" />
+        <path v-else-if="marker.spec.shape === 'triangle'" class="pf-m-triangle" :d="trianglePath" :stroke-width="geo.triangle.haloStroke" :style="fillStyle" />
       </g>
     </template>
   </svg>
@@ -78,7 +85,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { hasRowObserver, observeRowVisibility, usePortfolioTrack } from '@/composables/usePortfolioTrack'
-import { buildLifeline, drawRects, stintTooltip, unionStints } from '@/utils/portfolioTimeline'
+import { buildLifeline, drawRects, endMarkerSpec, markerGeometry, stintTooltip, TRACK_METRICS, unionStints } from '@/utils/portfolioTimeline'
 
 // Issue #2436 (P4): the track cell of one row, a single inline <svg> (aria-hidden; the row's
 // aria-label carries the text). Sessions: lifeline, quiet tail, stints, end marker. Groups: an
@@ -103,11 +110,12 @@ onBeforeUnmount(() => unobserve())
 const scale = computed(() => ctx?.scale.value ?? null)
 const nowMs = computed(() => ctx?.nowMs.value ?? 0)
 const width = computed(() => Math.round(scale.value?.widthPx ?? 0))
-const height = 34
-const mid = height / 2
+const metrics = computed(() => TRACK_METRICS[ctx?.density?.value] ?? TRACK_METRICS.normal)
+const height = computed(() => metrics.value.rowH)
+const mid = computed(() => height.value / 2)
 const isGroup = computed(() => props.kind === 'group')
-const barH = computed(() => (isGroup.value ? 8 : 14))
-const barY = computed(() => (height - barH.value) / 2)
+const barH = computed(() => (isGroup.value ? 8 : metrics.value.barH))
+const barY = computed(() => (height.value - barH.value) / 2)
 const skeleton = computed(() => ctx?.state.value === 'loading' && !props.entry && !isGroup.value)
 
 const clampX = (x) => Math.min(Math.max(x, 0), width.value)
@@ -153,12 +161,22 @@ const stints = computed(() => {
 })
 const rects = computed(() => (scale.value ? drawRects(stints.value, scale.value, nowMs.value) : []))
 
+const nowX = computed(() => scale.value?.x(scale.value.endMs) ?? 0)
+const geo = computed(() => markerGeometry(metrics.value.marker))
 const marker = computed(() => {
   if (isGroup.value || !props.status || !scale.value) return null
-  const end = lifeline.value ? lifeline.value.endMs : nowMs.value
-  return { x: Math.min(Math.max(scale.value.x(end), 9), Math.max(width.value - 9, 9)) }
+  const spec = endMarkerSpec({
+    statusKey: props.status.key,
+    shape: props.status.shape,
+    unread: props.unread,
+    lifeline: lifeline.value,
+  })
+  if (!spec) return null
+  // Keep the whole marker (unread outer edge included) inside the track at the left end.
+  const minX = geo.value.unread.outer + 1
+  return { spec, x: Math.round(Math.max(scale.value.x(spec.atMs ?? nowMs.value), minX) * 100) / 100 }
 })
-const pulses = computed(() => ['processing', 'paused', 'starting'].includes(props.status?.key))
+const trianglePath = computed(() => `M${geo.value.triangle.points.map(([x, y]) => `${x} ${y}`).join('L')}Z`)
 const fillStyle = computed(() => ({ fill: `var(${props.status?.token})` }))
 const strokeStyle = computed(() => ({ stroke: `var(${props.status?.token})` }))
 
@@ -183,7 +201,8 @@ function tipText(r) {
 </script>
 
 <style scoped>
-.pf-track-svg { display: block; position: absolute; left: 0; top: 0; }
+/* Above the grid's now-line overlay (z-index 0), below the sticky name/activity columns (2). */
+.pf-track-svg { display: block; position: absolute; left: 0; top: 0; z-index: 1; }
 .pf-lifeline { stroke: var(--pf-muted); stroke-width: 1.5; }
 .pf-lifeline.pf-dotted { stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0.1 4; }
 .pf-quiet-tail { stroke: var(--pf-muted); stroke-width: 1; stroke-dasharray: 6 4; opacity: 0.55; }
@@ -191,11 +210,17 @@ function tipText(r) {
 .pf-stint { stroke-width: 1; pointer-events: all; }
 .pf-stint-hit { fill: transparent; pointer-events: all; }
 .pf-stint-edge { fill: var(--pf-text); pointer-events: none; }
-.pf-m-ring { fill: none; stroke-width: 2; }
-.pf-unread-ring { fill: none; stroke: var(--pf-st-unread); stroke-width: 2; }
+.pf-end-marker { pointer-events: none; }
+/* The halo is the row's own background (--pf-row-bg: card at rest, accent-soft on hover), so the
+   marker is separated from the stint and the now line under it. */
+.pf-marker-halo { fill: var(--pf-row-bg, var(--pf-card)); }
+.pf-m-triangle { stroke: var(--pf-row-bg, var(--pf-card)); stroke-linejoin: round; paint-order: stroke; }
+.pf-m-ring { fill: none; }
+.pf-marker-pulse { fill: none; opacity: 0.5; }
+.pf-unread-ring { fill: none; stroke: var(--pf-st-unread); }
 .pf-unread-edge { fill: none; stroke: var(--pf-st-unread-edge); stroke-width: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .pf-track-pulse { animation: pf-track-pulse 1.6s ease-in-out infinite; }
-  @keyframes pf-track-pulse { 50% { opacity: 0.45; } }
+  .pf-marker-pulse { animation: pf-track-pulse 1.8s ease-in-out infinite; }
+  @keyframes pf-track-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 }
 </style>

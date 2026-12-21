@@ -32,6 +32,8 @@
  *               box-shadow: 0 0 0 1px var(--pf-st-unread-edge), inset 0 0 0 1px var(--pf-st-unread-edge)
  * Stint encoding on the track (issue #2436, AC19; patterns in components/portfolio/PortfolioTrackDefs.vue):
  *   processing = solid bar; paused = diagonal hatch; error = cross-hatch + 2px top edge in --pf-text.
+ * End markers on the track (issue #2448): the square is only the status dot's; the track draws no
+ *   marker for stopped. The marker halo is the row background (--pf-row-bg = card, accent-soft on hover).
  * Every glyph has an adjacent visible text label or aria-label/tooltip. Labels use --pf-text.
  *
  * Gates (src/assets/__tests__/portfolioTheme.test.js): text pairs >= 4.5:1; status colours >= 3:1 on

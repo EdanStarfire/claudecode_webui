@@ -188,3 +188,34 @@ describe('portfolio-theme.css tokens', () => {
     expect(vars.dark['--pf-st-unread']).toBe('#fb923c')
   })
 })
+
+// Issue #2448 (AC10): the end marker's halo (the row background: card at rest, accent-soft on
+// hover) must separate a same-colored marker from the stint beneath it, in every theme.
+describe('end marker halo (#2448)', () => {
+  const rowSrc = readFileSync(path.join(dir, '../../components/portfolio/PortfolioSessionRow.vue'), 'utf8')
+  it('--pf-row-bg is the card at rest and accent-soft on hover (the colors tested below)', () => {
+    expect(rowSrc).toMatch(/\.pf-session-row \{ --pf-row-bg: var\(--pf-card\);/)
+    expect(rowSrc).toMatch(/\.pf-session-row:hover \{ --pf-row-bg: var\(--pf-accent-soft\); \}/)
+  })
+  // Documented floors where the token pair measures under 3:1 (tokens are out of scope for #2448):
+  // the paused hatch on the hover background in `light` (2.69; hue distance dE ~81 still gates it)
+  // and the unread ring fill in the two light themes, the same exemption FILL_EXEMPTIONS grants the
+  // ring fill: its edge circles carry the 3:1 (asserted below for every theme).
+  const UNREAD_RING_FLOOR = { 'light/accent-soft': 2.5, 'sensitive-light/card': 2.5, 'sensitive-light/accent-soft': 2 }
+  const HALO_EXEMPTIONS = { 'light/accent-soft/paused': 2.5 }
+  for (const theme of THEMES) {
+    for (const halo of ['card', 'accent-soft']) {
+      it(`${theme}: halo ${halo} separates every state color`, () => {
+        const h = tok(theme, halo)
+        for (const st of ['processing', 'paused', 'error']) {
+          const c = tok(theme, `st-${st}`)
+          expect(ratio(h, c), `${st} vs ${halo}`).toBeGreaterThanOrEqual(HALO_EXEMPTIONS[`${theme}/${halo}/${st}`] ?? 3)
+          expect(dE(h, c), `${st} dE vs ${halo}`).toBeGreaterThanOrEqual(9)
+        }
+        expect(ratio(h, tok(theme, 'st-idle')), 'idle ring').toBeGreaterThanOrEqual(3)
+        expect(ratio(h, tok(theme, 'st-unread')), 'unread ring').toBeGreaterThanOrEqual(UNREAD_RING_FLOOR[`${theme}/${halo}`] ?? 3)
+        expect(ratio(h, tok(theme, 'st-unread-edge')), 'unread edge').toBeGreaterThanOrEqual(3)
+      })
+    }
+  }
+})
