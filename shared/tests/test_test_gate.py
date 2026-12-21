@@ -184,10 +184,10 @@ def test_changed_paths_from_git(tmp_path):
 
 def test_worker_count():
     assert gate.worker_count(4, 0.3, {}) == 4
-    assert gate.worker_count(4, 2.5, {}) == 2
-    assert gate.worker_count(4, 9.0, {}) == 2
-    assert gate.worker_count(1, 9.0, {}) == 1
+    assert gate.worker_count(4, 4.0, {}) == 4  # our own previous gate
+    assert gate.worker_count(4, 7.0, {}) == 2  # oversubscribed by other work
     assert gate.worker_count(16, 0, {}) == 4
+    assert gate.worker_count(1, 9.0, {}) == 1
     assert gate.worker_count(4, 3.0, {"TEST_WORKERS": "2"}) == 2
 
 

@@ -27,7 +27,6 @@ import argparse
 import ast
 import fnmatch
 import json
-import math
 import os
 import re
 import subprocess
@@ -476,10 +475,13 @@ def worker_count(cores: int, load1: float, env: dict | None = None) -> int:
     explicit = env.get("TEST_WORKERS")
     if explicit and explicit.isdigit() and int(explicit) >= 1:
         return int(explicit)
-    # never below 2 (or the core count): the 1-minute load average includes the previous gate's own
-    # workers, and a single worker is ~4x slower than two
-    return max(min(2, cores), min(4, cores, cores - math.floor(load1)))
-
+    # Full width unless the host is clearly oversubscribed by other work (load above 1.5x cores):
+    # the 1-minute average still contains the previous gate's own workers, so subtracting the load
+    # (as a plain cores - load rule would) halves back-to-back gates for no reason.
+    width = min(4, cores)
+    if load1 > 1.5 * cores:
+        return max(min(2, cores), cores // 2)
+    return width
 
 def current_workers() -> int:
     try:

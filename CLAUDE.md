@@ -2232,7 +2232,7 @@ kill <PID>
 the gate is ONE command, `uv run python scripts/test_gate.py --run`. It diffs against the merge-base
 with `main`, selects the tests the diff can affect (import graph + the path map and safety rules in
 `scripts/test_groups.toml`), runs them in parallel (`pytest -n <workers> --dist worksteal`, workers =
-`TEST_WORKERS` or `max(2, min(4, cores - floor(load)))`), runs vitest when `frontend/` changed (the equivalence
+`TEST_WORKERS` or `min(4, cores)`, halved only when the host load exceeds 1.5x the cores), runs vitest when `frontend/` changed (the equivalence
 producer runs first), prints a summary block and exits non-zero on any failure. Never pick tests by hand
 for the PR gate and paste the script's summary block into the PR. Unmapped files under
 `backend/`/`src/`/`shared/` and wide diffs (> 60% of default test time) run the full parallel default
