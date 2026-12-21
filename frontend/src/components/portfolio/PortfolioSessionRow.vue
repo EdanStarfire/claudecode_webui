@@ -13,12 +13,24 @@
     :aria-label="ariaLabel"
     :title="tooltip"
     :data-selected="selection.active && selection.isSelected(row.key) ? 'true' : null"
+    :data-select-mode="selection.active ? 'true' : null"
+    :aria-selected="selection.active ? (selection.isSelected(row.key) ? 'true' : 'false') : null"
     @click="onClick"
-    @keydown.enter.self.prevent="open"
-    @keydown.space.self.prevent="open"
+    @keydown.enter.self.prevent="activate"
+    @keydown.space.self.prevent="activate"
     @keydown.self="onMenuKey"
   >
     <div class="pf-cell pf-cell-name" role="gridcell" :style="{ paddingLeft: `calc(8px + ${row.depth - 1} * var(--pf-indent))` }">
+      <label v-if="selection.active" class="pf-check" data-pf-no-open @click.stop>
+        <input
+          type="checkbox"
+          :checked="selection.isSelected(row.key)"
+          :aria-label="`Select ${name}`"
+          data-pf-no-open
+          data-testid="portfolio-row-check"
+          @click.stop="onCheck"
+        >
+      </label>
       <button
         v-if="row.hasChildren"
         type="button"
@@ -64,7 +76,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { isInteractiveClick, usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { displayStatus } from '@/utils/portfolioStatus'
@@ -121,9 +133,21 @@ function open() {
 function onMenuKey(e) {
   if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); menuBtn.value?.openMenu() }
 }
+// In select mode (D1) the row toggles its selection (shift = range) instead of opening; Open stays in the menu.
+function activate(e) {
+  if (selection.active) selection.toggle(props.row.id, { range: e.shiftKey })
+  else open()
+}
+// The native toggle is kept (no preventDefault); the box is re-synced to the state afterwards, which only
+// matters when a shift click leaves an already selected row selected.
+function onCheck(e) {
+  const el = e.target
+  selection.toggle(props.row.id, { range: e.shiftKey })
+  nextTick(() => { el.checked = selection.isSelected(props.row.key) })
+}
 function onClick(e) {
   if (isInteractiveClick(e)) return
-  open()
+  activate(e)
 }
 </script>
 
@@ -132,6 +156,10 @@ function onClick(e) {
    drift. A selected state (P9) only has to set it. */
 .pf-session-row { --pf-row-bg: var(--pf-card); cursor: pointer; background: var(--pf-row-bg); border-top: 1px solid var(--pf-line); }
 .pf-session-row:hover { --pf-row-bg: var(--pf-accent-soft); }
+/* Selected (issue #2458): a stronger accent tint and a left bar; the checked checkbox is the non-colour indicator. */
+.pf-session-row[data-selected='true'] { --pf-row-bg: color-mix(in srgb, var(--pf-accent) 26%, var(--pf-bg)); }
+.pf-session-row[data-selected='true'] .pf-cell-name { box-shadow: inset 4px 0 0 var(--pf-accent), 1px 0 0 var(--pf-line); }
+.pf-session-row[data-select-mode] { user-select: none; }
 .pf-session-row .pf-cell-name,
 .pf-session-row .pf-cell-activity { background: var(--pf-row-bg); }
 .pf-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

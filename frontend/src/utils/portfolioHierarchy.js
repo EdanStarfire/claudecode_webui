@@ -85,7 +85,10 @@ function layout(lists, hier, compare) {
  *   collapse) exists in project and none only; status and custom are always flat; none emits no group rows
  *   (per-project parent trees, roots of all projects sorted together).
  * @returns {{rows: object[], counts: {sessions: number, processing: number},
- *           byProject: Map<string, {sessions: number, processing: number}>, shown: number, filtered: boolean}}
+ *           byProject: Map<string, {sessions: number, processing: number}>, shown: number, filtered: boolean,
+ *           shownIds: string[], projectOf: Map<string, string>}}
+ *   issue #2458: `shownIds` = every session passing scope + filter + search whatever the collapse state
+ *   (`shownIds.length === shown`); `projectOf` = session id -> project id (NO_PROJECT_ID for none).
  */
 export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null, grouping = 'project' }) {
   const assigned = assignSessions(projects, sessions)
@@ -131,7 +134,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
       lists.push(list)
     }
     emit(lists, 1, null)
-    return { rows, counts: countOf(all), byProject, shown, filtered: !!filter }
+    return { rows, counts: countOf(all), byProject, shown, filtered: !!filter, shownIds: all.map((s) => s.session_id), projectOf: new Map([...projectOf].map(([id, p]) => [id, p.id])) }
   }
 
   for (const g of groups) {
@@ -149,5 +152,5 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     })
     if (expanded) emit([g.list], 1, g)
   }
-  return { rows, counts: countOf(all), byProject, shown, filtered: !!filter }
+  return { rows, counts: countOf(all), byProject, shown, filtered: !!filter, shownIds: all.map((s) => s.session_id), projectOf: new Map([...projectOf].map(([id, p]) => [id, p.id])) }
 }

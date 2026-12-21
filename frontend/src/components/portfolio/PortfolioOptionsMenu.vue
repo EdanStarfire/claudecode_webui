@@ -19,11 +19,11 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PortfolioOptionsPanel from './PortfolioOptionsPanel.vue'
 import { providePortfolioPanel } from '@/composables/usePortfolioPanel'
+import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
 // Issue #2439: the options button and its non-modal disclosure panel. Esc, an outside pointerdown (touch
-// too) and the button close it; Tab never closes it and nothing is trapped. The Esc listener is
-// bubble-phase on the document and exists only while the panel is open, so every existing handler keeps
-// precedence (an open project list stops its own Esc first) and Esc with the panel closed is untouched.
+// too) and the button close it; Tab never closes it and nothing is trapped. Esc goes through the page's
+// Esc layer registry (an open menu or project list closes first; Esc with the panel closed is untouched).
 defineProps({ counts: { type: Object, default: () => ({}) } })
 let seq = 0
 const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2, 7)}`
@@ -43,24 +43,21 @@ function measure() {
   maxHeight.value = `${Math.max(160, Math.floor(Math.min(room, window.innerHeight * 0.7, 560)))}px`
 }
 
-function onKeydown(e) {
-  if (e.key !== 'Escape' || e.defaultPrevented) return
+function closeByEsc() {
   const a = document.activeElement
   const inside = root.value?.contains(a)
   open.value = false
   if (inside || !a || a === document.body) btn.value?.focus()
-  e.stopPropagation()
 }
+usePortfolioEscLayer({ id: 'optionsPanel', priority: ESC_PRIORITY.optionsPanel, isOpen: () => open.value, close: closeByEsc })
 function onPointerDown(e) {
   if (!root.value?.contains(e.target)) open.value = false
 }
 function attach() {
-  document.addEventListener('keydown', onKeydown)
   document.addEventListener('pointerdown', onPointerDown)
   window.addEventListener('resize', measure)
 }
 function detach() {
-  document.removeEventListener('keydown', onKeydown)
   document.removeEventListener('pointerdown', onPointerDown)
   window.removeEventListener('resize', measure)
 }

@@ -5,18 +5,40 @@
     data-testid="portfolio-rows-header"
     :data-selected="selection.active && selection.isSelected('header') ? 'true' : null"
   >
-    <div class="pf-cell pf-cell-name" role="columnheader">Session</div>
+    <div class="pf-cell pf-cell-name" role="columnheader">
+      <label v-if="selection.active" class="pf-check" data-pf-no-open>
+        <input
+          type="checkbox"
+          :checked="check === 'all'"
+          :indeterminate="check === 'some'"
+          :disabled="selection.model.shownIds.length === 0"
+          aria-label="Select all shown"
+          data-testid="portfolio-header-check"
+          :data-check-state="check"
+          @click="onCheck"
+        >
+      </label>
+      Session
+    </div>
     <div class="pf-cell pf-cell-track" role="presentation"><PortfolioTrackAxis /></div>
     <div class="pf-cell pf-cell-activity" role="columnheader"><span class="pf-hide-phone">Last activity</span><span class="pf-show-phone">Activity</span></div>
   </div>
 </template>
 
 <script setup>
+import { computed, nextTick } from 'vue'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import PortfolioTrackAxis from './PortfolioTrackAxis.vue'
 
-// Issue #2429: sticky column header. Selection-aware hook only (P9 adds the checkbox).
+// Issue #2429: sticky column header. Issue #2458: in select mode it carries the tri-state "Select all shown"
+// checkbox (every shown session, collapsed ones included).
 const selection = usePortfolioSelection()
+const check = computed(() => selection.stateOf('header'))
+function onCheck(e) {
+  const el = e.target
+  selection.toggleGroup('header')
+  nextTick(() => { el.checked = check.value === 'all'; el.indeterminate = check.value === 'some' })
+}
 </script>
 
 <style scoped>
