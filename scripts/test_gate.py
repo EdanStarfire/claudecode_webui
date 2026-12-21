@@ -658,12 +658,19 @@ def run_phase(label: str, argv: list[str], cwd: Path, env: dict, junit_path: Pat
     return res
 
 
-def execute(sel: Selection, cfg: dict, workers: int, outdir: Path, strict_proxy: bool = False) -> list[PhaseResult]:
+def execute(
+    sel: Selection,
+    cfg: dict,
+    workers: int,
+    outdir: Path,
+    strict_proxy: bool = False,
+    results: list[PhaseResult] | None = None,
+) -> list[PhaseResult]:
     outdir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     if strict_proxy:
         env["PROXY_E2E_REQUIRED"] = "1"
-    results: list[PhaseResult] = []
+    results = [] if results is None else results  # appended in place so a crash keeps finished phases
     for label, args in plan_commands(sel, workers, cfg):
         junit = outdir / f"{label}.xml"
         argv = [sys.executable, "-m", "pytest", "--junitxml", str(junit), *args]
@@ -992,10 +999,16 @@ def main(argv: list[str] | None = None) -> int:
         return run_full(cfg, workers, True, False)
     outdir = ROOT / "data" / "test_runs" / f"gate-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}"
     results: list[PhaseResult] = []
+    crashed = False
     try:
-        results = execute(sel, cfg, workers, outdir)
+        execute(sel, cfg, workers, outdir, results=results)
+    except BaseException:
+        crashed = True
+        raise
     finally:
         print("\n" + summarize(sel, mb, workers, results, cfg))
+        if crashed:
+            print("- result: **FAIL** (the gate itself crashed; see the traceback)")
     return 0 if results_ok(results) else 1
 
 
