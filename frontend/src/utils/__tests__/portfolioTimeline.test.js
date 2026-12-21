@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   createScale, buildTrackScale, visibleRange, clipSegment, mergeStints, drawRects, unionStints,
   applyTransition, buildLifeline, axisTicks, stintTooltip, formatSpan, normalizeSessionStints,
-  computeOffsetMs, openStintStart, NOW_LABEL_CLEARANCE_PX, TRACK_END_INSET_PX, TRACK_METRICS,
+  computeOffsetMs, openStintStart, TICK_LADDER, selectTick, unionPieces, mergePieces, TRACK_END_INSET_PX, TRACK_METRICS,
   markerGeometry, endMarkerSpec, DAY_MS, HOUR_MS, MIN_MS,
 } from '@/utils/portfolioTimeline'
 
@@ -135,35 +135,150 @@ describe('buildLifeline (T4)', () => {
   })
 })
 
-describe('axisTicks', () => {
-  it('one tick per local midnight with "Sat 19" labels; labels near Now are dropped', () => {
-    const scale = buildTrackScale({ nowMs: NOW, viewportPx: 1400 })
-    const ticks = axisTicks(scale, NOW)
-    expect(ticks.length).toBeGreaterThanOrEqual(14)
-    expect(ticks.length).toBeLessThanOrEqual(15)
-    expect(ticks[0].label).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}$/)
-    for (const t of ticks) expect(new Date(t.t).getHours()).toBe(0)
-    const nowX = scale.x(NOW)
-    for (const t of ticks) expect(t.showLabel).toBe(Math.abs(nowX - t.x) >= NOW_LABEL_CLEARANCE_PX)
-  })
-  it('stays on local midnight across a DST change', () => {
+describe('axisTicks (adaptive ladder, issue #2438)', () => {
+  const withTZ = (tz, fn) => {
     const prev = process.env.TZ
-    process.env.TZ = 'America/New_York'
-    try {
-      const now = new Date(2026, 2, 12, 12, 0).getTime() // after the Mar 8 spring-forward
-      const scale = buildTrackScale({ nowMs: now, viewportPx: 1400 })
-      const ticks = axisTicks(scale, now)
-      expect(ticks.length).toBeGreaterThanOrEqual(14)
-      for (const t of ticks) {
-        const d = new Date(t.t)
-        expect([d.getHours(), d.getMinutes()]).toEqual([0, 0])
-      }
-      const gaps = ticks.slice(1).map((t, i) => (t.t - ticks[i].t) / HOUR_MS)
-      expect(gaps).toContain(23)
-    } finally {
-      if (prev === undefined) delete process.env.TZ
-      else process.env.TZ = prev
+    process.env.TZ = tz
+    try { fn() } finally { if (prev === undefined) delete process.env.TZ; else process.env.TZ = prev }
+  }
+  const viewScale = (nowMs, spanMs, trackPx = 1000) => createScale({
+    originMs: nowMs - spanMs, endMs: nowMs + 16 / ((trackPx - 16) / spanMs), pxPerMs: (trackPx - 16) / spanMs, widthPx: trackPx,
+  })
+
+  it('selectTick picks the smallest step with at least 78 px (77 vs 78)', () => {
+    for (const e of TICK_LADDER.slice(0, -1)) {
+      expect(selectTick(77.9 / e.ms).ms).toBeGreaterThan(e.ms)
+      expect(selectTick(78 / e.ms).id).toBe(e.id)
     }
+    expect(selectTick(1e-12).id).toBe('1mo')
+  })
+
+  it('14 days at 1000 px is the 2-day step with "Sat 19" labels on even local days, bold', () => {
+    withTZ('UTC', () => {
+      const ticks = axisTicks(viewScale(NOW, 14 * DAY_MS), NOW)
+      expect(ticks[0].step).toBe('2d')
+      expect(ticks[0].label).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}$/)
+      expect(ticks.every((t) => new Date(t.t).getHours() === 0 && t.strong)).toBe(true)
+      for (const t of ticks) expect(Math.floor(t.t / DAY_MS) % 2).toBe(0)
+    })
+  })
+
+  it('hour steps are aligned to local hours; the midnight tick is a bold day label', () => {
+    withTZ('UTC', () => {
+      const ticks = axisTicks(viewScale(NOW, 12 * HOUR_MS), NOW)
+      expect(ticks[0].step).toBe('1h')
+      for (const t of ticks) expect(new Date(t.t).getMinutes()).toBe(0)
+      const h6 = axisTicks(viewScale(NOW, 3 * DAY_MS, 500), NOW).filter((t) => t.step === '6h' || t.step === '12h')
+      for (const t of h6) expect(new Date(t.t).getHours() % (t.step === '6h' ? 6 : 12)).toBe(0)
+      const mid = axisTicks(viewScale(NOW, 3 * DAY_MS, 800), NOW).find((t) => new Date(t.t).getHours() === 0)
+      expect(mid.label).toMatch(/^[A-Z][a-z]{2} \d+$/)
+      expect(mid.strong).toBe(true)
+      expect(axisTicks(viewScale(NOW, 12 * HOUR_MS), NOW).find((t) => /^\d\d:00$/.test(t.label)).strong).toBe(false)
+    })
+  })
+
+  it('week and 2-week steps fall on Mondays (2 w: every second), month on the 1st with Jan 2027', () => {
+    withTZ('UTC', () => {
+      const w = axisTicks(viewScale(NOW, 42 * DAY_MS, 600), NOW)
+      expect(w[0].step).toBe('1w')
+      expect(w.every((t) => new Date(t.t).getDay() === 1)).toBe(true)
+      expect(w[0].label).toMatch(/^[A-Z][a-z]{2} \d+$/)
+      const w2 = axisTicks(viewScale(NOW, 90 * DAY_MS, 600), NOW)
+      expect(w2[0].step).toBe('2w')
+      expect(w2.every((t) => new Date(t.t).getDay() === 1)).toBe(true)
+      for (let i = 1; i < w2.length; i++) expect((w2[i].t - w2[i - 1].t) / DAY_MS).toBe(14)
+      const mo = axisTicks(viewScale(Date.UTC(2027, 1, 10), 90 * DAY_MS, 150), Date.UTC(2027, 1, 10))
+      expect(mo[0].step).toBe('1mo')
+      expect(mo.every((t) => new Date(t.t).getDate() === 1)).toBe(true)
+      expect(mo.map((t) => t.label)).toContain('Jan 2027')
+      expect(mo.map((t) => t.label)).toContain('Dec')
+    })
+  })
+
+  it('DST: spring-forward skips the missing hour, fall-back yields the repeated hour twice, 23/25 h days stay on midnight', () => {
+    withTZ('America/New_York', () => {
+      const spring = new Date(2026, 2, 8, 12).getTime()
+      const hs = axisTicks(viewScale(spring, 12 * HOUR_MS), spring).filter((t) => t.step === '1h')
+      const hours = hs.map((t) => new Date(t.t).getHours())
+      expect(hours).not.toContain(2)
+      expect(hours).toContain(1)
+      expect(hours).toContain(3)
+      const fall = new Date(2026, 10, 1, 6).getTime()
+      const fs = axisTicks(viewScale(fall, 12 * HOUR_MS), fall).filter((t) => t.step === '1h')
+      expect(fs.filter((t) => new Date(t.t).getHours() === 1)).toHaveLength(2)
+      const now = new Date(2026, 2, 12, 12, 0).getTime()
+      const days = axisTicks(viewScale(now, 14 * DAY_MS, 2000), now)
+      expect(days[0].step).toBe('1d')
+      for (const t of days) expect([new Date(t.t).getHours(), new Date(t.t).getMinutes()]).toEqual([0, 0])
+      expect(days.slice(1).map((t, i) => (t.t - days[i].t) / HOUR_MS)).toContain(23)
+    })
+  })
+
+  it('a label whose box overlaps the "Now" label is dropped; nothing is dropped with now off-screen', () => {
+    withTZ('UTC', () => {
+      const now = Math.floor(NOW / DAY_MS) % 2 === 0 ? NOW : NOW - DAY_MS // a 2-day tick lies 12 h before now
+      const scale = viewScale(now, 14 * DAY_MS)
+      const ticks = axisTicks(scale, now)
+      const nowX = scale.x(now)
+      for (const t of ticks) {
+        const overlap = t.x + 3 < nowX + 20 && t.x + 3 + t.label.length * 6.4 > nowX - 20
+        expect(t.showLabel).toBe(!overlap)
+      }
+      expect(ticks.some((t) => !t.showLabel)).toBe(true)
+      const away = axisTicks(viewScale(NOW - 30 * DAY_MS, 14 * DAY_MS), NOW)
+      expect(away.every((t) => t.showLabel)).toBe(true)
+    })
+  })
+})
+
+describe('unionPieces / mergePieces (issue #2438)', () => {
+  it('equal unionStints and are scale independent', () => {
+    const lists = [[st('processing', 0, 100), st('paused', 50, 80)], [st('error', 90, 120), st('processing', 200, null)]]
+    const pieces = unionPieces(lists, 300)
+    expect(pieces).toEqual(unionPieces(lists, 300))
+    for (const px of [0.001, 0.1, 5]) expect(mergePieces(pieces, px, 300)).toEqual(unionStints(lists, px, 300))
+    expect(unionPieces([], 1)).toEqual([])
+  })
+  it('the O(n log n) sweep equals the brute-force union (types and intervals) on random data', () => {
+    const PRI = { processing: 1, paused: 2, error: 3 }
+    const brute = (lists, now) => {
+      const all = []
+      for (const l of lists) for (const x of l) { const e = x.endMs === null ? now : x.endMs; if (e >= x.startMs) all.push({ ...x, endMs: e }) }
+      const bounds = [...new Set(all.flatMap((x) => [x.startMs, x.endMs]))].sort((a, b) => a - b)
+      const out = []
+      for (let i = 0; i < bounds.length - 1; i++) {
+        let top = null
+        for (const x of all) if (x.startMs <= bounds[i] && x.endMs >= bounds[i + 1] && (!top || PRI[x.type] > PRI[top.type])) top = x
+        if (top) out.push({ type: top.type, startMs: bounds[i], endMs: bounds[i + 1] })
+      }
+      return out
+    }
+    let seed = 7
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    for (let round = 0; round < 30; round++) {
+      const lists = Array.from({ length: 4 }, () => Array.from({ length: 8 }, () => {
+        const a = Math.floor(rnd() * 100)
+        return st(['processing', 'paused', 'error'][Math.floor(rnd() * 3)], a, rnd() < 0.15 ? null : a + Math.floor(rnd() * 30))
+      }))
+      const got = unionPieces(lists, 120).map(({ type, startMs, endMs }) => ({ type, startMs, endMs }))
+      // zero-length stints only add a split point to the brute-force result: compare after joining touching pieces
+      const join = (ps) => ps.reduce((acc, p) => {
+        const last = acc[acc.length - 1]
+        if (last && last.type === p.type && last.endMs === p.startMs) last.endMs = p.endMs
+        else acc.push({ ...p })
+        return acc
+      }, [])
+      expect(join(got)).toEqual(join(brute(lists, 120)))
+    }
+  })
+  it('drawRects culls stints outside the range before merging and keeps a tiny open stint at the now line', () => {
+    const scale = createScale({ originMs: 0, endMs: 1000, pxPerMs: 1, widthPx: 1000 })
+    const many = Array.from({ length: 50 }, (_, i) => st('paused', i * 10, i * 10 + 5))
+    const rects = drawRects(many, scale, 1000, { fromMs: 200, toMs: 300 })
+    expect(rects.length).toBeGreaterThan(0)
+    expect(rects.every((r) => r.x >= 190 && r.x <= 310)).toBe(true)
+    const open = drawRects([st('processing', 999.9, null)], scale, 1000)[0]
+    expect(open.x + open.w).toBeLessThanOrEqual(scale.x(1000) + 0.01)
   })
 })
 

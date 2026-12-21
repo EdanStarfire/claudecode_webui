@@ -1,158 +1,287 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { apiGet } from '@/utils/api'
+import { DAY_MS, MIN_MS, applyTransition, computeOffsetMs, normalizeRebuild, normalizeSessionStints } from '@/utils/portfolioTimeline'
+import { formatRangeText } from '@/utils/portfolioView'
 import {
-  DAY_MS, MARGIN_DAYS, WINDOW_DAYS, applyTransition, computeOffsetMs, normalizeRebuild, normalizeSessionStints,
-} from '@/utils/portfolioTimeline'
+  MAX_LOADED_STINTS, MAX_WINDOW_MS, MIN_BISECT_MS, addCovered, bisect, countStints, dropSlice, farthestSlice, floorOf,
+  invalidateFrom, mergeWindow, missing, normalizeIntervals, planRequests, subtractIntervals,
+} from '@/utils/portfolioWindows'
 
-// Issue #2436 (Portfolio P4): stint history for the timeline track from GET /api/portfolio/stints
-// (#2430) plus a live overlay of transitions this page observed. No polling: the base is refetched
-// only by load() (scope change, Retry) and reconcile() (tab visible again, poll-transport reconnect).
-// status: idle | loading | ready | unavailable | partial (413 retried with a shorter window).
-export const FALLBACK_DAYS = 7
+// Issue #2436 (Portfolio P4) + #2438 (P5): stint history for the timeline track from GET
+// /api/portfolio/stints (#2430) plus a live overlay of transitions this page observed.
+//
+// Windowed loading (P5): the base is a set of covered time intervals, each fetched by one request.
+// `ensureRange(want)` fills only what is missing, ONE request in flight, pieces <= 30 d, nearest to the
+// view first; nothing runs on a timer (the loader composable debounces). `status` describes the FIRST
+// load / scope change only (idle | loading | ready | unavailable | partial); extra windows report
+// through `loadingRanges`, `failedRanges`, `tooLargeRanges` and `notice` and never change `status`
+// (PortfolioRows scrolls to now on every status change).
+export const FIRST_LOAD_DAYS = 17
+export const MAX_BISECT_REQUESTS = 6
+// Longer than the live-edge slack, so the invalidated tail is a real gap that gets refetched.
+const RECONCILE_MARGIN_MS = 15 * MIN_MS
 
 function errorInfo(e) {
   const detail = e?.data?.detail
-  const code = detail && typeof detail === 'object' ? detail.code : null
-  return { status: typeof e?.status === 'number' ? e.status : null, code }
+  const obj = detail && typeof detail === 'object' ? detail : null
+  return { status: typeof e?.status === 'number' ? e.status : null, code: obj?.code ?? null, limit: obj?.limit ?? null }
 }
 
 export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   const status = ref('idle')
-  // sessionId -> {createdMs, firstSeenMs, hasLifecycle, stints[]}; replaced wholesale, never mutated.
+  // sessionId -> {createdMs, firstSeenMs, hasLifecycle, stints[], history, overlay?}; replaced wholesale, never mutated.
   const byId = shallowRef(new Map())
   const offsetMs = ref(0)
-  const windowInfo = ref(null) // {sinceMs, untilMs, days}
   const notice = ref(null) // {kind: 'info'|'warn', text, retry: boolean}
   // Issue #2437: history-rebuild progress (A7 contract); idle when the backend does not send it.
   const historyRebuild = ref(normalizeRebuild(null))
   // Generation of the response the current base came from; the poller refreshes when it differs.
   const baseGeneration = ref(null)
+  // Issue #2438: fetched time intervals ({from, to} ms, exactly what was sent), in-flight / failed /
+  // too-large ranges for the UI, and the range the view wants.
+  const coverage = shallowRef([])
+  const loadingRanges = ref([])
+  const failedRanges = ref([])
+  const tooLargeRanges = ref([])
+  const lastWant = shallowRef(null)
+
   let seq = 0
-  let refreshSeq = 0
   let lastProjectId = null
-  let inFlightRefresh = null // Set of session ids whose overlay changed while a refresh is in flight
+  let lastSyncMs = null
+  let panDirection = 'older'
+  let drainPromise = null
+  let drainSeq = -1
+  let drainSilent = false
+  let refreshing = null
+  let refreshTrailing = false
+  const activeRequests = new Set() // {touched: Set<id>} per request in flight
 
   /** Server-aligned now (AC9): the client clock only supplies elapsed time between server syncs. */
   function alignedNow() { return Date.now() + offsetMs.value }
+  /** Start of the earliest known session minus a day: no request goes before it. */
+  function floorMs() { return floorOf(byId.value.values()) }
+  const blocked = () => [...failedRanges.value, ...tooLargeRanges.value]
 
-  async function fetchWindow(projectId, days) {
+  function defaultWant() {
+    const now = alignedNow()
+    return { from: now - FIRST_LOAD_DAYS * DAY_MS, to: now }
+  }
+
+  async function requestWindow(projectId, range) {
     const tSend = Date.now()
-    const untilMs = tSend + offsetMs.value
-    const sinceMs = untilMs - days * DAY_MS
-    const params = { since: Math.floor(sinceMs / 1000), until: Math.ceil(untilMs / 1000) }
+    const nowMs = tSend + offsetMs.value
+    const sinceS = Math.floor(range.from / 1000)
+    const untilS = Math.ceil(Math.min(range.to, nowMs) / 1000)
+    const params = { since: sinceS, until: untilS }
     if (projectId) params.project_id = projectId
-    const res = await apiGet('/api/portfolio/stints', { params })
-    const tRecv = Date.now()
-    return { res, tSend, tRecv, sinceMs, untilMs, days }
-  }
-
-  function accept(r, projectId, partial) {
-    const map = new Map()
-    for (const s of Array.isArray(r.res?.sessions) ? r.res.sessions : []) {
-      if (s?.session_id) map.set(s.session_id, normalizeSessionStints(s))
-    }
-    byId.value = map
-    historyRebuild.value = normalizeRebuild(r.res?.history_rebuild)
-    baseGeneration.value = historyRebuild.value.generation
-    offsetMs.value = computeOffsetMs(r.res?.server_time, r.tSend, r.tRecv)
-    windowInfo.value = { sinceMs: r.res?.since ? r.res.since * 1000 : r.sinceMs, untilMs: r.untilMs, days: r.days }
-    status.value = partial ? 'partial' : 'ready'
-    lastProjectId = projectId
-  }
-
-  /**
-   * @param {{projectId?: string|null, keep?: boolean}} o keep: reconcile (keep showing the old base
-   *   while refetching); otherwise the previous scope's data is dropped first.
-   */
-  async function load({ projectId = null, keep = false } = {}) {
-    const mine = ++seq
-    lastProjectId = projectId
-    if (!keep) { byId.value = new Map(); notice.value = null }
-    status.value = 'loading'
-    const days = WINDOW_DAYS + MARGIN_DAYS
+    const rec = { touched: new Set() }
+    activeRequests.add(rec)
     try {
-      const r = await fetchWindow(projectId, days)
-      if (mine !== seq) return
-      accept(r, projectId, false)
-      notice.value = null
-    } catch (e) {
-      if (mine !== seq) return
-      const { status: http, code } = errorInfo(e)
-      if (http === 413 && !projectId) {
-        try {
-          const r = await fetchWindow(projectId, FALLBACK_DAYS)
-          if (mine !== seq) return
-          accept(r, projectId, true)
-          notice.value = {
-            kind: 'info', retry: false,
-            text: `Showing the last ${FALLBACK_DAYS} days: too many stints for ${days} days. Pick a project to see more.`,
-          }
-          return
-        } catch (e2) {
-          if (mine !== seq) return
-          fail(errorInfo(e2), keep)
-          return
-        }
-      }
-      fail({ status: http, code }, keep)
+      const res = await apiGet('/api/portfolio/stints', { params })
+      return { res, rec, tSend, tRecv: Date.now(), sinceMs: sinceS * 1000, untilMs: untilS * 1000, protectFromMs: nowMs }
+    } finally {
+      activeRequests.delete(rec)
     }
   }
 
-  function fail({ status: http, code }, keep = false) {
-    if (!keep) { byId.value = new Map(); windowInfo.value = null }
-    if (http === 413) {
-      status.value = 'unavailable'
-      notice.value = {
-        kind: 'warn', retry: false,
-        text: 'Too many stints to show for this project and window. Rows remain usable.',
-      }
-      return
+  function applyResponse(r, adoptGeneration) {
+    const incoming = new Map()
+    for (const s of Array.isArray(r.res?.sessions) ? r.res.sessions : []) {
+      if (s?.session_id) incoming.set(s.session_id, normalizeSessionStints(s))
     }
-    status.value = 'unavailable'
+    byId.value = mergeWindow(byId.value, incoming, {
+      sinceMs: r.sinceMs, untilMs: r.untilMs, touched: r.rec.touched, protectFromMs: r.protectFromMs,
+    })
+    coverage.value = addCovered(coverage.value, { from: r.sinceMs, to: r.untilMs })
+    historyRebuild.value = normalizeRebuild(r.res?.history_rebuild)
+    // Only the first load and a refresh (which refetch the wanted range after dropping all coverage) adopt
+    // the generation; a lazily fetched window of a newer generation must not hide that the others are older.
+    if (adoptGeneration || baseGeneration.value === null) baseGeneration.value = historyRebuild.value.generation
+    offsetMs.value = computeOffsetMs(r.res?.server_time, r.tSend, r.tRecv)
+    lastSyncMs = r.tRecv + offsetMs.value
+    enforceCap()
+  }
+
+  /** Hard memory cap: evict covered slices farthest from the wanted range (they refetch when wanted). */
+  function enforceCap() {
+    let guard = 0
+    while (countStints(byId.value) > MAX_LOADED_STINTS && guard++ < 64) {
+      const keep = lastWant.value ?? { from: alignedNow() - 14 * DAY_MS, to: alignedNow() }
+      const slice = farthestSlice(coverage.value, keep)
+      if (!slice) return
+      byId.value = dropSlice(byId.value, slice)
+      coverage.value = normalizeIntervals(coverage.value.flatMap((c) => subtractIntervals(c, [slice], 0)), 0)
+    }
+  }
+
+  const rangeText = (r) => formatRangeText(r.from, r.to, { nowMs: alignedNow() })
+  const same = (a, b) => a.from === b.from && a.to === b.to
+
+  function markTooLarge(range) {
+    tooLargeRanges.value = normalizeIntervals([...tooLargeRanges.value, range], 0)
     notice.value = {
-      kind: 'warn', retry: true,
+      kind: coverage.value.length ? 'info' : 'warn',
+      retry: false,
+      text: `Too many stints for ${rangeText(range)}. Pick a project or use a shorter range.`,
+    }
+  }
+
+  function markFailed(range, { code }) {
+    failedRanges.value = normalizeIntervals([...failedRanges.value, range], 0)
+    notice.value = {
+      kind: 'warn',
+      retry: true,
       text: code === 'audit_unavailable' ? 'Timeline data unavailable (audit not available).' : 'Timeline data unavailable.',
     }
   }
 
-  /** Refetch the base for the current scope (visibility regain, poll reconnect). Replaces overlay. */
-  function reconcile() {
-    if (status.value === 'idle') return Promise.resolve()
-    return load({ projectId: lastProjectId, keep: true })
+  /** Fetch one range; a 413 bisects (newest half first) down to a day, at most 6 extra requests. */
+  async function resolveRange(range, mine, ctx, silent) {
+    if (ctx.requests > MAX_BISECT_REQUESTS) { markTooLarge(range); return }
+    ctx.requests++
+    if (!silent) loadingRanges.value = [...loadingRanges.value, range]
+    try {
+      const r = await requestWindow(lastProjectId, range)
+      if (mine !== seq) return
+      applyResponse(r, silent || status.value === 'loading')
+    } catch (e) {
+      if (mine !== seq) return
+      const info = errorInfo(e)
+      if (info.status === 413) {
+        const small = range.to - range.from < 2 * MIN_BISECT_MS
+        if (info.limit === 'sessions' || small) { markTooLarge(range); return }
+        for (const half of bisect(range)) {
+          if (mine !== seq) return
+          await resolveRange(half, mine, ctx, silent)
+        }
+        return
+      }
+      if (silent) ctx.silentFailed = true // stale data stays; the next refresh retries
+      else markFailed(range, info)
+    } finally {
+      loadingRanges.value = loadingRanges.value.filter((x) => !same(x, range))
+    }
+  }
+
+  /** The next request for `lastWant`, recomputed each time so stale plan pieces are dropped. */
+  function nextPiece() {
+    const now = alignedNow()
+    const wanted = lastWant.value
+    if (!wanted) return null
+    // No request for time before the earliest known session existed.
+    const want = { from: Math.max(wanted.from, floorMs()), to: wanted.to }
+    if (want.to <= want.from) return null
+    const gaps = missing(want, coverage.value, blocked(), now)
+    if (!gaps.length) return null
+    const pieces = planRequests(gaps, {
+      coverage: coverage.value, blocked: blocked(), direction: panDirection,
+      minMs: Math.max(now - MAX_WINDOW_MS, floorMs()), maxMs: now, centerMs: (want.from + want.to) / 2,
+    })
+    return pieces[0] ?? null
+  }
+
+  function settleStatus() {
+    if (status.value !== 'loading') return
+    if (coverage.value.length) status.value = tooLargeRanges.value.length ? 'partial' : 'ready'
+    else status.value = failedRanges.value.length || tooLargeRanges.value.length ? 'unavailable' : 'ready'
+    if (status.value === 'ready') notice.value = null
+  }
+
+  function drain(silent = false) {
+    if (drainPromise && drainSeq === seq) return drainPromise
+    const mine = seq
+    drainSeq = mine
+    drainSilent = silent
+    let finished = false
+    let p = null
+    p = (async () => {
+      try {
+        for (;;) {
+          if (mine !== seq) return
+          const piece = nextPiece()
+          if (!piece) break
+          const ctx = { requests: 0, silentFailed: false }
+          await resolveRange(piece, mine, ctx, drainSilent && status.value !== 'loading')
+          if (mine !== seq) return
+          settleStatus()
+          if (ctx.silentFailed) break
+        }
+        if (mine === seq) settleStatus()
+      } finally {
+        finished = true
+        if (drainPromise === p) drainPromise = null
+      }
+    })()
+    // A drain that ends synchronously (nothing to fetch) must not stay registered.
+    drainPromise = finished ? null : p
+    return p
   }
 
   /**
-   * Issue #2437: silent reload of the current scope (history rebuild progressed). No status change
-   * (no skeleton, no scroll jump); the Map is replaced with the fresh base, except sessions whose
-   * live overlay changed while the request was in flight (their local entry is newer). A scope
-   * change (load) or a newer refresh makes this response stale.
+   * First load / scope change: everything of the previous scope is dropped before the first request.
+   * @param {{projectId?: string|null, want?: {from:number,to:number}|null}} o
    */
-  async function refresh() {
-    if (status.value !== 'ready' && status.value !== 'partial') return
-    const mineLoad = seq
-    const mine = ++refreshSeq
-    const touched = new Set()
-    inFlightRefresh = touched
-    const partial = status.value === 'partial'
-    try {
-      const days = partial ? FALLBACK_DAYS : WINDOW_DAYS + MARGIN_DAYS
-      const r = await fetchWindow(lastProjectId, days)
-      if (mineLoad !== seq || mine !== refreshSeq) return
-      const local = byId.value
-      const keepNotice = notice.value
-      accept(r, lastProjectId, partial)
-      notice.value = keepNotice
-      if (touched.size) {
-        const map = new Map(byId.value)
-        for (const id of touched) if (local.has(id)) map.set(id, local.get(id))
-        byId.value = map
-      }
-    } catch {
-      // Silent: the previous base stays; the next generation change retries.
-    } finally {
-      if (inFlightRefresh === touched) inFlightRefresh = null
-    }
+  async function load({ projectId = null, want = null } = {}) {
+    seq++
+    lastProjectId = projectId
+    byId.value = new Map()
+    coverage.value = []
+    loadingRanges.value = []
+    failedRanges.value = []
+    tooLargeRanges.value = []
+    notice.value = null
+    lastSyncMs = null
+    lastWant.value = want ?? defaultWant()
+    status.value = 'loading'
+    await drain()
+  }
+
+  /** The view moved: fill what its wanted range is missing (no status change). */
+  function ensureRange(want) {
+    if (!want) return Promise.resolve()
+    const prev = lastWant.value
+    if (prev) panDirection = want.from > prev.from + 1000 ? 'newer' : 'older'
+    lastWant.value = want
+    if (status.value === 'idle' || status.value === 'unavailable') return Promise.resolve()
+    return drain()
+  }
+
+  /** Retry failed ranges (the view's wanted range is replanned); a first load that failed reloads. */
+  function retry() {
+    failedRanges.value = []
+    if (status.value === 'unavailable') return load({ projectId: lastProjectId, want: lastWant.value })
+    notice.value = null
+    return drain()
+  }
+
+  /** Visibility regain, poll reconnect: events since the last sync may be missed. Silent refetch. */
+  function reconcile() {
+    if (status.value === 'idle') return Promise.resolve()
+    if (status.value === 'unavailable') return load({ projectId: lastProjectId, want: lastWant.value })
+    if (status.value === 'loading') return drain()
+    coverage.value = invalidateFrom(coverage.value, (lastSyncMs ?? 0) - RECONCILE_MARGIN_MS)
+    return drain(true)
+  }
+
+  /**
+   * Issue #2437: silent reload (history rebuild progressed). Every window turns stale (data stays
+   * visible), only the wanted range is refetched now (no status change, notice kept, overlay-touched
+   * entries kept); other windows refetch lazily when panned to. Coalesced: one in flight + one trailing.
+   */
+  function refresh() {
+    if (status.value !== 'ready' && status.value !== 'partial') return Promise.resolve()
+    if (refreshing) { refreshTrailing = true; return refreshing }
+    const p = (async () => {
+      do {
+        refreshTrailing = false
+        if (status.value !== 'ready' && status.value !== 'partial') return
+        coverage.value = []
+        await drain(true)
+      } while (refreshTrailing)
+    })().finally(() => { if (refreshing === p) refreshing = null })
+    refreshing = p
+    return p
   }
 
   /** Light progress poll; returns the normalized rebuild state or null when unavailable. */
@@ -167,20 +296,19 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
 
   function setRebuild(next) { historyRebuild.value = next }
 
-  function retry() { return load({ projectId: lastProjectId }) }
   function dismissNotice() { notice.value = null }
 
   /** Live overlay: record a status transition observed on this page. */
   function recordTransition(id, { prevKey, nextKey, atMs, createdMs = null }) {
     const prev = byId.value.get(id) || {
-      createdMs, firstSeenMs: null, hasLifecycle: false, stints: [],
+      createdMs, firstSeenMs: null, hasLifecycle: false, stints: [], overlay: true,
     }
     const next = applyTransition(prev, { prevKey, nextKey, atMs })
     if (next === prev) return
     const map = new Map(byId.value)
     map.set(id, next)
     byId.value = map
-    inFlightRefresh?.add(id)
+    for (const rec of activeRequests) rec.touched.add(id)
   }
 
   /** A session first seen after load with a stint-type status: open the stint at atMs. */
@@ -192,14 +320,19 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
     seq++
     status.value = 'idle'
     byId.value = new Map()
+    coverage.value = []
+    loadingRanges.value = []
+    failedRanges.value = []
+    tooLargeRanges.value = []
+    lastWant.value = null
     notice.value = null
-    windowInfo.value = null
     offsetMs.value = 0
     historyRebuild.value = normalizeRebuild(null)
   }
 
   return {
-    status, byId, offsetMs, windowInfo, notice, historyRebuild, baseGeneration,
-    alignedNow, load, reconcile, refresh, fetchRebuild, setRebuild, retry, dismissNotice, recordTransition, openLive, reset,
+    status, byId, offsetMs, notice, historyRebuild, baseGeneration, coverage, loadingRanges, failedRanges, tooLargeRanges, lastWant,
+    alignedNow, floorMs, load, ensureRange, reconcile, refresh, fetchRebuild, setRebuild, retry, dismissNotice,
+    recordTransition, openLive, reset,
   }
 })

@@ -5,6 +5,8 @@
     role="treegrid"
     aria-label="Portfolio sessions"
     data-testid="portfolio-rows"
+    :class="{ 'pf-dragging': gestures.dragging.value }"
+    :aria-busy="stints.loadingRanges.length ? 'true' : null"
     :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px`, '--pf-row-h': `${metrics.rowH}px` }"
     @keydown="onKeydown"
     @scroll.passive="onScroll"
@@ -26,8 +28,10 @@
     </template>
     <div class="pf-track-overlay" aria-hidden="true" data-testid="portfolio-track-overlay">
       <span v-for="t in ticks" :key="t.t" class="pf-ov-line" :style="{ left: `${t.x}px` }" />
-      <span class="pf-ov-now" :style="{ left: `${nowX}px` }" data-testid="portfolio-now-line" />
+      <PortfolioWindowStatus :scale="scale" :loading="stints.loadingRanges" :failed="stints.failedRanges" :too-large="stints.tooLargeRanges" />
+      <span v-if="nowInside" class="pf-ov-now" :style="{ left: `${nowX}px` }" data-testid="portfolio-now-line" />
     </div>
+    <p class="pf-sr-only" role="status" data-testid="portfolio-loading-status">{{ loadingText }}</p>
     <PortfolioStintTooltip ref="tip" />
   </div>
 </template>
@@ -40,18 +44,22 @@ import { useUIStore } from '@/stores/ui'
 import { compareAgents } from '@/utils/agentSort'
 import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
 import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
-import { usePortfolioNow } from '@/composables/usePortfolioNow'
+import { usePortfolioTimeView } from '@/composables/usePortfolioTimeView'
+import { usePortfolioWindowLoader } from '@/composables/usePortfolioWindowLoader'
+import { usePortfolioTimeGestures } from '@/composables/usePortfolioTimeGestures'
+import { formatRangeText } from '@/utils/portfolioView'
 import { providePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { usePortfolioStatusSince } from '@/composables/usePortfolioStatusSince'
 import { usePollingStore } from '@/stores/polling'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { usePortfolioLiveStints } from '@/composables/usePortfolioLiveStints'
 import { providePortfolioTrack } from '@/composables/usePortfolioTrack'
-import { axisTicks, buildTrackScale, openStintStart, TRACK_METRICS, TRACK_MIN_PX } from '@/utils/portfolioTimeline'
+import { axisTicks, openStintStart, TRACK_METRICS } from '@/utils/portfolioTimeline'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioRowsHeader from './PortfolioRowsHeader.vue'
 import PortfolioTrackDefs from './PortfolioTrackDefs.vue'
 import PortfolioStintTooltip from './PortfolioStintTooltip.vue'
+import PortfolioWindowStatus from './PortfolioWindowStatus.vue'
 import PortfolioGroupRow from './PortfolioGroupRow.vue'
 import PortfolioSessionRow from './PortfolioSessionRow.vue'
 
@@ -66,29 +74,32 @@ const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUIStore()
 const { collapsed, toggle } = usePortfolioCollapse()
-const { now } = usePortfolioNow()
 providePortfolioSelection()
 
 const allSessions = computed(() => Array.from(sessionStore.sessions.values()))
 const { sinceMs } = usePortfolioStatusSince(() => allSessions.value)
 
 // Issue #2436 (P4): timeline track. Stint base from GET /api/portfolio/stints (no polling), live
-// overlay from the session store, server-aligned now on the shared 60 s tick (+ a bump on every
-// stint change so an opened stint never starts to the right of "now").
+// overlay from the session store. Issue #2438 (P5): the time view (scale, server-aligned now, zoom / pan
+// state) comes from usePortfolioTimeView (provided by PortfolioView, private when mounted standalone);
+// the window loader turns view changes into stint requests, the gestures pan / zoom the view.
 const stints = usePortfolioStintsStore()
 const pollingStore = usePollingStore()
-const bump = ref(0)
-const trackNow = computed(() => { now.value; bump.value; return stints.alignedNow() })
-const trackPx = ref(TRACK_MIN_PX)
-const scale = computed(() => buildTrackScale({ nowMs: trackNow.value, viewportPx: trackPx.value }))
+const timeView = usePortfolioTimeView()
+const { nowMs: trackNow, scale, trackPx } = timeView
 const metrics = computed(() => TRACK_METRICS[props.density] ?? TRACK_METRICS.normal)
-providePortfolioTrack({
-  scale, nowMs: trackNow, state: computed(() => stints.status), density: computed(() => props.density),
-})
 const ticks = computed(() => axisTicks(scale.value, trackNow.value))
+providePortfolioTrack({
+  scale, nowMs: trackNow, state: computed(() => stints.status), density: computed(() => props.density), ticks,
+})
 const nowX = computed(() => scale.value.x(trackNow.value))
+const nowInside = computed(() => nowX.value >= 0 && nowX.value <= trackPx.value)
+const loadingText = computed(() => {
+  const r = stints.loadingRanges[0]
+  return r ? `Loading history for ${formatRangeText(r.from, r.to, { nowMs: trackNow.value })}` : ''
+})
+usePortfolioWindowLoader({ timeView, stints, scope: () => props.scope })
 usePortfolioLiveStints(() => allSessions.value, stints)
-watch(() => stints.byId, () => { bump.value++ })
 
 const entryOf = (id) => stints.byId.get(id)
 const childEntries = (groupRow) =>
@@ -106,6 +117,7 @@ function sinceFor(session) {
 
 const tip = ref(null)
 function onPointer(e) {
+  if (gestures.dragging.value) { tip.value?.hide(); return }
   const el = e.target?.closest?.('[data-stint]')
   if (el) tip.value?.show(el.getAttribute('data-tip'), e.clientX, e.clientY)
   else tip.value?.hide()
@@ -117,7 +129,7 @@ function observeTrack() {
   if (!cell) return
   const measure = () => {
     const w = cell.clientWidth
-    if (w > 0) { trackPx.value = w; nextTick(scrollToNow) }
+    if (w > 0) { timeView.setTrackPx(w); updateVisible(); nextTick(scrollToNow) }
   }
   measure()
   if (typeof ResizeObserver !== 'undefined') {
@@ -140,7 +152,7 @@ watch(() => pollingStore.uiState, (next, prev) => {
   if (next === 'connected' && prev && prev !== 'connected' && prev !== 'idle' && prev !== 'connecting') stints.reconcile()
 })
 watch(() => stints.status, () => nextTick(scrollToNow))
-watch(() => props.scope, (scope) => stints.load({ projectId: scope === 'all' ? null : scope }), { immediate: true })
+watch(() => timeView.nowTick.value, () => { userScrolled = false; nextTick(scrollToNow) })
 
 const compare = (a, b) => {
   const dir = uiStore.agentSortDirection === 'desc' ? -1 : 1
@@ -164,6 +176,16 @@ const model = computed(() =>
 )
 
 const grid = ref(null)
+const gestures = usePortfolioTimeGestures(grid, timeView)
+// The part of the track cell that shows between the sticky name and activity columns (phones scroll
+// the columns natively under them; on a wide screen it is the whole cell).
+function updateVisible() {
+  const el = grid.value
+  if (!el || !el.clientWidth) { timeView.setVisible(0, trackPx.value); return }
+  const nameW = el.querySelector('.pf-header-row .pf-cell-name')?.offsetWidth ?? 0
+  const actW = el.querySelector('.pf-header-row .pf-cell-activity')?.offsetWidth ?? 0
+  timeView.setVisible(Math.max(0, el.scrollLeft), Math.min(trackPx.value, el.scrollLeft + el.clientWidth - nameW - actW))
+}
 // Default scroll (issue #2436): when the track is wider than the grid (phones), open on its right
 // edge so "Now" and the recent stints are in view, unless the user has scrolled themselves.
 let userScrolled = false
@@ -177,15 +199,20 @@ function scrollToNow() {
   lastProgrammatic = max
   lastLeft = max
   el.scrollLeft = max
+  updateVisible()
 }
 function onScroll(e) {
   // vertical scrolling fires the same event: only a horizontal change is a user scroll
+  updateVisible()
   const left = e.target.scrollLeft
   if (Math.abs(left - lastLeft) <= 1) return
   lastLeft = left
   if (lastProgrammatic !== null && Math.abs(e.target.scrollLeft - lastProgrammatic) <= 1) return
   userScrolled = true
 }
+// Keyboard rule (issue #2438): keys act only on the element that HAS focus (`e.target === element`).
+// This handler needs the focused element to be the row itself; the timeline region (the axis in the
+// header) handles its own keys the same way, so the two never both fire and a row key is unchanged.
 function onKeydown(e) {
   const rowEl = e.target?.closest?.('[data-pf-row]')
   if (!rowEl || e.target !== rowEl) return
@@ -239,7 +266,12 @@ function onKeydown(e) {
   pointer-events: none;
   border: 2px solid var(--pf-accent);
 }
-.pf-grid .pf-cell-track { position: relative; }
+.pf-grid .pf-cell-track { position: relative; touch-action: pan-y; cursor: grab; }
+.pf-grid.pf-dragging, .pf-grid.pf-dragging .pf-cell-track { cursor: grabbing; user-select: none; }
+.pf-grid .pf-sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 .pf-grid .pf-track-overlay {
   position: absolute;
   left: var(--pf-name-w);
@@ -248,6 +280,7 @@ function onKeydown(e) {
   height: calc(var(--pf-rows, 0) * var(--pf-row-h));
   z-index: 0;
   pointer-events: none;
+  overflow: hidden;
 }
 .pf-grid .pf-ov-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--pf-grid); }
 .pf-grid .pf-ov-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--pf-now); }

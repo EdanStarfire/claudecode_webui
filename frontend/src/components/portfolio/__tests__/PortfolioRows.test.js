@@ -209,7 +209,7 @@ describe('PortfolioRows', () => {
   it('T9: an active selection context changes nothing but a data hook', async () => {
     const base = await setup({ sessions: [S('lead'), S('kid', { parent_overseer_id: 'lead' })] })
     // The track's pixel positions follow the clock (issue #2436): compare the structure only.
-    const norm = (h) => h.replace(/left: [\d.]+px/g, 'left: Npx')
+    const norm = (h) => h.replace(/left: -?[\d.]+px/g, 'left: Npx')
     const before = norm(base.container.innerHTML)
     base.unmount?.()
     const sel = await setup({
@@ -217,7 +217,8 @@ describe('PortfolioRows', () => {
       provide: { [PORTFOLIO_SELECTION]: { active: true, isSelected: () => true } },
     })
     // PortfolioRows provides its own inert context, so an outer one must not break it either.
-    expect(norm(sel.container.innerHTML.replace(/ data-selected="true"/g, ''))).toBe(before)
+    const after = norm(sel.container.innerHTML.replace(/ data-selected="true"/g, ''))
+    expect(after).toBe(before)
   })
 
   it('unread parity (T7): flag === sessionStore.isUnreviewed; no second predicate in portfolio files', async () => {

@@ -61,7 +61,8 @@ async function mock(page: Page) {
   await page.route('**/api/portfolio/stints**', async (route) => {
     stintRequests += 1;
     const u = new URL(route.request().url());
-    const wide = Number(u.searchParams.get('until')) - Number(u.searchParams.get('since')) > 8 * 86400;
+    // issue #2438: a 413 is bisected; time older than 10 days stays too large, the newer half loads
+    const wide = Number(u.searchParams.get('since')) < Date.now() / 1000 - 10 * 86400;
     if (mode === '413' && wide) {
       return route.fulfill({ status: 413, json: { detail: { code: 'response_too_large', limit: 'stints', max: 20000, actual: 30000 } } });
     }
@@ -145,7 +146,7 @@ test.describe('Portfolio history rebuild indicator (issue #2437)', () => {
 
   test('coexists with the 413 notice', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', VIEWPORTS[0].size, running(3, 1), '413');
-    await expect(page.getByTestId('portfolio-stints-notice')).toContainText('last 7 days');
+    await expect(page.getByTestId('portfolio-stints-notice')).toContainText('Too many stints');
     await expect(indicator(page)).toHaveText('Rebuilding history… 3 of 12');
     await context.close();
   });

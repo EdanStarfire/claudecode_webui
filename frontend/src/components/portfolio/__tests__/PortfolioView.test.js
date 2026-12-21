@@ -247,13 +247,12 @@ describe('PortfolioView', () => {
 
     it('coexists with the 413 notice', async () => {
       apiGet.mockImplementation(async (url, o) => {
-        const days = (o.params.until - o.params.since) / 86400
-        if (days > 8) throw Object.assign(new Error('x'), { status: 413, data: { detail: { code: 'response_too_large' } } })
+        if (o.params.since < Date.now() / 1000 - 10 * 86400) throw Object.assign(new Error('x'), { status: 413, data: { detail: { code: 'response_too_large' } } })
         return res(rb())
       })
       const { getByTestId } = await setup({ projects: [P('p1', 'Alpha', ['a'])], sessions: [sess('a')] })
       await flushPromises()
-      expect(getByTestId('portfolio-stints-notice').textContent).toContain('last 7 days')
+      expect(getByTestId('portfolio-stints-notice').textContent).toContain('Too many stints')
       expect(getByTestId('portfolio-history-rebuild').textContent).toContain('Rebuilding history')
     })
 
