@@ -82,6 +82,8 @@ class TestRecovery:
         assert [r["code"] for r in rows(env, "inbound_connection", inbound_status="backoff")] == ["safety_net"]
         assert not rows(env, "inbound_connection", code="stall")
         await env.transports[-1].hello()
+        # the audit row is written through asyncio.to_thread: wait for it (flaky under parallel load)
+        await settle(env, until=lambda: rows(env, "inbound_connection", code="hello"))
         await settle(env)
         hello = rows(env, "inbound_connection", code="hello")
         assert hello[-1]["reconnect_reason"] == "safety_net"

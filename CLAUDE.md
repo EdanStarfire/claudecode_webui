@@ -2228,28 +2228,79 @@ kill <PID>
 
 ### Running Tests
 
-```bash
-# Iterative/dev default — both suites, slow + regenerate_fixture tests deselected
-# by pyproject.toml's addopts (the split between backend/tests and src/tests is
-# real, they cover different processes)
-uv run pytest backend/tests/ src/tests/ -v
+**PR test gate (single rule, same text in CLAUDE.md and `.claude/skills/custom-test-process/SKILL.md`)**:
+the gate is ONE command, `uv run python scripts/test_gate.py --run`. It diffs against the merge-base
+with `main`, selects the tests the diff can affect (import graph + the path map and safety rules in
+`scripts/test_groups.toml`), runs them in parallel (`pytest -n <workers> --dist worksteal`, workers =
+`TEST_WORKERS` or `min(4, cores)`, halved only when the host load exceeds 1.5x the cores), runs vitest when `frontend/` changed (the equivalence
+producer runs first), prints a summary block and exits non-zero on any failure. Never pick tests by hand
+for the PR gate and paste the script's summary block into the PR. Unmapped files under
+`backend/`/`src/`/`shared/` and wide diffs (> 60% of default test time) run the full parallel default
+suite; safety files (`conftest.py`, `pyproject.toml`, `uv.lock`, SDK/CLI pins, `backend/tests/fixtures/**`,
+the gate script itself) run `--full`. Slow tests run only through the script's group triggers, a changed slow test file, a slow test file that directly imports a changed module, or `--full`.
+`uv run python scripts/test_gate.py --full --report` (all groups incl. slow, then vitest; writes
+`data/test_runs/<ts>/summary.txt`) is local and owner-triggered: required before releases and after
+SDK/CLI/dependency bumps, and run periodically; there is no CI. `--explain <path>` shows what a change
+would select and why; `--list-groups` / `--group NAME` run one named group. Selection cannot see dynamic
+imports with computed names or code started in a subprocess; those are covered by group triggers and
+the fail-safe. Every `@pytest.mark.slow` test must belong to a slow group in `scripts/test_groups.toml`
+(`shared/tests/test_groups_guard.py` enforces it).
 
-# Specific test file
+Commands (identical in `CLAUDE.md` and the skill; `shared/tests/test_docs_match_groups.py` checks the block below against `scripts/test_groups.toml`):
+
+```bash
+uv run python scripts/test_gate.py --run               # the PR gate
+uv run python scripts/test_gate.py --full --report     # all groups incl. slow + vitest, writes data/test_runs/<ts>/summary.txt
+uv run python scripts/test_gate.py --group NAME        # one named group
+uv run python scripts/test_gate.py --explain PATH      # what a change to PATH selects, with the import chain
+uv run python scripts/test_gate.py --list-groups       # group names and sizes
+TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worker count / pytest-xdist distribution overrides
+```
+
+<!-- groups:start -->
+| group | kind | triggers (changed paths that select it) |
+|---|---|---|
+| `archive` | default | `backend/archive_*.py`, `backend/legion/archive_manager.py` |
+| `archive_serialize` | slow | `backend/archive_coordinator.py`, `backend/archive_io.py` |
+| `docker_proxy` | default | `backend/docker/proxy/**`, `backend/docker/claude-docker`, `backend/docker_sidecar.py` |
+| `docker_proxy_e2e` | slow | `backend/docker/proxy/**`, `backend/docker/claude-docker` |
+| `entrypoints` | slow | `main.py`, `backend/main.py` |
+| `fixtures_equivalence` | default | `backend/fixture_export.py`, `backend/tests/fixtures/**` |
+| `frontend_api` | default | `src/**`, `main.py` |
+| `history` | default | `backend/message_history_reader.py`, `backend/history_*.py` |
+| `history_load` | slow | `backend/message_history_reader.py`, `backend/history_index.py`, `backend/history_search.py`, `backend/search_scan.py`, `backend/analytics/history_backfill/**`, `backend/tests/load/**` |
+| `legion` | default | `backend/legion/**` |
+| `litellm_provider` | default | `backend/litellm_*.py`, `backend/provider_*.py` |
+| `litellm_slow` | slow | `backend/litellm_*.py`, `backend/provider_catalog*.py` |
+| `mcp_tools_integration` | slow | `backend/legion/**`, `backend/mcp/**`, `backend/claude_sdk.py` |
+| `oauth_mcp` | default | `backend/mcp/**`, `backend/oauth_*.py` |
+| `permission` | default | `backend/permission_*.py` |
+| `permission_order` | slow | `backend/permission_service.py`, `backend/permission_resolver.py` |
+| `portfolio` | default | `backend/analytics/**` |
+| `relay` | default | `backend/relay/**`, `backend/mcp/relay_*.py` |
+| `scenario_driver` | slow | `backend/mock_sdk.py` |
+| `two_process_e2e` | slow, serial | `main.py`, `src/*.py`, `src/routers/**`, `backend/main.py`, `backend/routers/poll.py`, `shared/event_queue.py` |
+<!-- groups:end -->
+
+```bash
+# The PR gate (the only command a Builder runs before a PR)
+uv run python scripts/test_gate.py --run
+
+# Local owner-triggered full run (everything incl. slow groups + vitest, report in data/test_runs/)
+uv run python scripts/test_gate.py --full --report
+
+# Single files while developing (serial; add -n 4 --dist worksteal to parallelise)
 uv run pytest backend/tests/test_session_manager.py -v
 uv run pytest src/tests/test_backend_supervisor.py -v
 
-# With coverage
-uv run pytest backend/tests/ src/tests/ --cov=backend --cov=src --cov-report=html
-
-# Full gate — REQUIRED before PR creation: runs every test including all
-# slow-marked ones (only regenerate_fixture is excluded, since it writes to a
-# committed fixture and must be invoked explicitly). Verified via --collect-only
-# to select 3545/3546 tests. This is what guarantees the mandatory live
-# two-process E2E test (issue #498's hard acceptance gate,
-# src/tests/test_live_two_process_e2e.py — now slow-marked for its real
-# subprocess-boot cost) still runs before every merge.
-uv run pytest backend/tests/ src/tests/ shared/tests/ -m "not regenerate_fixture" -v
+# One named group, e.g. relay or history_load (see --list-groups)
+uv run python scripts/test_gate.py --group relay
 ```
+
+Plain `uv run pytest` still deselects `slow` and `regenerate_fixture` tests via `addopts`. Parallel runs
+need isolated tests: use `tmp_path` instead of cwd-relative or shared directories, and do not install
+`sys.modules` stubs that outlive the test (`backend/tests/proxy_addon_support.py` has the shared
+mitmproxy ctx stub). `TEST_DIST=load` overrides the distribution mode if a new order dependence appears.
 
 **Marking a test `@pytest.mark.slow`**: do this when a test boots a real
 subprocess (`subprocess.Popen`/`asyncio.create_subprocess_exec` spawning a
@@ -2260,7 +2311,7 @@ sufficient justification: several suggestively-named files (e.g.
 `test_docker_utils_ssh.py`, `test_ssh_key_secret.py`,
 `test_issue_1825_litellm_port.py`, `test_issue_1789_oauth_custom_callback.py`)
 were measured at under 1.5s and are correctly left unmarked — confirm with real
-numbers before adding the marker.
+numbers before adding the marker, then add the test to a slow group in `scripts/test_groups.toml`.
 
 ### Frontend Development
 

@@ -170,7 +170,7 @@ async def test_issue_2312_large_session_steps_do_not_block_event_loop(tmp_path):
     # Min-of-N: work that blocks the loop stalls it in every attempt, whereas an OS scheduling
     # stall on a loaded host hits one attempt at random (issue #2358).
     failures: list[str] = []
-    for attempt in range(3):
+    for attempt in range(5):  # 5 (was 3) so a parallel/loaded host does not flake (issue #2445)
         archive_dir = tmp_path / f"archive{attempt}"
         archive_dir.mkdir()
         out_md = tmp_path / f"out{attempt}.md"
@@ -198,7 +198,7 @@ async def test_issue_2312_large_session_steps_do_not_block_event_loop(tmp_path):
             failures.append(str(exc))
         else:
             return
-    pytest.fail("event loop lag exceeded the bound in all 3 attempts: " + "; ".join(failures))
+    pytest.fail("event loop lag exceeded the bound in all 5 attempts: " + "; ".join(failures))
 
 
 @pytest.mark.asyncio

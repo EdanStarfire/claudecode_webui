@@ -62,7 +62,9 @@ class TestStore:
         assert await s.remove_by_session("s1") == 1
         assert s.find_thread("D1", TS) is None
 
-    async def test_ttl_expiry_and_cap(self, tmp_path):
+    async def test_ttl_expiry_and_cap(self, tmp_path, monkeypatch):
+        # 200+ thread writes each fsync (~25 ms apiece); durability is not what this test checks
+        monkeypatch.setattr("os.fsync", lambda _fd: None)
         clock = Clock()
         s = store_at(tmp_path, clock)
         await s.create_thread("s1", "D1", TS, TS)

@@ -14,12 +14,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from backend.tests.proxy_addon_support import make_ctx_stub
+
 
 def _install_mitmproxy_stubs():
     """Install minimal mitmproxy stubs (non-spec MagicMock-safe HTTPFlow)."""
     mitmproxy = types.ModuleType("mitmproxy")
     ctx_mod = types.ModuleType("mitmproxy.ctx")
-    ctx_obj = MagicMock()
+    ctx_obj = make_ctx_stub()
     ctx_mod.ctx = ctx_obj
 
     http_mod = types.ModuleType("mitmproxy.http")

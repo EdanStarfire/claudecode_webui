@@ -10,7 +10,9 @@ Tests cover:
 
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+from backend.tests.proxy_addon_support import make_ctx_stub
 
 # addon.py lives inside the Docker build context, not in src/.
 # Add it to sys.path so it can be imported directly.
@@ -18,21 +20,26 @@ _ADDON_DIR = Path(__file__).parent.parent / "docker" / "proxy"
 
 
 def _load_addon():
-    """Import addon.py from the proxy build context."""
+    """Import addon.py from the proxy build context.
+
+    Missing mitmproxy/httpx modules are stubbed only for the duration of the import
+    (patch.dict restores sys.modules), so MagicMock stubs never leak into other addon tests.
+    """
     if str(_ADDON_DIR) not in sys.path:
         sys.path.insert(0, str(_ADDON_DIR))
-    # Stub mitmproxy modules if not installed (test environment may lack them)
+    stubs = {}
     for mod in ("mitmproxy", "mitmproxy.ctx", "mitmproxy.http", "mitmproxy.tcp"):
         if mod not in sys.modules:
-            stub = MagicMock()
-            sys.modules[mod] = stub
-    # Stub httpx
+            stubs[mod] = MagicMock()
+    if "mitmproxy" in stubs:
+        stubs["mitmproxy"].ctx = make_ctx_stub()
     if "httpx" not in sys.modules:
-        sys.modules["httpx"] = MagicMock()
+        stubs["httpx"] = MagicMock()
     import importlib
-    if "addon" in sys.modules:
-        del sys.modules["addon"]
-    return importlib.import_module("addon")
+
+    with patch.dict(sys.modules, stubs):
+        sys.modules.pop("addon", None)
+        return importlib.import_module("addon")
 
 
 # ---------------------------------------------------------------------------

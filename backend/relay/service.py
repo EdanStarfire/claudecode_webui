@@ -336,8 +336,15 @@ class RelayService:
 
     async def drain_audit(self) -> None:
         """Wait for scheduled audit writes (tests, shutdown)."""
-        while self._audit_tasks:
-            await asyncio.gather(*list(self._audit_tasks), return_exceptions=True)
+        # Only wait for tasks that are still running. A finished task stays in the set until its
+        # done-callback runs on a later loop turn; gathering such already-done tasks returns without
+        # suspending, so the old `while self._audit_tasks: await gather(...)` could spin forever
+        # without ever giving the callback a turn (issue #2445).
+        while True:
+            pending = [t for t in self._audit_tasks if not t.done()]
+            if not pending:
+                return
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def _audit_session_changes(
         self, session_id: str, changes: list[dict], source: str, extra: dict | None

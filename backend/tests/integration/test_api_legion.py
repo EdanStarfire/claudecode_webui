@@ -88,9 +88,11 @@ class TestLegionHierarchy:
 
 
 class TestSendComm:
-    async def test_send_comm_to_minion(self, api_integration_env):
+    async def test_send_comm_to_minion(self, api_integration_env, monkeypatch):
         """Issue #2259 AC2/AC3: "to_user" is no longer an accepted request field —
         every comm sent through this endpoint must target a real minion."""
+        # skip the 5 s post-start readiness settle (covered by test_delivery_gate)
+        monkeypatch.setattr("backend.delivery_gate.READINESS_SETTLE_SECONDS", 0.0)
         client = api_integration_env["client"]
         create_test_session = api_integration_env["create_test_session"]
         data_dir = api_integration_env["data_dir"]
@@ -126,7 +128,7 @@ class TestSendComm:
         )
         assert resp.status_code == 404
 
-    async def test_send_comm_to_dormant_minion_auto_starts(self, api_integration_env):
+    async def test_send_comm_to_dormant_minion_auto_starts(self, api_integration_env, monkeypatch):
         """Issue #2193 PR5 regression: this endpoint's Comm must set auto_start=True
         so a message to a dormant (CREATED) minion still triggers an auto-start
         attempt, matching the pre-AC8-enforcement behavior — a cutover-era
@@ -136,6 +138,8 @@ class TestSendComm:
         attempted (state left "created" would mean AC8 blocked it outright) rather
         than asserting a full mock-SDK conversation succeeds, which is unrelated to
         this fix."""
+        # skip the 5 s post-start readiness settle (covered by test_delivery_gate)
+        monkeypatch.setattr("backend.delivery_gate.READINESS_SETTLE_SECONDS", 0.0)
         client = api_integration_env["client"]
         create_test_session = api_integration_env["create_test_session"]
         data_dir = api_integration_env["data_dir"]

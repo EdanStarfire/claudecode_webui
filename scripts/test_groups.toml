@@ -1,0 +1,231 @@
+# Test groups, change triggers and safety rules for scripts/test_gate.py (issue #2445).
+#
+# Tagging: the root conftest.py adds a `group_<name>` marker to every collected test whose node id
+# matches a group's `tests` entries (file globs, or exact `path::Class::test` node-id prefixes for a
+# single slow test inside a mixed file). Run one group with `-m group_<name>` or
+# `scripts/test_gate.py --group <name>`.
+#
+# Selection soundness limits (see CLAUDE.md "Running Tests"): the import graph sees static imports
+# (function-local ones included, `if TYPE_CHECKING:` blocks excluded) and literal "backend.x.y"
+# strings (e.g. patch targets). It does NOT see dynamic imports with computed names, entry-point
+# plugin loading, generated code, or code started in a subprocess; those are covered by the group
+# `triggers` below and by the fail-safe: any changed file under backend/, src/ or shared/ that is
+# neither a Python module, a test, nor matched by a trigger selects the full parallel default suite.
+
+[settings]
+breadth_threshold = 0.60          # selected default time share above this -> full default suite
+durations = "scripts/test_durations.json"
+base = "main"
+# Changed files that force the FULL run (all groups incl. slow, then vitest).
+safety_files = [
+    "**/conftest.py",
+    "conftest.py",
+    "pyproject.toml",
+    "uv.lock",
+    "backend/docker/Dockerfile",
+    "docker/Dockerfile.dev",
+    "backend/docker/proxy/Dockerfile",
+    "backend/tests/fixtures/**",
+    "scripts/test_gate.py",
+    "scripts/test_groups.toml",
+]
+# Changed paths that never affect any test.
+ignored = [
+    "*.md",
+    "docs/**",
+    ".claude/**",
+    "legion_proposal/**",
+    "frontend/dist/**",
+    ".gitignore",
+    "LICENSE.md",
+    "scripts/test_durations.json",
+    "data/**",
+]
+# Fixed locations
+producer = "backend/tests/test_equivalence_replay_generation.py"
+vitest_command = ["npx", "vitest", "run", "--pool=forks", "--no-file-parallelism"]
+vitest_equivalence = [
+    "src/stores/__tests__/equivalence.test.js",
+    "src/stores/__tests__/historyIslandEquivalence.test.js",
+]
+
+# --------------------------------------------------------------------------------------------
+# Slow groups: tests keep @pytest.mark.slow and are excluded from the default suite. Every slow
+# test must belong to exactly one of these (guard test shared/tests/test_groups_guard.py).
+# --------------------------------------------------------------------------------------------
+
+[groups.history_load]
+slow = true
+tests = [
+    "backend/tests/test_history_windows_load.py",
+    "backend/tests/test_history_search_load.py",
+    "backend/tests/test_history_backfill_service.py",
+]
+triggers = [
+    "backend/message_history_reader.py",
+    "backend/history_index.py",
+    "backend/history_search.py",
+    "backend/search_scan.py",
+    "backend/analytics/history_backfill/**",
+    "backend/tests/load/**",
+]
+
+[groups.two_process_e2e]
+slow = true
+# parallel = false: runs in a separate serial invocation (-n 0): real Frontend+Backend subprocesses with time-boxed in-flight polls; under a
+# 4-way parallel load test_live_session_restart_mid_poll_genuinely_in_flight failed 1 of 3 slow runs
+# (never in 3 serial runs). Each file takes ~110 s alone, so the wall cost is paid once.
+parallel = false
+tests = [
+    "src/tests/test_live_two_process_e2e.py",
+    "src/tests/test_fault_simulation.py",
+    "src/tests/test_sessions_router.py",
+]
+triggers = [
+    "main.py",
+    "src/*.py",
+    "src/routers/**",
+    "backend/main.py",
+    "backend/routers/poll.py",
+    "shared/event_queue.py",
+]
+
+[groups.scenario_driver]
+slow = true
+tests = ["backend/tests/test_scenario_driver_dry_run.py"]
+triggers = ["backend/mock_sdk.py"]
+
+[groups.archive_serialize]
+slow = true
+tests = [
+    "backend/tests/test_issue_2312_archive_offloop.py",
+    "backend/tests/test_issue_2336_serialize_offload.py",
+]
+triggers = [
+    "backend/archive_coordinator.py",
+    "backend/archive_io.py",
+]
+
+[groups.permission_order]
+slow = true
+tests = ["backend/tests/test_issue_2357_permission_order_independence.py"]
+triggers = [
+    "backend/permission_service.py",
+    "backend/permission_resolver.py",
+]
+
+[groups.docker_proxy_e2e]
+slow = true
+tests = [
+    "backend/tests/test_proxy_mitmproxy_outcome_2409.py",
+    "backend/tests/test_proxy_capture_outcome_2416.py",
+]
+triggers = [
+    "backend/docker/proxy/**",
+    "backend/docker/claude-docker",
+]
+
+[groups.entrypoints]
+slow = true
+tests = [
+    "backend/tests/test_main_entrypoint.py",
+    "src/tests/test_main_entrypoint.py",
+    "backend/tests/test_pytest_conftest_interleaved_2383.py",
+]
+triggers = [
+    "main.py",
+    "backend/main.py",
+]
+
+[groups.mcp_tools_integration]
+slow = true
+tests = [
+    "backend/tests/integration/test_discovery_tools.py",
+    "backend/tests/integration/test_lifecycle_tools.py",
+    "backend/tests/integration/test_capability_tools.py",
+    "backend/tests/integration/test_comm_tools.py",
+    "backend/tests/test_claude_sdk_integration.py",
+    "backend/tests/test_mcp_oneshot_connection.py",
+    "backend/tests/test_session_coordinator.py::TestIssue1982McpDegradedStart::test_t4_slow_open_does_not_stall_start_past_startup_timeout",
+]
+triggers = [
+    "backend/legion/**",
+    "backend/mcp/**",
+    "backend/claude_sdk.py",
+]
+
+[groups.litellm_slow]
+slow = true
+tests = [
+    "backend/tests/test_litellm_count_tokens_1473.py",
+    "backend/tests/test_litellm_proxy_manager.py",
+]
+triggers = [
+    "backend/litellm_*.py",
+    "backend/provider_catalog*.py",
+]
+
+# --------------------------------------------------------------------------------------------
+# Default-suite groups (not slow): runnable alone; `triggers` add files imports cannot show.
+# --------------------------------------------------------------------------------------------
+
+[groups.relay]
+tests = ["backend/tests/test_relay*.py"]
+triggers = ["backend/relay/**", "backend/mcp/relay_*.py"]
+
+[groups.docker_proxy]
+tests = [
+    "backend/tests/test_proxy_addon*.py",
+    "backend/tests/test_docker_proxy_addon_*.py",
+    "backend/tests/test_socks5_addon.py",
+    "backend/tests/test_proxy_credentials_*.py",
+    "backend/tests/test_claude_docker_script_*.py",
+    "backend/tests/test_docker_preflight_*.py",
+    "backend/tests/test_issue_2333_addon_routing_refresh.py",
+    "backend/tests/test_issue_2416_proxy_capture_gating.py",
+]
+triggers = [
+    "backend/docker/proxy/**",
+    "backend/docker/claude-docker",
+    "backend/docker_sidecar.py",
+]
+
+[groups.oauth_mcp]
+tests = ["backend/tests/test_*oauth*.py", "backend/tests/test_mcp*.py", "src/tests/test_oauth*.py"]
+triggers = ["backend/mcp/**", "backend/oauth_*.py"]
+
+[groups.legion]
+tests = ["backend/tests/test_legion*.py", "backend/tests/test_*comm*.py", "backend/tests/test_delivery_gate.py"]
+triggers = ["backend/legion/**"]
+
+[groups.history]
+tests = ["backend/tests/test_history*.py", "backend/tests/test_message_history*.py"]
+triggers = ["backend/message_history_reader.py", "backend/history_*.py"]
+
+[groups.permission]
+tests = ["backend/tests/test_permission*.py", "backend/tests/test_pretooluse*.py"]
+triggers = ["backend/permission_*.py"]
+
+[groups.portfolio]
+tests = ["backend/tests/test_portfolio*.py"]
+triggers = ["backend/analytics/**"]
+
+[groups.litellm_provider]
+tests = ["backend/tests/test_litellm*.py", "backend/tests/test_provider*.py"]
+triggers = ["backend/litellm_*.py", "backend/provider_*.py"]
+
+[groups.frontend_api]
+tests = ["src/tests/*.py"]
+triggers = ["src/**", "main.py"]
+
+[groups.archive]
+tests = ["backend/tests/test_archive*.py", "backend/tests/test_*archive*.py"]
+triggers = ["backend/archive_*.py", "backend/legion/archive_manager.py"]
+
+[groups.fixtures_equivalence]
+tests = [
+    "backend/tests/test_equivalence_replay_generation.py",
+    "backend/tests/test_fixture*.py",
+    "backend/tests/test_synthetic_fixture_freshness.py",
+]
+triggers = ["backend/fixture_export.py", "backend/tests/fixtures/**"]

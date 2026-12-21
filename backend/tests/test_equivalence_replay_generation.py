@@ -27,6 +27,7 @@ resolves to the correct fixture under the same name.
 """
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -198,19 +199,28 @@ def _discover_fixture_names() -> list[str]:
 FIXTURE_NAMES = _discover_fixture_names()
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _wipe_generated_root():
-    """Wipe and recreate generated/ once per module run, before any per-fixture replay.
+_TMP_PREFIX = ".tmp-"
 
-    A fixture's subdirectory is only ever written after that fixture's own captured
-    output has passed its assertions (see test body below) — so a mid-replay failure
-    never leaves a partial-but-present generated/{name}/ that looks valid to
-    fixtureEquivalence.js. Wiping here (not per-fixture) ensures stale data from a
-    previous run/renamed fixture never lingers either.
+
+@pytest.fixture(scope="module", autouse=True)
+def _prepare_generated_root():
+    """Create generated/ and drop stale subdirectories of renamed/removed fixtures.
+
+    Issue #2445: this used to rmtree the whole root once per module run, which is a race when
+    the parametrized tests run on different xdist workers (one worker's wipe deleted another's
+    finished output). Now only directories that are no longer a fixture name are removed (and
+    never another worker's in-progress ``.tmp-`` directory); each test owns exactly its own
+    ``generated/{name}/`` (removed at test start, replaced atomically at the end), so a failed
+    replay still never leaves a stale-but-present directory that looks valid.
     """
-    if GENERATED_FIXTURES_ROOT.exists():
-        shutil.rmtree(GENERATED_FIXTURES_ROOT)
-    GENERATED_FIXTURES_ROOT.mkdir(parents=True)
+    GENERATED_FIXTURES_ROOT.mkdir(parents=True, exist_ok=True)
+    for child in GENERATED_FIXTURES_ROOT.iterdir():
+        if child.name in FIXTURE_NAMES or child.name.startswith(_TMP_PREFIX):
+            continue
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            child.unlink(missing_ok=True)
     yield
 
 
@@ -263,6 +273,9 @@ def _final_tool_call_states(records: list[dict]) -> dict[str, dict]:
 
 @pytest.mark.parametrize("fixture_name", FIXTURE_NAMES)
 async def test_generate_fixture_from_real_pipeline(api_integration_env, fixture_name):
+    # This test owns generated/{fixture_name}/ exclusively: clear any previous output first
+    shutil.rmtree(GENERATED_FIXTURES_ROOT / fixture_name, ignore_errors=True)
+
     client = api_integration_env["client"]
     create_test_project = api_integration_env["create_test_project"]
     create_test_session = api_integration_env["create_test_session"]
@@ -360,18 +373,23 @@ async def test_generate_fixture_from_real_pipeline(api_integration_env, fixture_
 
     # (f) Only after (c)-(e)'s assertions pass: write the generated fixture directory.
     generated_dir = GENERATED_FIXTURES_ROOT / fixture_name
-    generated_dir.mkdir(parents=True, exist_ok=True)
+    staging_dir = GENERATED_FIXTURES_ROOT / f"{_TMP_PREFIX}{fixture_name}-{os.getpid()}"
+    shutil.rmtree(staging_dir, ignore_errors=True)
+    GENERATED_FIXTURES_ROOT.mkdir(parents=True, exist_ok=True)
+    staging_dir.mkdir()
 
     raw_log_lines = [
         json.dumps({"kind": "queue_event", "event": event}, default=str)
         for event in events
     ]
-    (generated_dir / "raw_log.jsonl").write_text(
+    (staging_dir / "raw_log.jsonl").write_text(
         "\n".join(raw_log_lines) + "\n", encoding="utf-8"
     )
-    (generated_dir / "rest_history.json").write_text(
+    (staging_dir / "rest_history.json").write_text(
         json.dumps(rest_history, indent=2, default=str), encoding="utf-8"
     )
+    shutil.rmtree(generated_dir, ignore_errors=True)
+    os.replace(staging_dir, generated_dir)
 
     # (g) Read back what was just written and assert it round-trips.
     reread_raw_log = (generated_dir / "raw_log.jsonl").read_text(encoding="utf-8")
