@@ -247,33 +247,42 @@ test.describe('Portfolio actions evidence (#2441)', () => {
   test('contact sheets: 4 themes x 1440 / 390 / 360', async ({ browser }) => {
     test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR to capture');
     test.setTimeout(900_000);
-    const s = await seed('evidence', 5, 2);
-    const [idle, running, paused, errored, unread] = s.act;
-    const [stopped1, stopped2] = s.stop;
-    // display states the mock SDK cannot produce in a stable way (and a stopped snapshot for Resume)
-    const rewrite = async (p: Page) => {
-      await p.route('**/api/sessions', async (route) => {
-        if (route.request().method() !== 'GET') return route.continue();
-        const res = await route.fetch();
-        const body = await res.json();
-        body.sessions = body.sessions.map((x: any) => {
-          if (x.session_id === running) return { ...x, state: 'active', is_processing: true };
-          if (x.session_id === paused) return { ...x, state: 'paused' };
-          if (x.session_id === errored) return { ...x, state: 'error' };
-          if (x.session_id === unread) return { ...x, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H) };
-          return x;
+    // a fresh project per frame set: the toast frames really stop a session
+    const prepare = async () => {
+      const s = await seed('evidence', 5, 2);
+      const [idle, running, paused, errored, unread] = s.act;
+      const [stopped1, stopped2] = s.stop;
+      const g = await api.post(`/api/projects/${s.projectId}/kanban-groups`, { data: { name: 'Review' } });
+      const groups = (await g.json()).project?.kanban_groups ?? [];
+      const gid = groups[groups.length - 1]?.group_id;
+      if (gid) await api.put(`/api/projects/${s.projectId}/sessions/${idle}/kanban-group`, { data: { group_id: gid } });
+      // display states the mock SDK cannot produce in a stable way (and a stopped snapshot for Resume)
+      const rewrite = async (p: Page) => {
+        await p.route('**/api/sessions', async (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          const res = await route.fetch();
+          const body = await res.json();
+          body.sessions = body.sessions.map((x: any) => {
+            if (x.session_id === running) return { ...x, state: 'active', is_processing: true };
+            if (x.session_id === paused) return { ...x, state: 'paused' };
+            if (x.session_id === errored) return { ...x, state: 'error' };
+            if (x.session_id === unread) return { ...x, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H) };
+            return x;
+          });
+          await route.fulfill({ response: res, json: body });
         });
-        await route.fulfill({ response: res, json: body });
-      });
-      await p.route(`**/api/legions/${s.projectId}/fleet-snapshot`, (route) => route.fulfill({
-        json: { stopped_session_ids: [stopped1, stopped2], processing_session_ids: [] },
-      }));
+        await p.route(`**/api/legions/${s.projectId}/fleet-snapshot`, (route) => route.fulfill({
+          json: { stopped_session_ids: [stopped1, stopped2], processing_session_ids: [] },
+        }));
+      };
+      return { s, idle, running, paused, errored, unread, stopped1, rewrite };
     };
     for (const theme of THEMES) {
       for (const vp of VIEWPORTS) {
         const phone = vp.size.width < 768;
-        const clipH = phone ? vp.size.height : 560;
+        const clipH = vp.size.height; // the whole viewport: the confirmation bar and the toasts sit at the bottom
         const frames: Frame[] = [];
+        const { s, idle, running, paused, errored, unread, stopped1, rewrite } = await prepare();
         const { context, page } = await open(browser, theme, vp.size, `/portfolio?project=${s.projectId}`, { rewrite });
         await expect(sess(page, errored)).toHaveAttribute('data-status', 'error', { timeout: 20_000 });
         for (const [id, label] of [[stopped1, 'stopped'], [errored, 'error'], [paused, 'paused'], [running, 'processing'], [idle, 'idle'], [unread, 'unread idle']] as const) {
@@ -294,8 +303,33 @@ test.describe('Portfolio actions evidence (#2441)', () => {
         await page.getByTestId('portfolio-confirm-cancel').click();
         await openPanel(page);
         await page.getByTestId('portfolio-options-actions').scrollIntoViewIfNeeded();
-        await frame(page, theme, 'options: Actions', frames, clipH + 200, 'Actions');
+        await frame(page, theme, 'options: Actions', frames, clipH, 'Actions');
         await page.keyboard.press('Escape');
+
+        // toasts: a success (auto-dismissing) and a persistent failure
+        await menuBtn(sess(page, idle)).click();
+        await item(page, 'stop').click();
+        await expect(page.locator('.pf-toast-text', { hasText: /^Stopped/ })).toBeVisible();
+        await frame(page, theme, 'toast: success', frames, clipH, /Stopped/);
+        await page.route(`**/api/sessions/${running}/terminate`, (route) => route.fulfill({ status: 500, json: { detail: 'boom' } }));
+        await menuBtn(sess(page, running)).click();
+        await item(page, 'stop').click();
+        await frame(page, theme, 'toast: failure persists', frames, clipH, /Could not stop/);
+
+        // custom group menu
+        await openPanel(page);
+        await page.locator('label.pf-opt-radio', { hasText: 'Custom group' }).click();
+        await page.keyboard.press('Escape');
+        const group = page.locator('[data-testid=portfolio-group-row][data-group-kind=custom]').first();
+        await menuBtn(group).click();
+        await frame(page, theme, 'custom group menu', frames, clipH, /Rename group/);
+        await page.keyboard.press('Escape');
+
+        // edit page: timing note (stopped, active)
+        await page.goto(`/#/settings/session/${idle}/general`);
+        await frame(page, theme, 'edit page note (stopped)', frames, clipH, /apply at the next start/);
+        await page.goto(`/#/settings/session/${unread}/general`);
+        await frame(page, theme, 'edit page note (active)', frames, clipH, /apply to the running session now/);
         await context.close();
 
         await sheet(browser, theme, vp.name, frames, phone ? 6 : 3, phone ? vp.size.width : 640);

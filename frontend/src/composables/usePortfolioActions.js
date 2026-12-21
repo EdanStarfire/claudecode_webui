@@ -79,7 +79,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   // ---- session ------------------------------------------------------------------------------------
-  async function runSession(key, sessionId, { returnFocus = null } = {}) {
+  async function runSession(key, sessionId) {
     const s = sessionStore.getSession(sessionId)
     if (!s) return
     const name = nameOf(s)
@@ -131,7 +131,6 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
           })
         }
     }
-    void returnFocus
   }
 
   // ---- project ------------------------------------------------------------------------------------
