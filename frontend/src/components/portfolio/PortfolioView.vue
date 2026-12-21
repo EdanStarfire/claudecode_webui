@@ -34,6 +34,7 @@ import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { ALL_SCOPE, isProcessing, resolveScope, sessionsInScope } from '@/utils/portfolioScope'
 import { countStatuses } from '@/utils/portfolioFilter'
+import { collapseKeyExists } from '@/utils/portfolioPersist'
 import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
 import PortfolioRows from './PortfolioRows.vue'
@@ -66,11 +67,16 @@ usePortfolioHistoryRebuild(stints)
 const timeView = providePortfolioTimeView()
 // Issue #2439 (P6): status filter + search, instance state (cleared when the page unmounts, kept on scope change).
 providePortfolioFilters()
-// Issue #2440 (P7): grouping / sort / density (per browser) and the collapse state (per page instance: reset on leaving).
+// Issue #2440 (P7): grouping / sort / density (per browser). Issue #2462: the collapse state is per browser too.
 const viewOptions = providePortfolioViewOptions()
-providePortfolioCollapse()
+const collapse = providePortfolioCollapse()
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
+// Issue #2462: once per visit, after the app data has loaded (never before, an empty store would wipe the state),
+// forget collapse keys of projects / groups / sessions that no longer exist (checked against ALL of them, not the scope).
+watch(loaded, (ok) => {
+  if (ok) collapse.prune(collapseKeyExists({ projects: projectStore.projects, sessions: sessionStore.sessions }))
+}, { immediate: true })
 const resolved = computed(() =>
   resolveScope(route.query.project, projectStore.projects, loaded.value)
 )

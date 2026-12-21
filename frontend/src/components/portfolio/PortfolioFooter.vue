@@ -1,11 +1,13 @@
 <template>
   <footer class="pf-footer" data-testid="portfolio-footer">
-    Portfolio · {{ total }} sessions · {{ processing }} processing
+    Portfolio · {{ plural(total, 'session') }} · {{ processing }} processing
   </footer>
 </template>
 
 <script setup>
 // Issue #2428: footer counts for the current scope (live, from the existing stores).
+import { plural } from '@/utils/portfolioPlural'
+
 defineProps({
   total: { type: Number, default: 0 },
   processing: { type: Number, default: 0 },

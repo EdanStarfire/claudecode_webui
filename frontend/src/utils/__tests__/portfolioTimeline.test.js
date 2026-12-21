@@ -153,11 +153,11 @@ describe('axisTicks (adaptive ladder, issue #2438)', () => {
     expect(selectTick(1e-12).id).toBe('1mo')
   })
 
-  it('14 days at 1000 px is the 2-day step with "Sat 19" labels on even local days, bold', () => {
+  it('14 days at 1000 px is the 2-day step with "Dec 14" date labels on even local days, bold', () => {
     withTZ('UTC', () => {
       const ticks = axisTicks(viewScale(NOW, 14 * DAY_MS), NOW)
       expect(ticks[0].step).toBe('2d')
-      expect(ticks[0].label).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}$/)
+      expect(ticks[0].label).toMatch(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/)
       expect(ticks.every((t) => new Date(t.t).getHours() === 0 && t.strong)).toBe(true)
       for (const t of ticks) expect(Math.floor(t.t / DAY_MS) % 2).toBe(0)
     })

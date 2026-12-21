@@ -1,6 +1,7 @@
 import { computed, inject, provide, ref, watch } from 'vue'
 import { usePortfolioNow } from './usePortfolioNow'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { readTimeSpan, writeTimeSpan } from '@/utils/portfolioPersist'
 import { TRACK_END_INSET_PX, TRACK_MIN_PX } from '@/utils/portfolioTimeline'
 import {
   RANGE_KEYS, ZOOM_STEP, applyRange, buildViewScale, buttonAnchorPx, canZoomIn, canZoomOut, clampView, defaultView,
@@ -21,7 +22,10 @@ export function createPortfolioTimeView() {
   watch(() => stints.byId, () => { bump.value++ })
   const nowMs = computed(() => { now.value; bump.value; return stints.alignedNow() })
 
-  const view = ref(defaultView())
+  // Issue #2462: the span and range persist per browser; the window itself always starts pinned at now.
+  const saved = readTimeSpan()
+  const view = ref(saved ? { ...defaultView(), spanMs: saved.spanMs, activeRange: saved.range } : defaultView())
+  watch(() => [view.value.spanMs, view.value.activeRange], () => writeTimeSpan(view.value))
   const trackPx = ref(TRACK_MIN_PX)
   // Visible part of the track cell in cell pixels (on a phone the grid scrolls natively under the sticky columns).
   const visible = ref({ from: 0, to: TRACK_MIN_PX })
