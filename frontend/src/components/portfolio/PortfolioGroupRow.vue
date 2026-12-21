@@ -5,7 +5,9 @@
     tabindex="0"
     data-pf-row
     data-testid="portfolio-group-row"
-    :data-project-id="row.id"
+    :data-project-id="row.kind === 'status' ? null : row.id"
+    :data-group-kind="row.kind || 'project'"
+    :data-group-key="row.key"
     :aria-level="1"
     :aria-expanded="row.expanded ? 'true' : 'false'"
     :aria-label="ariaLabel"
@@ -20,12 +22,15 @@
         class="pf-caret"
         data-testid="portfolio-caret"
         :aria-expanded="row.expanded ? 'true' : 'false'"
-        :aria-label="`${row.expanded ? 'Collapse' : 'Expand'} ${row.name}`"
+        :aria-label="`${row.expanded ? 'Collapse' : 'Expand'} ${shownName}`"
         @click.stop="$emit('toggle', row.key)"
       >
         <span class="pf-caret-glyph" :class="{ open: row.expanded }" aria-hidden="true">&#9656;</span>
       </button>
-      <span class="pf-group-name" :title="row.name">{{ row.name }}</span>
+      <span class="pf-group-name" :title="shownName">
+        <template v-if="row.qualifier"><span class="pf-group-qual" data-testid="portfolio-group-qualifier">{{ row.qualifier }}</span><span class="pf-group-sep"> › </span><span class="pf-group-leaf" data-testid="portfolio-group-leaf">{{ row.name }}</span></template>
+        <template v-else>{{ shownName }}</template>
+      </span>
       <span class="pf-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
     </div>
@@ -67,6 +72,7 @@ const props = defineProps({
 })
 defineEmits(['toggle'])
 const selection = usePortfolioSelection()
+const shownName = computed(() => props.row.label || props.row.name)
 const summary = computed(() => groupSummary(props.row.items, props.nowMs))
 const hasCounts = computed(() => summary.value.error + summary.value.paused + summary.value.processing > 0)
 const counts = computed(() => {
@@ -80,7 +86,7 @@ const counts = computed(() => {
 const ariaLabel = computed(() => {
   const s = summary.value
   const filtered = typeof props.row.totalCount === 'number'
-  const parts = [`${props.row.name}`, filtered ? `${props.row.sessionCount} of ${props.row.totalCount} sessions` : `${props.row.sessionCount} sessions`]
+  const parts = [shownName.value, filtered ? `${props.row.sessionCount} of ${props.row.totalCount} sessions` : `${props.row.sessionCount} sessions`]
   if (s.error) parts.push(`${s.error} in error`)
   if (s.paused) parts.push(`${s.paused} paused on you`)
   if (s.processing) parts.push(`${s.processing} processing`)
@@ -99,6 +105,11 @@ const ariaLabel = computed(() => {
 .pf-group-row .pf-cell-name,
 .pf-group-row .pf-cell-activity { background: var(--pf-panel); }
 .pf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Issue #2440: a qualified custom label ("Project › Group") shortens the project part first; the project part collapses to one character before the group name starts to shrink. */
+.pf-group-name:has(.pf-group-qual) { display: inline-flex; flex: 0 1 auto; }
+.pf-group-qual { min-width: 2ch; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
+.pf-group-sep { flex: none; white-space: pre; letter-spacing: -0.12em; }
+.pf-group-leaf { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; }
 .pf-group-count {
   flex: none;
   font-size: 11px;

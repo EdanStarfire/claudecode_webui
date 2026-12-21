@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import { renderWithStores } from '@/test-utils/render'
 import PortfolioRows from '@/components/portfolio/PortfolioRows.vue'
 import { PORTFOLIO_SELECTION } from '@/composables/usePortfolioSelection'
-import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -32,7 +31,6 @@ const S = (id, extra = {}) => ({ session_id: id, name: id, state: 'active', is_p
 let errorSpy, warnSpy
 beforeEach(() => {
   localStorage.clear()
-  usePortfolioCollapse().collapsed.value = new Set()
   vi.clearAllMocks()
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -184,18 +182,15 @@ describe('PortfolioRows', () => {
     expect(text(rowOf(container, 'a'))).toContain('paused · 1m')
   })
 
-  it('sibling order follows the overview sort and direction', async () => {
-    const { container, ui } = await setup({ sessions: [S('b', { name: 'Beta', order: 0 }), S('a', { name: 'Alpha', order: 1 })] })
+  it('standalone default sort is Created (oldest first, then order, then id), independent of the overview sort', async () => {
+    const { container, ui } = await setup({ sessions: [
+      S('b', { name: 'Beta', order: 0, created_at: ago(1 * H) }), S('a', { name: 'Alpha', order: 1, created_at: ago(2 * H) }),
+    ] })
     const order = () => Array.from(container.querySelectorAll('[data-testid="portfolio-session-row"]')).map((r) => r.dataset.sessionId)
-    ui.agentSort = 'alpha'; ui.agentSortDirection = 'asc'
+    expect(order()).toEqual(['a', 'b'])
+    ui.agentSort = 'alpha'; ui.agentSortDirection = 'desc'
     await flushPromises()
     expect(order()).toEqual(['a', 'b'])
-    ui.agentSortDirection = 'desc'
-    await flushPromises()
-    expect(order()).toEqual(['b', 'a'])
-    ui.agentSort = 'creation'; ui.agentSortDirection = 'asc'
-    await flushPromises()
-    expect(order()).toEqual(['b', 'a'])
   })
 
   it('"No project" group appears only when such sessions exist', async () => {

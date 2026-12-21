@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { renderWithStores } from '@/test-utils/render'
 import PortfolioRows from '@/components/portfolio/PortfolioRows.vue'
 import PortfolioView from '@/components/portfolio/PortfolioView.vue'
-import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { resetStatusSince } from '@/composables/usePortfolioStatusSince'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
@@ -38,7 +37,6 @@ const A = (id, stints, extra = {}) => ({
 let errorSpy, warnSpy
 beforeEach(() => {
   localStorage.clear()
-  usePortfolioCollapse().collapsed.value = new Set()
   resetStatusSince()
   vi.clearAllMocks()
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})

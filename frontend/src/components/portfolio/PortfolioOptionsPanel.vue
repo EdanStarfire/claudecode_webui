@@ -2,7 +2,8 @@
   <div :id="id" class="pf-options-panel" role="group" aria-label="Options" data-testid="portfolio-options-panel">
     <PortfolioOptionsSearch />
     <PortfolioOptionsStatus :counts="counts" />
-    <!-- #2440 (P7) inserts its View section here -->
+    <PortfolioOptionsView />
+    <PortfolioOptionsTimeRange />
     <PortfolioOptionsKey />
   </div>
 </template>
@@ -11,9 +12,11 @@
 import PortfolioOptionsSearch from './PortfolioOptionsSearch.vue'
 import PortfolioOptionsStatus from './PortfolioOptionsStatus.vue'
 import PortfolioOptionsKey from './PortfolioOptionsKey.vue'
+import PortfolioOptionsView from './PortfolioOptionsView.vue'
+import PortfolioOptionsTimeRange from './PortfolioOptionsTimeRange.vue'
 
 // Issue #2439 (P6): options panel, part 1. A fixed ordered list of independent sections (Search, Status,
-// [View: P7], Key); each injects the state it needs, so P7 only adds a sibling composable and a section.
+// View, Time range (phone only), Key); each injects the state it needs, so P7 only adds a sibling composable and a section.
 defineProps({ id: { type: String, required: true }, counts: { type: Object, default: () => ({}) } })
 </script>
 

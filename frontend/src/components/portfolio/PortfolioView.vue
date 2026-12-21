@@ -5,7 +5,7 @@
       :notice="noticeVisible"
       @dismiss-notice="noticeVisible = false"
     />
-    <PortfolioControlBar v-if="showRows" class="pf-control-area" :counts="statusCounts" />
+    <PortfolioControlBar v-if="showRows" class="pf-control-area" :counts="statusCounts" :grouping-label="viewOptions.groupingLabel.value" />
     <PortfolioStintsNotice
       class="pf-notice-area"
       :notice="stints.notice"
@@ -39,6 +39,8 @@ import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
 import PortfolioHistoryRebuild from './PortfolioHistoryRebuild.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { providePortfolioFilters } from '@/composables/usePortfolioFilters'
+import { providePortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
+import { providePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { providePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioHistoryRebuild } from '@/composables/usePortfolioHistoryRebuild'
 
@@ -57,6 +59,9 @@ usePortfolioHistoryRebuild(stints)
 const timeView = providePortfolioTimeView()
 // Issue #2439 (P6): status filter + search, instance state (cleared when the page unmounts, kept on scope change).
 providePortfolioFilters()
+// Issue #2440 (P7): grouping / sort / density (per browser) and the collapse state (per page instance: reset on leaving).
+const viewOptions = providePortfolioViewOptions()
+providePortfolioCollapse()
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 const resolved = computed(() =>
