@@ -88,7 +88,7 @@ export function groupByCustom(projects, assigned, scope) {
     }
     const mk = (gid, name, list) => ({
       kind: 'custom', id: customGroupKey(pg.id, gid), key: customGroupKey(pg.id, gid), name,
-      label: qualify ? `${pg.name} › ${name}` : name, cwd: '', projectId: pg.id, projectName: pg.name, list,
+      label: qualify ? `${pg.name} › ${name}` : name, qualifier: qualify ? pg.name : null, cwd: '', projectId: pg.id, list,
     })
     for (const d of defs) out.push(mk(d.group_id, d.name || 'Untitled', lists.get(d.group_id)))
     out.push(mk('unassigned', UNASSIGNED_NAME, unassigned))

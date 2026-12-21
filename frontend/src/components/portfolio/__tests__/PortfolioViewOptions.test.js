@@ -8,6 +8,7 @@ import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { apiGet } from '@/utils/api'
 import { STATUS_FILTERS } from '@/utils/portfolioFilter'
+import groupRowSrc from '../PortfolioGroupRow.vue?raw'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 
 vi.mock('@/utils/api', () => ({
@@ -107,6 +108,23 @@ describe('grouping through the page', () => {
     expect(ids(r)).toEqual(['alice', 'bob', 'dave'])
     expect(r.container.querySelector('[data-session-id="alice"]').getAttribute('aria-level')).toBe('1')
     expect(r.container.querySelector('[data-session-id="bob"]').getAttribute('aria-level')).toBe('2')
+  })
+  it('custom label: project part and group name are separate spans, full text in title and aria-label; project shrinks first', async () => {
+    const r = await setup()
+    await openPanel(r)
+    await pick(r, 'group', 'custom')
+    const row = r.container.querySelector('[data-group-key="cg:p1:g1"]')
+    expect(row.querySelector('[data-testid="portfolio-group-qualifier"]').textContent).toBe('Alpha')
+    expect(row.querySelector('[data-testid="portfolio-group-leaf"]').textContent).toBe('Next')
+    expect(row.querySelector('.pf-group-name').getAttribute('title')).toBe('Alpha › Next')
+    expect(row.getAttribute('aria-label')).toContain('Alpha › Next')
+    expect(row.querySelector('[data-testid="portfolio-caret"]').getAttribute('aria-label')).toBe('Collapse Alpha › Next')
+    // truncation rule: the project part shrinks ~1000x faster than the group name
+    expect(groupRowSrc).toMatch(/\.pf-group-qual \{[^}]*flex: 0 1000 auto/)
+    expect(groupRowSrc).toMatch(/\.pf-group-leaf \{[^}]*flex: 0 1 auto/)
+    // plain (unqualified) groups render the name only
+    await pick(r, 'group', 'status')
+    expect(r.container.querySelector('[data-group-key="st:idle"] [data-testid="portfolio-group-qualifier"]')).toBeNull()
   })
   it('sort: Name A to Z, independent of the overview sort', async () => {
     const r = await setup()

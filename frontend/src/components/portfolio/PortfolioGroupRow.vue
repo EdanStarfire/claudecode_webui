@@ -27,7 +27,10 @@
       >
         <span class="pf-caret-glyph" :class="{ open: row.expanded }" aria-hidden="true">&#9656;</span>
       </button>
-      <span class="pf-group-name" :title="shownName">{{ shownName }}</span>
+      <span class="pf-group-name" :title="shownName">
+        <template v-if="row.qualifier"><span class="pf-group-qual" data-testid="portfolio-group-qualifier">{{ row.qualifier }}</span><span class="pf-group-sep"> › </span><span class="pf-group-leaf" data-testid="portfolio-group-leaf">{{ row.name }}</span></template>
+        <template v-else>{{ shownName }}</template>
+      </span>
       <span class="pf-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
     </div>
@@ -102,6 +105,11 @@ const ariaLabel = computed(() => {
 .pf-group-row .pf-cell-name,
 .pf-group-row .pf-cell-activity { background: var(--pf-panel); }
 .pf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Issue #2440: a qualified custom label ("Project › Group") shortens the project part first; the project part collapses to one character before the group name starts to shrink. */
+.pf-group-name:has(.pf-group-qual) { display: inline-flex; flex: 0 1 auto; }
+.pf-group-qual { min-width: 2ch; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
+.pf-group-sep { flex: none; white-space: pre; letter-spacing: -0.12em; }
+.pf-group-leaf { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; }
 .pf-group-count {
   flex: none;
   font-size: 11px;

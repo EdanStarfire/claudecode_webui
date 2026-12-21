@@ -193,6 +193,23 @@ test.describe('Portfolio view options (#2440)', () => {
       await context.close();
     });
   }
+  test('custom label keeps the group name visible at 360 px (project part shortens first)', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', PHONE_360);
+    await pick(page, 'group', 'custom');
+    const leaf = page.locator('[data-testid=portfolio-group-leaf]').first();
+    await expect(leaf).toBeVisible();
+    // the project part is the one that gives way: it is clipped and narrower than the group name
+    const m = await page.locator('[data-testid=portfolio-group-row]').first().evaluate((row) => {
+      const q = row.querySelector('[data-testid=portfolio-group-qualifier]') as HTMLElement;
+      const l = row.querySelector('[data-testid=portfolio-group-leaf]') as HTMLElement;
+      return { qClipped: q.scrollWidth > q.clientWidth, qW: q.clientWidth, lW: l.clientWidth };
+    });
+    expect(m.qClipped).toBe(true);
+    expect(m.lW).toBeGreaterThan(m.qW);
+    expect(m.lW).toBeGreaterThanOrEqual(60);
+    await context.close();
+  });
+
   test('601 px and wider: range buttons in the bar', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', { width: 601, height: 800 });
     await expect(page.getByTestId('portfolio-control-bar').getByTestId('portfolio-range-1w')).toBeVisible();
@@ -260,6 +277,25 @@ test.describe('Portfolio view options evidence (#2440)', () => {
         await context.close();
         await sheet(browser, theme, vp.name, frames, phone ? 4 : 3, phone ? vp.size.width : 640);
       }
+    }
+  });
+});
+
+test.describe('Portfolio custom-group label evidence (#2440)', () => {
+  test('custom-group frames: 1440 light, 390 and 360 in 4 themes', async ({ browser }) => {
+    test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR to capture');
+    test.setTimeout(600_000);
+    for (const vp of VIEWPORTS) {
+      const frames: Frame[] = [];
+      for (const theme of vp.name === '1440' ? (['light'] as const) : THEMES) {
+        const { context, page } = await open(browser, theme, vp.size);
+        await pick(page, 'group', 'custom');
+        await page.getByTestId('portfolio-options-button').click();
+        await expect(page.getByTestId('portfolio-group-leaf').first()).toBeVisible();
+        await frame(page, theme, `custom groups (${theme})`, frames, 400, 'Unassigned');
+        await context.close();
+      }
+      await sheet(browser, 'custom-groups' as any, vp.name, frames, vp.name === '1440' ? 1 : 4, vp.name === '1440' ? 900 : vp.size.width);
     }
   });
 });
