@@ -32,6 +32,13 @@ from backend.tests.relay_inbound_support import (
 )
 
 
+async def _eventually(predicate, timeout: float = 5.0) -> None:
+    """Poll until the predicate holds (fixed sleeps flake when the host is loaded, issue #2445)."""
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+
+
 class FakeVault:
     def secret_exists(self, name):
         return True
@@ -128,7 +135,7 @@ class TestInboundManager:
         mgr, e, transports = inbound_manager(tmp_path)
         assert mgr.status_for("relay1")["status"] == const.STATUS_STOPPED
         await mgr.start()
-        await asyncio.sleep(0.2)
+        await _eventually(lambda: mgr.status_for("relay1")["status"] == const.STATUS_CONNECTED)
         assert mgr.status_for("relay1")["status"] == const.STATUS_CONNECTED
         await mgr.stop()
         assert mgr.status_for("relay1")["status"] == const.STATUS_STOPPED
@@ -137,10 +144,10 @@ class TestInboundManager:
     async def test_refresh_restarts_and_delete_removes_state(self, tmp_path):
         mgr, e, transports = inbound_manager(tmp_path)
         await mgr.start()
-        await asyncio.sleep(0.2)
+        await _eventually(lambda: mgr.status_for("relay1")["status"] == const.STATUS_CONNECTED)
         e.manager.relays["relay1"].inbound_enabled = False
         await mgr.refresh("relay1")
-        await asyncio.sleep(0.2)
+        await _eventually(lambda: mgr.status_for("relay1")["status"] == const.STATUS_DISABLED)
         st = mgr.status_for("relay1")
         assert (st["status"], st["detail"]) == (const.STATUS_DISABLED, "disabled_by_owner")
         assert (tmp_path / "relays" / "relay1" / "inbound_state.json").exists()
@@ -154,7 +161,7 @@ class TestInboundManager:
         mgr, e, _ = inbound_manager(tmp_path)
         await mgr.start()
         mgr.schedule_refresh("relay1")
-        await asyncio.sleep(0.3)
+        await _eventually(lambda: mgr.status_for("relay1")["status"] == const.STATUS_CONNECTED)
         assert mgr.status_for("relay1")["status"] == const.STATUS_CONNECTED
         await mgr.stop()
         mgr.schedule_refresh("relay1")  # after stop: nothing started

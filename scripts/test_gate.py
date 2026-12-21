@@ -476,7 +476,9 @@ def worker_count(cores: int, load1: float, env: dict | None = None) -> int:
     explicit = env.get("TEST_WORKERS")
     if explicit and explicit.isdigit() and int(explicit) >= 1:
         return int(explicit)
-    return max(1, min(4, cores, cores - math.floor(load1)))
+    # never below 2 (or the core count): the 1-minute load average includes the previous gate's own
+    # workers, and a single worker is ~4x slower than two
+    return max(min(2, cores), min(4, cores, cores - math.floor(load1)))
 
 
 def current_workers() -> int:
