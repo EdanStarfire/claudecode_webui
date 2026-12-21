@@ -301,6 +301,32 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
+   * Whether a custom group can move one place in `direction` (-1 up, +1 down).
+   */
+  function canMoveKanbanGroup(projectId, groupId, direction) {
+    const groups = projects.value.get(projectId)?.kanban_groups || []
+    const idx = groups.findIndex(g => g.group_id === groupId)
+    const target = idx + direction
+    return idx >= 0 && target >= 0 && target < groups.length
+  }
+
+  /**
+   * Move a custom group one place up (-1) or down (+1) and persist the order
+   * (issue #2441: extracted from ProjectOverview). No-op at the edges or for an
+   * unknown project / group; rejects when the reorder request fails.
+   */
+  async function moveKanbanGroup(projectId, groupId, direction) {
+    const project = projects.value.get(projectId)
+    if (!project) return
+    const groups = [...(project.kanban_groups || [])]
+    const idx = groups.findIndex(g => g.group_id === groupId)
+    const target = idx + direction
+    if (idx < 0 || target < 0 || target >= groups.length) return
+    ;[groups[idx], groups[target]] = [groups[target], groups[idx]]
+    await reorderKanbanGroups(projectId, groups.map(g => g.group_id))
+  }
+
+  /**
    * Move a session into a kanban group, or clear its assignment (null/'unassigned') (issue #1722)
    */
   async function assignSessionKanbanGroup(projectId, sessionId, groupId) {
@@ -502,6 +528,8 @@ export const useProjectStore = defineStore('project', () => {
     renameKanbanGroup,
     deleteKanbanGroup,
     reorderKanbanGroups,
+    moveKanbanGroup,
+    canMoveKanbanGroup,
     assignSessionKanbanGroup,
     getProject,
     getStatusBarSegments,
