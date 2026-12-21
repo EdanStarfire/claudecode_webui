@@ -957,6 +957,33 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
+   * Restart a session (POST /restart) and, when it is the currently selected one,
+   * force the poll connection to re-establish (issue #2441: extracted from
+   * SessionManageModal). Returns the raw response; the caller reports
+   * `success === false` itself. Throws on request failure.
+   */
+  async function restartSession(sessionId) {
+    const wasCurrent = currentSessionId.value === sessionId
+    const response = await api.post(`/api/sessions/${sessionId}/restart`)
+
+    if (response.success && wasCurrent) {
+      const pollingStore = usePollingStore()
+      // Disconnect to force reconnection (await so the old connection is fully closed)
+      await pollingStore.disconnectSession()
+      pollingStore.resetSessionCursor(sessionId)
+
+      // Clear current session to force selectSession to re-run (bypass early return)
+      // This is CRITICAL - without it, selectSession() returns early and doesn't reconnect
+      currentSessionId.value = null
+
+      // Reconnect (fire-and-forget — connectSession is an infinite poll loop,
+      // awaiting selectSession would hang the caller forever)
+      selectSession(sessionId)
+    }
+    return response
+  }
+
+  /**
    * Terminate a session
    */
   async function terminateSession(sessionId) {
@@ -1162,6 +1189,7 @@ export const useSessionStore = defineStore('session', () => {
     setProviderModel,
     addDirectory,
     startSession,
+    restartSession,
     terminateSession,
     getSession,
     storeInitData,

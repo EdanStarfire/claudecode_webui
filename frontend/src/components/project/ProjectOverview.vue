@@ -695,6 +695,7 @@ import { useQueueStore } from '@/stores/queue'
 import { compareAgents, normalizeLastActive } from '@/utils/agentSort'
 import { getDisplayState } from '@/composables/useSessionState'
 import { api } from '@/utils/api'
+import * as fleetEngine from '@/utils/fleetEngine'
 import { findInHierarchy, filterHierarchy } from '@/utils/hierarchyUtils'
 import MinionTreeNode from '../legion/MinionTreeNode.vue'
 
@@ -705,14 +706,13 @@ const props = defineProps({
   }
 })
 
-const RESUME_MESSAGE = "Your session was stopped using an emergency stop feature, and is now being allowed to resume. If you had anything you were mid-progress on, continue it now. Otherwise, you are back online and ready to help."
-
 const router = useRouter()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUIStore()
 const legionStore = useLegionStore()
 const queueStore = useQueueStore()
+const fleetDeps = { legionStore, sessionStore, queueStore }
 
 const loading = ref(false)
 const error = ref(null)
@@ -765,21 +765,15 @@ function refreshStoppedCount() {
 async function releaseStartedSessions() {
   const current = [...fleetStoppedIds.value]
   if (current.length === 0) return
-  const started = current.filter(id => {
-    const s = sessionStore.getSession(id)
-    return s?.state?.toUpperCase() === 'ACTIVE'
+  await fleetEngine.releaseStarted(fleetDeps, props.projectId, current, {
+    onReleased: (started) => {
+      started.forEach(id => {
+        fleetStoppedIds.value.delete(id)
+        fleetProcessingIds.value.delete(id)
+      })
+      refreshStoppedCount()
+    }
   })
-  if (started.length === 0) return
-  started.forEach(id => {
-    fleetStoppedIds.value.delete(id)
-    fleetProcessingIds.value.delete(id)
-  })
-  refreshStoppedCount()
-  try {
-    await legionStore.clearFleetStopped(props.projectId, started)
-  } catch (err) {
-    console.error('Failed to clear fleet snapshot for released sessions:', err)
-  }
 }
 
 function beginStopConfirm() {
@@ -791,76 +785,38 @@ function cancelStop() {
   stopState.value = 'default'
 }
 
-// Issue #1933: bounded window to let Backend's still-running-in-the-background
-// halt-all catch up after the HTTP request itself failed/timed out client-side.
-// Aligned with (and a bit above) src/routers/relay.py's 120s halt-all relay
-// timeout — in the worst case the HTTP call doesn't fail until that ceiling,
-// so the reconciliation window has to be at least that long to have any chance
-// of observing Backend actually finish, not just of catching an early network
-// blip. The 2s poll interval stays cheap regardless of how long the window is:
-// each tick only reads already-live sessionStore state, no extra network calls.
-const STOP_RECONCILE_TOTAL_MS = 130000
-const STOP_RECONCILE_INTERVAL_MS = 2000
-
-function isSessionTerminated(sessionId) {
-  const s = sessionStore.getSession(sessionId)
-  return s?.state?.toUpperCase?.() === 'TERMINATED'
-}
-
 async function applyReconciledStopped(confirmedStopped, processingSnapshot) {
   if (confirmedStopped.length === 0) return
-  const wasProcessing = confirmedStopped.filter(id => processingSnapshot.get(id))
+  const wasProcessing = fleetEngine.processingAmong(confirmedStopped, processingSnapshot)
   confirmedStopped.forEach(id => fleetStoppedIds.value.add(id))
   wasProcessing.forEach(id => fleetProcessingIds.value.add(id))
   refreshStoppedCount()
-  try {
-    // Merge (not overwrite): issue #1934's Stop Selected can record into this same
-    // project's fleet snapshot concurrently — the Backend union()s, so overwriting
-    // here would still be safe, but recordFleetStopped() always merges regardless.
-    await legionStore.recordFleetStopped(props.projectId, confirmedStopped, wasProcessing)
-  } catch (err) {
-    console.error('Failed to record fleet snapshot:', err)
-  }
+  // Merge (not overwrite): issue #1934's Stop Selected can record into this same
+  // project's fleet snapshot concurrently — recordStopped() always merges.
+  await fleetEngine.recordStopped(fleetDeps, props.projectId, confirmedStopped, processingSnapshot)
 }
 
-async function reconcileStopFailure(targetIds, processingSnapshot) {
-  const deadline = Date.now() + STOP_RECONCILE_TOTAL_MS
-  // Written progressively (not just once at the end) so Resume Sessions reflects
-  // newly-confirmed sessions as soon as each poll tick detects them, rather than
-  // making the operator wait out the full bounded window to see any result.
-  let confirmedStopped = targetIds.filter(isSessionTerminated)
-  await applyReconciledStopped(confirmedStopped, processingSnapshot)
-
-  while (confirmedStopped.length < targetIds.length && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, STOP_RECONCILE_INTERVAL_MS))
-    confirmedStopped = targetIds.filter(isSessionTerminated)
-    await applyReconciledStopped(confirmedStopped, processingSnapshot)
-  }
-
-  return confirmedStopped
+// Written progressively (not just once at the end) so Resume Sessions reflects
+// newly-confirmed sessions as soon as each poll tick detects them, rather than
+// making the operator wait out the full bounded window to see any result.
+function reconcileStopFailure(targetIds, processingSnapshot) {
+  return fleetEngine.reconcileStop(fleetDeps, targetIds, {
+    onConfirmed: (confirmed) => applyReconciledStopped(confirmed, processingSnapshot)
+  })
 }
 
 async function confirmStop() {
   stopState.value = 'stopping'
   // Snapshot is_processing before termination — sessions may be mid-task
-  const processingSnapshot = new Map(
-    projectSessions.value.map(s => [s.session_id, !!s.is_processing])
-  )
-  // Exclude already-TERMINATED sessions from the reconciliation target set —
-  // mirrors emergency_halt_all()'s own exclusion (legion_coordinator.py), so a
-  // session stopped earlier for unrelated reasons doesn't get folded into this
-  // Stop All's fleet snapshot/Resume Sessions tracking on the failure-path.
-  const targetIds = projectSessions.value
-    .filter(s => s.state?.toUpperCase?.() !== 'TERMINATED')
-    .map(s => s.session_id)
+  // Excludes already-TERMINATED sessions from the reconciliation target set (see
+  // fleetEngine.captureStopTargets).
+  const { processingSnapshot, targetIds } = fleetEngine.captureStopTargets(projectSessions.value)
   try {
-    const result = await legionStore.haltAll(props.projectId)
-    const stopped = result.stopped_session_ids ?? []
-    const failed = result.failed_sessions ?? []
+    const result = await fleetEngine.runStopAll(fleetDeps, props.projectId, processingSnapshot)
+    const { stopped, failed, wasProcessing } = result
 
     // emergency_halt_all() already persisted the snapshot server-side (issue
     // #2159) — just mirror it into the local cache, no redundant backend call.
-    const wasProcessing = stopped.filter(id => processingSnapshot.get(id))
     stopped.forEach(id => fleetStoppedIds.value.add(id))
     wasProcessing.forEach(id => fleetProcessingIds.value.add(id))
     refreshStoppedCount()
@@ -872,7 +828,7 @@ async function confirmStop() {
         const s = sessionStore.getSession(id)
         return `${s?.name || id} (${err})`
       }).join(', ')
-      setFleetToast('danger', `✗ Stopped ${stopped.length} of ${result.total_sessions} sessions. Failed: ${failedNames}. You can retry Stop All for remaining sessions.`, 0)
+      setFleetToast('danger', `✗ Stopped ${stopped.length} of ${result.total} sessions. Failed: ${failedNames}. You can retry Stop All for remaining sessions.`, 0)
     }
   } catch (err) {
     setFleetToast('danger', `Stop All request failed (${err.message || err}) — checking which sessions actually stopped...`, 0)
@@ -905,61 +861,34 @@ function cancelResume() {
 }
 
 async function confirmResume() {
-  const batchSize = Math.max(1, parseInt(resumeBatchSizeInput.value, 10) || uiStore.resumeBatchSize)
-  const rawDelay = parseInt(resumeBatchDelayInput.value, 10)
-  const delaySeconds = Number.isFinite(rawDelay) && rawDelay >= 0
-    ? rawDelay
-    : uiStore.resumeBatchDelaySeconds
+  const { batchSize, delaySeconds } = fleetEngine.normalizeBatchPrefs(
+    resumeBatchSizeInput.value,
+    resumeBatchDelayInput.value,
+    { batchSize: uiStore.resumeBatchSize, delaySeconds: uiStore.resumeBatchDelaySeconds }
+  )
   resumeState.value = 'resuming'
   fleetToast.value = null
   try {
-    const allIds = new Set(projectSessions.value.map(s => s.session_id))
-    fleetStoppedIds.value = new Set([...fleetStoppedIds.value].filter(id => allIds.has(id)))
-    const toResume = [...fleetStoppedIds.value].filter(id => {
-      const s = sessionStore.getSession(id)
-      if (!s) return false
-      const state = s.state?.toUpperCase?.() || s.state
-      return state !== 'ACTIVE' && state !== 'STARTING'
-    })
-
-    const processingSet = fleetProcessingIds.value
-
-    // Throttle: resume in sequential batches of `batchSize` so we don't fire every
-    // stopped session's start/enqueue concurrently (issue #1733).
-    const settled = []
-    for (let i = 0; i < toResume.length; i += batchSize) {
-      const chunk = toResume.slice(i, i + batchSize)
-      const chunkSettled = await Promise.allSettled(
-        chunk.map(id =>
-          processingSet.has(id)
-            ? queueStore.enqueueMessage(id, RESUME_MESSAGE, false)
-            : sessionStore.startSession(id)
-        )
-      )
-      settled.push(...chunkSettled)
-
-      const isLastBatch = i + batchSize >= toResume.length
-      if (delaySeconds > 0 && !isLastBatch) {
-        await new Promise(resolve => setTimeout(resolve, delaySeconds * 1000))
-      }
-    }
-
-    const succeeded = toResume.filter((_, i) => settled[i].status === 'fulfilled')
-    const failed = toResume.filter((_, i) => settled[i].status === 'rejected')
+    const { pruned, toResume } = fleetEngine.planResume(
+      fleetStoppedIds.value, sessionStore, projectSessions.value.map(s => s.session_id)
+    )
+    fleetStoppedIds.value = new Set(pruned)
 
     // Clear successfully resumed sessions from the fleet snapshot; keep failed for retry.
-    succeeded.forEach(id => {
-      fleetStoppedIds.value.delete(id)
-      fleetProcessingIds.value.delete(id)
-    })
-    refreshStoppedCount()
-    if (succeeded.length > 0) {
-      try {
-        await legionStore.clearFleetStopped(props.projectId, succeeded)
-      } catch (err) {
-        console.error('Failed to clear fleet snapshot for resumed sessions:', err)
+    const { succeeded, failed } = await fleetEngine.runResumeBatches(
+      fleetDeps, props.projectId, toResume, fleetProcessingIds.value,
+      {
+        batchSize,
+        delaySeconds,
+        onSucceeded: (done) => {
+          done.forEach(id => {
+            fleetStoppedIds.value.delete(id)
+            fleetProcessingIds.value.delete(id)
+          })
+          refreshStoppedCount()
+        }
       }
-    }
+    )
 
     if (failed.length === 0) {
       setFleetToast('success', `✓ Resumed ${succeeded.length} session${succeeded.length !== 1 ? 's' : ''}. They will restart shortly.`)
@@ -1064,11 +993,11 @@ function cancelStartSelected() {
 }
 
 async function confirmStartSelected() {
-  const batchSize = Math.max(1, parseInt(startSelectedBatchSizeInput.value, 10) || uiStore.resumeBatchSize)
-  const rawDelay = parseInt(startSelectedBatchDelayInput.value, 10)
-  const delaySeconds = Number.isFinite(rawDelay) && rawDelay >= 0
-    ? rawDelay
-    : uiStore.resumeBatchDelaySeconds
+  const { batchSize, delaySeconds } = fleetEngine.normalizeBatchPrefs(
+    startSelectedBatchSizeInput.value,
+    startSelectedBatchDelayInput.value,
+    { batchSize: uiStore.resumeBatchSize, delaySeconds: uiStore.resumeBatchDelaySeconds }
+  )
   startSelectedState.value = 'starting'
   fleetToast.value = null
 
@@ -1078,26 +1007,9 @@ async function confirmStartSelected() {
   const processingSet = fleetProcessingIds.value
 
   try {
-    const settled = []
-    for (let i = 0; i < toStart.length; i += batchSize) {
-      const chunk = toStart.slice(i, i + batchSize)
-      const chunkSettled = await Promise.allSettled(
-        chunk.map(id =>
-          processingSet.has(id)
-            ? queueStore.enqueueMessage(id, RESUME_MESSAGE, false)
-            : sessionStore.startSession(id)
-        )
-      )
-      settled.push(...chunkSettled)
-
-      const isLastBatch = i + batchSize >= toStart.length
-      if (delaySeconds > 0 && !isLastBatch) {
-        await new Promise(resolve => setTimeout(resolve, delaySeconds * 1000))
-      }
-    }
-
-    const succeeded = toStart.filter((_, i) => settled[i].status === 'fulfilled')
-    const failed = toStart.filter((_, i) => settled[i].status === 'rejected')
+    const { succeeded, failed } = await fleetEngine.dispatchBatches(
+      fleetDeps, toStart, processingSet, { batchSize, delaySeconds }
+    )
 
     if (succeeded.length > 0) {
       // Same shared tracking as Resume Sessions: drop successfully-started ids,
@@ -1420,26 +1332,18 @@ function closeGroupMenu() {
 }
 
 function canMoveGroupUp(groupId) {
-  const groups = project.value?.kanban_groups || []
-  return groups.findIndex(g => g.group_id === groupId) > 0
+  return projectStore.canMoveKanbanGroup(props.projectId, groupId, -1)
 }
 
 function canMoveGroupDown(groupId) {
-  const groups = project.value?.kanban_groups || []
-  const idx = groups.findIndex(g => g.group_id === groupId)
-  return idx >= 0 && idx < groups.length - 1
+  return projectStore.canMoveKanbanGroup(props.projectId, groupId, 1)
 }
 
 async function moveGroup(groupId, direction) {
   groupMenuOpenId.value = null
   if (!project.value) return
-  const groups = [...(project.value.kanban_groups || [])]
-  const idx = groups.findIndex(g => g.group_id === groupId)
-  const target = idx + direction
-  if (idx < 0 || target < 0 || target >= groups.length) return
-  ;[groups[idx], groups[target]] = [groups[target], groups[idx]]
   try {
-    await projectStore.reorderKanbanGroups(project.value.project_id, groups.map(g => g.group_id))
+    await projectStore.moveKanbanGroup(project.value.project_id, groupId, direction)
   } catch (e) {
     console.error('Failed to reorder kanban groups:', e)
   }
