@@ -109,7 +109,7 @@ producer runs first), prints a summary block and exits non-zero on any failure. 
 for the PR gate and paste the script's summary block into the PR. Unmapped files under
 `backend/`/`src/`/`shared/` and wide diffs (> 60% of default test time) run the full parallel default
 suite; safety files (`conftest.py`, `pyproject.toml`, `uv.lock`, SDK/CLI pins, `backend/tests/fixtures/**`,
-the gate script itself) run `--full`. Slow tests run only through the script's triggers or `--full`.
+the gate script itself) run `--full`. Slow tests run only through the script's group triggers, a changed slow test file, a slow test file that directly imports a changed module, or `--full`.
 `uv run python scripts/test_gate.py --full --report` (all groups incl. slow, then vitest; writes
 `data/test_runs/<ts>/summary.txt`) is local and owner-triggered: required before releases and after
 SDK/CLI/dependency bumps, and run periodically; there is no CI. `--explain <path>` shows what a change

@@ -44,6 +44,7 @@ CORE_ROOTS = ("backend/", "src/", "shared/")
 GRAPH_DIRS = ("backend", "src", "shared")
 SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "dist", ".git"}
 MODULE_STRING = re.compile(r"^(backend|src|shared)(\.\w+)+$")
+SLOW_MAX_HOPS = 2  # path + changed module: the slow test file imports the changed file directly
 DEFAULT_SPAN_LIMIT = 40  # files listed in the plan output before truncating
 
 
@@ -426,9 +427,14 @@ def select(
         else:
             reason = f"imports {hops[-1]} via {hops[1]} ({len(hops) - 1} hops)"
         sel.default_files[path] = reason
-        for target in all_slow_targets:
-            if target.split("::", 1)[0] == path:
-                sel.slow_targets[target] = reason
+        # Slow tests are heavyweight whole-app/subprocess runs: via the import graph only a changed
+        # slow test file or one that imports a changed module directly selects them. Deeper chains
+        # (almost everything reaches backend.main / web_server) are left to the group triggers and
+        # the periodic --full run, otherwise nearly every diff would pay ~5 extra minutes.
+        if len(hops) <= SLOW_MAX_HOPS:
+            for target in all_slow_targets:
+                if target.split("::", 1)[0] == path:
+                    sel.slow_targets[target] = reason
     for name, reasons in sorted(sel.groups.items()):
         spec = groups[name]
         why = f"group {name} ({reasons[0]})"

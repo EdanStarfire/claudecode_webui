@@ -223,3 +223,11 @@ def test_serial_slow_group_runs_in_its_own_non_parallel_phase(repo):
     full = dict(gate.plan_commands(sel(repo, ["uv.lock"], cfg=cfg), 3, cfg))
     assert full["slow"][-1] == "slow and not group_proxy_e2e"
     assert full["slow-proxy_e2e"][-1] == "slow and group_proxy_e2e"
+
+
+def test_slow_tests_are_not_selected_through_deep_import_chains(repo):
+    # test_e2e imports backend.c which imports backend.b which imports backend.a (2 hops from a)
+    s = sel(repo, ["backend/a.py"])
+    assert "backend/tests/test_c.py" in s.default_files  # default tests follow the whole chain
+    assert "backend/tests/test_e2e.py" not in s.slow_targets
+    assert "backend/tests/test_e2e.py" in sel(repo, ["backend/c.py"]).slow_targets
