@@ -380,6 +380,51 @@ test.describe('Portfolio timeline track (#2436)', () => {
     await mock.close();
   });
 
+  test('#2448 v2: inset keeps the unread ring unclipped at max scroll; sticky columns stay above the svg mid-scroll; scrolled frames', async ({ browser }) => {
+    test.setTimeout(300_000);
+    const b64 = (b: Buffer) => `data:image/png;base64,${b.toString('base64')}`;
+    for (const vp of [DESKTOP, PHONE_360]) {
+      const frames: { label: string; src: string }[] = [];
+      for (const theme of ['dark', 'sensitive-light'] as Theme[]) {
+        const { context, page } = await open(browser, theme, vp, { scale: SHOTS_DIR ? 3 : 1 });
+        const grid = page.getByTestId('portfolio-rows');
+        const r = row(page, 'trk-unread');
+        await r.scrollIntoViewIfNeeded();
+        for (const where of ['max', 'mid'] as const) {
+          await grid.evaluate((el, w) => { el.scrollLeft = w === 'max' ? el.scrollWidth - el.clientWidth : Math.round((el.scrollWidth - el.clientWidth) / 2); el.dispatchEvent(new Event('scroll')); }, where);
+          await page.waitForTimeout(200);
+          const act = (await r.locator('.pf-cell-activity').boundingBox())!;
+          const name = (await r.locator('.pf-cell-name').boundingBox())!;
+          const halo = r.getByTestId('portfolio-end-marker').locator('.pf-unread-edge').first();
+          const hb = (await halo.boundingBox())!;
+          if (where === 'max') {
+            // outer unread ring fully inside the visible track, clear of the sticky activity column
+            expect(hb.x + hb.width, `${theme} ${vp.width} max`).toBeLessThanOrEqual(act.x + 0.5);
+            expect(hb.x, `${theme} ${vp.width} max`).toBeGreaterThanOrEqual(name.x + name.width - 0.5);
+          }
+          // the sticky name cell wins the hit test over the svg wherever they overlap
+          const topAtName = await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('.pf-cell-name') !== null, [name.x + name.width / 2, name.y + name.height / 2]);
+          expect(topAtName, `${theme} ${vp.width} ${where}`).toBe(true);
+          const topAtAct = await page.evaluate(([x, y]) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('.pf-cell-activity') !== null, [act.x + act.width / 2, act.y + act.height / 2]);
+          expect(topAtAct).toBe(true);
+          expect(await currentTheme(page)).toBe(theme);
+          if (SHOTS_DIR) {
+            const rb = (await r.boundingBox())!;
+            frames.push({ label: `${theme}, scrollLeft ${where}, row trk-unread (idle+unread)`, src: b64(await page.screenshot({ clip: { x: 0, y: Math.max(0, rb.y - 34), width: vp.width, height: Math.min(rb.height + 68, 400) } })) });
+          }
+        }
+        await context.close();
+      }
+      if (SHOTS_DIR) {
+        mkdirSync(SHOTS_DIR, { recursive: true });
+        const pg = await browser.newPage({ viewport: { width: Math.min(vp.width * 2 + 40, 1800), height: 600 } });
+        await pg.setContent(`<body style="margin:0;padding:12px;background:#222;font:13px sans-serif;color:#bbb"><div style="display:grid;grid-template-columns:repeat(${vp.width > 700 ? 1 : 2},auto);gap:10px;justify-content:start">${frames.map((f) => `<figure style="margin:0"><img src="${f.src}" style="display:block;width:${vp.width}px;border:1px solid #888"><figcaption>${f.label} @${vp.width}</figcaption></figure>`).join('')}</div></body>`);
+        await pg.screenshot({ path: path.join(SHOTS_DIR, `scrolled__${vp.width}.png`), fullPage: true });
+        await pg.close();
+      }
+    }
+  });
+
   test('live flip: a session starting to process draws a stint with no stints request', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
     const before = stintRequests;
