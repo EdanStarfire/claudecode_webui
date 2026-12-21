@@ -59,12 +59,13 @@ export function pruneIds(ids, liveIds) {
 /**
  * What a batch could act on among `ids` (the selected AND shown sessions). One source for the bar
  * counts and the batch operations.
+ *  reset: not starting / terminating (a stopped session can be reset like in the Manage modal); resetMidTurn: processing or paused among them.
  *  stop: not terminated (the overview's Stop Selected rule); start: not active / starting / error (the
  *  backend's startable states, an error session is recovered with Restart); midTurn: processing or paused
  *  among the stop targets; unread: per `isUnread`, not while processing (the row menu's Mark read rule); projects: distinct project ids (NO_PROJECT_ID kept).
  */
 export function applicable(ids, sessionOf, { isUnread = () => false, projectOf = () => null } = {}) {
-  const out = { total: 0, stop: [], start: [], unread: [], midTurn: [], projects: [] }
+  const out = { total: 0, stop: [], start: [], reset: [], resetMidTurn: [], unread: [], midTurn: [], projects: [] }
   const projects = new Set()
   for (const id of ids) {
     const s = sessionOf(id)
@@ -76,6 +77,10 @@ export function applicable(ids, sessionOf, { isUnread = () => false, projectOf =
       if (s.is_processing || state === 'paused') out.midTurn.push(id)
     }
     if (state === 'created' || state === 'paused' || state === 'terminated') out.start.push(id)
+    if (state !== 'starting' && state !== 'terminating') {
+      out.reset.push(id)
+      if (s.is_processing || state === 'paused') out.resetMidTurn.push(id)
+    }
     if (isUnread(id) && !s.is_processing) out.unread.push(id)
     projects.add(projectOf(id) ?? s.project_id ?? NO_PROJECT_ID)
   }
