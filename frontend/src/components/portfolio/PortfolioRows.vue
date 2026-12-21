@@ -5,8 +5,8 @@
     role="treegrid"
     aria-label="Portfolio sessions"
     data-testid="portfolio-rows"
-    :class="{ 'pf-dragging': gestures.dragging.value }"
     :aria-busy="stints.loadingRanges.length ? 'true' : null"
+    :class="{ 'pf-dragging': gestures.dragging.value, 'pf-compact': density === 'compact' }"
     :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px`, '--pf-row-h': `${metrics.rowH}px` }"
     @keydown="onKeydown"
     @scroll.passive="onScroll"
@@ -44,8 +44,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
-import { useUIStore } from '@/stores/ui'
-import { compareAgents } from '@/utils/agentSort'
+import { makeComparator } from '@/utils/portfolioSort'
+import { usePortfolioViewOptionsInject } from '@/composables/usePortfolioViewOptions'
 import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
 import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
@@ -73,13 +73,15 @@ import PortfolioSessionRow from './PortfolioSessionRow.vue'
 // stores; no fetch, no polling. Sibling order follows the overview's agent sort (read-only).
 const props = defineProps({
   scope: { type: String, default: 'all' },
-  // Issue #2448: row/marker metrics (TRACK_METRICS); P7 (#2440) binds its density option here.
-  density: { type: String, default: 'normal' },
+  // Issue #2448: explicit override of the density (TRACK_METRICS key); normally the P7 view option.
+  density: { type: String, default: null },
 })
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
-const uiStore = useUIStore()
-const { collapsed, toggle } = usePortfolioCollapse()
+const viewOptions = usePortfolioViewOptionsInject()
+const collapse = usePortfolioCollapse()
+const collapsed = computed(() => collapse.collapsedFor(viewOptions.grouping.value))
+const toggle = (key) => collapse.toggle(viewOptions.grouping.value, key)
 providePortfolioSelection()
 
 const allSessions = computed(() => Array.from(sessionStore.sessions.values()))
@@ -93,10 +95,11 @@ const stints = usePortfolioStintsStore()
 const pollingStore = usePollingStore()
 const timeView = usePortfolioTimeView()
 const { nowMs: trackNow, scale, trackPx } = timeView
-const metrics = computed(() => TRACK_METRICS[props.density] ?? TRACK_METRICS.normal)
+const density = computed(() => props.density ?? viewOptions.density.value)
+const metrics = computed(() => TRACK_METRICS[density.value] ?? TRACK_METRICS.normal)
 const ticks = computed(() => axisTicks(scale.value, trackNow.value))
 providePortfolioTrack({
-  scale, nowMs: trackNow, state: computed(() => stints.status), density: computed(() => props.density), ticks,
+  scale, nowMs: trackNow, state: computed(() => stints.status), density, ticks,
 })
 const nowX = computed(() => scale.value.x(trackNow.value))
 const nowInside = computed(() => nowX.value >= 0 && nowX.value <= trackPx.value)
@@ -160,15 +163,8 @@ watch(() => pollingStore.uiState, (next, prev) => {
 watch(() => stints.status, () => nextTick(scrollToNow))
 watch(() => timeView.nowTick.value, () => { userScrolled = false; nextTick(scrollToNow) })
 
-const compare = (a, b) => {
-  const dir = uiStore.agentSortDirection === 'desc' ? -1 : 1
-  return compareAgents(uiStore.agentSort, a, b, {
-    nameOf: (s) => s.name,
-    orderOf: (s) => s.order,
-    idOf: (s) => s.session_id,
-    lastActiveOf: (s) => (s.last_completion_at ? Date.parse(s.last_completion_at) : null),
-  }, dir)
-}
+// Issue #2440: the Portfolio's own sort (independent of the overview's), with a stable id tie-break.
+const compare = computed(() => makeComparator(viewOptions.sort.value))
 
 // Issue #2439: status filter + search (null when inactive: the hierarchy path is untouched).
 const filters = usePortfolioFiltersInject()
@@ -179,17 +175,19 @@ const rowFilter = computed(() =>
   })
 )
 
-const model = computed(() =>
+const buildModel = (collapsedSet) =>
   buildPortfolioRows({
     projects: projectStore.orderedProjects,
     sessions: allSessions.value,
     scope: props.scope,
-    collapsed: collapsed.value,
-    compare,
+    collapsed: collapsedSet,
+    compare: compare.value,
     isUnread: (id) => sessionStore.isUnreviewed(id),
     filter: rowFilter.value,
+    grouping: viewOptions.grouping.value,
   })
-)
+const model = computed(() => buildModel(collapsed.value))
+collapse.setRowsProvider(() => buildModel(new Set()).rows)
 
 watch(() => model.value.shown, (shown) => filters.reportMatches(shown), { immediate: true })
 
@@ -352,6 +350,10 @@ function onKeydown(e) {
 .pf-grid .pf-caret-glyph { display: inline-block; font-size: 14px; line-height: 1; }
 .pf-grid .pf-caret-glyph.open { transform: rotate(90deg); }
 .pf-grid .pf-caret-spacer { flex: none; width: 16px; }
+/* Compact density (issue #2440): smaller type and glyphs; the caret keeps its 32 px wide target and the row itself stays the click target. */
+.pf-grid.pf-compact .pf-row { font-size: 12px; }
+.pf-grid.pf-compact .pf-caret-glyph { font-size: 12px; }
+.pf-grid.pf-compact .pf-caret { height: var(--pf-row-h); }
 @media (max-width: 767.98px) {
   .pf-grid { --pf-name-w: 168px; --pf-act-w: 100px; --pf-indent: 10px; }
   .pf-grid .pf-cell { gap: 4px; }

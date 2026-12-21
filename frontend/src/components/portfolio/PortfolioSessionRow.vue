@@ -8,7 +8,7 @@
     data-testid="portfolio-session-row"
     :data-session-id="row.id"
     :data-status="status.key"
-    :aria-level="row.depth + 1"
+    :aria-level="row.level ?? row.depth + 1"
     :aria-expanded="row.hasChildren ? (row.expanded ? 'true' : 'false') : null"
     :aria-label="ariaLabel"
     :title="tooltip"

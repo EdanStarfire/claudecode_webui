@@ -39,15 +39,14 @@ describe('usePortfolioNow', () => {
 })
 
 describe('usePortfolioCollapse', () => {
-  it('toggles keys and is shared across callers', () => {
+  it('keeps one set per grouping; a standalone caller gets its own instance', () => {
     const a = usePortfolioCollapse(), b = usePortfolioCollapse()
-    a.toggle('p:x')
-    expect(b.collapsed.value.has('p:x')).toBe(true)
-    b.toggle('p:x')
-    expect(a.collapsed.value.has('p:x')).toBe(false)
-    a.setCollapsed('s:y', true); a.setCollapsed('s:y', true)
-    expect(a.collapsed.value.has('s:y')).toBe(true)
-    a.setCollapsed('s:y', false)
+    a.toggle('project', 'p:x')
+    expect(a.collapsedFor('project').has('p:x')).toBe(true)
+    expect(a.collapsedFor('status').has('p:x')).toBe(false)
+    expect(b.collapsedFor('project').has('p:x')).toBe(false)
+    a.toggle('project', 'p:x')
+    expect(a.collapsedFor('project').has('p:x')).toBe(false)
   })
 })
 

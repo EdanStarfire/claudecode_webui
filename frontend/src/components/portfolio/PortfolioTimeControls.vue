@@ -8,19 +8,7 @@
       data-testid="portfolio-now-button"
       @click="goNow"
     >Now &#8677;</button>
-    <div class="pf-tc-group" role="group" aria-label="Time range" data-testid="portfolio-range-group">
-      <button
-        v-for="key in RANGE_KEYS"
-        :key="key"
-        type="button"
-        class="pf-tc-btn"
-        :class="{ 'pf-tc-active': tv.activeRange.value === key }"
-        :aria-pressed="tv.activeRange.value === key ? 'true' : 'false'"
-        :aria-label="RANGE_LABEL[key]"
-        :data-testid="`portfolio-range-${key}`"
-        @click="tv.setRange(key)"
-      >{{ key === 'all' ? 'All' : key }}</button>
-    </div>
+    <PortfolioRangeButtons v-if="!narrow" />
     <div class="pf-tc-group" role="group" aria-label="Zoom" data-testid="portfolio-zoom-group">
       <button
         type="button"
@@ -45,12 +33,15 @@
 <script setup>
 import { inject, ref } from 'vue'
 import { PORTFOLIO_TIME_VIEW } from '@/composables/usePortfolioTimeView'
-import { RANGE_KEYS, RANGE_LABEL } from '@/utils/portfolioView'
+import { usePortfolioNarrowBar } from '@/composables/usePortfolioNarrowBar'
+import PortfolioRangeButtons from './PortfolioRangeButtons.vue'
 
 // Issue #2438 (Portfolio P5): range text, "Now" (only when away from now; leftmost of the cluster so
 // nothing else shifts), the range buttons and zoom -/+. Every control is a real button >= 32 px.
 const tv = inject(PORTFOLIO_TIME_VIEW, null)
 const root = ref(null)
+// Issue #2440: at <= 600 px the range buttons live in the options panel (one component, never both).
+const narrow = usePortfolioNarrowBar()
 
 function goNow() {
   tv.toNow()
@@ -59,7 +50,7 @@ function goNow() {
 }
 </script>
 
-<style scoped>
+<style>
 .pf-time-controls { display: contents; }
 .pf-range-text {
   flex: 0 1 auto;

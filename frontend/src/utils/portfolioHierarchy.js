@@ -3,9 +3,10 @@
 import { NO_PROJECT_ID, assignSessions, isProcessing } from '@/utils/portfolioScope'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { activityMs } from '@/utils/portfolioLabels'
+import { NO_PROJECT_NAME, groupByCustom, groupByProject, groupByStatus, isHierarchical } from '@/utils/portfolioGrouping'
 
 export { NO_PROJECT_ID, assignSessions }
-export const NO_PROJECT_NAME = 'No project'
+export { NO_PROJECT_NAME }
 export const projectKey = (id) => `p:${id}`
 export const sessionKey = (id) => `s:${id}`
 
@@ -47,80 +48,106 @@ function parentMap(list, cmp) {
   return parent
 }
 
-/**
- * @param {object} p
- * @param {object[]} p.projects ordered projects
- * @param {object[]} p.sessions all sessions
- * @param {string} p.scope 'all' or a project id
- * @param {Set<string>} p.collapsed keys (`p:<id>` / `s:<id>`)
- * @param {(a: object, b: object) => number} p.compare sibling order
- * @param {(id: string) => boolean} [p.isUnread]
- * @param {((session: object, group: {id: string, name: string}) => boolean) | null} [p.filter]
- *   issue #2439: when set, every match is a flat root at depth 1 (no parents, no session carets), empty
- *   groups are dropped, group items / counts cover the SHOWN sessions only (`totalCount` = unfiltered).
- *   `p:` collapse is honoured, `s:` keys are neither read nor written; `collapsed` is never mutated.
- * @returns {{rows: object[], counts: {sessions: number, processing: number},
- *           byProject: Map<string, {sessions: number, processing: number}>, shown: number, filtered: boolean}}
- */
-export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null }) {
-  const assigned = assignSessions(projects, sessions)
-  const groups = []
-  for (const p of projects) {
-    if (scope !== 'all' && p.project_id !== scope) continue
-    groups.push({ id: p.project_id, name: p.name || 'Untitled', cwd: p.working_directory || '', list: assigned.get(p.project_id) || [] })
-  }
-  if (scope === 'all' && assigned.has(NO_PROJECT_ID)) {
-    groups.push({ id: NO_PROJECT_ID, name: NO_PROJECT_NAME, cwd: '', list: assigned.get(NO_PROJECT_ID), synthetic: true })
-  }
-
-  const rows = []
-  const byProject = new Map()
-  const all = []
-  let shown = 0
-  for (const g of groups) {
-    g.totalCount = g.list.length
-    if (filter) {
-      g.list = g.list.filter((s) => filter(s, g))
-      if (!g.list.length) continue
-    }
-    shown += g.list.length
-    byProject.set(g.id, countOf(g.list))
-    all.push(...g.list)
-    const parent = filter ? new Map() : parentMap(g.list, compare)
-    const kids = new Map()
-    const roots = []
-    for (const s of g.list) {
+// Children/roots of one or several lists; parent links never cross lists (= projects).
+function layout(lists, hier, compare) {
+  const kids = new Map()
+  const roots = []
+  for (const list of lists) {
+    const parent = hier ? parentMap(list, compare) : new Map()
+    for (const s of list) {
       const p = parent.get(s.session_id)
       if (p) {
         if (!kids.has(p)) kids.set(p, [])
         kids.get(p).push(s)
       } else roots.push(s)
     }
-    roots.sort(compare)
-    for (const arr of kids.values()) arr.sort(compare)
-    const descendants = (id) => (kids.get(id) || []).reduce((n, c) => n + 1 + descendants(c.session_id), 0)
+  }
+  roots.sort(compare)
+  for (const arr of kids.values()) arr.sort(compare)
+  const descendants = (id) => (kids.get(id) || []).reduce((n, c) => n + 1 + descendants(c.session_id), 0)
+  return { roots, kids, descendants }
+}
 
-    const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
-    const gKey = projectKey(g.id)
-    const expanded = !collapsed.has(gKey)
-    rows.push({
-      type: 'group', key: gKey, id: g.id, name: g.name, cwd: g.cwd, depth: 0, synthetic: !!g.synthetic,
-      expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items,
-    })
-    if (!expanded) continue
+/**
+ * @param {object} p
+ * @param {object[]} p.projects ordered projects
+ * @param {object[]} p.sessions all sessions
+ * @param {string} p.scope 'all' or a project id
+ * @param {Set<string>} p.collapsed keys (`p:<id>` / `st:<status>` / `cg:<project>:<group>` / `s:<id>`)
+ * @param {(a: object, b: object) => number} p.compare sibling order
+ * @param {(id: string) => boolean} [p.isUnread]
+ * @param {((session: object, project: {id: string, name: string}) => boolean) | null} [p.filter]
+ *   issue #2439: when set, every match is a flat root at depth 1 (no parents, no session carets), empty
+ *   groups are dropped, group items / counts cover the SHOWN sessions only (`totalCount` = unfiltered).
+ *   Group collapse is honoured, `s:` keys are neither read nor written; `collapsed` is never mutated.
+ *   The predicate gets the session's PROJECT whatever the grouping.
+ * @param {'project'|'status'|'custom'|'none'} [p.grouping] issue #2440. Hierarchy (parents, carets, `s:`
+ *   collapse) exists in project and none only; status and custom are always flat; none emits no group rows
+ *   (per-project parent trees, roots of all projects sorted together).
+ * @returns {{rows: object[], counts: {sessions: number, processing: number},
+ *           byProject: Map<string, {sessions: number, processing: number}>, shown: number, filtered: boolean}}
+ */
+export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null, grouping = 'project' }) {
+  const assigned = assignSessions(projects, sessions)
+  const projGroups = groupByProject(projects, assigned, scope)
+  const projectOf = new Map()
+  for (const g of projGroups) for (const s of g.list) projectOf.set(s.session_id, { id: g.id, name: g.name })
+  const hierarchical = isHierarchical(grouping)
+  let groups
+  if (grouping === 'status') groups = groupByStatus(projGroups.flatMap((g) => g.list), isUnread)
+  else if (grouping === 'custom') groups = groupByCustom(projects, assigned, scope)
+  else groups = projGroups
+
+  const rows = []
+  const byProject = new Map()
+  const all = []
+  let shown = 0
+  const emit = (lists, depth0, g) => {
+    const { roots, kids, descendants } = layout(lists, hierarchical && !filter, compare)
     const walk = (s, depth) => {
       const children = kids.get(s.session_id) || []
       const key = sessionKey(s.session_id)
-      const open = filter ? true : !collapsed.has(key)
+      const open = filter || !hierarchical ? true : !collapsed.has(key)
       rows.push({
-        type: 'session', key, id: s.session_id, session: s, projectId: g.id, depth,
+        type: 'session', key, id: s.session_id, session: s, projectId: projectOf.get(s.session_id)?.id ?? g?.projectId ?? null, depth,
+        ...(g ? {} : { level: depth }),
         hasChildren: children.length > 0, childCount: children.length,
         descendantCount: children.length ? descendants(s.session_id) : 0,
         expanded: open, unread: !!isUnread(s.session_id),
       })
       if (open) for (const c of children) walk(c, depth + 1)
     }
-    for (const r of roots) walk(r, 1)
+    for (const r of roots) walk(r, depth0)
+  }
+
+  if (grouping === 'none') {
+    const lists = []
+    for (const g of projGroups) {
+      const list = filter ? g.list.filter((s) => filter(s, projectOf.get(s.session_id))) : g.list
+      if (!list.length) continue
+      shown += list.length
+      byProject.set(g.id, countOf(list))
+      all.push(...list)
+      lists.push(list)
+    }
+    emit(lists, 1, null)
+    return { rows, counts: countOf(all), byProject, shown, filtered: !!filter }
+  }
+
+  for (const g of groups) {
+    g.totalCount = g.list.length
+    if (filter) g.list = g.list.filter((s) => filter(s, projectOf.get(s.session_id)))
+    if (!g.list.length && (filter || grouping !== 'project')) continue
+    shown += g.list.length
+    byProject.set(g.id, countOf(g.list))
+    all.push(...g.list)
+    const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
+    const expanded = !collapsed.has(g.key)
+    rows.push({
+      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, cwd: g.cwd, projectId: g.projectId, depth: 0,
+      synthetic: !!g.synthetic, expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items,
+    })
+    if (expanded) emit([g.list], 1, g)
   }
   return { rows, counts: countOf(all), byProject, shown, filtered: !!filter }
 }

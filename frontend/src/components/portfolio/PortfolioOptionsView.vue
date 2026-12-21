@@ -1,0 +1,67 @@
+<template>
+  <section class="pf-opt-section" aria-labelledby="pf-opt-view-h" data-testid="portfolio-options-view">
+    <h3 id="pf-opt-view-h" class="pf-opt-h">View</h3>
+    <div v-for="g in groups" :key="g.name" class="pf-opt-radios">
+      <span :id="`pf-opt-${g.name}-h`" class="pf-opt-sub">{{ g.title }}</span>
+      <div role="radiogroup" :aria-labelledby="`pf-opt-${g.name}-h`" class="pf-opt-seg" :data-testid="`portfolio-view-${g.name}`">
+        <label v-for="o in g.options" :key="o.key" class="pf-opt-radio" :class="{ 'pf-opt-radio-on': g.value.value === o.key }">
+          <input
+            type="radio"
+            :name="`pf-view-${g.name}`"
+            :value="o.key"
+            :checked="g.value.value === o.key"
+            :data-testid="`portfolio-view-${g.name}-${o.key}`"
+            @change="g.set(o.key)"
+          >
+          <span class="pf-opt-radio-label">{{ o.label }}</span>
+          <span v-if="o.hint" class="pf-opt-radio-hint">{{ o.hint }}</span>
+        </label>
+      </div>
+    </div>
+    <div class="pf-opt-search-row">
+      <button type="button" class="pf-opt-btn" aria-label="Collapse all" data-testid="portfolio-collapse-all" @click="collapse.collapseAll(options.grouping.value)">Collapse all</button>
+      <button type="button" class="pf-opt-btn" aria-label="Expand all" data-testid="portfolio-expand-all" @click="collapse.expandAll(options.grouping.value)">Expand all</button>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { usePortfolioViewOptionsInject } from '@/composables/usePortfolioViewOptions'
+import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
+import { GROUPINGS } from '@/utils/portfolioGrouping'
+import { SORT_OPTIONS } from '@/utils/portfolioSort'
+
+// Issue #2440: grouping, sort, density (native radios, styled as segments; the panel stays open) and
+// Collapse all / Expand all for the current grouping.
+const options = usePortfolioViewOptionsInject()
+const collapse = usePortfolioCollapse()
+const groups = [
+  { name: 'group', title: 'Group', value: options.grouping, set: options.setGrouping, options: GROUPINGS.map((g) => ({ key: g.key, label: g.label })) },
+  { name: 'sort', title: 'Sort', value: options.sort, set: options.setSort, options: SORT_OPTIONS.map((o) => ({ key: o.key, label: o.label, hint: o.hint })) },
+  { name: 'density', title: 'Density', value: options.density, set: options.setDensity, options: [{ key: 'normal', label: 'Normal' }, { key: 'compact', label: 'Compact' }] },
+]
+</script>
+
+<style>
+.pf-options-panel .pf-opt-radios { margin-bottom: 8px; }
+.pf-options-panel .pf-opt-sub { display: block; margin-bottom: 4px; font-size: 12px; color: var(--pf-muted); }
+.pf-options-panel .pf-opt-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.pf-options-panel .pf-opt-radio {
+  position: relative;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--pf-line);
+  border-radius: 6px;
+  background: var(--pf-card);
+  color: var(--pf-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.pf-options-panel .pf-opt-radio input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pf-options-panel .pf-opt-radio:focus-within { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
+.pf-options-panel .pf-opt-radio-on { border-color: var(--pf-accent-btn); border-width: 2px; font-weight: 600; background: var(--pf-accent-soft); }
+.pf-options-panel .pf-opt-radio-hint { font-size: 11px; font-weight: 400; color: var(--pf-muted); }
+</style>
