@@ -112,12 +112,12 @@ function onClick(e) {
 </script>
 
 <style scoped>
-.pf-session-row { cursor: pointer; background: var(--pf-card); border-top: 1px solid var(--pf-line); }
+/* --pf-row-bg is the row's background AND the end marker's halo (PortfolioTrack), so they cannot
+   drift. A selected state (P9) only has to set it. */
+.pf-session-row { --pf-row-bg: var(--pf-card); cursor: pointer; background: var(--pf-row-bg); border-top: 1px solid var(--pf-line); }
+.pf-session-row:hover { --pf-row-bg: var(--pf-accent-soft); }
 .pf-session-row .pf-cell-name,
-.pf-session-row .pf-cell-activity { background: var(--pf-card); }
-.pf-session-row:hover,
-.pf-session-row:hover .pf-cell-name,
-.pf-session-row:hover .pf-cell-activity { background: var(--pf-accent-soft); }
+.pf-session-row .pf-cell-activity { background: var(--pf-row-bg); }
 .pf-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-muted-row .pf-name { color: var(--pf-muted); }
 .pf-role,

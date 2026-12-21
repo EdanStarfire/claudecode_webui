@@ -16,6 +16,15 @@ export const QUIET_TAIL_MS = 2 * MIN_MS
 // ~28 px wide, ends 6 px before the track edge and wants a 6 px gap: the label must be dropped when
 // the tick is closer than 3 + 40 + 6 + 28 + 6 (+ margin) to the now x.
 export const NOW_LABEL_CLEARANCE_PX = 88
+// Issue #2448: the now line sits this far left of the track's right edge so the end marker (unread
+// outer radius 1.32 x 8 = 10.5 + 1 px half line + ~4 px air) never leaves the track cell. The
+// inset is part of the scale seam: P5 (zoom/pan) must keep passing it through buildTrackScale.
+export const TRACK_END_INSET_PX = 16
+// Row metrics per density (P7, #2440, binds its option to PortfolioRows' `density`).
+export const TRACK_METRICS = {
+  normal: { rowH: 34, barH: 14, marker: 16 },
+  compact: { rowH: 26, barH: 12, marker: 12 },
+}
 
 /** Draw order: warnings last so they stay on top. */
 export const STINT_TYPES = ['processing', 'paused', 'error']
@@ -27,21 +36,24 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v)
 // ---- scale seam -------------------------------------------------------------------------------
 
 /** @returns {{x:(t:number)=>number, t:(px:number)=>number, widthPx:number, originMs:number, endMs:number, pxPerMs:number}} */
-export function createScale({ originMs, endMs, pxPerMs }) {
+export function createScale({ originMs, endMs, pxPerMs, widthPx = (endMs - originMs) * pxPerMs }) {
   return {
     originMs,
     endMs,
     pxPerMs,
-    widthPx: (endMs - originMs) * pxPerMs,
+    widthPx,
     x: (t) => (t - originMs) * pxPerMs,
     t: (px) => originMs + px / pxPerMs,
   }
 }
 
-/** P4 scale: the last `windowMs` ending at now, fitted to the track viewport (never under 600 px). */
-export function buildTrackScale({ nowMs, viewportPx, windowMs = WINDOW_DAYS * DAY_MS }) {
+/**
+ * P4 scale: the last `windowMs` ending at now, fitted to the track viewport (never under 600 px).
+ * `widthPx` stays the full cell width; now sits `rightInsetPx` left of it (x(now) = px - inset).
+ */
+export function buildTrackScale({ nowMs, viewportPx, windowMs = WINDOW_DAYS * DAY_MS, rightInsetPx = TRACK_END_INSET_PX }) {
   const px = Math.max(finite(viewportPx) ? viewportPx : 0, TRACK_MIN_PX)
-  return createScale({ originMs: nowMs - windowMs, endMs: nowMs, pxPerMs: px / windowMs })
+  return createScale({ originMs: nowMs - windowMs, endMs: nowMs, pxPerMs: (px - rightInsetPx) / windowMs, widthPx: px })
 }
 
 /** Time range covered by the visible pixels plus a margin (default one viewport each side). */
@@ -154,7 +166,7 @@ export function drawRects(stints, scale, nowMs, range = { fromMs: scale.originMs
     const w = Math.max(MIN_STINT_PX, x1 - x0)
     // A stint forced to the minimum width keeps its END (the open one sits at the now line, inside
     // the track) instead of poking out past the right edge.
-    const x = w > x1 - x0 ? Math.min(x0, scale.widthPx - w) : x0
+    const x = w > x1 - x0 ? Math.min(x0, scale.x(scale.endMs) - w) : x0
     rects.push({ ...m, open: m.endMs === null, x, w })
   }
   rects.sort((a, b) => PRIORITY[a.type] - PRIORITY[b.type] || a.startMs - b.startMs)
@@ -216,6 +228,49 @@ export function buildLifeline({ createdMs, firstSeenMs, hasLifecycle, activityMs
   const endMs = live ? nowMs : act
   const quietTail = !live && nowMs - act > QUIET_TAIL_MS ? { fromMs: act, toMs: nowMs } : null
   return { startMs: Math.min(startMs, nowMs), endMs, dotted: !hasLifecycle, quietTail }
+}
+
+// ---- end marker -------------------------------------------------------------------------------
+
+/**
+ * Geometry of the end marker for a halo diameter `size` (16 normal, 12 compact), all fractions of
+ * R = size / 2 measured from the owner's mockup keys (22 px key = R 11).
+ */
+export function markerGeometry(size) {
+  const R = size / 2
+  const stroke = Math.max(1.5, 0.22 * R)
+  return {
+    R,
+    halo: R,
+    filled: 0.82 * R,
+    ring: { r: 0.71 * R, stroke },
+    half: { r: 0.74 * R, stroke },
+    triangle: {
+      points: [[0, -0.87 * R], [0.92 * R, 0.75 * R], [-0.92 * R, 0.75 * R]],
+      haloStroke: 0.22 * R,
+    },
+    unread: { outer: 1.32 * R, ring: 1.18 * R, ringStroke: size >= 16 ? 2.5 : 2, inner: 1.02 * R },
+    pulse: { r: R + 2.5, stroke: 1.5 },
+  }
+}
+
+const MARKER_PULSE = ['processing', 'paused', 'starting']
+const MARKER_UNREAD = ['idle', 'stopped']
+
+/**
+ * What the track draws at the end of a session row: null, or {atMs, shape, unread, pulse}. `shape`
+ * null = unread overlay only (stopped + unread). `atMs` is the lifeline end (now for live sessions,
+ * last activity for stopped), null when there is no lifeline (the caller falls back to now).
+ */
+export function endMarkerSpec({ statusKey, shape, unread = false, lifeline = null }) {
+  const atMs = lifeline ? lifeline.endMs : null
+  if (statusKey === 'stopped') return unread ? { atMs, shape: null, unread: true, pulse: false } : null
+  return {
+    atMs,
+    shape,
+    unread: !!unread && MARKER_UNREAD.includes(statusKey),
+    pulse: MARKER_PULSE.includes(statusKey),
+  }
 }
 
 // ---- axis -------------------------------------------------------------------------------------

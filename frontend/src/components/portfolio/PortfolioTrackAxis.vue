@@ -8,7 +8,7 @@
     >
       <span v-if="t.showLabel" class="pf-axis-label" data-testid="portfolio-axis-label">{{ t.label }}</span>
     </span>
-    <span class="pf-axis-now" data-testid="portfolio-axis-now">Now</span>
+    <span class="pf-axis-now" data-testid="portfolio-axis-now" :style="{ left: `${nowX}px` }">Now</span>
   </div>
 </template>
 
@@ -17,10 +17,11 @@ import { computed } from 'vue'
 import { usePortfolioTrack } from '@/composables/usePortfolioTrack'
 import { axisTicks } from '@/utils/portfolioTimeline'
 
-// Issue #2436 (P4): day labels (local midnights) and the right-aligned "Now" label in the sticky
-// header's track cell. Labels that would reach "Now" are dropped by axisTicks (AC2). "Now" is anchored to the cell's right edge (always fully inside it).
+// Issue #2436 (P4): day labels (local midnights) and the "Now" label centered on the now line in the sticky
+// header's track cell. Labels that would reach "Now" are dropped by axisTicks (AC2). "Now" is centered on the now x, which the scale inset (#2448) keeps 16 px inside the cell.
 const ctx = usePortfolioTrack()
 const scale = computed(() => ctx?.scale.value ?? null)
+const nowX = computed(() => (scale.value ? scale.value.x(ctx.nowMs.value) : 0))
 const ticks = computed(() => (scale.value ? axisTicks(scale.value, ctx.nowMs.value) : []))
 </script>
 
@@ -31,8 +32,7 @@ const ticks = computed(() => (scale.value ? axisTicks(scale.value, ctx.nowMs.val
 .pf-axis-now {
   position: absolute;
   top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
+  transform: translate(-50%, -50%);
   font-weight: 700;
   color: var(--pf-text);
   white-space: nowrap;

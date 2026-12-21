@@ -8,7 +8,7 @@ export function providePortfolioTrack(ctx) {
   provide(PORTFOLIO_TRACK, ctx)
 }
 
-/** ctx: {scale: Ref, nowMs: Ref, entryOf: (id) => entry|undefined, state: Ref<string>} */
+/** ctx: {scale: Ref, nowMs: Ref, entryOf: (id) => entry|undefined, state: Ref<string>, density?: Ref<'normal'|'compact'>} (density: issue #2448, TRACK_METRICS key, default normal) */
 export function usePortfolioTrack() {
   return inject(PORTFOLIO_TRACK, null)
 }

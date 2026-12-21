@@ -5,7 +5,7 @@
     role="treegrid"
     aria-label="Portfolio sessions"
     data-testid="portfolio-rows"
-    :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px` }"
+    :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px`, '--pf-row-h': `${metrics.rowH}px` }"
     @keydown="onKeydown"
     @scroll.passive="onScroll"
     @pointermove="onPointer"
@@ -47,7 +47,7 @@ import { usePollingStore } from '@/stores/polling'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { usePortfolioLiveStints } from '@/composables/usePortfolioLiveStints'
 import { providePortfolioTrack } from '@/composables/usePortfolioTrack'
-import { axisTicks, buildTrackScale, openStintStart, TRACK_MIN_PX } from '@/utils/portfolioTimeline'
+import { axisTicks, buildTrackScale, openStintStart, TRACK_METRICS, TRACK_MIN_PX } from '@/utils/portfolioTimeline'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioRowsHeader from './PortfolioRowsHeader.vue'
 import PortfolioTrackDefs from './PortfolioTrackDefs.vue'
@@ -59,6 +59,8 @@ import PortfolioSessionRow from './PortfolioSessionRow.vue'
 // stores; no fetch, no polling. Sibling order follows the overview's agent sort (read-only).
 const props = defineProps({
   scope: { type: String, default: 'all' },
+  // Issue #2448: row/marker metrics (TRACK_METRICS); P7 (#2440) binds its density option here.
+  density: { type: String, default: 'normal' },
 })
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
@@ -79,8 +81,9 @@ const bump = ref(0)
 const trackNow = computed(() => { now.value; bump.value; return stints.alignedNow() })
 const trackPx = ref(TRACK_MIN_PX)
 const scale = computed(() => buildTrackScale({ nowMs: trackNow.value, viewportPx: trackPx.value }))
+const metrics = computed(() => TRACK_METRICS[props.density] ?? TRACK_METRICS.normal)
 providePortfolioTrack({
-  scale, nowMs: trackNow, state: computed(() => stints.status),
+  scale, nowMs: trackNow, state: computed(() => stints.status), density: computed(() => props.density),
 })
 const ticks = computed(() => axisTicks(scale.value, trackNow.value))
 const nowX = computed(() => scale.value.x(trackNow.value))
@@ -202,7 +205,6 @@ function onKeydown(e) {
 <style>
 /* Shared row layout (unscoped on purpose: the header, group and session rows use one grid). */
 .pf-grid {
-  --pf-row-h: 34px;
   --pf-name-w: 320px;
   --pf-act-w: 124px;
   --pf-indent: 18px;
@@ -256,8 +258,8 @@ function onKeydown(e) {
   gap: 6px;
   overflow: hidden;
 }
-.pf-grid .pf-cell-name { position: sticky; left: 0; z-index: 1; padding: 0 6px 0 8px; box-shadow: 1px 0 0 var(--pf-line); }
-.pf-grid .pf-cell-activity { position: sticky; right: 0; z-index: 1; justify-content: flex-end; padding: 0 10px 0 6px; box-shadow: -1px 0 0 var(--pf-line); }
+.pf-grid .pf-cell-name { position: sticky; left: 0; z-index: 2; padding: 0 6px 0 8px; box-shadow: 1px 0 0 var(--pf-line); }
+.pf-grid .pf-cell-activity { position: sticky; right: 0; z-index: 2; justify-content: flex-end; padding: 0 10px 0 6px; box-shadow: -1px 0 0 var(--pf-line); }
 .pf-grid .pf-caret {
   flex: none;
   width: 32px;

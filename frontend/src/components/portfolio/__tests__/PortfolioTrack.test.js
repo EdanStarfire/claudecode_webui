@@ -106,13 +106,67 @@ describe('PortfolioTrack', () => {
       S('idl'), S('stp', { state: 'terminated', last_activity_at: new Date(Date.now() - 3 * 86400000).toISOString() }),
     ]
     const { container, sStore } = await setup({ sessions, response: api(sessions.map((s) => A(s.session_id, []))) })
-    const shapes = Object.fromEntries(sessions.map((s) => [s.session_id, row(container, s.session_id).querySelector('[data-testid="portfolio-end-marker"]').dataset.shape]))
-    expect(shapes).toEqual({ proc: 'filled', pau: 'half', err: 'triangle', idl: 'ring', stp: 'square' })
+    const marker = (id) => row(container, id).querySelector('[data-testid="portfolio-end-marker"]')
+    expect(Object.fromEntries(sessions.filter((s) => s.session_id !== 'stp').map((s) => [s.session_id, marker(s.session_id).dataset.shape])))
+      .toEqual({ proc: 'filled', pau: 'half', err: 'triangle', idl: 'ring' })
+    expect(marker('stp')).toBeNull()
     expect(container.querySelector('.pf-unread-ring')).toBeNull()
-    sStore.isUnreviewed = (id) => id === 'stp'
+    sStore.isUnreviewed = (id) => id === 'stp' || id === 'idl'
     sStore.sessions = new Map(sStore.sessions)
     await flushPromises()
-    expect(row(container, 'stp').querySelector('.pf-unread-ring')).toBeTruthy()
+    // stopped + unread: unread overlay only, at last activity (not at now)
+    const stp = marker('stp')
+    expect(stp.dataset.shape).toBe('none')
+    expect(stp.querySelector('.pf-unread-ring')).toBeTruthy()
+    expect(stp.querySelector('.pf-m-ring')).toBeNull()
+    const w = parseFloat(track(container, 'stp').getAttribute('width'))
+    expect(parseFloat(stp.getAttribute('transform').match(/translate\(([\d.]+)/)[1])).toBeLessThan(w - 16)
+    // idle + unread keeps the ring and adds the overlay at now
+    expect(marker('idl').querySelector('.pf-unread-ring')).toBeTruthy()
+    expect(marker('idl').querySelector('.pf-m-ring')).toBeTruthy()
+  })
+
+  it('marker is last in DOM order, has a row-colored halo, ends 16 px from the right and ignores the pointer', async () => {
+    const t = nowS()
+    const { container } = await setup({
+      sessions: [S('a', { state: 'paused' })],
+      response: api([A('a', [{ type: 'paused', start: t - 3 * H, end: null }])]),
+    })
+    const svg = track(container, 'a')
+    const m = svg.querySelector('[data-testid="portfolio-end-marker"]')
+    expect(svg.lastElementChild).toBe(m)
+    const halo = m.querySelector('[data-testid="portfolio-marker-halo"]')
+    expect(halo.getAttribute('r')).toBe('8')
+    expect(m.getAttribute('transform')).toBe(`translate(${parseFloat(svg.getAttribute('width')) - 16} 17)`)
+    const hit = svg.querySelector('[data-stint][data-open="true"]')
+    expect(hit.dataset.tip).toBeTruthy()
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../PortfolioTrack.vue'), 'utf8')
+    expect(src).toMatch(/\.pf-end-marker \{ pointer-events: none/)
+    expect(src).toMatch(/\.pf-marker-halo \{ fill: var\(--pf-row-bg, var\(--pf-card\)\)/)
+  })
+
+  it('pulse ring only for processing / paused, motion only under no-preference', async () => {
+    const sessions = [S('proc', { is_processing: true }), S('pau', { state: 'paused' }), S('err', { state: 'error' }), S('idl')]
+    const { container } = await setup({ sessions, response: api(sessions.map((s) => A(s.session_id, []))) })
+    const pulse = (id) => row(container, id).querySelector('[data-testid="portfolio-marker-pulse"]')
+    expect(pulse('proc')).toBeTruthy()
+    expect(pulse('pau')).toBeTruthy()
+    expect(pulse('err')).toBeNull()
+    expect(pulse('idl')).toBeNull()
+    const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../PortfolioTrack.vue'), 'utf8')
+    expect(src).toMatch(/\.pf-marker-pulse \{ fill: none; opacity: 0\.5; \}/)
+    const [outside, inside] = src.split('@media (prefers-reduced-motion: no-preference)')
+    expect(outside).not.toMatch(/animation:/)
+    expect(inside).toMatch(/animation: pf-track-pulse/)
+  })
+
+  it('compact density: 12 px marker, 26 px rows', async () => {
+    const sessions = [S('a', { is_processing: true })]
+    const { container } = await setup({ sessions, response: api([A('a', [])]), props: { scope: 'all', density: 'compact' } })
+    const svg = track(container, 'a')
+    expect(svg.getAttribute('height')).toBe('26')
+    expect(svg.querySelector('[data-testid="portfolio-marker-halo"]').getAttribute('r')).toBe('6')
+    expect(container.querySelector('[data-testid="portfolio-rows"]').style.getPropertyValue('--pf-row-h')).toBe('26px')
   })
 
   it('T4: dotted lifeline for sessions without lifecycle rows, quiet tail only when stopped and quiet', async () => {
