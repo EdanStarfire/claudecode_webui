@@ -1,0 +1,162 @@
+import { describe, it, expect } from 'vitest'
+import { groupMenuItems, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { placeMenu } from '@/utils/menuPlacement'
+import { settingsTimingNote } from '@/utils/sessionRules'
+import { captureStopTargets } from '@/utils/fleetEngine'
+
+const mk = (state, extra = {}) => ({ session_id: 's1', state, is_processing: false, ...extra })
+const keys = (items) => items.filter((i) => !i.divider && !i.heading).map((i) => i.key)
+const by = (items, key) => items.find((i) => i.key === key)
+
+describe('sessionMenuItems state grid', () => {
+  const grid = [
+    // label, session, expected action keys among start / restart / stop
+    ['created', mk('created'), ['start']],
+    ['terminated', mk('terminated'), ['start']],
+    ['starting', mk('starting'), ['restart', 'stop']],
+    ['active idle', mk('active'), ['restart', 'stop']],
+    ['active processing', mk('active', { is_processing: true }), ['restart', 'stop']],
+    ['paused', mk('paused'), ['stop']],
+    ['error', mk('error'), ['restart']],
+    ['terminating', mk('terminating'), ['start']],
+  ]
+  it.each(grid)('%s', (_label, s, expected) => {
+    const ks = keys(sessionMenuItems(s)).filter((k) => ['start', 'restart', 'stop'].includes(k))
+    expect(ks.sort()).toEqual([...expected].sort())
+  })
+
+  it('starting and terminating disable their actions with a hint', () => {
+    const starting = sessionMenuItems(mk('starting'))
+    expect(by(starting, 'restart')).toMatchObject({ disabled: true, hint: 'Starting…' })
+    expect(by(starting, 'stop')).toMatchObject({ disabled: true })
+    expect(by(sessionMenuItems(mk('terminating')), 'start')).toMatchObject({ disabled: true, hint: 'Stopping…' })
+    expect(by(sessionMenuItems(mk('active')), 'stop').disabled).toBeFalsy()
+  })
+
+  it('stop is the only danger item; restart follows isRestartable (paused never)', () => {
+    const items = sessionMenuItems(mk('active'))
+    expect(items.filter((i) => i.danger).map((i) => i.key)).toEqual(['stop'])
+    expect(keys(sessionMenuItems(mk('paused')))).not.toContain('restart')
+  })
+
+  it.each([
+    ['no completion yet', mk('active'), false, []],
+    ['read', mk('active', { last_completion_at: 1 }), false, ['mark-unread']],
+    ['unread', mk('active', { last_completion_at: 1 }), true, ['mark-read']],
+  ])('mark read / unread: %s', (_l, s, unread, expected) => {
+    expect(keys(sessionMenuItems(s, { unread })).filter((k) => k.startsWith('mark'))).toEqual(expected)
+  })
+
+  it('mark read / unread is disabled while processing', () => {
+    const s = mk('active', { is_processing: true, last_completion_at: 1 })
+    expect(by(sessionMenuItems(s, { unread: true }), 'mark-read').disabled).toBe(true)
+  })
+
+  it('always has open, edit, manage, new-from-config; never select / last turn items', () => {
+    const ks = keys(sessionMenuItems(mk('error')))
+    expect(ks).toEqual(expect.arrayContaining(['open', 'edit', 'manage', 'new-from-config']))
+    expect(ks.some((k) => /select|last/.test(k))).toBe(false)
+    expect(sessionMenuItems(null)).toEqual([])
+  })
+
+  it('move to group lists the other groups plus Unassigned, hidden without a project or groups', () => {
+    const project = { id: 'p1', groups: [{ group_id: 'g1', name: 'A' }, { group_id: 'g2', name: 'B' }], assignments: { s1: 'g1' } }
+    const items = sessionMenuItems(mk('active'), { project })
+    expect(items.find((i) => i.heading)?.label).toBe('Move to group')
+    expect(keys(items).filter((k) => k.startsWith('move:'))).toEqual(['move:unassigned', 'move:g2'])
+    const unassigned = sessionMenuItems(mk('active'), { project: { ...project, assignments: {} } })
+    expect(keys(unassigned).filter((k) => k.startsWith('move:'))).toEqual(['move:g1', 'move:g2'])
+    expect(items.some((i) => i.heading) && !sessionMenuItems(mk('active')).some((i) => i.heading)).toBe(true)
+    expect(sessionMenuItems(mk('active'), { project: { id: '__none__', groups: project.groups } }).some((i) => i.heading)).toBe(false)
+    expect(sessionMenuItems(mk('active'), { project: { id: 'p1', groups: [] } }).some((i) => i.heading)).toBe(false)
+  })
+
+  it('a stale assignment counts as Unassigned', () => {
+    const project = { id: 'p1', groups: [{ group_id: 'g1', name: 'A' }], assignments: { s1: 'gone' } }
+    expect(keys(sessionMenuItems(mk('active'), { project })).filter((k) => k.startsWith('move:'))).toEqual(['move:g1'])
+  })
+})
+
+describe('projectMenuItems', () => {
+  const project = { id: 'p1' }
+  it('labels carry the counts and disable at zero', () => {
+    const items = projectMenuItems({ project, stopCount: 0, resumeCount: 0 })
+    expect(by(items, 'resume')).toMatchObject({ label: 'Resume (0)', disabled: true })
+    expect(by(items, 'stop-all')).toMatchObject({ label: 'Stop all (0)', disabled: true, danger: true })
+    const live = projectMenuItems({ project, stopCount: 4, resumeCount: 2 })
+    expect(by(live, 'resume')).toMatchObject({ label: 'Resume (2)' })
+    expect(by(live, 'resume').disabled).toBeFalsy()
+    expect(by(live, 'stop-all').disabled).toBeFalsy()
+  })
+  it('an unknown snapshot is "?" and disabled, never 0', () => {
+    expect(by(projectMenuItems({ project, resumeCount: null }), 'resume')).toMatchObject({ label: 'Resume (?)', disabled: true, hint: 'Snapshot unavailable' })
+  })
+  it('Show only this project is hidden when already scoped', () => {
+    expect(keys(projectMenuItems({ project }))).toContain('only-project')
+    expect(keys(projectMenuItems({ project, scopedToThis: true }))).not.toContain('only-project')
+  })
+  it('no menu for the synthetic No project group or a missing project', () => {
+    expect(projectMenuItems({ project: { id: '__none__' } })).toBeNull()
+    expect(projectMenuItems({})).toBeNull()
+  })
+})
+
+describe('groupMenuItems', () => {
+  const g = (extra) => ({ kind: 'custom', groupId: 'g1', projectId: 'p1', ...extra })
+  it('custom groups: rename, move up / down with edge disabling', () => {
+    expect(keys(groupMenuItems({ group: g(), index: 1, count: 3 }))).toEqual(['rename-group', 'move-up', 'move-down'])
+    expect(by(groupMenuItems({ group: g(), index: 0, count: 3 }), 'move-up').disabled).toBe(true)
+    expect(by(groupMenuItems({ group: g(), index: 2, count: 3 }), 'move-down').disabled).toBe(true)
+    expect(by(groupMenuItems({ group: g(), index: 1, count: 3 }), 'move-up').disabled).toBeFalsy()
+    expect(by(groupMenuItems({ group: g(), index: 0, count: 1 }), 'move-down').disabled).toBe(true)
+  })
+  it('status, project, Unassigned and No project groups have none', () => {
+    expect(groupMenuItems({ group: { kind: 'status' } })).toBeNull()
+    expect(groupMenuItems({ group: { kind: 'project' } })).toBeNull()
+    expect(groupMenuItems({ group: g({ groupId: 'unassigned' }) })).toBeNull()
+    expect(groupMenuItems({ group: g({ groupId: '__none__' }) })).toBeNull()
+    expect(groupMenuItems({ group: g({ synthetic: true }) })).toBeNull()
+    expect(groupMenuItems({})).toBeNull()
+  })
+})
+
+describe('stop target rule agrees with the engine (one copy)', () => {
+  it('every state: the Stop all count rule is the engine target rule', () => {
+    const states = ['created', 'starting', 'active', 'paused', 'terminating', 'terminated', 'error', 'TERMINATED']
+    for (const st of states) {
+      const { targetIds } = captureStopTargets([mk(st)])
+      expect(targetIds.length === 1, st).toBe(String(st).toLowerCase() !== 'terminated')
+    }
+  })
+})
+
+describe('placeMenu', () => {
+  const vp = { width: 1000, height: 600 }
+  const menu = { width: 200, height: 160 }
+  it('opens below and right-aligns to the anchor', () => {
+    const r = placeMenu({ anchor: { left: 700, top: 100, right: 732, bottom: 132 }, menu, viewport: vp })
+    expect(r).toMatchObject({ placement: 'below', top: 136, left: 532 })
+  })
+  it('flips above when below overflows', () => {
+    const r = placeMenu({ anchor: { left: 700, top: 500, right: 732, bottom: 532 }, menu, viewport: vp })
+    expect(r.placement).toBe('above')
+    expect(r.top).toBe(500 - 4 - 160)
+  })
+  it('clamps horizontally into the viewport', () => {
+    expect(placeMenu({ anchor: { left: 0, top: 10, right: 20, bottom: 40 }, menu, viewport: vp }).left).toBe(8)
+    expect(placeMenu({ anchor: { left: 990, top: 10, right: 1010, bottom: 40 }, menu, viewport: vp }).left).toBeLessThanOrEqual(1000 - 200 - 8)
+  })
+  it('when neither side fits it takes the larger side and limits the height', () => {
+    const r = placeMenu({ anchor: { left: 10, top: 250, right: 40, bottom: 280 }, menu: { width: 200, height: 900 }, viewport: vp })
+    expect(r.maxHeight).toBeLessThan(900)
+    expect(r.top).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('settingsTimingNote (AC5)', () => {
+  it.each([
+    ['active', /now/], ['ACTIVE', /now/],
+    ['paused', /next start/], ['terminated', /next start/], ['created', /next start/], ['error', /next start/],
+  ])('%s', (state, re) => expect(settingsTimingNote(state)).toMatch(re))
+  it.each([['starting'], ['terminating'], [undefined], ['x']])('no note for %s', (s) => expect(settingsTimingNote(s)).toBeNull())
+})

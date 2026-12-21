@@ -16,15 +16,18 @@
       <PortfolioRows v-if="showRows" :scope="resolved.scope" />
       <p v-else class="pf-placeholder">{{ placeholderText }}</p>
     </main>
-    <div class="pf-bottom">
+    <PortfolioConfirmBar />
+    <div ref="bottom" class="pf-bottom">
       <PortfolioHistoryRebuild :rebuild="stints.historyRebuild" />
       <PortfolioFooter :total="counts.total" :processing="counts.processing" />
     </div>
+    <PortfolioToasts />
+    <PortfolioMenu />
   </div>
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
@@ -37,6 +40,10 @@ import PortfolioRows from './PortfolioRows.vue'
 import PortfolioControlBar from './PortfolioControlBar.vue'
 import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
 import PortfolioHistoryRebuild from './PortfolioHistoryRebuild.vue'
+import PortfolioConfirmBar from './PortfolioConfirmBar.vue'
+import PortfolioToasts from './PortfolioToasts.vue'
+import PortfolioMenu from './PortfolioMenu.vue'
+import { providePortfolioActions } from '@/composables/usePortfolioActions'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { providePortfolioFilters } from '@/composables/usePortfolioFilters'
 import { providePortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
@@ -67,6 +74,36 @@ const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 const resolved = computed(() =>
   resolveScope(route.query.project, projectStore.projects, loaded.value)
 )
+// Issue #2441 (P8): menus, toasts, the confirmation bar and the fleet operations (instance state).
+const projectIdsInScope = computed(() => {
+  const all = projectStore.orderedProjects.filter((p) => (p.session_ids || []).length > 0).map((p) => p.project_id)
+  return resolved.value.scope === ALL_SCOPE ? all : all.filter((id) => id === resolved.value.scope)
+})
+const actions = providePortfolioActions({
+  getScope: () => resolved.value.scope,
+  getProjectIds: () => projectIdsInScope.value,
+})
+// Resume counts come from the persisted fleet snapshot: read for the projects in scope (concurrency 4).
+watch(projectIdsInScope, (ids) => { actions.fleet.loadSnapshots(ids) }, { immediate: true })
+
+// The toast stack sits above the confirmation bar and the footer: their measured height is --pf-bottom-h.
+const bottom = ref(null)
+let ro = null
+function measureBottom() {
+  const root = bottom.value?.parentElement
+  if (!root) return
+  const bar = root.querySelector('.pf-confirm')
+  root.style.setProperty('--pf-bottom-h', `${(bottom.value?.offsetHeight || 0) + (bar?.offsetHeight || 0)}px`)
+}
+onMounted(() => {
+  measureBottom()
+  if (typeof ResizeObserver !== 'undefined' && bottom.value) {
+    ro = new ResizeObserver(measureBottom)
+    ro.observe(bottom.value)
+  }
+})
+watch(() => actions.confirm.state.value, () => nextTick(measureBottom))
+onBeforeUnmount(() => ro?.disconnect())
 
 // One assignment feeds the footer counts, the rows and the status counts (footer == rows == counts).
 const scopeSessions = computed(() =>
@@ -121,13 +158,15 @@ const placeholderText = computed(() => {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto 1fr auto auto;
   grid-template-areas:
     'scope'
     'control'
     'notice'
     'timeline'
+    'selection'
     'footer';
+  position: relative;
   overflow: hidden;
   background: var(--pf-bg);
   color: var(--pf-text);

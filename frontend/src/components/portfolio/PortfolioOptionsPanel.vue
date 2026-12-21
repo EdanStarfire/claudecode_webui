@@ -4,6 +4,7 @@
     <PortfolioOptionsStatus :counts="counts" />
     <PortfolioOptionsView />
     <PortfolioOptionsTimeRange />
+    <PortfolioOptionsActions />
     <PortfolioOptionsKey />
   </div>
 </template>
@@ -14,6 +15,7 @@ import PortfolioOptionsStatus from './PortfolioOptionsStatus.vue'
 import PortfolioOptionsKey from './PortfolioOptionsKey.vue'
 import PortfolioOptionsView from './PortfolioOptionsView.vue'
 import PortfolioOptionsTimeRange from './PortfolioOptionsTimeRange.vue'
+import PortfolioOptionsActions from './PortfolioOptionsActions.vue'
 
 // Issue #2439 (P6): options panel, part 1. A fixed ordered list of independent sections (Search, Status,
 // View, Time range (phone only), Key); each injects the state it needs, so P7 only adds a sibling composable and a section.

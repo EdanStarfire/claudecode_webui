@@ -15,6 +15,7 @@
     @click="$emit('toggle', row.key)"
     @keydown.enter.self.prevent="$emit('toggle', row.key)"
     @keydown.space.self.prevent="$emit('toggle', row.key)"
+    @keydown.self="onMenuKey"
   >
     <div class="pf-cell pf-cell-name" role="gridcell">
       <button
@@ -33,6 +34,14 @@
       </span>
       <span class="pf-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
+      <PortfolioMenuButton
+        v-if="hasMenu"
+        ref="menuBtn"
+        :menu-id="row.key"
+        :label="`Actions for ${shownName}`"
+        :get-items="getItems"
+        :on-select="onSelect"
+      />
     </div>
     <div class="pf-cell pf-cell-track" role="gridcell">
       <PortfolioTrack kind="group" :child-entries="childEntries" />
@@ -57,12 +66,15 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { groupSummary } from '@/utils/portfolioLabels'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
+import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
+import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 
 // Issue #2429: project group row. A click anywhere on it toggles; the caret button toggles itself.
 const props = defineProps({
@@ -72,6 +84,18 @@ const props = defineProps({
 })
 defineEmits(['toggle'])
 const selection = usePortfolioSelection()
+const actions = usePortfolioActionsInject()
+const menuBtn = ref(null)
+// Issue #2441 (P8): project rows get the project menu, custom groups the group menu; status groups and the
+// synthetic "No project" group have none.
+const isProject = computed(() => (props.row.kind || 'project') === 'project' && !props.row.synthetic && props.row.id !== NO_PROJECT_ID)
+const isCustom = computed(() => props.row.kind === 'custom')
+const hasMenu = computed(() => actions.enabled && (isProject.value || (isCustom.value && !!actions.groupItems(props.row)?.length)))
+const getItems = () => (isProject.value ? actions.projectItems(props.row.id) : actions.groupItems(props.row))
+const onSelect = (key, ctx) => (isProject.value ? actions.runProject(key, props.row.id, ctx) : actions.runGroup(key, props.row, ctx))
+function onMenuKey(e) {
+  if (hasMenu.value && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); menuBtn.value?.openMenu() }
+}
 const shownName = computed(() => props.row.label || props.row.name)
 const summary = computed(() => groupSummary(props.row.items, props.nowMs))
 const hasCounts = computed(() => summary.value.error + summary.value.paused + summary.value.processing > 0)

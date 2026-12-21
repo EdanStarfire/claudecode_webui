@@ -18,6 +18,7 @@
 <script setup>
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PortfolioOptionsPanel from './PortfolioOptionsPanel.vue'
+import { providePortfolioPanel } from '@/composables/usePortfolioPanel'
 
 // Issue #2439: the options button and its non-modal disclosure panel. Esc, an outside pointerdown (touch
 // too) and the button close it; Tab never closes it and nothing is trapped. The Esc listener is
@@ -29,6 +30,8 @@ const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2,
 const open = ref(false)
 const root = ref(null)
 const btn = ref(null)
+// Sections (Actions) close the panel before opening their confirmation (focus returns to the button; a confirmation then takes it).
+providePortfolioPanel({ close() { open.value = false; btn.value?.focus() } })
 // The page frame clips its overflow, so a panel taller than the room under the bar would lose its
 // lower part: bound it by min(70vh, 560 px, the space down to the frame's bottom edge).
 const maxHeight = ref('')
