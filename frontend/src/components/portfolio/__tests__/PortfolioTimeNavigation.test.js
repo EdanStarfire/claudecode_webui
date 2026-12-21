@@ -49,11 +49,13 @@ const key = async (el, k, extra = {}) => { await fireEvent.keyDown(el, { key: k,
 const pressed = (r) => ['1d', '1w', '2w', '6w', 'all'].filter((k) => r.getByTestId(`portfolio-range-${k}`).getAttribute('aria-pressed') === 'true')
 
 describe('control bar', () => {
-  it('holds only the time controls, with the default range pressed and no Now button', async () => {
+  it('holds the left cluster (#2439) then the time controls, with the default range pressed and no Now button', async () => {
     const r = await setup()
     const bar = r.getByTestId('portfolio-control-bar')
-    expect(bar.querySelectorAll('button')).toHaveLength(5 + 2)
-    expect([...bar.children].map((c) => c.getAttribute('data-testid'))).toEqual(['portfolio-time-controls'])
+    const time = r.getByTestId('portfolio-time-controls')
+    expect(time.querySelectorAll('button')).toHaveLength(5 + 2)
+    // tab order: the left cluster (options, counts, summary) first, the time controls last (#2439)
+    expect([...bar.children].map((c) => c.className.includes('pf-bar-left') ? 'left' : c.getAttribute('data-testid'))).toEqual(['left', 'portfolio-time-controls'])
     expect(pressed(r)).toEqual(['2w'])
     expect(r.queryByTestId('portfolio-now-button')).toBeNull()
     expect(r.getByTestId('portfolio-range-all').getAttribute('aria-label')).toBe('All (90 days)')

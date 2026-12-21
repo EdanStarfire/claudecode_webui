@@ -5,7 +5,7 @@
       :notice="noticeVisible"
       @dismiss-notice="noticeVisible = false"
     />
-    <PortfolioControlBar v-if="showRows" class="pf-control-area" />
+    <PortfolioControlBar v-if="showRows" class="pf-control-area" :counts="statusCounts" />
     <PortfolioStintsNotice
       class="pf-notice-area"
       :notice="stints.notice"
@@ -29,7 +29,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
-import { ALL_SCOPE, countSessions, resolveScope } from '@/utils/portfolioScope'
+import { ALL_SCOPE, isProcessing, resolveScope, sessionsInScope } from '@/utils/portfolioScope'
+import { countStatuses } from '@/utils/portfolioFilter'
 import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
 import PortfolioRows from './PortfolioRows.vue'
@@ -37,6 +38,7 @@ import PortfolioControlBar from './PortfolioControlBar.vue'
 import PortfolioStintsNotice from './PortfolioStintsNotice.vue'
 import PortfolioHistoryRebuild from './PortfolioHistoryRebuild.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { providePortfolioFilters } from '@/composables/usePortfolioFilters'
 import { providePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioHistoryRebuild } from '@/composables/usePortfolioHistoryRebuild'
 
@@ -52,15 +54,26 @@ const stints = usePortfolioStintsStore()
 // Issue 2437: bounded progress poll while a history rebuild runs.
 usePortfolioHistoryRebuild(stints)
 // Issue #2438: the time view (zoom / pan / range) is shared by the control bar and the rows.
-providePortfolioTimeView()
+const timeView = providePortfolioTimeView()
+// Issue #2439 (P6): status filter + search, instance state (cleared when the page unmounts, kept on scope change).
+providePortfolioFilters()
 
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 const resolved = computed(() =>
   resolveScope(route.query.project, projectStore.projects, loaded.value)
 )
 
-const counts = computed(() =>
-  countSessions(resolved.value.scope, projectStore.projects, sessionStore.sessions)
+// One assignment feeds the footer counts, the rows and the status counts (footer == rows == counts).
+const scopeSessions = computed(() =>
+  sessionsInScope(resolved.value.scope, projectStore.projects, sessionStore.sessions)
+)
+const counts = computed(() => ({
+  total: scopeSessions.value.length,
+  processing: scopeSessions.value.filter(isProcessing).length,
+}))
+// Status counts ignore the active filter and search; same nowMs as the row labels (5-day boundary).
+const statusCounts = computed(() =>
+  countStatuses(scopeSessions.value, { isUnread: (id) => sessionStore.isUnreviewed(id), nowMs: timeView.nowMs.value })
 )
 
 // Unknown or deleted project (D-E): fall back to All, rewrite the URL, show a dismissible notice.

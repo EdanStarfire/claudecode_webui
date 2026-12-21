@@ -15,6 +15,10 @@
   >
     <PortfolioTrackDefs />
     <PortfolioRowsHeader />
+    <div v-if="model.filtered && model.shown === 0" class="pf-empty" role="status" data-testid="portfolio-empty">
+      <span class="pf-empty-text">No sessions match</span>
+      <button type="button" class="pf-empty-clear" data-testid="portfolio-empty-clear" @click="filters.clear()">Clear</button>
+    </div>
     <template v-for="row in model.rows" :key="row.key">
       <PortfolioGroupRow v-if="row.type === 'group'" :row="row" :now-ms="trackNow" :child-entries="childEntries(row)" @toggle="toggle" />
       <PortfolioSessionRow
@@ -44,6 +48,8 @@ import { useUIStore } from '@/stores/ui'
 import { compareAgents } from '@/utils/agentSort'
 import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
 import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
+import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
+import { makeSessionFilter } from '@/utils/portfolioFilter'
 import { usePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioWindowLoader } from '@/composables/usePortfolioWindowLoader'
 import { usePortfolioTimeGestures } from '@/composables/usePortfolioTimeGestures'
@@ -164,6 +170,15 @@ const compare = (a, b) => {
   }, dir)
 }
 
+// Issue #2439: status filter + search (null when inactive: the hierarchy path is untouched).
+const filters = usePortfolioFiltersInject()
+const rowFilter = computed(() =>
+  makeSessionFilter({
+    status: filters.status.value, query: filters.query.value, nowMs: trackNow.value,
+    isUnread: (id) => sessionStore.isUnreviewed(id),
+  })
+)
+
 const model = computed(() =>
   buildPortfolioRows({
     projects: projectStore.orderedProjects,
@@ -172,8 +187,11 @@ const model = computed(() =>
     collapsed: collapsed.value,
     compare,
     isUnread: (id) => sessionStore.isUnreviewed(id),
+    filter: rowFilter.value,
   })
 )
+
+watch(() => model.value.shown, (shown) => filters.reportMatches(shown), { immediate: true })
 
 const grid = ref(null)
 const gestures = usePortfolioTimeGestures(grid, timeView)
@@ -293,6 +311,29 @@ function onKeydown(e) {
 }
 .pf-grid .pf-cell-name { position: sticky; left: 0; z-index: 2; padding: 0 6px 0 8px; box-shadow: 1px 0 0 var(--pf-line); }
 .pf-grid .pf-cell-activity { position: sticky; right: 0; z-index: 2; justify-content: flex-end; padding: 0 10px 0 6px; box-shadow: -1px 0 0 var(--pf-line); }
+.pf-grid .pf-empty {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 12px;
+  font-size: 14px;
+  color: var(--pf-muted);
+}
+.pf-grid .pf-empty-clear {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--pf-line);
+  border-radius: 6px;
+  background: var(--pf-card);
+  color: var(--pf-text);
+  cursor: pointer;
+}
+.pf-grid .pf-empty-clear:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .pf-grid .pf-caret {
   flex: none;
   width: 32px;

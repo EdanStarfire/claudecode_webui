@@ -1,0 +1,83 @@
+<template>
+  <span ref="root" class="pf-options-menu">
+    <button
+      ref="btn"
+      type="button"
+      class="pf-options-btn"
+      aria-label="Options"
+      aria-haspopup="true"
+      :aria-expanded="open ? 'true' : 'false'"
+      :aria-controls="panelId"
+      data-testid="portfolio-options-button"
+      @click="open = !open"
+    >&#9776;</button>
+    <PortfolioOptionsPanel v-if="open" :id="panelId" :counts="counts" :style="maxHeight ? { maxHeight } : null" />
+  </span>
+</template>
+
+<script setup>
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import PortfolioOptionsPanel from './PortfolioOptionsPanel.vue'
+
+// Issue #2439: the options button and its non-modal disclosure panel. Esc, an outside pointerdown (touch
+// too) and the button close it; Tab never closes it and nothing is trapped. The Esc listener is
+// bubble-phase on the document and exists only while the panel is open, so every existing handler keeps
+// precedence (an open project list stops its own Esc first) and Esc with the panel closed is untouched.
+defineProps({ counts: { type: Object, default: () => ({}) } })
+let seq = 0
+const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2, 7)}`
+const open = ref(false)
+const root = ref(null)
+const btn = ref(null)
+// The page frame clips its overflow, so a panel taller than the room under the bar would lose its
+// lower part: bound it by min(70vh, 560 px, the space down to the frame's bottom edge).
+const maxHeight = ref('')
+function measure() {
+  const bar = root.value?.closest('.pf-control-bar')
+  const view = bar?.closest('.pf-view')
+  if (!bar || !view) { maxHeight.value = ''; return }
+  const room = view.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom - 8
+  maxHeight.value = `${Math.max(160, Math.floor(Math.min(room, window.innerHeight * 0.7, 560)))}px`
+}
+
+function onKeydown(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  const a = document.activeElement
+  const inside = root.value?.contains(a)
+  open.value = false
+  if (inside || !a || a === document.body) btn.value?.focus()
+  e.stopPropagation()
+}
+function onPointerDown(e) {
+  if (!root.value?.contains(e.target)) open.value = false
+}
+function attach() {
+  document.addEventListener('keydown', onKeydown)
+  document.addEventListener('pointerdown', onPointerDown)
+  window.addEventListener('resize', measure)
+}
+function detach() {
+  document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('pointerdown', onPointerDown)
+  window.removeEventListener('resize', measure)
+}
+watch(open, (v) => { if (v) { attach(); nextTick(measure) } else detach() })
+onBeforeUnmount(detach)
+</script>
+
+<style scoped>
+.pf-options-btn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--pf-line);
+  border-radius: 6px;
+  background: var(--pf-card);
+  color: var(--pf-text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pf-options-btn[aria-expanded='true'] { background: var(--pf-accent-soft, var(--pf-panel)); }
+.pf-options-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+</style>
