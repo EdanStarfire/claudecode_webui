@@ -39,6 +39,16 @@
  * Gates (src/assets/__tests__/portfolioTheme.test.js): text pairs >= 4.5:1; status colours >= 3:1 on
  * bg/card/panel except the single exemption (sensitive-light, unread) at >= 2.4:1; unread edge >= 3:1
  * everywhere; pairwise dE76 >= 9; unread~error >= 15 under protanopia/deuteranopia.
+ *
+ * Idle (#2463) is one emerald green in every theme: #047857 on the light themes, #34d399 on the dark ones.
+ * Idle ring contrast (WCAG) on row/card | panel | hover (accent-soft) | selected row (26% accent over bg, P9),
+ * and dE76 vs stopped (gate >= 25):
+ *   light            5.48 | 5.20 | 4.45 | 3.67   dE 42
+ *   dark             7.61 | 7.61 | 7.00 | 4.77   dE 65   (bg 8.86)
+ *   sensitive-light  5.13 | 4.80 | 4.08 | 3.32   dE 44
+ *   sensitive-dark   9.26 | 9.26 | 7.84 | 5.27   dE 64   (bg 10.01)
+ * Measured on the real P9 selected row background (tightest: sensitive-light 3.32 vs the 3:1 limit).
+ * Idle vs stopped under protanopia/deuteranopia is as low as dE 5 (sensitive-light): shape and label carry it.
  */
 
 [data-bs-theme="light"],
@@ -72,7 +82,7 @@
   --pf-st-processing: #7c3aed;
   --pf-st-paused: #b38600;
   --pf-st-error: #dc2626;
-  --pf-st-idle: #475569;
+  --pf-st-idle: #047857;
   --pf-st-unread: #e8630a;
   --pf-st-stopped: #6b7280;
 }
@@ -83,7 +93,7 @@
   --pf-st-processing: #a78bfa;
   --pf-st-paused: #fbbf24;
   --pf-st-error: #f87171;
-  --pf-st-idle: #94a3b8;
+  --pf-st-idle: #34d399;
   --pf-st-unread: #fb923c;
   --pf-st-stopped: #7c8aa0;
 }
@@ -94,7 +104,7 @@
   --pf-st-processing: #6d28d9;
   --pf-st-paused: #a37700;
   --pf-st-error: #b71c1c;
-  --pf-st-idle: #0f6b5f;
+  --pf-st-idle: #047857;
   --pf-st-unread: #f97316;
   --pf-st-stopped: #6b5b5b;
 }
@@ -105,7 +115,7 @@
   --pf-st-processing: #d8b4fe;
   --pf-st-paused: #ffcc80;
   --pf-st-error: #ff6b6b;
-  --pf-st-idle: #a5d6a7;
+  --pf-st-idle: #34d399;
   --pf-st-unread: #fb923c;
   --pf-st-stopped: #b09a9a;
 }
