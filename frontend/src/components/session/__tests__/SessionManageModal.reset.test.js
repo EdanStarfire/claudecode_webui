@@ -52,21 +52,22 @@ async function openResetConfirmation(currentId) {
   vi.spyOn(pollingStore, 'resetSessionCursor').mockImplementation(id => {
     calls.push(`cursor:${id}`)
   })
-  const selectSpy = vi.spyOn(sessionStore, 'selectSession').mockImplementation(async id => {
-    calls.push(`select:${id}:current=${sessionStore.currentSessionId}`)
+  // selectSession runs for real: it only reaches connectSession if currentSessionId was cleared first
+  vi.spyOn(pollingStore, 'connectSession').mockImplementation(async id => {
+    calls.push(`connect:${id}`)
   })
 
   uiStore.showModal('manage-session', { session })
   await flush()
   await fireEvent.click(screen.getByText('Reset Session'))
   await flush()
-  return { sessionStore, pollingStore, selectSpy, calls }
+  return { sessionStore, pollingStore, calls }
 }
 
 describe('SessionManageModal — confirmResetSession characterization (issue #2458)', () => {
   it('posts /reset for a non-current session without reconnecting, then hides the modal', async () => {
     apiMock.post.mockResolvedValue({ success: true })
-    const { sessionStore, pollingStore, selectSpy } = await openResetConfirmation('other')
+    const { sessionStore, pollingStore, calls } = await openResetConfirmation('other')
 
     await fireEvent.click(screen.getByText('Confirm Reset'))
     await flush()
@@ -74,19 +75,20 @@ describe('SessionManageModal — confirmResetSession characterization (issue #24
     expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/s1/reset')
     expect(pollingStore.disconnectSession).not.toHaveBeenCalled()
     expect(pollingStore.resetSessionCursor).not.toHaveBeenCalled()
-    expect(selectSpy).not.toHaveBeenCalled()
+    expect(calls).toEqual([])
     expect(sessionStore.currentSessionId).toBe('other')
     expect(hideMock).toHaveBeenCalledTimes(1)
   })
 
-  it('reconnects the current session in order: disconnect, cursor reset, current cleared, select', async () => {
+  it('reconnects the current session in order: disconnect, cursor reset, current cleared, reselect', async () => {
     apiMock.post.mockResolvedValue({ success: true })
-    const { calls } = await openResetConfirmation('s1')
+    const { sessionStore, calls } = await openResetConfirmation('s1')
 
     await fireEvent.click(screen.getByText('Confirm Reset'))
     await flush()
 
-    expect(calls).toEqual(['disconnect', 'cursor:s1', 'select:s1:current=null'])
+    expect(calls).toEqual(['disconnect', 'cursor:s1', 'connect:s1'])
+    expect(sessionStore.currentSessionId).toBe('s1')
     expect(hideMock).toHaveBeenCalledTimes(1)
   })
 
