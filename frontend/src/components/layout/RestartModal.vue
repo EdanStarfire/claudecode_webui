@@ -109,6 +109,9 @@
                       <div class="spinner-border spinner-border-sm" role="status"></div>
                       <span class="ms-2 small">Loading commits...</span>
                     </div>
+                    <div v-else-if="commitsError" class="alert alert-warning py-2 small mb-0" data-testid="commits-error">
+                      Could not load commits for this branch: {{ commitsError }}
+                    </div>
                     <template v-else>
                       <label class="form-label small mb-1">Commit</label>
                       <div class="list-group commit-list" style="max-height: 200px; overflow-y: auto;">
@@ -129,6 +132,7 @@
                           @click="selectedCommitHash = c.hash"
                         >
                           <span class="font-monospace">{{ c.short_hash }}</span> {{ c.subject }}
+                          <CommitMarkers :commit="c" />
                           <span class="text-muted">— {{ getRelativeTime(c.date) }}</span>
                         </button>
                       </div>
@@ -237,6 +241,7 @@ import {
 } from '@/utils/api'
 import { getRelativeTime } from '@/utils/time'
 import GitTargetPicker from './GitTargetPicker.vue'
+import CommitMarkers from './CommitMarkers.vue'
 
 const uiStore = useUIStore()
 
@@ -262,6 +267,7 @@ const selectedBranch = ref(null)
 const commits = ref([])
 const commitsLoading = ref(false)
 const commitsTruncated = ref(false)
+const commitsError = ref(null)
 const selectedCommitHash = ref(null) // null = "latest on branch"
 let pickerLoaded = false
 // Bumped on every modal reset so in-flight fetches from a closed/reopened modal can detect
@@ -291,6 +297,7 @@ function createTier(fetchStatusFn, fetchBranchesFn, fetchCommitsFn) {
     commits: [],
     commitsLoading: false,
     commitsTruncated: false,
+    commitsError: null,
     selectedCommitHash: null,
     // Deliberately does NOT require showPicker to stay open (issue #1847 review finding):
     // collapsing the disclosure is a visibility toggle, not a "discard my selection" action —
@@ -324,6 +331,7 @@ function createTier(fetchStatusFn, fetchBranchesFn, fetchCommitsFn) {
     const gen = generation
     state.commitsLoading = true
     state.selectedCommitHash = null
+    state.commitsError = null
     try {
       const result = await fetchCommitsFn(branch)
       if (gen !== generation || branch !== state.selectedBranch) return
@@ -331,7 +339,10 @@ function createTier(fetchStatusFn, fetchBranchesFn, fetchCommitsFn) {
       state.commitsTruncated = !!result.truncated
     } catch (e) {
       if (gen === generation && branch === state.selectedBranch) {
-        state.error = e.message || 'Unknown error'
+        // Never keep the previous branch's list on a failed lookup (issue #2457).
+        state.commits = []
+        state.commitsTruncated = false
+        state.commitsError = e.message || 'Unknown error'
       }
     } finally {
       if (gen === generation && branch === state.selectedBranch) {
@@ -388,6 +399,7 @@ function createTier(fetchStatusFn, fetchBranchesFn, fetchCommitsFn) {
     state.commits = []
     state.commitsLoading = false
     state.commitsTruncated = false
+    state.commitsError = null
     state.selectedCommitHash = null
     tierPickerLoaded = false
   }
@@ -487,6 +499,7 @@ async function fetchCommits(branch) {
   const generation = modalGeneration
   commitsLoading.value = true
   selectedCommitHash.value = null
+  commitsError.value = null
   try {
     const result = await getGitCommits(branch)
     // Stale response guard: ignore results for a branch we've since navigated away from, or a
@@ -496,7 +509,10 @@ async function fetchCommits(branch) {
     commitsTruncated.value = !!result.truncated
   } catch (e) {
     if (generation === modalGeneration && branch === selectedBranch.value) {
-      gitError.value = e.message || 'Unknown error'
+      // Never keep the previous branch's list on a failed lookup (issue #2457).
+      commits.value = []
+      commitsTruncated.value = false
+      commitsError.value = e.message || 'Unknown error'
     }
   } finally {
     if (generation === modalGeneration && branch === selectedBranch.value) {
@@ -637,6 +653,7 @@ function resetState() {
   selectedBranch.value = null
   commits.value = []
   commitsTruncated.value = false
+  commitsError.value = null
   selectedCommitHash.value = null
   pickerLoaded = false
   cleanup()

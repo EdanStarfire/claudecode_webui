@@ -706,10 +706,13 @@ class TestFrontendGitStatusEndpoints:
         async def run_git_command_side_effect(args, cwd, allow_nonzero=False):
             if args == ["git", "rev-parse", "--abbrev-ref", "HEAD"]:
                 return "main"
-            if args == ["git", "for-each-ref", "refs/heads", "--format=%(refname:short)"]:
-                return "main\nfeature-x"
-            if args == ["git", "for-each-ref", "refs/remotes/origin", "--format=%(refname:short)"]:
-                return "origin/HEAD\norigin/main\norigin/remote-only"
+            if args == ["git", "for-each-ref", "refs/heads", "--format=%(refname)\t%(symref)"]:
+                return "refs/heads/main\t\nrefs/heads/feature-x\t"
+            if args == ["git", "for-each-ref", "refs/remotes/origin", "--format=%(refname)\t%(symref)"]:
+                return (
+                    "refs/remotes/origin/HEAD\trefs/remotes/origin/main\n"
+                    "refs/remotes/origin/main\t\nrefs/remotes/origin/remote-only\t"
+                )
             raise AssertionError(f"Unexpected run_git_command call: {args}")
 
         with (
@@ -737,6 +740,8 @@ class TestFrontendGitStatusEndpoints:
         async def run_git_command_side_effect(args, cwd, allow_nonzero=False):
             if args == ["git", "rev-parse", "--verify", "--quiet", "refs/heads/main"]:
                 return "abc123"
+            if args[:3] == ["git", "rev-parse", "--verify"]:
+                return None  # no origin/main, HEAD unreadable
             if args[:2] == ["git", "log"]:
                 return "hash1\x1fh1\x1fSubject one\x1fauthor\x1f2026-01-01T00:00:00+00:00"
             raise AssertionError(f"Unexpected run_git_command call: {args}")
