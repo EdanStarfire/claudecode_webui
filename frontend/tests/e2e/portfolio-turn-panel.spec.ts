@@ -163,7 +163,7 @@ for (const theme of THEME_SET) {
       await openPanel(page, 'deploy-bot');
       await body('Permission to run Bash');
       await body('migrate.sh --apply --env production');
-      expect(await page.getByTestId('turn-prompt').locator('button, input, textarea, select, a').count()).toBe(0);
+      await expect(page.getByTestId('turn-allow-once')).toBeVisible(); // #2461: the answer controls (P12)
       await expect(page.getByTestId('turn-mark-read')).toHaveCount(0);
       expect(PERM_CMD.length).toBeGreaterThan(100);
       await shot(page, theme, vp.name, '05-waiting-permission');
@@ -171,7 +171,7 @@ for (const theme of THEME_SET) {
       await openPanel(page, 'release-planner');
       await body('Question for you');
       await body('Blue/green switch');
-      expect(await page.getByTestId('turn-prompt').locator('button, input, textarea, select, a').count()).toBe(0);
+      await expect(page.getByTestId('turn-own-words')).toBeVisible(); // #2461: the answer controls (P12)
       await shot(page, theme, vp.name, '06-waiting-question');
       await closePanel(page);
 

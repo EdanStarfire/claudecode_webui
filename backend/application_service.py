@@ -426,8 +426,10 @@ class ApplicationService:
     async def interrupt_session(self, session_id: str) -> bool:
         return await self.coordinator.interrupt_session(session_id)
 
-    def has_pending_permission(self, request_id: str) -> bool:
-        return request_id in self.coordinator.permission_service.pending_permissions
+    def has_pending_permission(self, request_id: str, session_id: str) -> bool:
+        """True only if ``request_id`` is pending AND was raised by ``session_id`` (issue #2461 D7):
+        a request id is never resolvable through another session's path."""
+        return self.coordinator.permission_service.is_pending_for_session(request_id, session_id)
 
     def resolve_permission(self, request_id: str, response: dict) -> bool:
         return self.coordinator.permission_service.resolve(request_id, response)

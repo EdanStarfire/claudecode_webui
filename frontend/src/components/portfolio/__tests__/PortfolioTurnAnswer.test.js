@@ -1,0 +1,361 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fireEvent } from '@testing-library/vue'
+import { flushPromises } from '@vue/test-utils'
+import { renderWithStores } from '@/test-utils/render'
+import PortfolioView from '@/components/portfolio/PortfolioView.vue'
+import { useProjectStore } from '@/stores/project'
+import { useSessionStore } from '@/stores/session'
+import { useUIStore } from '@/stores/ui'
+import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
+import { api, apiGet } from '@/utils/api'
+import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
+
+vi.mock('@/utils/api', () => ({
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn() },
+  apiGet: vi.fn(), getAuthToken: vi.fn(),
+}))
+vi.mock('@/components/common/MarkdownView.vue', () => ({
+  default: { props: ['content'], template: '<div class="md-stub" data-testid="md-stub">{{ content }}</div>' },
+}))
+
+// Issue #2461 (Portfolio P12, PR-A): answering permissions and questions from the turn panel, through the real page.
+// api.post is the ONLY outbound channel (mocked): nothing here can reach a real backend.
+const stub = { template: '<div />' }
+const routes = [
+  { path: '/', name: 'home', component: stub },
+  { path: '/portfolio', name: 'portfolio', component: PortfolioView },
+  { path: '/session/:sessionId', name: 'session', component: stub },
+]
+const H = 3600000
+const iso = (ms) => new Date(ms).toISOString()
+const sess = (id, extra = {}) => ({ session_id: id, name: id, project_id: 'p1', state: 'active', is_processing: false, last_activity_at: iso(Date.now() - H), ...extra })
+const P = (id, name, session_ids = []) => ({ project_id: id, name, session_ids, order: 0 })
+const T0 = Math.floor(Date.now() / 1000) - 10000
+
+let turns // number -> turn
+let latest
+const turn = (n, extra = {}) => ({
+  number: n, message_id: `m${n}`, status: 'done', started_at: T0 + n * 100, ended_at: T0 + n * 100 + 50, duration_s: 50, paused_s: 0,
+  trigger: 'user', trigger_detail: null, ended_by: 'result', continued_in: null, segments: 1, unprompted_segments: 0,
+  headline: { text: `Headline ${n}`, rule: 'short_message' }, final_message: { text: `Final message ${n}`, truncated: false, total_chars: 15 },
+  pending_prompts: [], tool_calls: [], tool_calls_total: 0, tool_calls_truncated: false, links: [], resources: [], ...extra,
+})
+function installApi() {
+  apiGet.mockImplementation(async (url, { params } = {}) => {
+    if (!url.includes('/turns')) return { server_time: Date.now() / 1000, since: 1, until: 2, sessions: [] }
+    const base = { history_id: 'h', total_turns: latest, latest_turn: latest, has_more_before: false, next_before: null }
+    if (params.view === 'headlines') {
+      return { ...base, turns: Array.from({ length: latest }, (_, i) => latest - i).map((n) => { const t = turns[n]; return { number: n, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in } }) }
+    }
+    const n = (params.before ?? latest + 1) - 1
+    return { ...base, turns: turns[n] ? [turns[n]] : [] }
+  })
+}
+
+let errorSpy
+beforeEach(() => {
+  localStorage.clear(); __resetPortfolioViewOptions()
+  errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  Object.values(api).forEach((fn) => fn.mockReset())
+  api.get.mockResolvedValue({ stopped_session_ids: [], processing_session_ids: [] })
+  api.post.mockResolvedValue({}); api.put.mockResolvedValue({})
+  latest = 4
+  turns = { 1: turn(1), 2: turn(2), 3: turn(3), 4: turn(4) }
+  installApi()
+})
+afterEach(() => { document.body.querySelectorAll('[data-testid="turn-panel-root"],.pf-menu').forEach((e) => e.remove()); expect(errorSpy).not.toHaveBeenCalled(); errorSpy.mockRestore() })
+
+const q = (sel, root = document) => root.querySelector(sel)
+const qa = (sel, root = document) => Array.from(root.querySelectorAll(sel))
+const tid = (id, root = document) => q(`[data-testid="${id}"]`, root)
+const row = (id) => q(`[data-testid="portfolio-session-row"][data-session-id="${id}"]`)
+const panel = () => tid('turn-panel')
+const click = async (el, init = {}) => { await fireEvent.click(el, init); await flushPromises() }
+const key = async (k, el = document.activeElement || document.body) => { await fireEvent.keyDown(el, { key: k }); await flushPromises() }
+
+async function setup({ sessions, projects } = {}) {
+  const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
+  await r.router.isReady(); await r.router.push('/portfolio')
+  const pStore = useProjectStore(r.pinia); const sStore = useSessionStore(r.pinia); const ui = useUIStore(r.pinia)
+  pStore.projects = new Map((projects ?? [P('p1', 'Alpha', ['a', 'b'])]).map((p) => [p.project_id, p]))
+  sStore.sessions = new Map((sessions ?? [sess('a', { last_completion_at: iso((T0 + 450) * 1000), last_viewed_at: iso((T0 + 250) * 1000) }), sess('b', { last_completion_at: iso((T0 + 450) * 1000), last_viewed_at: iso(Date.now()) })]).map((s) => [s.session_id, s]))
+  ui.setAppDataStatus('loaded')
+  await flushPromises()
+  // memory history can not be relied on for back(): it pops to wherever the shared test router started
+  vi.spyOn(r.router, 'back').mockImplementation(() => { r.router.replace('/portfolio') })
+  return { ...r, pStore, sStore, ui, turnsStore: usePortfolioTurnsStore(r.pinia) }
+}
+const settle = async () => { await vi.waitFor(() => expect(panel()).not.toBe(null)); await vi.waitFor(() => expect(tid('turn-panel').getAttribute('aria-busy')).toBe(null)); await flushPromises() }
+const openRow = async (id = 'a') => { await click(row(id)); await settle() }
+
+
+const FILES = ['PortfolioTurnAnswer.vue', 'PortfolioTurnQuestion.vue', 'PortfolioTurnPrompt.vue', '../../utils/portfolioAnswer.js']
+const read = (f) => readFileSync(`${process.cwd()}/src/components/portfolio/${f}`, 'utf8')
+
+const perm = (over = {}) => ({ kind: 'permission', request_id: 'p1', tool: 'Bash', input: { command: 'ls -la' }, suggestions: [], answerable: true, input_truncated: false, decision_reason: 'needs approval', ...over })
+const waiting = (prompts) => turn(4, { status: 'waiting_on_you', ended_at: null, pending_prompts: prompts })
+const SUG_RULES = { type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }, { toolName: 'Read', ruleContent: '' }] }
+const SUG_DIR = { type: 'addDirectories', directories: ['/srv/app'], destination: 'session' }
+const sessions = (state = 'paused') => [sess('a', { state, last_completion_at: iso((T0 + 450) * 1000), last_viewed_at: iso((T0 + 250) * 1000) }), sess('b')]
+const postsTo = (suffix) => api.post.mock.calls.filter(([u]) => u.endsWith(suffix))
+const permPosts = () => api.post.mock.calls.filter(([u]) => u.includes('/permission/'))
+const turnGets = () => apiGet.mock.calls.filter(([u]) => u.includes('/turns')).length
+async function openWaiting(prompts, { state = 'paused', extra } = {}) {
+  turns[4] = waiting(prompts)
+  const r = await setup({ sessions: sessions(state) })
+  await openRow('a')
+  return { ...r, extra }
+}
+const type = async (el, value) => { el.value = value; await fireEvent.input(el); await flushPromises() }
+
+describe('permission answers', () => {
+  it('Allow once posts exactly the allow payload; nothing is focused by default and no key answers', async () => {
+    await openWaiting([perm()])
+    const allow = tid('turn-allow-once')
+    expect(document.activeElement).not.toBe(allow)
+    expect(document.activeElement.closest('[data-testid="turn-answer"]')).toBe(null)
+    await key('Enter')
+    expect(permPosts()).toHaveLength(0)
+    await click(allow)
+    expect(permPosts()).toEqual([['/api/sessions/a/permission/p1', { decision: 'allow', apply_suggestions: false }]])
+  })
+  it('without suggestions only Allow once is offered', async () => {
+    await openWaiting([perm()])
+    expect(tid('turn-allow-once')).not.toBe(null)
+    expect(tid('turn-allow-session')).toBe(null)
+    expect(tid('turn-grant')).toBe(null)
+  })
+  it('Allow for this session: the listed grant IS the applied set (one function)', async () => {
+    await openWaiting([perm({ suggestions: [SUG_RULES, SUG_RULES, SUG_DIR] })])
+    const listed = qa('li', tid('turn-grant')).map((li) => li.textContent)
+    expect(listed).toEqual(['Allow Bash(ls:*)', 'Allow Read', 'Add directory /srv/app'])
+    await click(tid('turn-allow-session'))
+    const [, body] = permPosts()[0]
+    expect(body.decision).toBe('allow')
+    expect(body.apply_suggestions).toBe(true)
+    // independent derivation of what the payload applies
+    const applied = body.selected_suggestions.flatMap((s) => (s.rules ? s.rules.map((r) => `Allow ${r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName}`) : s.directories.map((d) => `Add directory ${d}`)))
+    expect(applied).toEqual(listed)
+  })
+  it('an unknown suggestion type hides the button and the list (never a partial list)', async () => {
+    await openWaiting([perm({ suggestions: [SUG_RULES, { type: 'replaceRules', rules: [{ toolName: 'X' }] }] })])
+    expect(tid('turn-allow-session')).toBe(null)
+    expect(tid('turn-grant')).toBe(null)
+    expect(tid('turn-allow-once')).not.toBe(null)
+  })
+  it('Deny sends the note as clarification_message; an empty note sends none', async () => {
+    await openWaiting([perm()])
+    await click(tid('turn-deny'))
+    expect(permPosts()[0][1]).toEqual({ decision: 'deny', apply_suggestions: false })
+  })
+  it('Deny with a note', async () => {
+    await openWaiting([perm()])
+    await type(tid('turn-deny-note'), '  use rg instead  ')
+    await click(tid('turn-deny'))
+    expect(permPosts()[0][1]).toEqual({ decision: 'deny', apply_suggestions: false, clarification_message: 'use rg instead' })
+  })
+  it('input_truncated: no Allow buttons, Deny + note and the way into the session stay', async () => {
+    await openWaiting([perm({ input: null, input_truncated: true, suggestions: [SUG_DIR] })])
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(tid('turn-allow-session')).toBe(null)
+    expect(tid('turn-answer').textContent).toContain('Input too large to review here')
+    expect(tid('turn-deny')).not.toBe(null)
+    expect(tid('turn-deny-note')).not.toBe(null)
+    expect(tid('turn-answer-open')).not.toBe(null)
+    await click(tid('turn-deny'))
+    expect(permPosts()[0][1].decision).toBe('deny')
+  })
+  it('a 5000-line input is rendered in full and nothing clamps it', async () => {
+    const lines = Array.from({ length: 5000 }, (_, i) => `echo line-${i}`).join('\n')
+    await openWaiting([perm({ input: { command: lines } })])
+    const pre = q('pre', tid('turn-prompt'))
+    expect(pre.textContent.endsWith('echo line-4999')).toBe(true)
+    expect(pre.textContent.split('\n')).toHaveLength(5000)
+    expect(read('PortfolioTurnPrompt.vue')).not.toMatch(/line-clamp/)
+  })
+  it('single flight: a second click while the request is pending sends nothing', async () => {
+    let release
+    api.post.mockImplementation(() => new Promise((res) => { release = res }))
+    await openWaiting([perm()])
+    const allow = tid('turn-allow-once')
+    await fireEvent.click(allow); await fireEvent.click(allow); await fireEvent.click(tid('turn-deny'))
+    await flushPromises()
+    expect(permPosts()).toHaveLength(1)
+    expect(allow.disabled).toBe(true)
+    expect(tid('turn-deny').disabled).toBe(true)
+    release({}); await flushPromises()
+  })
+  it('after a successful single answer the row shows processing, the session is marked read and the panel closes', async () => {
+    const r = await openWaiting([perm()])
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(panel()).toBe(null))
+    const s = r.sStore.getSession('a')
+    expect(s.is_processing).toBe(true)
+    expect(s.state).toBe('active')
+    expect(postsTo('/mark-read')).toHaveLength(1)
+  })
+  it.each([404, 409])('%i is "answered elsewhere": neutral text, no actions, one refetch', async (status) => {
+    api.post.mockRejectedValue(Object.assign(new Error('gone'), { status }))
+    await openWaiting([perm()])
+    const before = turnGets()
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(turnGets()).toBeGreaterThan(before))
+    expect(panel()).not.toBe(null)
+    expect(errorSpy).not.toHaveBeenCalled()
+    expect(tid('turn-answer-status')?.textContent ?? document.body.textContent).toContain('Answered elsewhere or no longer pending')
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(tid('turn-deny')).toBe(null)
+  })
+  it('a 500 keeps the panel and the typed note, refetches before re-enabling, then allows a retry', async () => {
+    api.post.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500, data: { detail: 'server exploded' } }))
+    await openWaiting([perm()])
+    await type(tid('turn-deny-note'), 'keep me')
+    const before = turnGets()
+    await click(tid('turn-deny'))
+    await vi.waitFor(() => expect(tid('turn-answer').getAttribute('data-phase')).toBe('error'))
+    expect(turnGets()).toBeGreaterThan(before)
+    expect(tid('turn-answer').textContent).toContain('server exploded')
+    expect(tid('turn-deny-note').value).toBe('keep me')
+    expect(tid('turn-deny').disabled).toBe(false)
+    await click(tid('turn-deny'))
+    expect(permPosts()).toHaveLength(2)
+    expect(permPosts()[1][1].clarification_message).toBe('keep me')
+  })
+  it('a 500 where the prompt vanished meanwhile reads as no longer pending', async () => {
+    api.post.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }))
+    await openWaiting([perm()])
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Answered elsewhere or no longer pending'))
+    expect(tid('turn-allow-once')).toBe(null)
+  })
+  it('answerable=false (the session restarted) shows the stale state with no actions', async () => {
+    await openWaiting([perm({ answerable: false })])
+    expect(tid('turn-answer').textContent).toContain('No longer waiting')
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(tid('turn-deny')).toBe(null)
+    expect(tid('turn-answer-open')).not.toBe(null)
+  })
+  it('a session that is not paused cannot be answered', async () => {
+    await openWaiting([perm()], { state: 'active' })
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(tid('turn-answer').textContent).toContain('No longer waiting')
+  })
+  it('the session stopping mid-answer reads as stopped', async () => {
+    let fail
+    api.post.mockImplementation(() => new Promise((_, rej) => { fail = rej }))
+    const r = await openWaiting([perm()])
+    await fireEvent.click(tid('turn-allow-once')); await flushPromises()
+    r.sStore.updateSession('a', { state: 'terminated' })
+    fail(Object.assign(new Error('x'), { status: 404 })); await flushPromises()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Session stopped; the request was cancelled'))
+  })
+})
+
+describe('multiple prompts', () => {
+  it('shows all in order, only the first is answerable; the next takes over and the panel closes after the last', async () => {
+    const r = await openWaiting([perm({ request_id: 'p1', input: { command: 'first' } }), perm({ request_id: 'p2', input: { command: 'second' } })])
+    const blocks = qa('[data-testid="turn-prompt"]')
+    expect(blocks).toHaveLength(2)
+    expect(tid('turn-prompt-pos', blocks[0]).textContent).toContain('1 of 2')
+    expect(tid('turn-allow-once', blocks[0])).not.toBe(null)
+    expect(tid('turn-allow-once', blocks[1])).toBe(null)
+    expect(blocks[1].textContent).toContain('Answer the earlier request first')
+    turns[4] = waiting([perm({ request_id: 'p2', input: { command: 'second' } })])
+    await click(tid('turn-allow-once', blocks[0]))
+    await vi.waitFor(() => expect(permPosts()).toHaveLength(1))
+    await vi.waitFor(() => expect(tid('turn-allow-once')).not.toBe(null))
+    expect(panel()).not.toBe(null)
+    expect(qa('[data-testid="turn-prompt"]')).toHaveLength(1)
+    expect(document.activeElement).toBe(tid('turn-prompt-heading'))
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(panel()).toBe(null))
+    expect(permPosts().map(([u]) => u)).toEqual(['/api/sessions/a/permission/p1', '/api/sessions/a/permission/p2'])
+    expect(r.sStore.getSession('a').is_processing).toBe(true)
+  })
+})
+
+describe('relay prompts', () => {
+  it('are read-only with an Answer in session link', async () => {
+    const r = await openWaiting([{ kind: 'relay', request_id: 'r1', tool: 'mcp__relay_slack__post', relay_prompt: { text: 'Send to #ops?' }, answerable: true }])
+    expect(tid('turn-prompt').textContent).toContain('Send to #ops?')
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(tid('turn-deny')).toBe(null)
+    await click(tid('turn-answer-in-session'))
+    expect(r.router.currentRoute.value.name).toBe('session')
+    expect(permPosts()).toHaveLength(0)
+  })
+})
+
+describe('questions', () => {
+  const QS = [{ question: 'Which strategy?', header: 'S', multiSelect: false, options: [{ label: 'Canary', description: 'slow' }, { label: 'Blue/green', description: 'fast' }] }]
+  const ask = (qs = QS, over = {}) => ({
+    kind: 'question', request_id: 'q1', tool: 'AskUserQuestion', answerable: true, input: { questions: qs },
+    questions: qs.map((x) => ({ question: x.question, header: x.header, multi_select: !!x.multiSelect, options: x.options })), ...over,
+  })
+  it('one single-select question: the option click answers with updated_input echoing the original questions', async () => {
+    await openWaiting([ask()])
+    await click(qa('[data-testid="turn-option"]')[1])
+    expect(permPosts()).toEqual([['/api/sessions/a/permission/q1', { decision: 'allow', updated_input: { questions: QS, answers: { 'Which strategy?': 'Blue/green' } } }]])
+  })
+  it('each option is listed once (the answer buttons replace the read-only list)', async () => {
+    await openWaiting([ask()])
+    expect(qa('[data-testid="turn-option"]')).toHaveLength(2)
+    expect(qa('.pf-opts li')).toHaveLength(0)
+    expect(tid('turn-prompt').textContent.split('Canary').length - 1).toBe(1)
+  })
+  it('own words are sent through Send answer and trimmed', async () => {
+    await openWaiting([ask()])
+    expect(tid('turn-send-answer').disabled).toBe(true)
+    await type(tid('turn-own-words'), '  something else  ')
+    expect(tid('turn-send-answer').disabled).toBe(false)
+    await click(tid('turn-send-answer'))
+    expect(permPosts()[0][1].updated_input.answers).toEqual({ 'Which strategy?': 'something else' })
+  })
+  it('multiSelect: options toggle, Other text joins, Send answer enables once answered', async () => {
+    const MQ = [{ question: 'Pick', header: 'P', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }, { label: 'Z' }] }]
+    await openWaiting([ask(MQ)])
+    const opts = qa('[data-testid="turn-option"]')
+    await click(opts[0]); await click(opts[2])
+    expect(permPosts()).toHaveLength(0)
+    expect(opts[0].getAttribute('aria-pressed')).toBe('true')
+    await type(tid('turn-own-words'), 'zed')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()[0][1].updated_input).toEqual({ questions: MQ, answers: { Pick: 'X, Z, zed' } })
+  })
+  it('a question whose input is not available is not answerable here', async () => {
+    await openWaiting([ask(QS, { input: null, input_truncated: true })])
+    expect(tid('turn-option')).toBe(null)
+    expect(tid('turn-answer-status').textContent).toContain('Open the session')
+  })
+})
+
+describe('guards', () => {
+  it('new answer files never read the permission mode (AC8)', () => {
+    for (const f of FILES) expect(read(f)).not.toMatch(/permission_mode|permissionMode|bypass/i)
+    expect(read('../../composables/usePortfolioTurnPanel.js')).not.toMatch(/permission_mode|permissionMode|bypass/i)
+  })
+  it('targets are at least 44 px and the answer pane is excluded from arrow stepping', async () => {
+    await openWaiting([perm()])
+    expect(read('PortfolioTurnAnswer.vue')).toMatch(/min-height: 44px/)
+    expect(read('PortfolioTurnQuestion.vue')).toMatch(/min-height: 44px/)
+    expect(tid('turn-answer').hasAttribute('data-no-step')).toBe(true)
+  })
+})
+
+describe('answer block and reply bar never render together (#2461 PR-A + PR-B)', () => {
+  it('a waiting turn shows no reply bar; a kept "answered elsewhere" block hides it too', async () => {
+    api.post.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }))
+    await openWaiting([perm()])
+    expect(tid('turn-answer')).not.toBe(null)
+    expect(tid('turn-reply')).toBe(null)
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Answered elsewhere or no longer pending'))
+    expect(tid('turn-reply')).toBe(null)
+  })
+})

@@ -194,24 +194,39 @@ export function turnNotes(turn, previous, lookup = () => null) {
   return notes
 }
 
-/** Read-only prompt model of a waiting turn (pending_prompts[0]); null when there is none. */
-export function promptModel(turn) {
-  const p = Array.isArray(turn?.pending_prompts) ? turn.pending_prompts[0] : null
-  if (!p) return null
+/** Model of one pending prompt (kind permission | question | relay) with the fields P12 needs to answer it. */
+function modelOf(p, index) {
+  const common = { requestId: p.request_id || null, answerable: p.answerable ?? null, index }
   if (p.kind === 'question') {
-    return { kind: 'question', heading: 'Question for you', questions: Array.isArray(p.questions) ? p.questions : [], tool: p.tool, why: p.message || null }
+    // the API's normalised questions use `multi_select`; the answer builders read `multiSelect`. `inputQuestions` is the
+    // tool's ORIGINAL questions array: the REST answer echoes it back in `updated_input`, as the in-session prompt does.
+    const questions = (Array.isArray(p.questions) ? p.questions : []).map((q) => ({ ...q, multiSelect: !!(q.multiSelect || q.multi_select) }))
+    const inputQuestions = !p.input_truncated && Array.isArray(p.input?.questions) ? p.input.questions : null
+    return { ...common, kind: 'question', heading: 'Question for you', questions, inputQuestions, inputTruncated: !!p.input_truncated, tool: p.tool, why: p.message || null }
   }
   if (p.kind === 'relay') {
-    return { kind: 'relay', heading: 'Approval needed', tool: p.tool, text: p.relay_prompt?.text || p.message || p.title || null, why: p.decision_reason || null }
+    return { ...common, kind: 'relay', heading: 'Approval needed', tool: p.tool, text: p.relay_prompt?.text || p.message || p.title || null, why: p.decision_reason || null }
   }
   const input = p.input
   let command = null
   if (typeof input === 'string') command = input
   else if (input && typeof input === 'object') command = typeof input.command === 'string' ? input.command : JSON.stringify(input, null, 2)
   return {
-    kind: 'permission', heading: `Permission to run ${p.display_name || p.tool || 'a tool'}`, tool: p.tool, command,
+    ...common, kind: 'permission', heading: `Permission to run ${p.display_name || p.tool || 'a tool'}`, tool: p.tool, command,
     inputTruncated: !!p.input_truncated, why: p.decision_reason || p.message || p.description || null,
+    suggestions: Array.isArray(p.suggestions) ? p.suggestions : [],
   }
+}
+
+/** Every pending prompt of a waiting turn in API order (oldest first); [] when there is none. */
+export function promptModels(turn) {
+  const list = Array.isArray(turn?.pending_prompts) ? turn.pending_prompts : []
+  return list.filter((p) => p && typeof p === 'object').map((p, i) => modelOf(p, i))
+}
+
+/** First prompt of a waiting turn; null when there is none. */
+export function promptModel(turn) {
+  return promptModels(turn)[0] || null
 }
 
 /** The `?msg=` query of "Open session at this turn" (empty for a leading turn without a message id). */

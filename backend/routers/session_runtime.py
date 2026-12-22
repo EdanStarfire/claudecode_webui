@@ -47,7 +47,7 @@ def build_router(webui) -> APIRouter:
         session_id: str, request_id: str, request: PermissionResponseRequest
     ):
         """Respond to a pending permission request via REST."""
-        if not webui.service.has_pending_permission(request_id):
+        if not webui.service.has_pending_permission(request_id, session_id):
             raise HTTPException(status_code=404, detail="No pending permission with that ID")
         if request.decision == "allow":
             response = {"behavior": "allow"}

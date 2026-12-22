@@ -1,7 +1,9 @@
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, watch } from 'vue'
+import { usePollingStore } from '@/stores/polling'
 import { ESC_PRIORITY } from './usePortfolioEsc'
 import { displayStatus } from '@/utils/portfolioStatus'
-import { openQuery, parseTurnQuery, sinceList, stepTarget } from '@/utils/portfolioTurns'
+import { openQuery, parseTurnQuery, promptModels, sinceList, stepTarget } from '@/utils/portfolioTurns'
+import { outcomeOf } from '@/utils/portfolioAnswer'
 import { replyState } from '@/utils/portfolioReply'
 
 // Issue #2460 (Portfolio P11): the turn panel controller. Created by createPortfolioActions (so rows, the row menu
@@ -18,12 +20,18 @@ const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 // `sendMessage(sessionId, text)` -> {ok, status, error} (polling.sendMessageTo); `replyEnv()` -> {connected, backendBlocking} (#2461).
 export function createPortfolioTurnPanel({
   router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true,
-  sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
+  pollingStore = null, sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
 }) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
     replyOpen: false, replySending: false, replyError: '',
   })
+  // issue #2461 (P12): per request id, what became of the owner's answer in this panel:
+  // sending | answered | gone (404/409, "answered elsewhere or no longer pending") | stopped | error
+  const answers = reactive({})
+  const answerDrafts = reactive({})
+  const locks = new Set()
+  const remembered = reactive({})
   // issue #2461: reply drafts, per session, in memory only while the panel stays open (never auto-sent)
   const drafts = reactive({})
   let opener = null
@@ -42,9 +50,11 @@ export function createPortfolioTurnPanel({
   const since = computed(() => sinceList([...(entry.value?.headlines.values() ?? [])], state.lookedAt))
   const isLatest = computed(() => !!entry.value && state.number === entry.value.latest)
   const waiting = computed(() => turn.value?.status === 'waiting_on_you')
-  const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value }))
+  const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value || answerBlockShown() }))
   /** The bar shows only on the latest turn that is not waiting on the owner (a waiting turn owns the answer block). */
-  const replyVisible = computed(() => !!turn.value && isLatest.value && !waiting.value)
+  // (a prompt kept on screen with its notice, e.g. "Answered elsewhere", also owns the slot: the answer block and the bar never render together)
+  const answerBlockShown = () => shownPrompts.value.length > 0
+  const replyVisible = computed(() => !!turn.value && isLatest.value && !waiting.value && !answerBlockShown())
   const replyExpanded = computed(() => state.replyOpen && replyVisible.value && reply.value.enabled)
   const canMarkRead = computed(() => !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
   const previousTurn = computed(() => {
@@ -119,6 +129,7 @@ export function createPortfolioTurnPanel({
     if (!sessionId || !sessionStore.getSession(sessionId)) return
     if (state.open && state.sessionId === sessionId) return
     clearTimers()
+    resetAnswers()
     opener = el
     const wasOpen = state.open
     Object.assign(state, {
@@ -136,6 +147,7 @@ export function createPortfolioTurnPanel({
 
   function teardown() {
     clearTimers()
+    resetAnswers()
     openToken++
     unregisterSource?.()
     unregisterSource = null
@@ -198,6 +210,105 @@ export function createPortfolioTurnPanel({
     pushedEntry = false
     teardown()
     router.push({ name: 'session', params: { sessionId: id }, query })
+  }
+
+  // ---- answering (issue #2461, P12) ---------------------------------------------------------------------
+  function resetAnswers() {
+    for (const k of Object.keys(answers)) delete answers[k]
+    for (const k of Object.keys(answerDrafts)) delete answerDrafts[k]
+    for (const k of Object.keys(remembered)) delete remembered[k]
+    locks.clear()
+  }
+  /** Per-prompt draft (note text, question selections) kept in the controller so it survives re-renders and errors. */
+  function draftFor(requestId) {
+    if (!answerDrafts[requestId]) answerDrafts[requestId] = { note: '', selections: {}, otherTexts: {} }
+    return answerDrafts[requestId]
+  }
+  const pollingOf = () => pollingStore || usePollingStore()
+  const livePrompts = () => (turn.value?.status === 'waiting_on_you' ? promptModels(turn.value) : [])
+  // A prompt that stopped being pending (answered elsewhere, stopped, restarted) stays in the block with its notice
+  // instead of vanishing with the refetched turn; prompts we answered ourselves are not kept.
+  const remember = (prompt) => { remembered[prompt.requestId] = prompt }
+  const shownPrompts = computed(() => {
+    const live = livePrompts()
+    const ids = new Set(live.map((p) => p.requestId))
+    const extra = isLatest.value ? Object.values(remembered).filter((p) => !ids.has(p.requestId)) : []
+    return [...live, ...extra]
+  })
+  /** The first prompt still open (API order, oldest first): the only one that can be answered. */
+  function activePrompt() {
+    return livePrompts().find((p) => p.kind !== 'relay' && p.requestId && p.answerable === true && answers[p.requestId]?.phase !== 'answered' && answers[p.requestId]?.phase !== 'gone') || null
+  }
+  const sessionStopped = () => {
+    const st = session.value?.state
+    return !session.value || st === 'terminated' || st === 'terminating' || st === 'error' || st === 'created'
+  }
+  async function refetchLatest() {
+    const id = state.sessionId
+    const r = await turnsStore.refresh(id)
+    if (state.open && state.sessionId === id) applyRefresh(r)
+  }
+  /**
+   * Send one answer for `prompt`. `body` is built by utils/permissionAnswer / portfolioAnswer (never here).
+   * Single flight per request id (the lock is taken before the first await); the live recheck sends nothing unless the
+   * latest turn is waiting_on_you, the prompt is the active one, answerable === true and the session is paused.
+   * Returns 'ok' | 'busy' | 'blocked' | 'gone' | 'stopped' | 'error'.
+   */
+  async function answer(prompt, body) {
+    const rid = prompt?.requestId
+    const id = state.sessionId
+    if (!rid || !id) return 'blocked'
+    if (locks.has(rid)) return 'busy'
+    locks.add(rid)
+    try {
+      const active = activePrompt()
+      const live = state.open && isLatest.value && waiting.value && session.value?.state === 'paused' && active?.requestId === rid
+      if (!live) {
+        answers[rid] = { phase: 'gone', error: null }
+        remember(prompt)
+        refetchLatest()
+        return 'blocked'
+      }
+      answers[rid] = { phase: 'sending', error: null }
+      const result = await pollingOf().answerPermission(id, rid, body)
+      const outcome = outcomeOf(result)
+      if (state.sessionId !== id || !state.open) return outcome === 'ok' ? 'ok' : outcome
+      if (outcome === 'ok') {
+        answers[rid] = { phase: 'answered', error: null }
+        delete answerDrafts[rid]
+        await refetchLatest()
+        if (state.sessionId === id && state.open && !activePrompt() && !livePrompts().some((p) => p.kind === 'relay')) finishAnswered(id)
+        return 'ok'
+      }
+      if (sessionStopped()) {
+        answers[rid] = { phase: 'stopped', error: null }
+        remember(prompt)
+        return 'stopped'
+      }
+      if (outcome === 'gone') {
+        answers[rid] = { phase: 'gone', error: null }
+        remember(prompt)
+        await refetchLatest()
+        return 'gone'
+      }
+      // network / 5xx: keep the draft, refetch before re-enabling so a retry cannot double-answer
+      answers[rid] = { phase: 'sending', error: null }
+      await refetchLatest()
+      const still = livePrompts().find((p) => p.requestId === rid)
+      answers[rid] = still && still.answerable === true && state.open && session.value?.state === 'paused'
+        ? { phase: 'error', error: result?.error || 'Could not send the answer' }
+        : { phase: 'gone', error: null }
+      if (answers[rid].phase === 'gone') remember(prompt)
+      return 'error'
+    } finally {
+      locks.delete(rid)
+    }
+  }
+  /** Nothing left to answer: optimistic row patch (the stream corrects it), mark read, close. */
+  function finishAnswered(id) {
+    sessionStore.updateSession(id, { state: 'active', is_processing: true })
+    sessionStore.markRead(id).catch(() => {})  // the server no-ops a session without a completion
+    close()
   }
 
   // ---- reply / steer (#2461 PR-B) ---------------------------------------------------------------------
@@ -323,6 +434,7 @@ export function createPortfolioTurnPanel({
   return {
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
     open, close, step, go, showNew, retry, markRead, openSession,
+    answers, draftFor, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, expandReply, collapseReply, sendReply,
     getOpener: () => opener,
     /** Selector of the row the panel returns focus to when the opener is gone. */
