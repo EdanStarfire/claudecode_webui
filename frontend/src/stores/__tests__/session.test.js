@@ -447,14 +447,44 @@ describe('session store', () => {
       expect(store.isUnreviewed('sess-read')).toBe(false)
     })
 
-    it('readThroughMs is max(server, local) and 0 when never viewed (issue #2460)', async () => {
+    it('isUnreviewed grid over server / local viewed timestamps (characterization, issue #2460)', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      const done = '2026-01-01T00:00:10Z'
+      const t = Date.parse(done)
+      const cases = [
+        // [server last_viewed_at, local viewed ms, is_processing, expected unreviewed]
+        [undefined, 0, false, true],
+        ['2026-01-01T00:00:05Z', 0, false, true],
+        ['2026-01-01T00:00:10Z', 0, false, false],
+        ['2026-01-01T00:00:20Z', 0, false, false],
+        [undefined, t + 1, false, false],
+        ['2026-01-01T00:00:05Z', t - 1, false, true],
+        ['2026-01-01T00:00:05Z', t + 5, false, false],
+        ['not a date', 0, false, true],
+        [undefined, 0, true, false],
+      ]
+      cases.forEach(([viewed, local, processing, expected], i) => {
+        const id = `g${i}`
+        store.sessions.set(id, makeSession({ session_id: id, last_completion_at: done, last_viewed_at: viewed, is_processing: processing }))
+        if (local) store.localViewedAt.set(id, local)
+        expect(store.isUnreviewed(id), `case ${i}`).toBe(expected)
+      })
+      store.sessions.set('none', makeSession({ session_id: 'none', last_completion_at: undefined }))
+      expect(store.isUnreviewed('none')).toBe(false)
+      expect(store.isUnreviewed('missing')).toBe(false)
+    })
+
+    it('readThroughMs is max(server, local) and 0 when never viewed; isUnreviewed agrees with it (issue #2460)', async () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()
       const server = '2026-01-01T00:00:10Z'
       store.sessions.set('a', makeSession({ session_id: 'a', last_viewed_at: server }))
       store.sessions.set('b', makeSession({ session_id: 'b' }))
+      store.sessions.set('c', makeSession({ session_id: 'c', last_viewed_at: 'garbage' }))
       expect(store.readThroughMs('a')).toBe(Date.parse(server))
       expect(store.readThroughMs('b')).toBe(0)
+      expect(store.readThroughMs('c')).toBe(0)
       expect(store.readThroughMs('missing')).toBe(0)
       store.localViewedAt.set('a', Date.parse(server) + 5000)
       expect(store.readThroughMs('a')).toBe(Date.parse(server) + 5000)
