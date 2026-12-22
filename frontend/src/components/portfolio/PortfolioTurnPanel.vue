@@ -64,6 +64,7 @@
               </div>
               <PortfolioTurnPrompt
                 v-for="(p, pi) in prompts" :key="p.requestId || pi" ref="promptEls" :prompt="p" :position="pi" :total="prompts.length"
+                :answering="p.kind === 'question' && isAnswerable(p)"
               >
                 <template #answer>
                   <PortfolioTurnQuestion
@@ -106,6 +107,7 @@ import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { displayStatus } from '@/utils/portfolioStatus'
+import { answerState } from '@/utils/portfolioAnswer'
 import { buildResourceAttachment } from '@/utils/resourceAttachment'
 import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
@@ -163,6 +165,7 @@ const prompts = ctl.shownPrompts
 // the one prompt that can be answered now (API order, oldest first); the others are read-only until it is answered
 const activeId = computed(() => ctl.activePrompt()?.requestId || null)
 const promptEls = ref([])
+const isAnswerable = (p) => answerState(p, { sessionState: session.value?.state, turnStatus: turn.value?.status }) === 'actionable' && ctl.answers[p.requestId]?.phase !== 'gone' && ctl.answers[p.requestId]?.phase !== 'stopped' && activeId.value === p.requestId
 // focus goes to the Waiting-on-you heading when a prompt appears or the next one takes over (never onto an Allow button)
 watch(activeId, (id, prev) => {
   if (!id || id === prev) return

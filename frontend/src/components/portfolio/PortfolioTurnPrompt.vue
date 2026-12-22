@@ -9,7 +9,7 @@
     <template v-else-if="prompt.kind === 'question'">
       <div v-for="(q, qi) in prompt.questions" :key="qi" class="pf-q">
         <p class="pf-qt">{{ q.question }}</p>
-        <ul v-if="q.options?.length" class="pf-opts" role="list">
+        <ul v-if="q.options?.length && !answering" class="pf-opts" role="list">
           <li v-for="(o, i) in q.options" :key="i" class="pf-opt"><b>{{ i + 1 }}. {{ o.label }}</b><span v-if="o.description">{{ o.description }}</span></li>
         </ul>
       </div>
@@ -30,6 +30,8 @@ defineProps({
   prompt: { type: Object, required: true },
   position: { type: Number, default: 0 },
   total: { type: Number, default: 1 },
+  // the option list is shown by the answer controls themselves (no duplicate read-only copy)
+  answering: { type: Boolean, default: false },
 })
 const headingEl = ref(null)
 defineExpose({ focusHeading: () => headingEl.value?.focus() })

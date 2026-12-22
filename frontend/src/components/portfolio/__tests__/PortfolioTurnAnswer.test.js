@@ -302,6 +302,12 @@ describe('questions', () => {
     await click(qa('[data-testid="turn-option"]')[1])
     expect(permPosts()).toEqual([['/api/sessions/a/permission/q1', { decision: 'allow', updated_input: { questions: QS, answers: { 'Which strategy?': 'Blue/green' } } }]])
   })
+  it('each option is listed once (the answer buttons replace the read-only list)', async () => {
+    await openWaiting([ask()])
+    expect(qa('[data-testid="turn-option"]')).toHaveLength(2)
+    expect(qa('.pf-opts li')).toHaveLength(0)
+    expect(tid('turn-prompt').textContent.split('Canary').length - 1).toBe(1)
+  })
   it('own words are sent through Send answer and trimmed', async () => {
     await openWaiting([ask()])
     expect(tid('turn-send-answer').disabled).toBe(true)
