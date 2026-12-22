@@ -321,11 +321,20 @@ export const useSessionStore = defineStore('session', () => {
     if (!s) return false
     if (s.is_processing) return false
     if (!s.last_completion_at) return false
-    const serverViewed = s.last_viewed_at ? Date.parse(s.last_viewed_at) : 0
-    const localViewed = localViewedAt.value.get(sessionId) || 0
-    const effectiveViewed = Math.max(serverViewed, localViewed)
+    const effectiveViewed = readThroughMs(sessionId)
     if (!effectiveViewed) return true
     return Date.parse(s.last_completion_at) > effectiveViewed
+  }
+
+  // Issue #2460 (Portfolio P11): the read boundary, max(server last_viewed_at, local optimistic
+  // timestamp) in epoch ms; 0 when the session was never viewed (or is unknown). The turn panel
+  // reads it through this getter, not the raw field.
+  function readThroughMs(sessionId) {
+    const s = sessions.value.get(sessionId)
+    if (!s) return 0
+    const serverViewed = s.last_viewed_at ? Date.parse(s.last_viewed_at) : 0
+    const localViewed = localViewedAt.value.get(sessionId) || 0
+    return Math.max(Number.isFinite(serverViewed) ? serverViewed : 0, localViewed)
   }
 
   // Sessions filtered by project
@@ -1249,6 +1258,7 @@ export const useSessionStore = defineStore('session', () => {
     getAttachments,
     setAttachments,
     isUnreviewed,
+    readThroughMs,
     displayedSessionId,
     registerDisplayedSource,
     setDocumentVisible,
