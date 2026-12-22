@@ -501,6 +501,22 @@ The backend rebuilds missing processing history in the background (A7 contract: 
 - **Indicator** (`PortfolioHistoryRebuild.vue`): `role=status aria-live=polite` line directly above the footer (below the rows, so appearing never shifts them; independent of the 413 / 503 notice): "Rebuilding history… N of M", "… finishing" when done >= total, "…" with an unknown total; the title names unrebuildable sessions. Tokens only; the spinner is static under `prefers-reduced-motion`.
 - **Tests**: store cases in `portfolioStints.test.js`, `composables/__tests__/usePortfolioHistoryRebuild.test.js` (fake timers), `PortfolioHistoryRebuild.test.js`, scroll / focus / selection preservation and 413 coexistence in `PortfolioView.test.js`, e2e `tests/e2e/portfolio-history-rebuild.spec.ts` (mocked rebuild that runs, advances, idles; `E2E_SHOTS_DIR` writes evidence frames).
 
+## Viewed / unread signal (issue #2472)
+
+Being subscribed to a session's poll stream is NOT viewing it: `POST /api/poll` never writes `last_viewed_at`.
+The server learns "viewed" only from `POST /api/sessions/{id}/viewed` (`sessionStore.reportViewed`, skipped when the
+loaded session is already read, errors swallowed so an older Backend without the route is harmless) and from `mark-read`.
+
+- **`sessionStore.displayedSessionId`** (one computed) = the first non-null getter among registered *displayed sources*,
+  or null while the document is hidden (`setDocumentVisible`). `isUnreviewed` suppresses only the displayed session, so a
+  *current* session shown on the Portfolio still shows unread after Mark unread.
+- **Registration seam**: `registerDisplayedSource(name, getter) -> unregister`. `composables/useViewedReporting.js` (mounted
+  once in `App.vue`) registers `session-route` (route `session` whose id is the current session). The upcoming turn panel
+  (P11), which shows a session's turn without the session route, registers its own source the same way; not built yet.
+- **Triggers** (no timer): the displayed session changes (open, back from Portfolio, tab becomes visible) or its
+  `last_completion_at` changes while displayed. Mark unread on a displayed session therefore sticks until the next trigger.
+- **Upgrade note**: reload open tabs after upgrading the Backend; a stale tab never calls `/viewed`.
+
 ## Naming Conventions
 
 - **camelCase**: Variables, functions, computed properties, store actions

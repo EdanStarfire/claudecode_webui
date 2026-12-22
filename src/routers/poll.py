@@ -14,10 +14,8 @@ migrated to this multiplexed endpoint in phase 3. The one-shot
 GET /api/poll/cursor and GET /api/poll/session/{id}/cursor REST bootstrap
 endpoints are NOT long-polling and were never named for removal — they stay.
 
-Issue #1598's mark-viewed-at-poll-start behavior happens on Backend's side of
-the relay (backend/routers/poll.py calls session_manager.mark_viewed()
-directly) — the relay task's own poll call triggers it, so this router doesn't
-need to call it separately.
+Issue #2472: poll subscriptions no longer mark sessions viewed; the browser reports
+the displayed session through POST /api/sessions/{id}/viewed (generic relay).
 """
 
 from dataclasses import asdict

@@ -35,6 +35,7 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | `POST` | `/api/sessions/{id}/start` | Start or resume session |
 | `POST` | `/api/sessions/{id}/terminate` | Terminate session |
 | `POST` | `/api/sessions/{id}/restart` | Restart session (keep message history); allowed from ACTIVE/ERROR/TERMINATED, else 409; on failure returns `{success:false, error}` (issue #2293) |
+| `POST` | `/api/sessions/{id}/viewed` | Owner is displaying this session (issue #2472): sets `last_viewed_at` only when `last_completion_at` is newer; 404 unknown session. Sent by the browser for the DISPLAYED session in a visible document only. `POST /api/poll` never marks viewed (a subscription is not viewing) |
 | `POST` | `/api/sessions/{id}/reset` | Clear messages and fresh start |
 | `POST` | `/api/sessions/{id}/disconnect` | End SDK session, keep state |
 | `DELETE` | `/api/sessions/{id}` | Delete session |

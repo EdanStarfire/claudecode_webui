@@ -76,6 +76,37 @@ export const useSessionStore = defineStore('session', () => {
   // Server-side last_viewed_at remains the source of truth across reloads.
   const localViewedAt = ref(new Map()) // sessionId → epoch ms
 
+  // Issue #2472: "displayed" = a session the owner is actually looking at (not merely subscribed
+  // or "current"). Sources register a getter returning a session id or null; the first non-null
+  // wins, and nothing is displayed while the document is hidden. The session route registers
+  // itself from composables/useViewedReporting.js; a future turn panel (P11) registers its own
+  // source here without the session route being active. See frontend/CLAUDE.md.
+  const displayedSources = new Map()
+  const displayedSourcesVersion = ref(0)
+  const documentVisible = ref(true)
+  function registerDisplayedSource(name, getter) {
+    displayedSources.set(name, getter)
+    displayedSourcesVersion.value++
+    return () => {
+      if (displayedSources.get(name) === getter) {
+        displayedSources.delete(name)
+        displayedSourcesVersion.value++
+      }
+    }
+  }
+  function setDocumentVisible(visible) {
+    documentVisible.value = !!visible
+  }
+  const displayedSessionId = computed(() => {
+    void displayedSourcesVersion.value
+    if (!documentVisible.value) return null
+    for (const getter of displayedSources.values()) {
+      const id = getter()
+      if (id) return id
+    }
+    return null
+  })
+
   // Scroll position preservation across session switches
   // Issue #1748 (stage: offset-model): logical position ({itemIndex, offsetWithinItem}) rather
   // than a raw pixel scrollTop — a pixel offset drifts as more of a virtualized list gets
@@ -282,11 +313,10 @@ export const useSessionStore = defineStore('session', () => {
 
   // Issue #1513: True when a session has a completion the user has not viewed yet.
   // Issue #1589: Uses max(server, local) viewed timestamp to clear immediately on selection.
-  // Issue #1598: Suppress for currently selected session — the session being viewed
-  // is inherently read regardless of timing, eliminating any orange-flash window
-  // between completion-event arrival and the next poll's mark_viewed write.
+  // Issue #2472: Suppress only for the DISPLAYED session (visible document), not for the
+  // merely "current" one, so Mark unread sticks while the Portfolio is open.
   function isUnreviewed(sessionId) {
-    if (sessionId === currentSessionId.value) return false
+    if (sessionId === displayedSessionId.value) return false
     const s = sessions.value.get(sessionId)
     if (!s) return false
     if (s.is_processing) return false
@@ -442,7 +472,7 @@ export const useSessionStore = defineStore('session', () => {
     currentSessionId.value = sessionId
 
     // Issue #1589: Optimistic local mark — clears unreviewed indicator
-    // immediately on selection. Server confirms via mark_viewed() on next poll.
+    // immediately on selection. Server is told via reportViewed() (see useViewedReporting).
     localViewedAt.value.set(sessionId, Date.now())
     localViewedAt.value = new Map(localViewedAt.value) // trigger reactivity
 
@@ -1102,6 +1132,26 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
+   * Issue #2472: tell the server the owner is displaying this session. The ONLY writer of
+   * last_viewed_at besides mark-read; poll subscriptions never mark viewed. Skips the call
+   * when the loaded session is already read; the server also no-ops without a newer completion.
+   */
+  async function reportViewed(sessionId) {
+    const s = sessions.value.get(sessionId)
+    if (!s || !s.last_completion_at) return
+    const serverViewed = s.last_viewed_at ? Date.parse(s.last_viewed_at) : 0
+    if (serverViewed >= Date.parse(s.last_completion_at)) return
+    localViewedAt.value.set(sessionId, Date.now())
+    localViewedAt.value = new Map(localViewedAt.value)
+    try {
+      await api.post(`/api/sessions/${sessionId}/viewed`)
+    } catch (error) {
+      // Best effort: older Backends have no route (they still mark on poll); next trigger retries.
+      console.debug('reportViewed failed', sessionId, error)
+    }
+  }
+
+  /**
    * Restore the unread indicator for a session (issue #1597).
    * Synchronously clears the local optimistic timestamp BEFORE the API call so
    * isUnreviewed() re-evaluates immediately — the local timestamp would otherwise
@@ -1199,6 +1249,10 @@ export const useSessionStore = defineStore('session', () => {
     getAttachments,
     setAttachments,
     isUnreviewed,
+    displayedSessionId,
+    registerDisplayedSource,
+    setDocumentVisible,
+    reportViewed,
 
     // Actions
     fetchSessions,

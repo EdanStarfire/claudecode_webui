@@ -82,9 +82,8 @@ class TestPollMultiplexBasics:
         assert data["ui"]["next_cursor"] >= 1
         assert data["sessions"][sid]["next_cursor"] == 0
 
-    async def test_mark_viewed_called_for_subscribed_session(self, api_integration_env):
-        """Issue #1598 parity: the multiplexed endpoint must mark a subscribed
-        session viewed, same as the legacy single-stream endpoint did."""
+    async def test_subscription_does_not_mark_viewed(self, api_integration_env):
+        """Issue #2472: subscribing to a session's stream is not viewing it."""
         client = api_integration_env["client"]
         webui = api_integration_env["webui"]
         project = await api_integration_env["create_test_project"]()
@@ -104,7 +103,7 @@ class TestPollMultiplexBasics:
                 "/api/poll", json={"timeout": 0, "sessions": {sid: {"since": 0}}}
             )
             assert resp.status_code == 200
-            assert calls == [sid]
+            assert calls == []
         finally:
             webui.coordinator.session_manager.mark_viewed = original_mark_viewed
 

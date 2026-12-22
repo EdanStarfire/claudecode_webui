@@ -29,6 +29,7 @@ GET .../attachments/{filename}, GET .../history, GET .../history/{filename}, GET
 {archive_id}/ prefix). Issue #2235 removed 1 route: GET /api/legions/{legion_id}/timeline
 (the dead timeline.jsonl reader, retired along with its only writer). Issue #2103 stage 3a
 added 1 route: GET /api/relays/{relay_id}/inbound/status (live Socket Mode status).
+Issue #2472 added 1 route: POST /api/sessions/{session_id}/viewed (displayed-session viewed signal).
 """
 
 
@@ -56,7 +57,7 @@ def test_route_count_unchanged():
     from backend.web_server import create_app
     app = create_app()
     api_routes_count = _count_api_routes(app)
-    assert api_routes_count == 214, (
+    assert api_routes_count == 215, (
         f"Expected 164 Backend routes post-#498 split (core.py's 3 browser routes "
         f"stayed Frontend-side only; config.py now has its own 2 backend-owned routes "
         f"here PLUS 2 more on the Frontend side doing merged-read/split-write; poll.py's "
@@ -74,6 +75,6 @@ def test_route_count_unchanged():
         f"+3 fleet-snapshot routes from issue #2159 (epic #1990 stage 6c); "
         f"+8 archive-viewer-tab routes from issue #1263 (proxy-logs, proxy-logs/{{log_name}}, "
         f"queue, attachments, attachments/{{filename}}, history, history/{{filename}}, "
-        f"schedules); -1 from issue #2235 (removed GET /api/legions/{{legion_id}}/timeline); +1 GET /api/sessions/{{session_id}}/background_tasks from issue #2145; +2 GET history_index routes (live + archive) from issue #2030 stage 2; +2 GET search routes (live + archive) from issue #2030 stage 3 PR 3B; +1 GET /api/relays/{{id}}/audit from issue #2103 outbound-1b; +1 GET /api/relays/{{id}}/policy-model from issue #2346; +6 monitor list/pause/delete routes (relay- and session-qualified) from issue #2103 inbound-3b-ii; +1 GET /api/relays/{{id}}/inbound/health from issue #2103 inbound-3d-i; +2 POST monitor run-now routes (relay- and session-qualified) from issue #2103 inbound-3c-iii; +1 GET /api/mcp-configs/user-agent-variables from issue #2400; +2 GET/PUT /api/provider-catalog/favorites from issue #2403; +1 GET /api/portfolio/stints from issue #2430; +2 GET/POST /api/portfolio/history-rebuild from issue #2437), "
+        f"schedules); -1 from issue #2235 (removed GET /api/legions/{{legion_id}}/timeline); +1 GET /api/sessions/{{session_id}}/background_tasks from issue #2145; +2 GET history_index routes (live + archive) from issue #2030 stage 2; +2 GET search routes (live + archive) from issue #2030 stage 3 PR 3B; +1 GET /api/relays/{{id}}/audit from issue #2103 outbound-1b; +1 GET /api/relays/{{id}}/policy-model from issue #2346; +6 monitor list/pause/delete routes (relay- and session-qualified) from issue #2103 inbound-3b-ii; +1 GET /api/relays/{{id}}/inbound/health from issue #2103 inbound-3d-i; +2 POST monitor run-now routes (relay- and session-qualified) from issue #2103 inbound-3c-iii; +1 GET /api/mcp-configs/user-agent-variables from issue #2400; +2 GET/PUT /api/provider-catalog/favorites from issue #2403; +1 GET /api/portfolio/stints from issue #2430; +2 GET/POST /api/portfolio/history-rebuild from issue #2437; +1 POST /api/sessions/{{session_id}}/viewed from issue #2472), "
         f"got {api_routes_count}. A route was added or removed."
     )

@@ -458,10 +458,6 @@ async function handleMarkUnread() {
   isPerformingAction.value = true
   loadingMessage.value = 'Marking unread...'
   try {
-    // Disconnect poll first so mark_viewed() cannot race with mark_unread() on the server.
-    // The poll calls mark_viewed() at request start; aborting the in-flight fetch prevents
-    // a new cycle from firing between mark_unread() clearing last_viewed_at and navigation.
-    if (wasCurrent) await wsStore.disconnectSession()
     await sessionStore.markUnread(sessionId)
     if (modalInstance) modalInstance.hide()
     if (wasCurrent && projectId) router.push(`/project/${projectId}`)
