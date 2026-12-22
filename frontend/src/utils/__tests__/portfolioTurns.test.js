@@ -1,0 +1,96 @@
+import { describe, it, expect } from 'vitest'
+import {
+  sinceList, snippet300, turnVisual, turnStatusLabel, interruptedBy, countsLine, turnNotes, stepTarget,
+  promptModel, openQuery, parseTurnQuery, toolBreakdown, toMs, messageTitle, startedBy,
+} from '../portfolioTurns'
+
+const H = (number, ended, extra = {}) => ({ number, ended_at: ended, status: 'done', ...extra })
+
+describe('sinceList', () => {
+  it('lists unread turns oldest first, ignoring input order and running turns', () => {
+    const r = sinceList([H(5, 500), H(3, 300), H(4, 400), H(6, null, { status: 'running' }), H(2, 200)], 250 * 1000)
+    expect(r.mode).toBe('unread')
+    expect(r.items.map((h) => h.number)).toEqual([3, 4, 5])
+    expect(r.unreadCount).toBe(3)
+  })
+  it('all read -> up to date with the last three, oldest first', () => {
+    const r = sinceList([H(1, 10), H(2, 20), H(3, 30), H(4, 40)], 1e9)
+    expect(r.mode).toBe('upToDate')
+    expect(r.items.map((h) => h.number)).toEqual([2, 3, 4])
+  })
+  it('boundary is exclusive and survives garbage', () => {
+    expect(sinceList([H(1, 100)], 100 * 1000).mode).toBe('upToDate')
+    expect(sinceList(null, 0).items).toEqual([])
+    expect(sinceList([null, { x: 1 }, H(1, 5)], NaN).mode).toBe('unread')
+  })
+})
+
+describe('snippet300', () => {
+  it('returns short text verbatim', () => expect(snippet300('hi')).toEqual({ text: 'hi', truncated: false, total: 2 }))
+  it('caps at a word boundary with an ellipsis', () => {
+    const t = 'word '.repeat(100)
+    const r = snippet300(t)
+    expect(r.truncated).toBe(true)
+    expect(Array.from(r.text).length).toBeLessThanOrEqual(301)
+    expect(r.text.endsWith('…')).toBe(true)
+    expect(r.text).not.toMatch(/wor…$/)
+  })
+  it('never splits a surrogate pair', () => {
+    const r = snippet300('😀'.repeat(400))
+    expect(r.text).toBe('😀'.repeat(300) + '…')
+    expect(r.total).toBe(400)
+  })
+  it('exactly 300 is not truncated', () => expect(snippet300('a'.repeat(300)).truncated).toBe(false))
+})
+
+describe('status', () => {
+  it('shapes', () => {
+    expect(turnVisual('continued')).toMatchObject({ shape: 'diamond', token: '--pf-muted' })
+    expect(turnVisual('waiting_on_you').shape).toBe('half')
+    expect(turnVisual('interrupted').token).toBe('--pf-st-error')
+    expect(turnVisual('nope').key).toBe('stopped')
+  })
+  it('labels interrupted by user vs restart, continued', () => {
+    expect(turnStatusLabel({ status: 'interrupted', ended_by: 'interrupt' })).toBe('Interrupted by user')
+    expect(turnStatusLabel({ status: 'interrupted', ended_by: 'boundary' })).toBe('Interrupted: process restarted')
+    expect(interruptedBy({ status: 'done' })).toBe(null)
+    expect(turnStatusLabel({ status: 'continued', number: 2, continued_in: 3 })).toBe('Continued in turn 3')
+    expect(messageTitle({ status: 'continued' })).toBe('Last message before the new message arrived')
+  })
+})
+
+describe('misc', () => {
+  it('countsLine', () => {
+    const t = { tool_calls_total: 7, resources: [1, 2], links: [1], paused_s: 120, duration_s: 1560, ended_at: 5 }
+    expect(countsLine(t)).toBe('7 tool calls · 2 resources · 1 link · 2m waiting on you · 26m')
+    expect(countsLine({ started_at: 1000, ended_at: null }, 1000 * 1000 + 360000)).toBe('6m so far')
+  })
+  it('notes', () => {
+    const prev = { number: 2, status: 'continued', continued_in: 3 }
+    expect(turnNotes({ number: 3, unprompted_segments: 2 }, prev).map((n) => n.key)).toEqual(['from', 'follow'])
+    expect(turnNotes({ number: 2, status: 'continued', continued_in: 3 }, null)[0].target).toBe(3)
+  })
+  it('step, query, open', () => {
+    expect(stepTarget(1, 5, -1)).toBe(null)
+    expect(stepTarget(5, 5, 1)).toBe(null)
+    expect(stepTarget(3, 5, 1)).toBe(4)
+    expect(parseTurnQuery('12')).toBe(12)
+    expect(parseTurnQuery('0')).toBe(null)
+    expect(parseTurnQuery('x')).toBe(null)
+    expect(openQuery({ message_id: 'm1' })).toEqual({ msg: 'm1' })
+    expect(openQuery({ message_id: null })).toEqual({})
+  })
+  it('toolBreakdown and toMs and startedBy', () => {
+    expect(toolBreakdown([{ name: 'Read' }, { name: 'Edit' }, { name: 'Read' }])).toBe('Read ×2, Edit')
+    expect(toMs(1700000000)).toBe(1700000000000)
+    expect(toMs('2026-01-01T00:00:00Z')).toBe(Date.parse('2026-01-01T00:00:00Z'))
+    expect(startedBy({ trigger: 'schedule', trigger_detail: 'nightly' })).toBe('schedule nightly')
+    expect(startedBy({ trigger: 'user' })).toBe('you')
+  })
+  it('promptModel', () => {
+    const p = promptModel({ pending_prompts: [{ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }] })
+    expect(p).toMatchObject({ kind: 'permission', command: 'ls' })
+    expect(promptModel({ pending_prompts: [{ kind: 'question', questions: [{ question: 'Q', options: [] }] }] }).kind).toBe('question')
+    expect(promptModel({ pending_prompts: [] })).toBe(null)
+  })
+})
