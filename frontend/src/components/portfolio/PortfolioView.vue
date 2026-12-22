@@ -107,6 +107,7 @@ const actions = providePortfolioActions({
   getScope: () => resolved.value.scope,
   getProjectIds: () => projectIdsInScope.value,
   selection,
+  esc,
 })
 providePortfolioSelection(selection, { esc, confirmClosed: () => actions.confirm.state.value === 'closed' })
 // Resume counts come from the persisted fleet snapshot: read for the projects in scope (concurrency 4).

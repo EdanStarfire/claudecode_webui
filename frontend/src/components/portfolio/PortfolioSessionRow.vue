@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="rowEl"
     class="pf-row pf-session-row"
     :class="{ 'pf-muted-row': status.muted }"
     role="row"
@@ -12,6 +13,7 @@
     :aria-expanded="row.hasChildren ? (row.expanded ? 'true' : 'false') : null"
     :aria-label="ariaLabel"
     :title="tipRowId === row.id ? undefined : tooltip"
+    :data-turn-open="turnOpen ? 'true' : null"
     :data-selected="selection.active && selection.isSelected(row.key) ? 'true' : null"
     :data-select-mode="selection.active ? 'true' : null"
     :aria-selected="selection.active ? (selection.isSelected(row.key) ? 'true' : 'false') : null"
@@ -128,8 +130,13 @@ function parseMs(v) {
   const t = typeof v === 'number' ? v : Date.parse(v)
   return Number.isFinite(t) ? t : null
 }
+// Issue #2460 (P11): a row click opens the turn panel (the session itself stays in the menu / panel header);
+// without an actions provider (standalone mounts) it still opens the session.
+const rowEl = ref(null)
+const turnOpen = computed(() => !!actions.turnPanel?.state.open && actions.turnPanel.state.sessionId === props.row.id)
 function open() {
-  router.push({ name: 'session', params: { sessionId: props.row.id } })
+  if (actions.enabled) actions.turnPanel.open(props.row.id, { opener: rowEl.value })
+  else router.push({ name: 'session', params: { sessionId: props.row.id } })
 }
 // Shift+F10 / the ContextMenu key open the row's menu (the row itself must have focus).
 function onMenuKey(e) {
@@ -161,6 +168,8 @@ function onClick(e) {
 /* Selected (issue #2458): a stronger accent tint and a left bar; the checked checkbox is the non-colour indicator. */
 .pf-session-row[data-selected='true'] { --pf-row-bg: color-mix(in srgb, var(--pf-accent) 26%, var(--pf-bg)); }
 .pf-session-row[data-selected='true'] .pf-cell-name { box-shadow: inset 4px 0 0 var(--pf-accent), 1px 0 0 var(--pf-line); }
+.pf-session-row[data-turn-open='true'] { --pf-row-bg: color-mix(in srgb, var(--pf-accent) 18%, var(--pf-bg)); }
+.pf-session-row[data-turn-open='true'] .pf-cell-name { box-shadow: inset 4px 0 0 var(--pf-accent), 1px 0 0 var(--pf-line); }
 .pf-session-row[data-select-mode] { user-select: none; }
 .pf-session-row .pf-cell-name,
 .pf-session-row .pf-cell-activity { background: var(--pf-row-bg); }
