@@ -195,10 +195,10 @@ useFocusTrap({
 </script>
 
 <style scoped>
-.pf-tp-root { position: fixed; inset: 0; z-index: 59; color: var(--pf-text); font-size: 14px; line-height: 1.45; }
+.pf-tp-root { position: fixed; inset: 0; z-index: 1040; /* above the app header (100), below Bootstrap modals (1055) */  color: var(--pf-text); font-size: 14px; line-height: 1.45; }
 .pf-tp-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--pf-text) 45%, transparent); }
 .pf-tp-panel {
-  position: absolute; top: 0; right: 0; bottom: 0; width: min(760px, 100vw); z-index: 60;
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(760px, 100vw); z-index: 1;
   display: flex; flex-direction: column; background: var(--pf-card); border-left: 1px solid var(--pf-line);
   box-shadow: -8px 0 30px color-mix(in srgb, var(--pf-text) 30%, transparent); outline: 0;
   animation: pf-tp-in 160ms ease-out;
