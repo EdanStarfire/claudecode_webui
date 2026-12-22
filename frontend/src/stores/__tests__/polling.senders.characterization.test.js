@@ -94,3 +94,24 @@ describe('polling outbound wrappers (characterization, #2461 PR-0)', () => {
     expect(await store.sendMessage('hi')).toEqual({ success: false, error: 'Failed to send message' })
   })
 })
+
+describe('polling explicit-session variants (#2461 PR-0)', () => {
+  it('answerPermission targets the given session, ignores currentSessionId, reports status', async () => {
+    const store = await setup('current')
+    expect(await store.answerPermission('other', 'r1', { decision: 'allow' })).toEqual({ ok: true, status: 200, error: null })
+    expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/other/permission/r1', { decision: 'allow' })
+    apiMock.post.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, data: { detail: 'gone' } }))
+    expect(await store.answerPermission('other', 'r1', {})).toEqual({ ok: false, status: 409, error: 'gone' })
+    apiMock.post.mockRejectedValueOnce(new Error('offline'))
+    expect(await store.answerPermission('other', 'r1', {})).toEqual({ ok: false, status: 0, error: 'offline' })
+    expect((await store.answerPermission(null, 'r1', {})).ok).toBe(false)
+  })
+
+  it('sendMessageTo targets the given session and never schedules the MCP refresh', async () => {
+    const store = await setup('current')
+    expect(await store.sendMessageTo('other', 'hi', { a: 1 })).toEqual({ ok: true, status: 200, error: null })
+    expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/other/messages', { message: 'hi', metadata: { a: 1 } })
+    apiMock.post.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, data: { detail: 'Session is not active' } }))
+    expect(await store.sendMessageTo('other', 'hi')).toEqual({ ok: false, status: 409, error: 'Session is not active' })
+  })
+})

@@ -213,6 +213,9 @@ import { usePollingStore } from '@/stores/polling'
 import { useToolStatus } from '@/composables/useToolStatus'
 import AskUserQuestionToolHandler from '@/components/tools/AskUserQuestionToolHandler.vue'
 import RelayPermissionPrompt from './RelayPermissionPrompt.vue'
+import {
+  ruleText, selectSuggestions, reconstructEditedSuggestions, deduplicateSuggestions, buildQuestionPayload
+} from '@/utils/permissionAnswer'
 
 const props = defineProps({
   toolCall: { type: Object, required: true }
@@ -279,22 +282,7 @@ const checkedItemCount = computed(() => {
   return Object.values(checkedItems.value).filter(Boolean).length
 })
 
-const selectedSuggestions = computed(() => {
-  if (!props.toolCall.suggestions) return []
-  const result = []
-  props.toolCall.suggestions.forEach((sg, sgIdx) => {
-    if (sg.type === 'addRules' && sg.rules?.length) {
-      const filteredRules = sg.rules.filter((_, ruleIdx) => checkedItems.value[`${sgIdx}-${ruleIdx}`])
-      if (filteredRules.length > 0) result.push({ ...sg, rules: filteredRules, _sgIdx: sgIdx })
-    } else if (sg.type === 'addDirectories' && sg.directories?.length) {
-      const filteredDirs = sg.directories.filter((_, dirIdx) => checkedItems.value[`${sgIdx}-${dirIdx}`])
-      if (filteredDirs.length > 0) result.push({ ...sg, directories: filteredDirs })
-    } else if (checkedItems.value[`${sgIdx}-0`]) {
-      result.push(sg)
-    }
-  })
-  return result
-})
+const selectedSuggestions = computed(() => selectSuggestions(props.toolCall.suggestions, checkedItems.value))
 
 // Issue #1302: Enriched permission context computed properties
 const permission = computed(() => props.toolCall.permission || {})
@@ -332,7 +320,7 @@ const hasValidationErrors = computed(() => {
 function getOriginalRuleText(sgIdx, ruleIdx) {
   const rule = props.toolCall.suggestions?.[sgIdx]?.rules?.[ruleIdx]
   if (!rule) return ''
-  return rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName
+  return ruleText(rule)
 }
 
 function isDirty(sgIdx, ruleIdx) {
@@ -372,36 +360,6 @@ function onRuleEdit(sgIdx, ruleIdx) {
   validationErrors.value[key] = validatePermissionFormat(editedSuggestions.value[key])
 }
 
-function parseRuleText(text) {
-  const trimmed = text.trim()
-  const parenIdx = trimmed.indexOf('(')
-  if (parenIdx === -1) return { toolName: trimmed, ruleContent: '' }
-  return {
-    toolName: trimmed.substring(0, parenIdx),
-    ruleContent: trimmed.substring(parenIdx + 1, trimmed.lastIndexOf(')'))
-  }
-}
-
-function reconstructEditedSuggestions(suggestions) {
-  return suggestions.map(sg => {
-    if (sg.type !== 'addRules' || !sg.rules?.length) return sg
-    const sgIdx = sg._sgIdx
-    if (sgIdx === undefined) return sg
-    const editedRules = sg.rules.map(rule => {
-      // Find this rule's original index in the source suggestion
-      const originalRules = props.toolCall.suggestions[sgIdx]?.rules || []
-      const ruleIdx = originalRules.indexOf(rule)
-      if (ruleIdx === -1) return rule
-      const key = `${sgIdx}-${ruleIdx}`
-      const editedText = editedSuggestions.value[key]
-      if (!editedText || editedText === getOriginalRuleText(sgIdx, ruleIdx)) return rule
-      return parseRuleText(editedText)
-    })
-    const { _sgIdx, ...rest } = sg
-    return { ...rest, rules: editedRules }
-  })
-}
-
 // Permission handlers
 function handleQuestionAnswer(answers) {
   currentAnswers.value = answers
@@ -414,10 +372,7 @@ async function submitQuestionAnswers() {
   try {
     const sessionId = sessionStore.currentSessionId
     const answers = questionHandlerRef.value.getAnswers()
-    const updatedInput = {
-      questions: props.toolCall.input?.questions || [],
-      answers: answers
-    }
+    const updatedInput = buildQuestionPayload(props.toolCall.input?.questions, answers).updated_input
     if (sessionId) {
       // Issue #1774: the live tool_call broadcast never carries `updated_input` (only the
       // historical/reload replay path does), so persist answers here directly — otherwise
@@ -441,33 +396,6 @@ async function submitQuestionAnswers() {
   }
 }
 
-function deduplicateSuggestions(suggestions) {
-  const seenRules = new Set()
-  const seenDirs = new Set()
-  return suggestions.map(sg => {
-    if (sg.type === 'addRules' && sg.rules?.length) {
-      const uniqueRules = sg.rules.filter(rule => {
-        const key = rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName
-        if (seenRules.has(key)) return false
-        seenRules.add(key)
-        return true
-      })
-      if (uniqueRules.length === 0) return null
-      return { ...sg, rules: uniqueRules }
-    }
-    if (sg.type === 'addDirectories' && sg.directories?.length) {
-      const uniqueDirs = sg.directories.filter(dir => {
-        if (seenDirs.has(dir)) return false
-        seenDirs.add(dir)
-        return true
-      })
-      if (uniqueDirs.length === 0) return null
-      return { ...sg, directories: uniqueDirs }
-    }
-    return sg
-  }).filter(Boolean)
-}
-
 async function handlePermissionDecision(decision, applySuggestions, guidance = null) {
   if (isSubmittingPermission.value) return
   isSubmittingPermission.value = true
@@ -476,7 +404,7 @@ async function handlePermissionDecision(decision, applySuggestions, guidance = n
   let filtered = selectedSuggestions.value
   const effectiveApply = applySuggestions && filtered.length > 0
   if (effectiveApply) {
-    filtered = reconstructEditedSuggestions(filtered)
+    filtered = reconstructEditedSuggestions(filtered, props.toolCall.suggestions, editedSuggestions.value)
     filtered = deduplicateSuggestions(filtered)
   }
 

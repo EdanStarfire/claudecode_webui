@@ -311,6 +311,9 @@ Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3
 #### `messageLink.js` — Deep links (issue #2030 stage 3 PR 3F)
 - `buildMessageLink(id)` (`<origin>/<path>#<route>?msg=<id>` for the open live / archive / deleted-agent view), `copyText(text)` (async clipboard with an `execCommand` fallback for plain http); used by `components/messages/CopyLinkButton.vue`
 
+#### `permissionAnswer.js` — Permission / question answer payloads (issue #2461)
+- Pure builders for `POST /api/sessions/{id}/permission/{request_id}` bodies: `buildAllowPayload`, `buildDenyPayload(note)`, `buildApplyPayload(selected)` / `buildSessionAllowPayload(suggestions)` (both return `{items, payload}`, `items` is the array inside `selected_suggestions`), `buildQuestionAnswer` / `buildQuestionPayload`, plus the suggestion helpers `selectSuggestions`, `reconstructEditedSuggestions`, `deduplicateSuggestions`. Used by `PermissionPrompt.vue` and `AskUserQuestionToolHandler.vue` (and the Portfolio turn panel in later stages). `polling.js` gained `answerPermission(sessionId, requestId, body)` and `sendMessageTo(sessionId, content, metadata)`: explicit session, never throw, return `{ok, status, error}`; the legacy `sendPermissionResponse*` / `sendMessage` keep `currentSessionId` and their swallow behaviour.
+
 #### `historyMerge.js` — Prepend-merge for tail-first history (issue #2030)
 - **Functions**: `mergeOlderPage(current, older)`, `mergeToolCallFields(current, older)` (newer entry wins field-by-field; an older record only fills what is absent)
 
