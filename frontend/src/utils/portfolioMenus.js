@@ -13,7 +13,7 @@ const stateOf = (session) => String(session?.state ?? '').toLowerCase()
 
 /**
  * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
- * Order: Open; Select (+ Select with children); Mark read | unread; Start / Restart / Stop; Edit, Manage, New
+ * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop; Edit, Manage, New
  * from configuration; Move to. `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
  * count of the row (Select with children (N) only when > 0, N includes the session itself).
  */
@@ -22,7 +22,7 @@ export function sessionMenuItems(session, { unread = false, project = null, sele
   const state = stateOf(session)
   const status = displayStatus(session).key
   const stopping = state === 'terminating'
-  const out = [item('open', 'Open session')]
+  const out = [item('open', 'Open session'), item('show-turn', 'Show last turn')]
   if (selectable) {
     out.push(item('select', 'Select'))
     if (descendants > 0) out.push(item('select-subtree', `Select with children (${descendants + 1})`))

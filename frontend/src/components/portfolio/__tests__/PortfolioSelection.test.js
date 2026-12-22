@@ -166,14 +166,14 @@ describe('checkboxes, row click and range', () => {
     expect(r.router.currentRoute.value.name).toBe('portfolio')
   })
 
-  it('the row click opens the session again after Done', async () => {
+  it('the row click opens the turn panel again after Done (issue #2460)', async () => {
     const r = await setup()
     await enter('a')
     await click(tid('portfolio-selection-done'))
     expect(barVisible()).toBe(false)
     expect(qa('input[type="checkbox"]', tid('portfolio-rows'))).toHaveLength(0)
     await click(row('b'))
-    expect(r.router.currentRoute.value.name).toBe('session')
+    expect(r.router.currentRoute.value.query.panel).toBe('b')
   })
 
   it('a checkbox click toggles (not the row), shift-click selects the range in display order, both directions', async () => {

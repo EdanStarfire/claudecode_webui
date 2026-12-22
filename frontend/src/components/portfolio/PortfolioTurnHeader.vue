@@ -1,0 +1,92 @@
+<template>
+  <header class="pf-tp-head" data-testid="turn-header">
+    <div class="pf-tp-r1">
+      <PortfolioStatusDot :status="visual" :unread="unread" />
+      <h2 :id="titleId" class="pf-tp-name" data-testid="turn-name">{{ name }}</h2>
+      <span v-if="project" class="pf-tp-proj pf-hide-sm">in {{ project }}</span>
+      <div class="pf-tp-tools" role="group" aria-label="Turn actions">
+        <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+        </button>
+        <button type="button" class="pf-ib" data-testid="turn-open-session" aria-label="Open session at this turn" title="Open session at this turn" @click="$emit('open-session')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
+        <span class="pf-vsep" aria-hidden="true" />
+        <button type="button" class="pf-ib" data-testid="turn-older" aria-label="Previous turn (older)" title="Older turn (←)" aria-keyshortcuts="ArrowLeft" :disabled="!turn || turn.number <= 1" @click="$emit('step', -1)">‹</button>
+        <button type="button" class="pf-ib" data-testid="turn-newer" aria-label="Next turn (newer)" title="Newer turn (→)" aria-keyshortcuts="ArrowRight" :disabled="!turn || turn.number >= latest" @click="$emit('step', 1)">›</button>
+        <button type="button" class="pf-ib" data-testid="turn-close" aria-label="Close turn panel" title="Close (Esc)" @click="$emit('close')">×</button>
+      </div>
+    </div>
+    <div v-if="turn" class="pf-tp-meta" data-testid="turn-meta">
+      <b>{{ statusText }}</b>
+      <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
+      <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}</span>
+      <span class="pf-sep">Started by {{ by }}</span>
+      <span v-if="at" class="pf-sep">{{ at }}</span>
+      <span v-if="dur" class="pf-sep">{{ dur }}</span>
+      <span v-if="project" class="pf-sep pf-show-sm">in {{ project }}</span>
+    </div>
+    <h3 :id="headlineId" class="pf-tp-title" data-testid="turn-headline">{{ headline }}</h3>
+  </header>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import PortfolioStatusDot from './PortfolioStatusDot.vue'
+import { elapsedSeconds, formatClock, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
+
+// Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
+const props = defineProps({
+  name: { type: String, default: '' },
+  project: { type: String, default: '' },
+  turn: { type: Object, default: null },
+  latest: { type: Number, default: 0 },
+  nowMs: { type: Number, default: 0 },
+  unread: { type: Boolean, default: false },
+  canMarkRead: { type: Boolean, default: false },
+  fallbackStatus: { type: Object, default: null },
+  headlineText: { type: String, default: '' },
+  titleId: { type: String, required: true },
+  headlineId: { type: String, required: true },
+})
+defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump'])
+
+const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
+const statusText = computed(() => turnStatusLabel(props.turn))
+const by = computed(() => startedBy(props.turn))
+const at = computed(() => formatClock(props.turn?.started_at))
+const dur = computed(() => {
+  const s = elapsedSeconds(props.turn, props.nowMs)
+  const d = formatDuration(s)
+  return d && props.turn?.ended_at == null ? `${d} so far` : d
+})
+const headline = computed(() => props.headlineText || (props.turn ? headlineFor(props.turn) : ''))
+</script>
+
+<style scoped>
+.pf-tp-head { flex: none; padding: 8px 14px; background: var(--pf-header); border-bottom: 1px solid var(--pf-line); }
+.pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pf-tp-tools { margin-left: auto; display: flex; gap: 4px; flex: none; align-items: center; }
+.pf-vsep { width: 1px; height: 22px; background: var(--pf-line); margin: 0 2px; }
+.pf-ib { min-width: 34px; min-height: 34px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 16px; line-height: 1; padding: 0 8px; cursor: pointer; }
+.pf-ib svg { display: block; margin: auto; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pf-ib:disabled { opacity: 0.4; cursor: default; }
+.pf-ib:not(:disabled):hover { background: var(--pf-accent-soft); }
+.pf-tp-meta { margin: 2px 0 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12.5px; color: var(--pf-muted); }
+.pf-tp-meta b { color: var(--pf-text); }
+.pf-sep::before { content: '·'; margin-right: 6px; }
+.pf-tp-title { margin: 4px 0 0; font-size: 15px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
+.pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
+.pf-btn.pf-sm { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
+.pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
+.pf-btn:hover { background: var(--pf-accent-soft); }
+.pf-show-sm { display: none; }
+@media (max-width: 599.98px) {
+  .pf-tp-head { padding: 8px 10px 6px; }
+  .pf-hide-sm { display: none; }
+  .pf-show-sm { display: inline; }
+  .pf-tp-meta { margin-left: 0; }
+}
+</style>

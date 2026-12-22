@@ -1,0 +1,117 @@
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
+import { setActivePinia, createPinia } from 'pinia'
+
+const apiGet = vi.fn()
+vi.mock('@/utils/api', () => ({ apiGet: (...a) => apiGet(...a) }))
+import { usePortfolioTurnsStore, MAX_ENTRIES } from '../portfolioTurns'
+
+const turn = (n, extra = {}) => ({ number: n, message_id: `m${n}`, status: 'done', started_at: n, ended_at: n + 1, headline: { text: `t${n}` }, ...extra })
+const page = (turns, extra = {}) => ({ history_id: 'h1', total_turns: 10, latest_turn: 10, has_more_before: false, next_before: null, turns, ...extra })
+function serve({ latest = 10 } = {}) {
+  apiGet.mockImplementation(async (url, { params }) => {
+    if (params.view === 'headlines') {
+      const before = params.before ?? latest + 1
+      const nums = []
+      for (let n = before - 1; n >= Math.max(1, before - params.limit); n--) nums.push(n)
+      const low = nums[nums.length - 1] ?? 1
+      return page(nums.map((n) => turn(n)), { latest_turn: latest, has_more_before: low > 1, next_before: low > 1 ? low : null })
+    }
+    const before = params.before ?? latest + 1
+    return page([turn(before - 1)], { latest_turn: latest })
+  })
+}
+const err = (status, code) => Object.assign(new Error('x'), { status, data: { detail: { code } } })
+
+let store
+beforeEach(() => { setActivePinia(createPinia()); store = usePortfolioTurnsStore(); apiGet.mockReset() })
+afterEach(() => vi.useRealTimers())
+
+describe('portfolioTurns store', () => {
+  it('open fetches latest full + headlines page in parallel', async () => {
+    serve()
+    const e = await store.open('s1')
+    expect(e.status).toBe('ready')
+    expect(e.latest).toBe(10)
+    expect(e.turns.get(10).number).toBe(10)
+    expect(e.headlines.size).toBe(20 > 10 ? 10 : 20)
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    expect(apiGet.mock.calls.map((c) => c[1].params.view).sort()).toEqual(['full', 'headlines'])
+  })
+  it('steps with before=k+1 limit=1 and caches finished turns', async () => {
+    serve(); await store.open('s1'); apiGet.mockClear()
+    const t = await store.loadTurn('s1', 4)
+    expect(t.number).toBe(4)
+    expect(apiGet.mock.calls[0][1].params).toMatchObject({ before: 5, limit: 1, view: 'full' })
+    await store.loadTurn('s1', 4)
+    expect(apiGet).toHaveBeenCalledTimes(1)
+  })
+  it('refetches a running turn', async () => {
+    serve(); await store.open('s1')
+    store.entries.get('s1').turns.set(10, turn(10, { status: 'running' }))
+    apiGet.mockClear()
+    await store.loadTurn('s1', 10)
+    expect(apiGet).toHaveBeenCalledTimes(1)
+  })
+  it('older headlines page uses next_before', async () => {
+    serve(); await store.open('s1')
+    expect(store.entryOf('s1').hasMoreBefore).toBe(false)
+    serve({ latest: 50 }); await store.open('s2')
+    expect(store.entryOf('s2').hasMoreBefore).toBe(true)
+    await store.loadOlderHeadlines('s2')
+    expect(apiGet.mock.calls.at(-1)[1].params).toMatchObject({ view: 'headlines', before: 31 })
+    expect(store.entryOf('s2').headlines.size).toBe(40)
+  })
+  it('LRU evicts the least recently used', async () => {
+    serve()
+    for (let i = 0; i < MAX_ENTRIES + 1; i++) await store.open(`s${i}`)
+    expect(store.entryOf('s0')).toBe(null)
+    expect(store.entryOf(`s${MAX_ENTRIES}`)).not.toBe(null)
+  })
+  it('history_id change resets the entry', async () => {
+    serve(); await store.open('s1')
+    apiGet.mockImplementation(async (u, { params }) => page([turn(3)], { history_id: 'h2', latest_turn: 3, total_turns: 3 }))
+    const r = await store.refresh('s1')
+    expect(r.entry.historyId).toBe('h2')
+    expect(r.entry.latest).toBe(3)
+    expect([...r.entry.turns.keys()]).toEqual([3])
+  })
+  it('refresh reports a new latest turn without touching older cache', async () => {
+    serve(); await store.open('s1'); await store.loadTurn('s1', 4)
+    serve({ latest: 11 })
+    const r = await store.refresh('s1')
+    expect(r.newLatest).toBe(11)
+    expect(r.entry.turns.has(4)).toBe(true)
+  })
+  it('retries 503 index_building then succeeds', async () => {
+    vi.useFakeTimers()
+    let n = 0
+    apiGet.mockImplementation(async (u, { params }) => {
+      if (n++ < 2) throw err(503, 'index_building')
+      return page([turn(1)], { latest_turn: 1, total_turns: 1 })
+    })
+    const p = store.open('s1')
+    await vi.advanceTimersByTimeAsync(20000)
+    expect((await p).status).toBe('ready')
+  })
+  it('maps 404, legacy_format, and other errors; keeps going after abort supersede', async () => {
+    apiGet.mockRejectedValue(err(404)); expect((await store.open('a')).status).toBe('gone')
+    apiGet.mockRejectedValue(err(422, 'legacy_format')); expect((await store.open('b')).status).toBe('unsupported')
+    apiGet.mockRejectedValue(err(500)); expect((await store.open('c')).status).toBe('error')
+  })
+  it('a newer open supersedes an older one', async () => {
+    let release
+    apiGet.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    apiGet.mockImplementationOnce(async () => page([turn(1)], { latest_turn: 1, total_turns: 1 }))
+    const first = store.open('s1')
+    serve({ latest: 2 })
+    const second = await store.open('s1')
+    release(page([turn(1)], { latest_turn: 1 }))
+    await first
+    expect(second.latest).toBe(2)
+    expect(store.entryOf('s1').latest).toBe(2)
+  })
+  it('drop removes the entry', async () => {
+    serve(); await store.open('s1'); store.drop('s1')
+    expect(store.entryOf('s1')).toBe(null)
+  })
+})

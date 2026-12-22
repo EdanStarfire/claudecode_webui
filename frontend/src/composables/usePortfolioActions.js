@@ -1,5 +1,5 @@
 import { inject, provide, ref, shallowRef } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore, buildSeedSessionRoute } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -12,6 +12,8 @@ import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
 import { createPortfolioFleet } from './usePortfolioFleet'
 import { moveAvailability, moveTargetItems } from '@/utils/portfolioSelection'
 import { createPortfolioBatch, pool } from './usePortfolioBatch'
+import { INERT_TURN_PANEL, createPortfolioTurnPanel } from './usePortfolioTurnPanel'
+import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 
 // Portfolio actions (issue #2441, P8): the controllers (menu, toasts, confirm bar, fleet) and thin
 // action functions over the existing stores, provided once by PortfolioView so P9 (selection) reuses
@@ -20,8 +22,9 @@ export const PORTFOLIO_ACTIONS = Symbol('portfolio-actions')
 
 const errText = (e) => e?.data?.detail || e?.message || String(e)
 
-export function createPortfolioActions({ getScope = () => 'all', getProjectIds = () => [], toasts, selection = null } = {}) {
+export function createPortfolioActions({ getScope = () => 'all', getProjectIds = () => [], toasts, selection = null, esc = null } = {}) {
   const router = useRouter()
+  const route = useRoute()
   const projectStore = useProjectStore()
   const sessionStore = useSessionStore()
   const uiStore = useUIStore()
@@ -33,6 +36,11 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     onRefused: () => toast.push({ kind: 'warning', text: 'An operation is already in progress. Wait for it to finish.' }),
   })
   const fleet = createPortfolioFleet({ legionStore, sessionStore, queueStore, projectStore, uiStore, toasts: toast, confirm })
+  // Issue #2460 (P11): the turn panel controller (read-only fly-in); P12 reuses it through this object.
+  const turnPanel = createPortfolioTurnPanel({
+    router, route, sessionStore, turnsStore: usePortfolioTurnsStore(), esc, toasts: toast,
+    isLoaded: () => uiStore.appDataStatus === 'loaded',
+  })
 
   // sessions with an action in flight: their menu items are disabled (no double Start / Stop)
   const pending = shallowRef(new Set())
@@ -87,13 +95,14 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const shownIdsOfProject = (projectId) => selection.model.shownIds.filter((id) => selection.model.projectOf.get(id) === projectId)
 
   // ---- session ------------------------------------------------------------------------------------
-  async function runSession(key, sessionId) {
+  async function runSession(key, sessionId, ctx = null) {
     const s = sessionStore.getSession(sessionId)
     if (!s) return
     const name = nameOf(s)
     const fail = (verb, e) => toast.push({ kind: 'danger', text: `Could not ${verb} ${name}: ${errText(e)}` })
     switch (key) {
       case 'open': router.push({ name: 'session', params: { sessionId } }); return
+      case 'show-turn': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null }); return
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
       case 'edit': router.push(`/settings/session/${sessionId}/general`); return
@@ -255,13 +264,13 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
 
   return {
     selection, batch, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
-    enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
+    turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, projectItems, groupItems, runSession, runProject, runGroup,
   }
 }
 
 // Inert default for standalone mounts (rows render no menu button without a provider).
-const INERT = Object.freeze({ enabled: false })
+const INERT = Object.freeze({ enabled: false, turnPanel: INERT_TURN_PANEL })
 
 export function providePortfolioActions(opts) {
   const actions = createPortfolioActions(opts)

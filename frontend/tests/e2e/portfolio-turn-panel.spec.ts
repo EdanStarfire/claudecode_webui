@@ -1,0 +1,319 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { getApi, createProject, createSession, deleteAllProjects } from '../helpers/api';
+import { THEMES, applyThemeOnLoad, currentTheme, type Theme } from './helpers/contrast';
+import { RESOURCE_BODIES, SCENARIOS, PERM_CMD, serveTurns } from './helpers/turnsFixture';
+
+/**
+ * Issue #2460 (Portfolio P11): the read-only turn panel.
+ *
+ * Real Backend (mock SDK) supplies projects and sessions; GET /api/sessions and GET /api/sessions/{id}/turns are
+ * fulfilled in the browser (fixtures in helpers/turnsFixture.ts) so every turn state is reachable.
+ *   E2E_SHOTS_DIR  write frames (4 themes x 1440x900 / 390x844 / 360x740, one frame per state)
+ */
+const SHOTS_DIR = process.env.E2E_SHOTS_DIR;
+const VIEWPORTS = [
+  { name: '1440x900', size: { width: 1440, height: 900 } },
+  { name: '390x844', size: { width: 390, height: 844 } },
+  { name: '360x740', size: { width: 360, height: 740 } },
+];
+const THEME_SET: readonly Theme[] = SHOTS_DIR ? THEMES : ['light'];
+const VP_SET = SHOTS_DIR ? VIEWPORTS : [VIEWPORTS[0], VIEWPORTS[2]];
+
+const H = 3600_000;
+const ids: Record<string, string> = {};
+const idToName: Record<string, string> = {};
+const SCEN_NAMES = Object.keys(SCENARIOS);
+const EXTRA = ['error-one', 'slow-one'];
+
+function stateOf(name: string) {
+  const sc = SCENARIOS[name];
+  const last = sc?.turns[sc.latest];
+  const doneTurns = sc ? Object.values(sc.turns).filter((t: any) => t.ended_at) : [];
+  const lastDone: any = doneTurns.sort((a: any, b: any) => b.number - a.number)[0];
+  const read: any = sc?.turns[sc.readThroughTurn];
+  return {
+    last, lastDone, read,
+    state: last?.status === 'waiting_on_you' ? 'paused' : name === 'flaky-tests' ? 'error' : name === 'research-scout' ? 'terminated' : 'active',
+    processing: last?.status === 'running',
+  };
+}
+function overrideSession(s: any) {
+  const name = s.name as string;
+  if (!SCENARIOS[name]) return name === 'error-one' || name === 'slow-one' ? { ...s, state: 'active', is_processing: false, last_activity_at: new Date(Date.now() - 2 * H).toISOString() } : s;
+  const { lastDone, read, state, processing } = stateOf(name);
+  return {
+    ...s, state, is_processing: processing, last_activity_at: new Date(Date.now() - 2 * H).toISOString(),
+    role: name === 'docs-rewrite' ? 'writer' : undefined,
+    last_completion_at: lastDone ? new Date(lastDone.ended_at * 1000).toISOString() : undefined,
+    last_viewed_at: read?.ended_at ? new Date((read.ended_at + 1) * 1000).toISOString() : (SCENARIOS[name].readThroughTurn === 0 ? undefined : new Date().toISOString()),
+  };
+}
+
+async function routes(page: Page) {
+  await page.route('**/api/sessions', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const body = await res.json();
+    body.sessions = body.sessions.map(overrideSession);
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.route('**/api/sessions/*/turns*', async (route) => {
+    const url = new URL(route.request().url());
+    const id = url.pathname.split('/')[3];
+    const name = idToName[id];
+    if (name === 'error-one') return route.fulfill({ status: 500, json: { detail: 'turns unavailable' } });
+    if (name === 'slow-one') return; // never answers: the loading state
+    const sc = SCENARIOS[name];
+    if (!sc) return route.continue();
+    await route.fulfill({ json: serveTurns(sc, url.searchParams) });
+  });
+  await page.route('**/api/sessions/*/resources/**', async (route) => {
+    const url = route.request().url();
+    const rid = new URL(url).pathname.split('/')[5];
+    const body = RESOURCE_BODIES[rid];
+    if (!body) return route.fulfill({ status: 404, body: 'x' });
+    await route.fulfill({ status: 200, contentType: body.type, body: body.body });
+  });
+}
+
+test.beforeAll(async () => {
+  const api = await getApi();
+  await deleteAllProjects(api);
+  const pid = await createProject(api, 'Alpha Project');
+  for (const n of [...SCEN_NAMES, ...EXTRA]) {
+    ids[n] = await createSession(api, pid, n);
+    idToName[ids[n]] = n;
+  }
+});
+
+async function open(browser: Browser, theme: Theme, viewport: { width: number; height: number }, extra: (ctx: any) => Promise<void> = async () => {}) {
+  const context = await browser.newContext({ viewport });
+  await applyThemeOnLoad(context, theme);
+  await extra(context);
+  const page = await context.newPage();
+  await routes(page);
+  await page.goto('/#/portfolio');
+  await expect(page.getByTestId('portfolio-rows')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-testid=portfolio-session-row]')).toHaveCount(SCEN_NAMES.length + EXTRA.length, { timeout: 20_000 });
+  return { context, page };
+}
+const row = (p: Page, name: string) => p.locator('[data-testid=portfolio-session-row]', { has: p.locator(`.pf-name:text-is("${name}")`) });
+const panel = (p: Page) => p.getByTestId('turn-panel');
+const noHScroll = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+async function go(page: Page, hash: string) { await page.evaluate((h) => { location.hash = h; }, hash); }
+async function openPanel(page: Page, name: string, turn?: number) {
+  await go(page, `/portfolio?panel=${ids[name]}${turn ? `&turn=${turn}` : ''}`);
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).not.toHaveAttribute('aria-busy', 'true', { timeout: 10_000 });
+  await page.waitForTimeout(250); // slide-in
+}
+async function closePanel(page: Page) { await go(page, '/portfolio'); await expect(panel(page)).toHaveCount(0); }
+async function shot(page: Page, theme: Theme, vp: string, state: string) {
+  expect(await currentTheme(page)).toBe(theme);
+  expect(await noHScroll(page)).toBe(true);
+  if (!SHOTS_DIR) return;
+  mkdirSync(SHOTS_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS_DIR, `${theme}__${vp}__${state}.png`) });
+}
+
+for (const theme of THEME_SET) {
+  for (const vp of VP_SET) {
+    test(`turn panel states: ${theme} ${vp.name}`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      const { context, page } = await open(browser, theme, vp.size);
+      const body = (s: string | RegExp) => expect(panel(page)).toContainText(s);
+
+      // latest done turn: markdown + resources + tools
+      await openPanel(page, 'docs-rewrite');
+      await body('Docs rewrite: install and quickstart pages are done');
+      await body('Page status');
+      await body('Resources registered · 2');
+      await expect(page.getByTestId('turn-meta')).toContainText('Turn 7 of 7 (latest)');
+      await expect(page.locator('[data-testid=turn-markdown] table')).toBeVisible();
+      await expect(page.getByTestId('turn-mark-read')).toHaveCount(0); // viewing the latest turn already marked it read
+      await shot(page, theme, vp.name, '01-latest-done');
+      await page.getByTestId('turn-res-preview').first().click();
+      await expect(page.locator('[data-testid=turn-resources] .pf-pv')).toBeVisible();
+      await shot(page, theme, vp.name, '02-resource-preview');
+      await page.getByTestId('turn-tools-toggle').click();
+      await body('Edit docs/install/index.md');
+      // stepping
+      await page.getByTestId('turn-older').click();
+      await expect(page.getByTestId('turn-meta')).toContainText('Turn 6 of 7');
+      await expect(page).toHaveURL(/turn=6/);
+      await shot(page, theme, vp.name, '03-stepping');
+      await closePanel(page);
+
+      // running
+      await openPanel(page, 'migration-run');
+      await body('Latest message');
+      await expect(page.getByTestId('turn-meta')).toContainText('Processing');
+      await expect(page.getByTestId('turn-meta')).toContainText('so far');
+      await expect(page.getByTestId('turn-show-more')).toBeVisible();
+      await expect(page.getByTestId('turn-counts')).toContainText(/12 tool calls · Bash ×2, Read ×2, Edit/);
+      await expect(page.getByTestId('turn-counts')).toContainText('so far');
+      await shot(page, theme, vp.name, '04-running');
+      await page.getByTestId('turn-show-more').click();
+      await body('NOT NULL constraint');
+      await closePanel(page);
+
+      // waiting: permission and question, read-only
+      await openPanel(page, 'deploy-bot');
+      await body('Permission to run Bash');
+      await body('migrate.sh --apply --env production');
+      expect(await page.getByTestId('turn-prompt').locator('button, input, textarea, select, a').count()).toBe(0);
+      await expect(page.getByTestId('turn-mark-read')).toHaveCount(0);
+      expect(PERM_CMD.length).toBeGreaterThan(100);
+      await shot(page, theme, vp.name, '05-waiting-permission');
+      await closePanel(page);
+      await openPanel(page, 'release-planner');
+      await body('Question for you');
+      await body('Blue/green switch');
+      expect(await page.getByTestId('turn-prompt').locator('button, input, textarea, select, a').count()).toBe(0);
+      await shot(page, theme, vp.name, '06-waiting-question');
+      await closePanel(page);
+
+      // error, interrupted (user / restart)
+      await openPanel(page, 'flaky-tests');
+      await expect(page.getByTestId('turn-banner')).toContainText('Error:');
+      await expect(page.getByTestId('turn-banner')).toContainText('Command timed out');
+      await shot(page, theme, vp.name, '07-error');
+      await closePanel(page);
+      await openPanel(page, 'research-scout');
+      await expect(page.getByTestId('turn-banner')).toContainText('Interrupted by user');
+      await expect(page.getByTestId('turn-meta')).toContainText('Interrupted by user');
+      await shot(page, theme, vp.name, '08-interrupted-user');
+      await closePanel(page);
+      await openPanel(page, 'cron-runner');
+      await expect(page.getByTestId('turn-banner')).toContainText('Interrupted: the process restarted');
+      await shot(page, theme, vp.name, '09-interrupted-restart');
+      await closePanel(page);
+
+      // continued (+ follow-up runs)
+      await openPanel(page, 'schema-designer', 2);
+      await expect(page.getByTestId('turn-meta')).toContainText('Continued in turn 3');
+      await body('Last message before the new message arrived');
+      await expect(page.getByTestId('turn-notes')).toContainText('a new message arrived while this turn was running');
+      await shot(page, theme, vp.name, '10-continued');
+      await closePanel(page);
+      await openPanel(page, 'schema-designer');
+      await expect(page.getByTestId('turn-notes')).toContainText('Continued from turn 3');
+      await expect(page.getByTestId('turn-notes')).toContainText('Includes 2 follow-up runs (turns 2–3 were continued into this turn)');
+      await shot(page, theme, vp.name, '11-follow-up-runs');
+      await closePanel(page);
+
+      // many unread (list, oldest first) + resources, links, tools
+      await openPanel(page, 'nightly-report');
+      await expect(page.getByTestId('turn-since')).toContainText('6 new · oldest first');
+      const nums = await page.locator('[data-testid=turn-since] [data-turn]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-turn'))));
+      expect(nums).toEqual([4, 5, 6, 7, 8, 9]);
+      await body('Resources registered · 4');
+      await body('Links registered · 2');
+      await shot(page, theme, vp.name, '12-many-unread');
+      await page.getByTestId('turn-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await page.getByTestId('turn-res-preview').nth(0).click();
+      await page.getByTestId('turn-res-preview').nth(1).click();
+      await page.getByTestId('turn-res-preview').nth(2).click();
+      await shot(page, theme, vp.name, '13-resources-links');
+      await closePanel(page);
+
+      // a running turn without any assistant text
+      await openPanel(page, 'no-text');
+      await body('The assistant has not written any text yet.');
+      await shot(page, theme, vp.name, '24-no-text');
+      await closePanel(page);
+
+      // the session stops while the panel is open: small neutral banner, data stays
+      await openPanel(page, 'link-checker');
+      await expect(page.getByTestId('turn-stopped')).toHaveCount(0);
+      await page.evaluate((id) => {
+        const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia;
+        const store = pinia._s.get('session');
+        store.sessions.set(id, { ...store.sessions.get(id), state: 'terminated' });
+      }, ids['link-checker']);
+      await expect(page.getByTestId('turn-stopped')).toContainText('This session was stopped while the panel was open');
+      await body('Links 3: step finished');
+      await shot(page, theme, vp.name, '25-stopped-while-open');
+      await closePanel(page);
+
+      // all read -> up to date
+      await openPanel(page, 'link-checker');
+      await expect(page.getByTestId('turn-since')).toContainText('up to date');
+      await shot(page, theme, vp.name, '14-all-read');
+      await closePanel(page);
+
+      // loading / empty / error
+      await go(page, `/portfolio?panel=${ids['slow-one']}`);
+      await expect(panel(page)).toHaveAttribute('aria-busy', 'true');
+      await expect(panel(page)).toContainText('Loading');
+      await page.waitForTimeout(250);
+      await shot(page, theme, vp.name, '15-loading');
+      await closePanel(page);
+      await openPanel(page, 'empty-one');
+      await expect(page.getByTestId('turn-empty')).toContainText('No turns yet');
+      await shot(page, theme, vp.name, '16-empty');
+      await closePanel(page);
+      await go(page, `/portfolio?panel=${ids['error-one']}`);
+      await expect(page.getByTestId('turn-error')).toContainText('Couldn’t load turns', { timeout: 15_000 });
+      await expect(page.getByTestId('turn-retry')).toBeVisible();
+      await shot(page, theme, vp.name, '17-error');
+      await closePanel(page);
+
+      // 200 turns, 40 unread, 240 tool calls (200 shown)
+      await openPanel(page, 'many-turns');
+      await expect(page.getByTestId('turn-tools')).toContainText('Tool calls · 240');
+      await expect(page.getByTestId('turn-since')).toContainText('new · oldest first');
+      await shot(page, theme, vp.name, '18-long-fixture');
+      await closePanel(page);
+
+      // keyboard: focus lands in the panel, Tab loops inside, ring visible
+      await openPanel(page, 'docs-rewrite');
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+      }
+      await page.keyboard.press('Shift+Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+      await shot(page, theme, vp.name, '19-focus-ring');
+      await closePanel(page);
+
+      // row click opens, row highlighted, Esc closes and restores focus (desktop frame shows the row behind)
+      await row(page, 'link-checker').click();
+      await expect(panel(page)).toBeVisible();
+      await expect(row(page, 'link-checker')).toHaveAttribute('data-turn-open', 'true');
+      await page.waitForTimeout(250);
+      await shot(page, theme, vp.name, '20-row-highlight');
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0);
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('data-session-id'))).toBe(ids['link-checker']);
+      await shot(page, theme, vp.name, '21-closed-focus-returned');
+
+      // select mode: a row click toggles, never opens
+      await row(page, 'link-checker').getByTestId('portfolio-menu-button').click();
+      await page.getByTestId('portfolio-menu-item-select').click();
+      await row(page, 'docs-rewrite').click();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(row(page, 'docs-rewrite')).toHaveAttribute('data-selected', 'true');
+      await shot(page, theme, vp.name, '22-select-mode-click');
+      await context.close();
+    });
+  }
+
+  test(`compact density and the menu entry: ${theme}`, async ({ browser }) => {
+    const { context, page } = await open(browser, theme, VIEWPORTS[0].size, async (ctx) => {
+      await ctx.addInitScript(() => localStorage.setItem('webui-portfolio-density', 'compact'));
+    });
+    await row(page, 'nightly-report').getByTestId('portfolio-menu-button').click();
+    await expect(page.getByTestId('portfolio-menu-item-show-turn')).toHaveText('Show last turn');
+    await page.getByTestId('portfolio-menu-item-show-turn').click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page.getByTestId('turn-meta')).toContainText('Turn 9 of 9');
+    await page.waitForTimeout(250);
+    await shot(page, theme, '1440x900', '23-compact-density');
+    await page.getByTestId('turn-close').click();
+    await expect(panel(page)).toHaveCount(0);
+    await context.close();
+  });
+}

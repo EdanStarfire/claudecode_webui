@@ -40,7 +40,7 @@ const ICONS = { success: '✓', info: 'ⓘ', warning: '⚠', danger: '✗' }
   left: 50%;
   bottom: calc(var(--pf-bottom-h, 24px) + 8px);
   transform: translateX(-50%);
-  z-index: 35;
+  z-index: 1045; /* above the turn panel (1040, issue #2460) */
   width: min(560px, calc(100% - 16px));
   display: flex;
   flex-direction: column;

@@ -21,7 +21,7 @@
 import { computed } from 'vue'
 
 // Issue #2429: status glyph. Shape carries the status (filled circle, half circle, triangle, ring,
-// square); the unread overlay is a ring around any of them; text is always present for screen readers.
+// square; turn panel only: diamond); the unread overlay is a ring around any of them; text is always present for screen readers.
 const props = defineProps({
   status: { type: Object, required: true }, // displayStatus() result
   unread: { type: Boolean, default: false },
@@ -60,6 +60,8 @@ const pulses = computed(() => props.status.key === 'processing' || props.status.
 }
 .pf-shape-triangle { background: var(--pf-dot); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .pf-shape-square { background: var(--pf-dot); border-radius: 1px; }
+/* Issue #2460: neutral diamond = a turn that was continued in the next one (turn panel only) */
+.pf-shape-diamond { background: var(--pf-dot); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 
 @media (prefers-reduced-motion: no-preference) {
   .pf-pulse { animation: pf-pulse 1.6s ease-in-out infinite; }

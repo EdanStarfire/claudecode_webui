@@ -1,0 +1,231 @@
+<template>
+  <Teleport to="body">
+    <div class="pf-tp-root" data-testid="turn-panel-root">
+      <div class="pf-tp-scrim" data-testid="turn-scrim" @pointerdown.self="scrimDown = true" @click.self="onScrimClick" />
+      <section
+        ref="panelEl"
+        class="pf-tp-panel"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="titleId"
+        :aria-describedby="headlineId"
+        :aria-busy="busy ? 'true' : null"
+        aria-keyshortcuts="ArrowLeft ArrowRight Escape"
+        tabindex="-1"
+        data-testid="turn-panel"
+        :data-state="viewState"
+        @keydown="onKey"
+      >
+        <PortfolioTurnHeader
+          :name="name"
+          :project="projectName"
+          :turn="showTurn ? turn : null"
+          :latest="entry?.latest || 0"
+          :now-ms="now"
+          :unread="unreadRing"
+          :can-mark-read="ctl.canMarkRead.value"
+          :fallback-status="sessionStatus"
+          :headline-text="stateHeadline"
+          :title-id="titleId"
+          :headline-id="headlineId"
+          @mark-read="ctl.markRead()"
+          @open-session="ctl.openSession()"
+          @step="ctl.step"
+          @close="ctl.close()"
+          @jump="ctl.go"
+        />
+        <div ref="bodyEl" class="pf-tp-body" tabindex="-1" role="region" :aria-label="bodyLabel" data-testid="turn-body">
+          <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-live">{{ liveText }}</div>
+          <div v-if="viewState === 'loading'" class="pf-skel-wrap" aria-busy="true">
+            <p class="pf-sr" role="status">Loading turns…</p>
+            <div class="pf-skel" style="width: 60%" /><div class="pf-skel" /><div class="pf-skel" /><div class="pf-skel" style="width: 80%" /><div class="pf-skel" style="height: 90px" />
+          </div>
+          <p v-else-if="viewState === 'empty'" class="pf-empty" data-testid="turn-empty">No turns yet for <b>{{ name }}</b>. A turn appears here once the session has run.</p>
+          <p v-else-if="viewState === 'unsupported'" class="pf-empty" data-testid="turn-unsupported">History format not supported. Open the session to read it.</p>
+          <div v-else-if="viewState === 'error'" data-testid="turn-error">
+            <div class="pf-banner" role="alert">Couldn’t load turns for {{ name }}: {{ entry?.error || 'unknown error' }}</div>
+            <p><button type="button" class="pf-btn" data-testid="turn-retry" @click="ctl.retry()">Retry</button></p>
+          </div>
+          <template v-else>
+            <div v-if="ctl.state.stopped" class="pf-stopnote" role="status" data-testid="turn-stopped">
+              <span aria-hidden="true">■</span> This session was stopped while the panel was open
+            </div>
+            <div v-if="ctl.state.notice" class="pf-notice" role="status" data-testid="turn-notice">
+              <b>New turn {{ ctl.state.notice }}</b> arrived while you were reading.
+              <button type="button" class="pf-btn pf-sm" data-testid="turn-show-new" @click="ctl.showNew()">Show</button>
+            </div>
+            <PortfolioTurnSince :since="ctl.since.value" :current="ctl.state.number" :has-more="canLoadOlder" @jump="ctl.go" @load-older="loadOlder" />
+            <template v-if="showTurn">
+              <div v-if="notes.length" class="pf-thins" data-testid="turn-notes">
+                <div v-for="n in notes" :key="n.key" class="pf-thin" :data-note="n.key">
+                  <span aria-hidden="true">↪</span> {{ n.text }}
+                  <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
+                </div>
+              </div>
+              <PortfolioTurnPrompt v-if="prompt" :prompt="prompt"><template #answer /></PortfolioTurnPrompt>
+              <PortfolioTurnMessage :turn="turn" :now-ms="now" />
+              <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
+              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
+              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" />
+            </template>
+            <div v-else class="pf-skel-wrap" aria-busy="true" data-testid="turn-loading">
+              <p class="pf-sr" role="status">Loading turn…</p>
+              <div class="pf-skel" style="width: 60%" /><div class="pf-skel" /><div class="pf-skel" style="height: 90px" />
+            </div>
+          </template>
+        </div>
+      </section>
+    </div>
+  </Teleport>
+</template>
+
+<script setup>
+import { computed, nextTick, ref, watch } from 'vue'
+import { useSessionStore } from '@/stores/session'
+import { useProjectStore } from '@/stores/project'
+import { useResourceStore } from '@/stores/resource'
+import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
+import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
+import { usePortfolioNow } from '@/composables/usePortfolioNow'
+import { useFocusTrap } from '@/composables/useFocusTrap'
+import { displayStatus } from '@/utils/portfolioStatus'
+import { buildResourceAttachment } from '@/utils/resourceAttachment'
+import { headlineFor, promptModel, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
+import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
+import PortfolioTurnSince from './PortfolioTurnSince.vue'
+import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
+import PortfolioTurnMessage from './PortfolioTurnMessage.vue'
+import PortfolioTurnResources from './PortfolioTurnResources.vue'
+import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
+import PortfolioTurnTools from './PortfolioTurnTools.vue'
+
+// Issue #2460 (Portfolio P11): the read-only turn panel (fly-in). A pure view over the controller
+// (usePortfolioTurnPanel, via the actions provider) and the turns store. Dialog semantics, focus trap,
+// backdrop close, arrow stepping. NO steering controls (P12 #2461 adds them through the prompt's `answer` slot).
+const actions = usePortfolioActionsInject()
+const ctl = actions.turnPanel
+const turnsStore = usePortfolioTurnsStore()
+const sessionStore = useSessionStore()
+const projectStore = useProjectStore()
+const resourceStore = useResourceStore()
+const { now } = usePortfolioNow()
+
+const uid = Math.random().toString(36).slice(2, 8)
+const titleId = `pf-tp-name-${uid}`
+const headlineId = `pf-tp-headline-${uid}`
+const panelEl = ref(null)
+const bodyEl = ref(null)
+const scrimDown = ref(false)
+
+const entry = ctl.entry
+const turn = ctl.turn
+const session = computed(() => sessionStore.getSession(ctl.state.sessionId))
+const name = computed(() => session.value?.name || ctl.state.name || ctl.state.sessionId || '')
+const projectName = computed(() => (session.value?.project_id ? projectStore.getProject(session.value.project_id)?.name || '' : ''))
+const sessionStatus = computed(() => displayStatus(session.value))
+
+const viewState = computed(() => {
+  const e = entry.value
+  if (!e || e.status === 'idle' || e.status === 'loading') return 'loading'
+  if (e.status === 'error') return 'error'
+  if (e.status === 'unsupported') return 'unsupported'
+  if (e.status === 'gone') return 'loading'
+  if (e.latest === 0) return 'empty'
+  return 'ready'
+})
+const showTurn = computed(() => viewState.value === 'ready' && !!turn.value && !ctl.state.turnLoading)
+const busy = computed(() => viewState.value === 'loading' || (viewState.value === 'ready' && !showTurn.value))
+const stateHeadline = computed(() => ({ loading: 'Loading…', empty: 'No turns yet', error: 'Could not load turns', unsupported: 'History format not supported' }[viewState.value] || ''))
+const bodyLabel = computed(() => (ctl.state.number ? `Turn ${ctl.state.number} contents` : 'Turn contents'))
+const unreadRing = computed(() => ctl.isLatest.value && ctl.canMarkRead.value)
+const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn) : []))
+const lookupTurn = (n) => entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
+const prompt = computed(() => (turn.value?.status === 'waiting_on_you' ? promptModel(turn.value) : null))
+const liveText = computed(() => {
+  if (!showTurn.value) return ''
+  const t = turn.value
+  return `Turn ${t.number} of ${entry.value.latest}, ${turnStatusLabel(t)}. ${headlineFor(t)}${ctl.state.notice ? `. New turn ${ctl.state.notice} available` : ''}`
+})
+
+// older unread headlines: load automatically up to three pages, then offer a button
+const oldestUnread = computed(() => {
+  const hs = [...(entry.value?.headlines.values() ?? [])]
+  if (hs.length === 0) return false
+  const oldest = hs.reduce((a, b) => (b.number < a.number ? b : a))
+  const end = toMs(oldest.ended_at)
+  return oldest.number > 1 && (end === null ? false : end > ctl.state.lookedAt)
+})
+const canLoadOlder = computed(() => !!entry.value?.hasMoreBefore && oldestUnread.value)
+let autoPages = 0
+watch([canLoadOlder, () => entry.value?.moreLoading], () => {
+  if (canLoadOlder.value && !entry.value.moreLoading && autoPages < 3) { autoPages++; loadOlder() }
+}, { immediate: true })
+watch(() => ctl.state.sessionId, () => { autoPages = 0 })
+const loadOlder = () => turnsStore.loadOlderHeadlines(ctl.state.sessionId)
+
+function addToChat(r) {
+  const sid = ctl.state.sessionId
+  const label = r.original_name || r.title || 'resource'
+  const have = sessionStore.getAttachments(sid)
+  if (have.some((a) => a.resourceId === r.resource_id)) {
+    actions.toasts?.push({ kind: 'info', text: `${label} is already attached to ${name.value}` })
+    return
+  }
+  sessionStore.setAttachments(sid, [...have, buildResourceAttachment(r, sid, resourceStore)])
+  actions.toasts?.push({ kind: 'success', text: `Added ${label} to ${name.value}. It is in the message box when you open the session.` })
+}
+
+function onScrimClick() {
+  const was = scrimDown.value
+  scrimDown.value = false
+  if (was) ctl.close()
+}
+function onKey(e) {
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (!showTurn.value || e.target.closest?.('input,textarea,select,[contenteditable],[data-no-step],summary')) return
+  e.preventDefault()
+  ctl.step(e.key === 'ArrowLeft' ? -1 : 1)
+}
+watch(() => ctl.state.number, () => nextTick(() => { if (bodyEl.value) bodyEl.value.scrollTop = 0 }))
+
+const rowSelector = ctl.fallbackRow()
+useFocusTrap({
+  container: panelEl,
+  opener: () => ctl.getOpener(),
+  fallback: () => rowSelector,
+  initialFocus: () => panelEl.value?.querySelector('[data-testid="turn-close"]'),
+  inertRoot: () => document.querySelector('[data-testid="portfolio-view"]'),
+})
+</script>
+
+<style scoped>
+.pf-tp-root { position: fixed; inset: 0; z-index: 1040; /* above the app header (100), below Bootstrap modals (1055) */  color: var(--pf-text); font-size: 14px; line-height: 1.45; }
+.pf-tp-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--pf-text) 45%, transparent); }
+.pf-tp-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(760px, 100vw); z-index: 1;
+  display: flex; flex-direction: column; background: var(--pf-card); border-left: 1px solid var(--pf-line);
+  box-shadow: -8px 0 30px color-mix(in srgb, var(--pf-text) 30%, transparent); outline: 0;
+  animation: pf-tp-in 160ms ease-out;
+}
+@keyframes pf-tp-in { from { transform: translateX(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pf-tp-panel { animation: none; } }
+.pf-tp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
+.pf-tp-body:focus { outline: 0; }
+.pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.pf-empty { padding: 8px 10px; border: 1px dashed var(--pf-line); border-radius: 6px; color: var(--pf-muted); background: var(--pf-panel); margin: 0; }
+.pf-banner { padding: 8px 12px; border: 2px solid var(--pf-st-error); border-radius: 8px; background: color-mix(in srgb, var(--pf-st-error) 10%, var(--pf-card)); }
+.pf-banner::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
+.pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
+.pf-btn.pf-sm { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
+.pf-btn:hover { background: var(--pf-accent-soft); }
+.pf-stopnote { padding: 7px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-panel); color: var(--pf-text); font-size: 13px; }
+.pf-stopnote span { color: var(--pf-st-stopped); margin-right: 4px; }
+.pf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; border: 1px solid var(--pf-accent); border-radius: 6px; background: var(--pf-accent-soft); }
+.pf-thins { display: flex; flex-direction: column; gap: 4px; margin-top: -6px; }
+.pf-thin { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; padding: 2px 8px; border-left: 3px solid var(--pf-line); font-size: 12.5px; color: var(--pf-muted); }
+.pf-thin button { background: transparent; border: 0; padding: 0 2px; min-height: 28px; color: var(--pf-accent); text-decoration: underline; font-size: 12.5px; cursor: pointer; }
+.pf-skel { height: 14px; border-radius: 4px; margin: 8px 0; background: linear-gradient(90deg, var(--pf-panel), var(--pf-line), var(--pf-panel)); background-size: 200% 100%; }
+@media (prefers-reduced-motion: no-preference) { .pf-skel { animation: pf-sk 1.4s linear infinite; } @keyframes pf-sk { to { background-position: -200% 0; } } }
+:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+@media (max-width: 599.98px) { .pf-tp-body { padding: 8px 10px 14px; } }
+</style>

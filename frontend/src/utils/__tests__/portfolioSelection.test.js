@@ -142,11 +142,11 @@ describe('Move to group', () => {
 })
 
 describe('menu entry points (rule tables)', () => {
-  it('session menu: Select after Open; Select with children (N) only with children; opt-in', () => {
+  it('session menu: Select after Open and Show last turn; Select with children (N) only with children; opt-in', () => {
     const s = S('x')
     expect(sessionMenuItems(s).map((i) => i.key)).not.toContain('select')
     const keys = (o) => sessionMenuItems(s, o).map((i) => i.key)
-    expect(keys({ selectable: true }).slice(0, 2)).toEqual(['open', 'select'])
+    expect(keys({ selectable: true }).slice(0, 3)).toEqual(['open', 'show-turn', 'select'])
     expect(keys({ selectable: true })).not.toContain('select-subtree')
     const sub = sessionMenuItems(s, { selectable: true, descendants: 3 }).find((i) => i.key === 'select-subtree')
     expect(sub.label).toBe('Select with children (4)')

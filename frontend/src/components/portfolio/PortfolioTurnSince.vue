@@ -1,0 +1,58 @@
+<template>
+  <section class="pf-since" aria-labelledby="pf-since-h" data-testid="turn-since">
+    <h4 id="pf-since-h">{{ title }}</h4>
+    <button v-if="canLoadMore" type="button" class="pf-btn pf-sm" data-testid="turn-load-older" @click="$emit('load-older')">Load older turns</button>
+    <ul ref="list" class="pf-since-list">
+      <li v-for="h in items" :key="h.number">
+        <button type="button" :aria-current="h.number === current ? 'true' : null" :data-turn="h.number" @click="$emit('jump', h.number)">
+          <span class="pf-tn">Turn {{ h.number }}</span>
+          <span class="pf-hl">{{ headlineFor(h) }}</span>
+          <span v-if="h.number === current" class="pf-here">viewing</span>
+          <span class="pf-tm">{{ formatClock(h.ended_at ?? h.started_at) }}</span>
+        </button>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<script setup>
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { formatClock, headlineFor } from '@/utils/portfolioTurns'
+
+// Issue #2460: "Since you last looked" (chronological: oldest first; the viewed turn is highlighted and scrolled into view).
+const props = defineProps({
+  since: { type: Object, required: true }, // {mode, items, unreadCount}
+  current: { type: Number, default: null },
+  hasMore: { type: Boolean, default: false },
+})
+defineEmits(['jump', 'load-older'])
+const list = ref(null)
+const items = computed(() => props.since.items)
+const title = computed(() => (props.since.mode === 'unread'
+  ? `Since you last looked · ${props.since.unreadCount} new · oldest first`
+  : 'You’re up to date · recent turns, oldest first'))
+const canLoadMore = computed(() => props.hasMore && props.since.mode === 'unread')
+
+function reveal() {
+  const sl = list.value
+  const cur = sl?.querySelector('[aria-current]')
+  if (!sl || !cur) return
+  sl.scrollTop = cur.parentElement.offsetTop - (sl.clientHeight - cur.offsetHeight) / 2
+}
+onMounted(reveal)
+watch(() => [props.current, props.since.items.length], () => nextTick(reveal))
+</script>
+
+<style scoped>
+h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-muted); }
+.pf-since-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--pf-line); border-radius: 6px; max-height: 168px; overflow: auto; background: var(--pf-card); position: relative; }
+.pf-since-list li + li { border-top: 1px solid var(--pf-line); }
+.pf-since-list button { display: flex; gap: 8px; width: 100%; min-height: 34px; padding: 5px 10px; align-items: baseline; text-align: left; border: 0; background: transparent; color: var(--pf-text); cursor: pointer; }
+.pf-since-list button:hover { background: var(--pf-accent-soft); }
+.pf-since-list button[aria-current='true'] { background: var(--pf-accent-soft); box-shadow: inset 4px 0 0 var(--pf-accent); font-weight: 700; }
+.pf-tn { flex: none; font-weight: 700; min-width: 58px; }
+.pf-hl { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-here { flex: none; font-size: 11px; border: 1px solid var(--pf-accent); border-radius: 9px; padding: 0 6px; }
+.pf-tm { flex: none; color: var(--pf-muted); font-size: 12px; }
+.pf-btn { min-height: 32px; padding: 0 10px; margin-bottom: 6px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 12.5px; cursor: pointer; }
+</style>

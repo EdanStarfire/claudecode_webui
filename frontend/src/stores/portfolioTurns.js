@@ -1,0 +1,229 @@
+import { defineStore } from 'pinia'
+import { shallowRef } from 'vue'
+import { apiGet } from '@/utils/api'
+
+// Issue #2460 (Portfolio P11): per-session cache of the turns API (#2459) for the turn panel.
+// Per session entry {historyId, latest, total, headlines Map(number -> headline), turns Map(number -> full turn),
+// status idle|loading|ready|error|gone|unsupported, error, hasMoreBefore, nextBefore, moreLoading}. Entries are replaced
+// wholesale (shallowRef Map), least recently used first out at MAX_ENTRIES. Nothing here polls: the controller asks
+// for `refresh` when the session record changes. Requests carry an AbortSignal; a newer open / step supersedes.
+export const MAX_ENTRIES = 8
+export const HEADLINES_PAGE = 20
+export const RETRY_TRIES = 3
+export const RETRY_DELAY_MS = 2000
+const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
+const RETRYABLE = new Set(['index_building', 'turns_busy'])
+
+const errCode = (e) => {
+  const d = e?.data?.detail
+  return (d && typeof d === 'object' ? d.code : null) ?? e?.data?.code ?? null
+}
+const isAbort = (e) => e?.name === 'AbortError' || /abort/i.test(e?.message || '')
+
+function blank() {
+  return {
+    historyId: null, latest: 0, total: 0, headlines: new Map(), turns: new Map(), status: 'idle', error: null,
+    hasMoreBefore: false, nextBefore: null, moreLoading: false,
+  }
+}
+
+export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
+  const entries = shallowRef(new Map())
+  const aborts = new Map() // `${sessionId}:${kind}` -> AbortController
+  const seqs = new Map() // sessionId -> open sequence
+
+  const entryOf = (id) => entries.value.get(id) || null
+  function put(id, entry) {
+    const next = new Map(entries.value)
+    next.delete(id) // re-insert = most recently used
+    next.set(id, entry)
+    while (next.size > MAX_ENTRIES) {
+      const oldest = next.keys().next().value
+      next.delete(oldest)
+      aborts.get(`${oldest}:turn`)?.abort()
+    }
+    entries.value = next
+    return entry
+  }
+  function patch(id, fields) {
+    const cur = entryOf(id)
+    if (!cur) return null
+    return put(id, { ...cur, ...fields })
+  }
+  function drop(id) {
+    for (const k of [...aborts.keys()]) if (k.startsWith(`${id}:`)) { aborts.get(k).abort(); aborts.delete(k) }
+    seqs.delete(id)
+    if (!entries.value.has(id)) return
+    const next = new Map(entries.value)
+    next.delete(id)
+    entries.value = next
+  }
+
+  function signalFor(id, kind) {
+    aborts.get(`${id}:${kind}`)?.abort()
+    const ac = new AbortController()
+    aborts.set(`${id}:${kind}`, ac)
+    return ac
+  }
+
+  /** GET one turns page; 503 index_building / turns_busy are retried (RETRY_TRIES, fixed backoff). */
+  async function fetchPage(id, params, signal) {
+    let lastErr = null
+    for (let attempt = 1; attempt <= RETRY_TRIES; attempt++) {
+      try {
+        return await apiGet(`/api/sessions/${id}/turns`, { params, signal })
+      } catch (e) {
+        lastErr = e
+        if (isAbort(e) || e?.status !== 503 || !RETRYABLE.has(errCode(e) ?? 'index_building') || attempt === RETRY_TRIES) throw e
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS * attempt))
+        if (signal?.aborted) throw lastErr
+      }
+    }
+    throw lastErr
+  }
+
+  /** Classify a failure into the entry state. */
+  function failure(e) {
+    if (e?.status === 404) return { status: 'gone', error: 'Session not found' }
+    if (e?.status === 422 && errCode(e) === 'legacy_format') return { status: 'unsupported', error: 'History format not supported' }
+    return { status: 'error', error: (typeof e?.message === 'string' && e.message) || 'Could not load turns' }
+  }
+
+  /** Merge a page into an entry; a changed history_id or a shrunk total starts over. */
+  function merged(cur, page, { headlines }) {
+    const reset = (cur.historyId && page.history_id && cur.historyId !== page.history_id) || (page.latest_turn < cur.latest)
+    const base = reset ? blank() : cur
+    const hl = new Map(base.headlines)
+    const turns = new Map(base.turns)
+    for (const t of page.turns || []) {
+      if (headlines) hl.set(t.number, t)
+      else {
+        turns.set(t.number, t)
+        hl.set(t.number, { ...(hl.get(t.number) || {}), number: t.number, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in })
+      }
+    }
+    return {
+      ...base, historyId: page.history_id ?? base.historyId, latest: page.latest_turn ?? base.latest, total: page.total_turns ?? base.total,
+      headlines: hl, turns, status: 'ready', error: null,
+    }
+  }
+
+  /**
+   * Open a session: latest turn (full) and the newest headlines page in parallel. Resolves to the entry (status
+   * ready / error / gone / unsupported). A newer open of the same session supersedes this one.
+   */
+  async function open(id) {
+    const seq = (seqs.get(id) || 0) + 1
+    seqs.set(id, seq)
+    const cur = entryOf(id)
+    put(id, { ...(cur || blank()), status: cur?.status === 'ready' ? 'ready' : 'loading', error: null })
+    const ac = signalFor(id, 'open')
+    try {
+      const [full, heads] = await Promise.all([
+        fetchPage(id, { limit: 1, view: 'full' }, ac.signal),
+        fetchPage(id, { view: 'headlines', limit: HEADLINES_PAGE }, ac.signal),
+      ])
+      if (seqs.get(id) !== seq) return entryOf(id)
+      let e = merged(entryOf(id) || blank(), heads, { headlines: true })
+      e = merged(e, full, { headlines: false })
+      e.hasMoreBefore = !!heads.has_more_before
+      e.nextBefore = heads.next_before ?? null
+      return put(id, e)
+    } catch (err) {
+      if (seqs.get(id) !== seq || isAbort(err)) return entryOf(id)
+      return put(id, { ...(entryOf(id) || blank()), ...failure(err) })
+    }
+  }
+
+  /**
+   * One turn (full) by number: cached when finished, else one request `before=n+1&limit=1`.
+   * Returns the turn or null (superseded / failed; failure is stored on the entry only when `report`).
+   */
+  async function loadTurn(id, number, { force = false, report = true } = {}) {
+    const cur = entryOf(id)
+    const have = cur?.turns.get(number)
+    if (have && FINAL.has(have.status) && !force) return have
+    const ac = signalFor(id, 'turn')
+    try {
+      const page = await fetchPage(id, { before: number + 1, limit: 1, view: 'full' }, ac.signal)
+      const live = entryOf(id)
+      if (!live || aborts.get(`${id}:turn`) !== ac) return null
+      const turn = (page.turns || []).find((t) => t.number === number) || null
+      const next = merged(live, page, { headlines: false })
+      next.hasMoreBefore = live.hasMoreBefore
+      next.nextBefore = live.nextBefore
+      put(id, next)
+      return turn
+    } catch (err) {
+      if (isAbort(err)) return null
+      if (report && entryOf(id)) put(id, { ...entryOf(id), turnError: failure(err).error })
+      return null
+    }
+  }
+
+  /** Warm the cache for a neighbour (finished turns only; never touches the entry on failure). */
+  async function prefetch(id, number) {
+    const cur = entryOf(id)
+    if (!cur || number < 1 || number > cur.latest || cur.turns.has(number)) return
+    const ac = new AbortController()
+    try {
+      const page = await fetchPage(id, { before: number + 1, limit: 1, view: 'full' }, ac.signal)
+      const live = entryOf(id)
+      const turn = (page.turns || []).find((t) => t.number === number)
+      if (live && turn && FINAL.has(turn.status) && page.history_id === live.historyId) {
+        const turns = new Map(live.turns)
+        turns.set(number, turn)
+        put(id, { ...live, turns })
+      }
+    } catch { /* best effort */ }
+  }
+
+  /** Older headlines page (next_before). */
+  async function loadOlderHeadlines(id) {
+    const cur = entryOf(id)
+    if (!cur || !cur.hasMoreBefore || cur.moreLoading || cur.nextBefore == null) return
+    patch(id, { moreLoading: true })
+    const ac = signalFor(id, 'older')
+    try {
+      const page = await fetchPage(id, { view: 'headlines', before: cur.nextBefore, limit: HEADLINES_PAGE }, ac.signal)
+      const live = entryOf(id)
+      if (!live) return
+      const hl = new Map(live.headlines)
+      for (const t of page.turns || []) if (!hl.has(t.number)) hl.set(t.number, t)
+      put(id, { ...live, headlines: hl, hasMoreBefore: !!page.has_more_before, nextBefore: page.next_before ?? null, moreLoading: false })
+    } catch (err) {
+      if (!isAbort(err) && entryOf(id)) patch(id, { moreLoading: false })
+    }
+  }
+
+  /**
+   * Live refresh: newest headlines page + the latest full turn only (never a stepped-to older turn).
+   * Resolves {entry, newLatest}: `newLatest` is the new latest number when it grew, else null. Errors keep the data.
+   */
+  async function refresh(id) {
+    const cur = entryOf(id)
+    if (!cur || cur.status !== 'ready') return { entry: cur, newLatest: null }
+    const ac = signalFor(id, 'refresh')
+    try {
+      const [full, heads] = await Promise.all([
+        fetchPage(id, { limit: 1, view: 'full' }, ac.signal),
+        fetchPage(id, { view: 'headlines', limit: HEADLINES_PAGE }, ac.signal),
+      ])
+      const before = entryOf(id)
+      if (!before) return { entry: null, newLatest: null }
+      const reset = (before.historyId && heads.history_id && before.historyId !== heads.history_id) || heads.latest_turn < before.latest
+      let e = merged(before, heads, { headlines: true })
+      e = merged(e, full, { headlines: false })
+      if (reset) { e.hasMoreBefore = !!heads.has_more_before; e.nextBefore = heads.next_before ?? null }
+      const grew = !reset && e.latest > before.latest
+      return { entry: put(id, e), newLatest: grew ? e.latest : null, reset }
+    } catch (err) {
+      if (!isAbort(err) && err?.status === 404) return { entry: put(id, { ...cur, ...failure(err) }), newLatest: null }
+      return { entry: entryOf(id), newLatest: null }
+    }
+  }
+
+  function $reset() { for (const ac of aborts.values()) ac.abort(); aborts.clear(); seqs.clear(); entries.value = new Map() }
+
+  return { entries, entryOf, open, loadTurn, prefetch, loadOlderHeadlines, refresh, drop, $reset }
+})
