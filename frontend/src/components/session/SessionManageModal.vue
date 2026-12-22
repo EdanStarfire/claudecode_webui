@@ -317,6 +317,10 @@ const legionStore = useLegionStore()
 
 // State
 const session = ref(null)
+// Issue #2471: opened from the Portfolio (explicit option set by its menu action, else the route at
+// open time) -> actions must not navigate away from it. `notify` is the Portfolio's toast sink.
+const openedFromPortfolio = ref(false)
+let portfolioNotify = null
 const isPerformingAction = ref(false)
 const loadingMessage = ref('')
 const errorMessage = ref('')
@@ -460,7 +464,7 @@ async function handleMarkUnread() {
   try {
     await sessionStore.markUnread(sessionId)
     if (modalInstance) modalInstance.hide()
-    if (wasCurrent && projectId) router.push(`/project/${projectId}`)
+    if (wasCurrent && projectId && !openedFromPortfolio.value) router.push(`/project/${projectId}`)
   } catch (error) {
     errorMessage.value = `Failed to mark unread: ${error.data?.detail || error.message || 'Unknown error'}`
   } finally {
@@ -532,9 +536,13 @@ async function handleRestart() {
   }
 }
 
-// Handle end session (terminates and navigates away)
+// Handle end session (terminates and navigates away, except when opened from the Portfolio)
 async function handleEndSession() {
   if (!session.value) return
+
+  const fromPortfolio = openedFromPortfolio.value
+  const notify = portfolioNotify
+  const name = session.value.name || session.value.session_id
 
   try {
     // Close modal first
@@ -549,6 +557,12 @@ async function handleEndSession() {
     // Call terminate endpoint
     await api.post(`/api/sessions/${sessionId}/terminate`)
 
+    if (fromPortfolio) {
+      // Issue #2471: stay on the Portfolio; the row updates through the live session update
+      if (notify) notify({ kind: 'success', text: `Ended ${name}` })
+      return
+    }
+
     // Only disconnect WebSocket if ending the currently selected session
     if (sessionStore.currentSessionId === sessionId) {
       await wsStore.disconnectSession()
@@ -559,6 +573,12 @@ async function handleEndSession() {
     // If ending a different session, stay on current route
   } catch (error) {
     console.error('Error ending session:', error)
+    if (fromPortfolio) {
+      if (notify) {
+        notify({ kind: 'danger', text: `Could not end ${name}: ${error?.data?.detail || error?.message || 'Unknown error'}` })
+      }
+      return
+    }
     // Still navigate away even if terminate fails
     // Only disconnect WebSocket if ending the currently selected session
     if (sessionStore.currentSessionId === session.value?.session_id) {
@@ -727,6 +747,8 @@ watch(
       const data = modal.data || {}
       session.value = data.session
       resetState()
+      openedFromPortfolio.value = data.fromPortfolio ?? router.currentRoute.value.name === 'portfolio'
+      portfolioNotify = typeof data.notify === 'function' ? data.notify : null
       modalInstance.show()
 
       // Fetch history/archives status
