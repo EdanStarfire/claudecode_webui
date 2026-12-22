@@ -11,7 +11,7 @@
     :aria-level="row.level ?? row.depth + 1"
     :aria-expanded="row.hasChildren ? (row.expanded ? 'true' : 'false') : null"
     :aria-label="ariaLabel"
-    :title="tooltip"
+    :title="tipRowId === row.id ? undefined : tooltip"
     :data-selected="selection.active && selection.isSelected(row.key) ? 'true' : null"
     :data-select-mode="selection.active ? 'true' : null"
     :aria-selected="selection.active ? (selection.isSelected(row.key) ? 'true' : 'false') : null"
@@ -45,7 +45,7 @@
       <span v-else class="pf-caret-spacer" aria-hidden="true" />
       <PortfolioStatusDot :status="status" :unread="row.unread" />
       <span v-if="row.hasChildren" class="pf-crown" title="Has child sessions" aria-hidden="true">&#9819;</span>
-      <span class="pf-name">{{ name }}</span>
+      <span class="pf-name" data-pf-name :data-name-tip="name" :data-name-desc="tooltip">{{ name }}</span>
       <span v-if="role" class="pf-role" :title="role">— {{ role }}</span>
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
@@ -76,7 +76,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, inject, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { isInteractiveClick, usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { displayStatus } from '@/utils/portfolioStatus'
@@ -100,6 +100,8 @@ const router = useRouter()
 const selection = usePortfolioSelection()
 const actions = usePortfolioActionsInject()
 const menuBtn = ref(null)
+// Issue #2470: the row whose full-name tip is up drops its native description title (no double tooltips).
+const tipRowId = inject('pfNameTipRow', ref(null))
 
 const session = computed(() => props.row.session)
 const status = computed(() => displayStatus(session.value))

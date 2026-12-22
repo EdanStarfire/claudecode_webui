@@ -41,7 +41,7 @@
       >
         <span class="pf-caret-glyph" :class="{ open: row.expanded }" aria-hidden="true">&#9656;</span>
       </button>
-      <span class="pf-group-name" :title="shownName">
+      <span class="pf-group-name" data-pf-name :data-name-tip="shownName">
         <template v-if="row.qualifier"><span class="pf-group-qual" data-testid="portfolio-group-qualifier">{{ row.qualifier }}</span><span class="pf-group-sep"> › </span><span class="pf-group-leaf" data-testid="portfolio-group-leaf">{{ row.name }}</span></template>
         <template v-else>{{ shownName }}</template>
       </span>
