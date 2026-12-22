@@ -216,6 +216,10 @@ async def get_git_commits_info(project_root: str, branch: str) -> dict:
     if not branch:
         raise HTTPException(status_code=400, detail="branch is required")
     validate_git_ref_component(branch, "branch")
+    if branch == "HEAD":
+        # Detached HEAD reports itself as "HEAD"; that is not a branch, and
+        # refs/remotes/origin/HEAD is a symbolic ref (issue #2457).
+        raise HTTPException(status_code=404, detail=f"Branch not found: {branch}")
 
     local_hash = await run_git_command(
         ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], project_root

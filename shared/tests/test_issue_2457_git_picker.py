@@ -244,3 +244,23 @@ async def test_unknown_branch_404(repos):
     with pytest.raises(HTTPException) as exc:
         await get_git_commits_info(str(repos["local"]), "nope")
     assert exc.value.status_code == 404
+
+
+async def test_detached_head_ac11_falls_back_to_origin_head(repos):
+    """Detached HEAD at the local main tip: status falls back to origin/HEAD and its
+    commits_behind equals the picker's new_on_origin_count for main; the status branch
+    name 'HEAD' itself is not a listed branch (404, shown as the picker error state)."""
+    from shared.git_restart import get_git_status_info
+
+    git(repos["local"], "remote", "set-head", "origin", "main")
+    git(repos["local"], "checkout", "--detach", "main")
+    push_more(repos, "DE")
+    root = str(repos["local"])
+    st = await get_git_status_info(root)
+    assert st["branch"] == "HEAD"
+    res = await commits(repos, "main")
+    assert st["commits_behind"] == res["new_on_origin_count"] == 2
+    assert {c["subject"] for c in res["commits"] if c["origin_status"] == "new_on_origin"} == {"D", "E"}
+    with pytest.raises(HTTPException) as exc:
+        await get_git_commits_info(root, "HEAD")
+    assert exc.value.status_code == 404
