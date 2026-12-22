@@ -235,6 +235,13 @@ class HistoryIndexState:
     def turn_ids(self) -> list[str]:
         return list(self._turn_ids)
 
+    def turn_offset(self, index: int) -> int:
+        """Start byte offset of the 0-based turn ``index`` (issue #2459 turns API)."""
+        return self._turn_offsets[index]
+
+    def turn_message_id(self, index: int) -> str:
+        return self._turn_ids[index]
+
     def turns(self) -> list[list[Any]]:
         """``[[cursor, message_id, size_hint], ...]`` — ``size_hint`` is the record's byte
         position (a hint, like the history progress use of ``b:`` cursors)."""

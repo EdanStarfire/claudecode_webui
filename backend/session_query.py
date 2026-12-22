@@ -19,6 +19,7 @@ import hashlib
 import logging
 import os
 import threading
+import time
 from collections import OrderedDict
 from typing import Any
 
@@ -30,8 +31,19 @@ from .background_tasks import (
 from .cold_scan import ColdScanManager
 from .config_manager import PerformanceConfig
 from .config_resolution import resolve_effective_config
+from .data_storage import DataStorageManager
 from .history_index import HistoryIndexBuildingError, HistoryIndexState, scan_file_into
 from .history_search import DEFAULT_MAX_RESULTS, SearchCaps
+from .history_turns import (
+    CALL_SCAN_MAX_BYTES,
+    SCHEMA_VERSION,
+    clamp_limit,
+    count_leading_segments,
+    group_resources,
+    read_turn,
+    resources_for_turn,
+    select_numbers,
+)
 from .message_history_reader import (
     ArchiveNotFoundError,
     FileMessageHistoryReader,
@@ -66,6 +78,15 @@ _TASK_LIST_PREFILTERS = tuple(f'"{n}"' for n in sorted(TASK_TOOL_NAMES))
 _BACKGROUND_TASK_PREFILTERS = tuple(
     f'"{s}"' for s in (BACKGROUND_TASKS_SUBTYPE, *sorted(PROCESS_BOUNDARY_SUBTYPES))
 )
+
+
+TURN_CACHE_MAX = 64
+TURNS_BUSY_WAIT_S = 5.0
+TURNS_PER_SESSION_CONCURRENCY = 2
+
+
+class TurnsBusyError(Exception):
+    """Too many concurrent turn reads for one session (route answers 503 ``turns_busy``)."""
 
 
 class SessionQuery:
@@ -103,6 +124,11 @@ class SessionQuery:
         # come from one monotonic counter (never repeat); the dict is capped so deleted sessions
         # do not accumulate.
         self._invalidation_gens: OrderedDict[str, int] = OrderedDict()
+        # Issue #2459: finished-turn cache ((history_id, number, end, view) -> TurnRead) and the
+        # per-session semaphore bounding concurrent range reads.
+        self._turn_cache: OrderedDict[tuple, Any] = OrderedDict()
+        self._turn_sems: dict[str, asyncio.Semaphore] = {}
+        self._turn_cache_lock = threading.Lock()  # the cache is touched from worker threads
         self._invalidation_seq = 0
         # session_id -> (task, cancel event) of the live-callback registry hydration
         self._live_registry_inflight: dict[str, tuple[asyncio.Task, threading.Event]] = {}
@@ -613,10 +639,138 @@ class SessionQuery:
         leaves in-flight searches alone (a stop does not change the history file)."""
         self._history_indexes.pop(session_id, None)
         self._history_index_pending.pop(session_id, None)
+        self._drop_turn_cache(session_id)
         if abandon_scans:
             self._cold_scans.invalidate(session_id, kinds=("index",))
             # (searches deliberately survive a stop: it does not change the history file and
             # nothing is cached; delete / reset abandon them via clear_task_list)
+
+    def _drop_turn_cache(self, session_id: str) -> None:
+        with self._turn_cache_lock:
+            for key in [k for k in self._turn_cache if k[0] == session_id]:
+                del self._turn_cache[key]
+        self._turn_sems.pop(session_id, None)
+
+    # ==================== PER-SESSION TURNS (Issue #2459, Portfolio P10) ====================
+
+    async def get_session_turns(
+        self, session_id: str, *, before: int | None = None, after: int | None = None,
+        limit: int | None = None, view: str = "full",
+    ) -> dict[str, Any] | None:
+        """One newest-first page of a live session's turns (``GET /sessions/{id}/turns``), or
+        ``None`` for an unknown session. The cold O(file) step is the shared history index
+        (cold-scan pool); every call after it reads only the requested turns' byte ranges.
+        Raises ``HistoryIndexBuildingError``, ``TurnsBusyError``, ``LegacyMessageFormatError``."""
+        started = time.perf_counter()
+        state, reader = await self.get_history_index_state(session_id)
+        if state is None or reader is None:
+            return None
+        total = state.turn_count
+        latest_end = state.end
+        count = clamp_limit(view, limit)
+        numbers = select_numbers(total, before=before, after=after, limit=count)
+        sem = self._turn_sems.setdefault(
+            session_id, asyncio.Semaphore(TURNS_PER_SESSION_CONCURRENCY)
+        )
+        try:
+            await asyncio.wait_for(sem.acquire(), TURNS_BUSY_WAIT_S)
+        except TimeoutError as e:
+            raise TurnsBusyError(session_id) from e
+        try:
+            reads, budget_bytes, leading = await asyncio.to_thread(
+                self._read_turns_sync, session_id, reader, state, numbers, view, total, latest_end,
+            )
+        finally:
+            sem.release()
+        turns: list[dict[str, Any]] = []
+        versioned: list[dict] = []
+        if view == "full" and reads:
+            versioned = group_resources(await self._turn_resources(session_id))
+        permission_service = getattr(self._coordinator, "permission_service", None)
+        pending_ids = getattr(permission_service, "pending_permissions", None) or {}
+        for number, read in zip(numbers, reads, strict=True):
+            turn = dict(read.turn)
+            if view == "full":
+                next_start = None if number == total else read.next_started_at
+                turn["resources"] = resources_for_turn(
+                    versioned, session_id, turn.get("started_at"), next_start
+                )
+                if number == total:
+                    turn["pending_prompts"] = [
+                        {**p, "answerable": p.get("request_id") in pending_ids}
+                        for p in turn.get("pending_prompts", [])
+                    ]
+            turns.append(turn)
+        lowest = numbers[-1] if numbers else None
+        has_more = lowest is not None and lowest > 1
+        warnings = ["skipped_lines"] if any(r.skipped_lines for r in reads) else []
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "session_id": session_id,
+            "history_id": state.history_id,
+            "total_turns": total,
+            "latest_turn": total,
+            "leading_unprompted_segments": leading,
+            "has_more_before": has_more,
+            "next_before": lowest if has_more else None,
+            "warnings": warnings,
+            "turns": turns,
+        }
+        logger.info(
+            "turns: session=%s view=%s n=%d bytes=%d ms=%d truncated=%s",
+            session_id, view, len(turns), budget_bytes,
+            int((time.perf_counter() - started) * 1000), any(r.truncated for r in reads),
+        )
+        return payload
+
+    def _read_turns_sync(
+        self, session_id: str, reader: Any, state: HistoryIndexState, numbers: list[int],
+        view: str, total: int, latest_end: int,
+    ) -> tuple[list[Any], int, int | None]:
+        reads: list[Any] = []
+        budget = CALL_SCAN_MAX_BYTES
+        spent = 0
+        for number in numbers:
+            key = (session_id, state.history_id, number, latest_end if number == total else 0, view)
+            with self._turn_cache_lock:
+                cached = self._turn_cache.get(key) if number != total else None
+                if cached is not None:
+                    self._turn_cache.move_to_end(key)
+            if cached is not None:
+                reads.append(cached)
+                continue
+            read = read_turn(
+                reader, state, number, view=view, total=total, latest_end=latest_end,
+                byte_budget=budget,
+            )
+            budget = max(0, budget - read.bytes_read)
+            spent += read.bytes_read
+            reads.append(read)
+            if number != total:
+                with self._turn_cache_lock:
+                    self._turn_cache[key] = read
+                    while len(self._turn_cache) > TURN_CACHE_MAX:
+                        self._turn_cache.popitem(last=False)
+        lead_key = (session_id, state.history_id, 0, 0, "leading")
+        with self._turn_cache_lock:
+            known = lead_key in self._turn_cache
+            leading = self._turn_cache.get(lead_key)
+        if not known:
+            region_end = state.turn_offset(0) if total else latest_end
+            leading = count_leading_segments(reader, region_end)
+            if total:  # immutable once the first display-user record exists
+                with self._turn_cache_lock:
+                    self._turn_cache[lead_key] = leading
+        return reads, spent, leading
+
+    async def _turn_resources(self, session_id: str) -> list[dict]:
+        storage = self._storage_managers.get(session_id)
+        if storage is None:
+            session_dir = await self.session_manager.get_session_directory(session_id)
+            if session_dir is None:
+                return []
+            storage = DataStorageManager(session_dir)
+        return await storage.read_resources()
 
     def attach_history_index_feed(self, storage_manager: Any, session_id: str) -> bool:
         """Register the live feed on a storage manager's ``on_append`` (idempotent). The hook runs
@@ -664,6 +818,16 @@ class SessionQuery:
 
         Raises ``HistoryIndexBuildingError`` when the cold scan does not finish within the
         waiter cap or was abandoned (session stopped/reset/deleted mid-scan)."""
+        state, _reader = await self.get_history_index_state(session_id)
+        return (state or HistoryIndexState()).to_payload()
+
+    async def get_history_index_state(
+        self, session_id: str
+    ) -> tuple[HistoryIndexState | None, FileMessageHistoryReader | None]:
+        """The cached (or cold-scanned, single-flight on the cold-scan pool) ``HistoryIndexState``
+        of a live session plus its reader; ``(None, None)`` when the session has no directory.
+        Shared by ``/history_index`` and the turns API (issue #2459). Same errors as
+        :meth:`get_history_index`."""
         gen = self._generation(session_id)  # before the first await (issue #2318)
         storage = self._storage_managers.get(session_id)
         if storage:
@@ -676,14 +840,14 @@ class SessionQuery:
         else:
             session_dir = await self.session_manager.get_session_directory(session_id)
             if session_dir is None:
-                return HistoryIndexState().to_payload()
+                return None, None
             reader = FileMessageHistoryReader(session_dir / "messages.jsonl", label=session_id)
 
         state = self._index_cache_get(session_id)
         if state is not None:
             history_id, size = await asyncio.to_thread(reader.probe)
             if history_id == state.history_id and size >= state.end:
-                return state.to_payload()
+                return state, reader
             self.drop_history_index(session_id)  # file replaced/truncated underneath us
 
         def _scan(cancel) -> HistoryIndexState:
@@ -715,7 +879,7 @@ class SessionQuery:
 
         return await self._await_index(
             session_id, "index", _flight, after=self._INDEX_AFTER
-        )
+        ), reader
 
     async def _await_index(self, key: str, kind: str, flight, *, after: tuple[str, ...]):
         try:
@@ -727,7 +891,7 @@ class SessionQuery:
             raise HistoryIndexBuildingError(key) from e
         if state is None:
             raise HistoryIndexBuildingError(key)
-        return state.to_payload()
+        return state
 
     async def get_archive_history_index(
         self, session_id: str, archive_id: str, messages_file: Any
@@ -763,7 +927,7 @@ class SessionQuery:
                 self._history_index_fingerprints[key] = fingerprint
             return state
 
-        return await self._await_index(key, "index", _flight, after=())
+        return (await self._await_index(key, "index", _flight, after=())).to_payload()
 
     # ==================== WHOLE-HISTORY SEARCH (Issue #2030, stage 3) ====================
 

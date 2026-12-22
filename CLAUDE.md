@@ -1280,6 +1280,26 @@ Config `analytics.history_backfill` (default true); when false the service does 
 - **Limits**: archives and reset-truncated history are not covered (only what the live file holds); a changed file adds rows only for
   uncovered gaps (use `full` or rollback to rebuild from scratch); terminated is not derivable (only a boundary).
 
+## Turns API (issue #2459, Portfolio P10)
+
+`GET /api/sessions/{id}/turns` (`backend/history_turns.py`, `history_turn_text.py`, `SessionQuery.get_session_turns`) serves one
+turn at a time (newest first, `before`/`after` turn numbers, `view=full|headlines`). Turn N is the Nth entry of the cached
+`HistoryIndexState` (display-user records: the browser's turn navigation); its range is `[offset_N, offset_N+1)`, the latest
+turn's ends at the index's last complete line. Idle-started Deriver segments stay inside the preceding turn
+(`unprompted_segments`) or count as `leading_unprompted_segments`; `backend/tests/test_history_turns_equivalence.py` pins the
+relation to `analytics/history_backfill/derive.py` (`raw/primary`: 3 index turns vs 34 segments = 3 prompted + 31 idle-started:
+11 leading / 3 inside / 17 trailing) and fails if either side drifts. Status comes from a BACKWARD scan of the range tail
+(<= 2 MiB: last terminal record, final text, unresolved `awaiting_permission`), calls / links / paused time from one FORWARD scan
+(`Deriver` driven for the range; <= 8 MiB per turn, 24 MiB per request; overflow sets `tool_calls_truncated`). Reader seam additions:
+`end=` on `iter_records_with_offsets`, `iter_lines_backward`, `parse_line`. Status `continued` (+ `continued_in: N+1`) = the turn's range ended because the next display-user message
+arrived while it was still running (found on real data: queued/comm messages used to read as false `interrupted`);
+`interrupted` is only a real interrupt record or an explicit boundary. Headlines are rule based (`rule` is returned so a
+summarizer can replace the text; `trigger_text` = first line of the starting message for a continued turn without text). Trigger source `queue`/`schedule` needs the forward-only `metadata.queue` stamp
+(`queue_processor._queue_stamp`, handed through `SessionCoordinator.stamp_next_user_message`; older records read as `user`).
+No message content is ever logged (`turns: session=.. view=.. n=.. bytes=.. ms=.. truncated=..` only). Read-only,
+content-free analyzer for real data: `uv run python -m backend.analytics.turns_dryrun --data-dir <dir> [--session ID] [--pages N]`
+(or `--messages FILE`). Slow budget test: `backend/tests/test_history_turns_load.py` (group `history_load`).
+
 ## Verifying Configuration
 
 The injected env dict is logged at debug level by `claude_sdk.py` when `--debug-sdk` is enabled.
@@ -2276,7 +2296,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 | `fixtures_equivalence` | default | `backend/fixture_export.py`, `backend/tests/fixtures/**` |
 | `frontend_api` | default | `src/**`, `main.py` |
 | `history` | default | `backend/message_history_reader.py`, `backend/history_*.py` |
-| `history_load` | slow | `backend/message_history_reader.py`, `backend/history_index.py`, `backend/history_search.py`, `backend/search_scan.py`, `backend/analytics/history_backfill/**`, `backend/tests/load/**` |
+| `history_load` | slow | `backend/message_history_reader.py`, `backend/history_index.py`, `backend/history_turns.py`, `backend/history_turn_text.py`, `backend/analytics/turns_dryrun.py`, `backend/history_search.py`, `backend/search_scan.py`, `backend/analytics/history_backfill/**`, `backend/tests/load/**` |
 | `legion` | default | `backend/legion/**` |
 | `litellm_provider` | default | `backend/litellm_*.py`, `backend/provider_*.py` |
 | `litellm_slow` | slow | `backend/litellm_*.py`, `backend/provider_catalog*.py` |

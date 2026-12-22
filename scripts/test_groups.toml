@@ -60,10 +60,14 @@ tests = [
     "backend/tests/test_history_windows_load.py",
     "backend/tests/test_history_search_load.py",
     "backend/tests/test_history_backfill_service.py",
+    "backend/tests/test_history_turns_load.py",
 ]
 triggers = [
     "backend/message_history_reader.py",
     "backend/history_index.py",
+    "backend/history_turns.py",
+    "backend/history_turn_text.py",
+    "backend/analytics/turns_dryrun.py",
     "backend/history_search.py",
     "backend/search_scan.py",
     "backend/analytics/history_backfill/**",

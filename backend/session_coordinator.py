@@ -286,6 +286,7 @@ class SessionCoordinator:
 
         # Active SDK instances
         self._active_sdks: dict[str, ClaudeSDK] = {}
+        self._user_stamps: dict[str, dict] = {}  # issue #2459, see stamp_next_user_message
         self._provider_switch = ProviderModelSwitch(self)
         self._storage_managers: dict[str, DataStorageManager] = {}
         # Issue #1998: raw-fidelity session recorders, keyed by session_id. Created lazily in
@@ -1500,6 +1501,12 @@ class SessionCoordinator:
             return True
         return await sdk.wait_until_ready(timeout=timeout)
 
+    def stamp_next_user_message(self, session_id: str, stamp: dict) -> None:
+        """Issue #2459: attach ``stamp`` to the metadata of the next ``send_message`` of this
+        session (consumed by it, even when it fails). Callers invoke it immediately before
+        ``send_message`` with no await between, so a stamp can never reach another message."""
+        self._user_stamps[session_id] = dict(stamp)
+
     async def send_message(
         self,
         session_id: str,
@@ -1515,6 +1522,7 @@ class SessionCoordinator:
         pass False — they aren't user messages and injecting into them would desync
         the persisted record (comm.content persisted pre-injection) from the delivered text.
         """
+        metadata = {**(metadata or {}), **s} if (s := self._user_stamps.pop(session_id, None)) else metadata
         try:
             sdk = self._active_sdks.get(session_id)
             if not sdk:
@@ -1897,6 +1905,9 @@ class SessionCoordinator:
 
     async def get_history_index(self, session_id: str) -> dict[str, Any]:
         return await self._session_query.get_history_index(session_id)
+
+    async def get_session_turns(self, session_id: str, **params: Any) -> dict[str, Any] | None:
+        return await self._session_query.get_session_turns(session_id, **params)
 
     async def get_archive_history_index(self, session_id: str, archive_id: str) -> dict[str, Any]:
         if not self.legion_system:

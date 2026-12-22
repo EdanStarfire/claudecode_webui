@@ -148,7 +148,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 | `fixtures_equivalence` | default | `backend/fixture_export.py`, `backend/tests/fixtures/**` |
 | `frontend_api` | default | `src/**`, `main.py` |
 | `history` | default | `backend/message_history_reader.py`, `backend/history_*.py` |
-| `history_load` | slow | `backend/message_history_reader.py`, `backend/history_index.py`, `backend/history_search.py`, `backend/search_scan.py`, `backend/analytics/history_backfill/**`, `backend/tests/load/**` |
+| `history_load` | slow | `backend/message_history_reader.py`, `backend/history_index.py`, `backend/history_turns.py`, `backend/history_turn_text.py`, `backend/analytics/turns_dryrun.py`, `backend/history_search.py`, `backend/search_scan.py`, `backend/analytics/history_backfill/**`, `backend/tests/load/**` |
 | `legion` | default | `backend/legion/**` |
 | `litellm_provider` | default | `backend/litellm_*.py`, `backend/provider_*.py` |
 | `litellm_slow` | slow | `backend/litellm_*.py`, `backend/provider_catalog*.py` |
