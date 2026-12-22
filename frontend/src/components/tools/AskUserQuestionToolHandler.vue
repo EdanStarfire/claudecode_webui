@@ -190,6 +190,7 @@
 <script setup>
 import { ref, computed, watch, toRef } from 'vue'
 import { useToolStatus } from '@/composables/useToolStatus'
+import { buildQuestionAnswer } from '@/utils/permissionAnswer'
 
 const props = defineProps({
   toolCall: {
@@ -384,33 +385,7 @@ function updateOtherText(qIndex) {
 
 // Build and emit answers object
 function emitAnswers() {
-  const answers = {}
-
-  questions.value.forEach((q, index) => {
-    const selection = selections.value[index]
-    const questionText = q.question
-
-    if (q.multiSelect) {
-      // Multi-select: comma-separated labels
-      if (Array.isArray(selection) && selection.length > 0) {
-        const labels = selection.map(s => {
-          if (s === '__OTHER__') {
-            return otherTexts.value[index] || ''
-          }
-          return s
-        }).filter(s => s)  // Remove empty strings
-
-        answers[questionText] = labels.join(', ')
-      }
-    } else {
-      // Single-select: single label or custom text
-      if (selection === '__OTHER__') {
-        answers[questionText] = otherTexts.value[index] || ''
-      } else if (selection) {
-        answers[questionText] = selection
-      }
-    }
-  })
+  const answers = buildQuestionAnswer(questions.value, selections.value, otherTexts.value)
 
   emit('answer', answers)
 }
@@ -455,33 +430,7 @@ const result = computed(() => props.toolCall.result || null)
 // Expose for parent component
 defineExpose({
   allQuestionsAnswered,
-  getAnswers: () => {
-    const answers = {}
-    questions.value.forEach((q, index) => {
-      const selection = selections.value[index]
-      const questionText = q.question
-
-      if (q.multiSelect) {
-        if (Array.isArray(selection) && selection.length > 0) {
-          const labels = selection.map(s => {
-            if (s === '__OTHER__') {
-              return otherTexts.value[index] || ''
-            }
-            return s
-          }).filter(s => s)
-
-          answers[questionText] = labels.join(', ')
-        }
-      } else {
-        if (selection === '__OTHER__') {
-          answers[questionText] = otherTexts.value[index] || ''
-        } else if (selection) {
-          answers[questionText] = selection
-        }
-      }
-    })
-    return answers
-  },
+  getAnswers: () => buildQuestionAnswer(questions.value, selections.value, otherTexts.value),
   summary,
   params,
   result

@@ -19,6 +19,7 @@ import router from '@/router'
 import { notify } from '@/composables/useNotifications'
 import { getAuthToken, api, triggerReauth } from '@/utils/api'
 import { pushDebugEvent } from '@/composables/useDebugBuffer'
+import { buildPermissionBody } from '@/utils/permissionAnswer'
 
 // ========== STREAM CONNECTION STATE MACHINE (Epic #1990 stage 5b, consolidated stage 5c) ==========
 // ONE state machine for the single multiplexed transport (epic #1990 stage 5c collapsed the
@@ -947,13 +948,10 @@ export const usePollingStore = defineStore('polling', () => {
     const sid = sessionStore.currentSessionId
     if (!sid) return
     try {
-      const payload = {
-        decision,
-        apply_suggestions: applySuggestions,
-      }
-      if (clarification) payload.clarification_message = clarification
-      if (selectedSuggestions) payload.selected_suggestions = selectedSuggestions
-      if (relayChoice) payload.relay_choice = relayChoice  // issue #2103
+      // issue #2103 relay_choice; body built by the shared pure builder (issue #2461)
+      const payload = buildPermissionBody({
+        decision, applySuggestions, clarification, selectedSuggestions, relayChoice
+      })
       await api.post(`/api/sessions/${sid}/permission/${requestId}`, payload)
     } catch (err) {
       console.error('Failed to send permission response:', err)
@@ -971,6 +969,38 @@ export const usePollingStore = defineStore('polling', () => {
       })
     } catch (err) {
       console.error('Failed to send permission response with input:', err)
+    }
+  }
+
+  // Issue #2461: explicit-session, non-swallowing variants for the Portfolio turn panel.
+  // They never throw; the caller maps `status` (404/409 are "not pending any more", not errors).
+  async function answerPermission(sessionId, requestId, body) {
+    if (!sessionId) return { ok: false, status: 0, error: 'No session' }
+    try {
+      await api.post(`/api/sessions/${sessionId}/permission/${requestId}`, body)
+      return { ok: true, status: 200, error: null }
+    } catch (err) {
+      return {
+        ok: false,
+        status: err?.status || 0,
+        error: err?.data?.detail || err?.message || 'Failed to send permission response'
+      }
+    }
+  }
+
+  async function sendMessageTo(sessionId, content, metadata) {
+    if (!sessionId) return { ok: false, status: 0, error: 'No session' }
+    try {
+      const payload = { message: content }
+      if (metadata) payload.metadata = metadata
+      await api.post(`/api/sessions/${sessionId}/messages`, payload)
+      return { ok: true, status: 200, error: null }
+    } catch (err) {
+      return {
+        ok: false,
+        status: err?.status || 0,
+        error: err?.data?.detail || err?.message || 'Failed to send message'
+      }
     }
   }
 
@@ -1428,6 +1458,8 @@ export const usePollingStore = defineStore('polling', () => {
     markSessionArchived,
     getLastBatchInfo,
     sendMessage,
+    answerPermission,
+    sendMessageTo,
     sendPermissionResponse,
     sendPermissionResponseWithInput,
     interruptSession,
