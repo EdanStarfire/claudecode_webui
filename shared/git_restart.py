@@ -117,6 +117,23 @@ async def get_git_status_info(project_root: str) -> dict:
     }
 
 
+def _real_branch_names(output: str | None, prefix: str) -> list[str]:
+    """Branch names under `prefix` from `for-each-ref --format=%(refname)<TAB>%(symref)`.
+
+    Skips symbolic refs (origin/HEAD), the `HEAD` entry by name, and a ref that is the
+    prefix itself (issue #2457).
+    """
+    names = []
+    for line in (output or "").splitlines():
+        refname, _, symref = line.partition("\t")
+        if not refname.startswith(prefix) or symref.strip():
+            continue
+        name = refname[len(prefix):]
+        if name and name != "HEAD":
+            names.append(name)
+    return names
+
+
 async def get_git_branches_info(project_root: str) -> dict:
     """Return local + origin branches for the given repo (issue #1760, parameterized #1847)."""
     remote_fetch_failed = False
@@ -135,17 +152,21 @@ async def get_git_branches_info(project_root: str) -> dict:
 
     current_branch = await run_git_command(["git", "rev-parse", "--abbrev-ref", "HEAD"], project_root)
 
+    # Full refnames (not %(refname:short)): the short form of the symbolic ref
+    # refs/remotes/origin/HEAD is "origin" on some git versions (issue #2457), so
+    # short-name matching cannot filter it. %(symref) is non-empty for any symbolic ref.
+    local_prefix = "refs/heads/"
+    remote_prefix = "refs/remotes/origin/"
     local_output = await run_git_command(
-        ["git", "for-each-ref", "refs/heads", "--format=%(refname:short)"], project_root
+        ["git", "for-each-ref", "refs/heads", "--format=%(refname)\t%(symref)"], project_root
     )
-    local_branches = [line for line in (local_output or "").splitlines() if line]
+    local_branches = _real_branch_names(local_output, local_prefix)
 
     remote_output = await run_git_command(
-        ["git", "for-each-ref", "refs/remotes/origin", "--format=%(refname:short)"], project_root
+        ["git", "for-each-ref", "refs/remotes/origin", "--format=%(refname)\t%(symref)"],
+        project_root,
     )
-    remote_branches = [
-        line for line in (remote_output or "").splitlines() if line and line != "origin/HEAD"
-    ]
+    remote_branches = _real_branch_names(remote_output, remote_prefix)
 
     branches = {}
     for name in local_branches:
@@ -155,8 +176,7 @@ async def get_git_branches_info(project_root: str) -> dict:
             "is_local": True,
             "is_remote_only": False,
         }
-    for full_name in remote_branches:
-        name = full_name.split("/", 1)[1] if "/" in full_name else full_name
+    for name in remote_branches:
         if name in branches:
             branches[name]["is_remote_only"] = False
         else:
@@ -173,34 +193,62 @@ async def get_git_branches_info(project_root: str) -> dict:
     }
 
 
+async def _rev_list_set(args: list[str], project_root: str) -> set[str]:
+    out = await run_git_command(["git", "rev-list", *args], project_root)
+    if out is None:
+        raise HTTPException(status_code=500, detail="Could not read git history")
+    return {line for line in out.splitlines() if line}
+
+
 async def get_git_commits_info(project_root: str, branch: str) -> dict:
-    """Return up to 50 one-line commit summaries for a branch (issue #1760, parameterized #1847)."""
+    """Return up to 50 commits for a branch: remote and local history merged (issue #2457).
+
+    The remote side is refs/remotes/origin/<branch> as of the last fetch. When both
+    sides exist the list is the union of their histories, ordered newest first by
+    commit time (`--date-order`: never a parent before its child, otherwise by commit
+    date; this is the documented order for diverged histories). Each commit carries
+    `origin_status` (`new_on_origin`: on origin, not in the local branch; `local_only`:
+    in the local branch, not on origin; null otherwise) and `is_current` (the
+    checkout's HEAD). `new_on_origin_count` / `local_only_count` cover the whole
+    difference, not just the returned page, and equal the status box's
+    "commits behind" for the current branch.
+    """
     if not branch:
         raise HTTPException(status_code=400, detail="branch is required")
     validate_git_ref_component(branch, "branch")
-
-    ref = None
-    local_ref_check = await run_git_command(
-        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], project_root
-    )
-    if local_ref_check:
-        ref = f"refs/heads/{branch}"
-    else:
-        remote_ref_check = await run_git_command(
-            ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], project_root
-        )
-        if remote_ref_check:
-            ref = f"refs/remotes/origin/{branch}"
-
-    if not ref:
+    if branch == "HEAD":
+        # Detached HEAD reports itself as "HEAD"; that is not a branch, and
+        # refs/remotes/origin/HEAD is a symbolic ref (issue #2457).
         raise HTTPException(status_code=404, detail=f"Branch not found: {branch}")
 
+    local_hash = await run_git_command(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], project_root
+    )
+    remote_hash = await run_git_command(
+        ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], project_root
+    )
+    tips = [h for h in (remote_hash, local_hash) if h]
+    if not tips:
+        raise HTTPException(status_code=404, detail=f"Branch not found: {branch}")
+
+    # Fetch one extra row so "exactly 50" is distinguishable from "more than 50 exist".
     log_output = await run_git_command(
-        ["git", "log", ref, "-n", "51", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ad", "--date=iso-strict"],
+        ["git", "log", "--date-order", "-n", "51", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ad",
+         "--date=iso-strict", *dict.fromkeys(tips), "--"],
         project_root,
     )
+    if log_output is None:
+        raise HTTPException(status_code=500, detail=f"Could not read commits for branch: {branch}")
+
+    new_on_origin: set[str] = set()
+    local_only: set[str] = set()
+    if local_hash and remote_hash and local_hash != remote_hash:
+        new_on_origin = await _rev_list_set([f"{local_hash}..{remote_hash}"], project_root)
+        local_only = await _rev_list_set([f"{remote_hash}..{local_hash}"], project_root)
+    head_hash = await run_git_command(["git", "rev-parse", "--verify", "--quiet", "HEAD"], project_root)
+
     commits = []
-    for line in (log_output or "").splitlines():
+    for line in log_output.splitlines():
         if not line:
             continue
         parts = line.split("\x1f")
@@ -213,6 +261,12 @@ async def get_git_commits_info(project_root: str, branch: str) -> dict:
             "subject": subject,
             "author": author,
             "date": date,
+            "is_current": commit_hash == head_hash,
+            "origin_status": (
+                "new_on_origin" if commit_hash in new_on_origin
+                else "local_only" if commit_hash in local_only
+                else None
+            ),
         })
 
     truncated = len(commits) > 50
@@ -222,4 +276,6 @@ async def get_git_commits_info(project_root: str, branch: str) -> dict:
         "branch": branch,
         "commits": commits,
         "truncated": truncated,
+        "new_on_origin_count": len(new_on_origin),
+        "local_only_count": len(local_only),
     }
