@@ -1,0 +1,107 @@
+<template>
+  <div class="pf-dock" data-testid="turn-reply" data-no-step :data-mode="mode">
+    <template v-if="!state.enabled">
+      <button ref="barEl" type="button" class="pf-bar" disabled aria-describedby="pf-reply-why" data-testid="turn-reply-bar">
+        <span class="pf-txt" id="pf-reply-why">{{ state.text }}</span>
+      </button>
+      <button v-if="state.openSession" type="button" class="pf-open" data-testid="turn-reply-open" @click="$emit('open-session')">Open session</button>
+    </template>
+    <button
+      v-else-if="!expanded"
+      ref="barEl"
+      type="button"
+      class="pf-bar"
+      aria-expanded="false"
+      aria-controls="pf-reply-form"
+      data-testid="turn-reply-bar"
+      @click="$emit('expand')"
+    >
+      <span aria-hidden="true">✎</span><span class="pf-txt">{{ placeholder }}</span>
+    </button>
+    <form v-else id="pf-reply-form" class="pf-row" data-testid="turn-reply-form" :aria-busy="sending ? 'true' : null" @submit.prevent="submit">
+      <label class="pf-sr" for="pf-reply-ta">{{ placeholder }}</label>
+      <textarea
+        id="pf-reply-ta"
+        ref="taEl"
+        rows="1"
+        :value="draft"
+        :placeholder="placeholder"
+        :readonly="sending"
+        :aria-describedby="describedBy"
+        aria-keyshortcuts="Control+Enter Meta+Enter"
+        data-testid="turn-reply-input"
+        @input="onInput"
+        @keydown="onKeydown"
+      />
+      <button type="submit" class="pf-send" :disabled="sending || !draft.trim()" data-testid="turn-reply-send">{{ sending ? 'Sending…' : state.label }}</button>
+      <button type="button" class="pf-x" aria-label="Collapse reply box" title="Collapse (Esc)" data-testid="turn-reply-collapse" @click="$emit('collapse')">×</button>
+    </form>
+    <p v-if="expanded && state.kind === 'queue'" id="pf-reply-hint" class="pf-note" data-testid="turn-reply-hint">
+      {{ hint }}
+    </p>
+    <p v-if="error" id="pf-reply-err" class="pf-err" role="alert" data-testid="turn-reply-error">{{ error }}</p>
+  </div>
+</template>
+
+<script setup>
+import { computed, nextTick, ref, watch } from 'vue'
+import { isSendChord } from '@/utils/portfolioReply'
+
+// Issue #2461 (P12, PR-B): the docked reply bar. Collapsed it is one thin line; expanded it is one row (growing
+// textarea up to 120 px, compact Send, ×). Pure view: the controller owns draft / sending / error and the send.
+// Ctrl/Cmd+Enter sends; Enter inserts a newline (no keystroke sends by accident). Expanding focuses the textarea,
+// collapsing returns focus to the bar.
+const props = defineProps({
+  name: { type: String, default: '' },
+  state: { type: Object, required: true },
+  expanded: { type: Boolean, default: false },
+  draft: { type: String, default: '' },
+  sending: { type: Boolean, default: false },
+  error: { type: String, default: '' },
+})
+const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'open-session'])
+
+const barEl = ref(null)
+const taEl = ref(null)
+const placeholder = computed(() => `Reply or steer ${props.name || 'session'}`)
+const mode = computed(() => (!props.state.enabled ? 'disabled' : props.expanded ? 'expanded' : 'collapsed'))
+const hint = 'Queued, not sent now: it does not interrupt the session and is delivered after its current work.'
+const describedBy = computed(() => [props.state.kind === 'queue' ? 'pf-reply-hint' : null, props.error ? 'pf-reply-err' : null].filter(Boolean).join(' ') || null)
+
+function autosize() {
+  const el = taEl.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+}
+function onInput(e) { emit('update:draft', e.target.value); autosize() }
+function onKeydown(e) { if (isSendChord(e)) { e.preventDefault(); submit() } }
+function submit() { if (!props.sending && props.draft.trim()) emit('send') }
+
+watch(() => props.expanded, async (now, was) => {
+  await nextTick()
+  if (now) { taEl.value?.focus(); autosize() } else if (was) barEl.value?.focus()
+})
+watch(() => props.draft, () => nextTick(autosize))
+</script>
+
+<style scoped>
+.pf-dock { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 14px; border-top: 1px solid var(--pf-line); background: var(--pf-header); }
+.pf-bar { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; text-align: left; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-muted); font-size: 13px; cursor: pointer; }
+.pf-bar:hover:not(:disabled) { background: var(--pf-accent-soft); }
+.pf-bar:disabled { cursor: default; opacity: 1; }
+.pf-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-bar:disabled .pf-txt { white-space: normal; }
+.pf-open { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-accent); font-size: 13px; cursor: pointer; }
+.pf-row { flex: 1 1 100%; display: flex; gap: 8px; align-items: flex-start; }
+.pf-row textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 120px; resize: none; overflow: auto; padding: 7px 8px; line-height: 20px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-bg); color: var(--pf-text); font: inherit; font-size: 14px; }
+.pf-send { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--pf-accent-btn); border-radius: 6px; background: var(--pf-accent-btn); color: var(--pf-on-accent); font-size: 13px; cursor: pointer; }
+.pf-send:disabled { opacity: 0.55; cursor: default; }
+.pf-x { flex: none; width: 36px; min-height: 36px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 18px; line-height: 1; cursor: pointer; }
+.pf-note, .pf-err { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
+.pf-note { color: var(--pf-muted); }
+.pf-err { padding: 5px 8px; border: 1px solid var(--pf-st-error); border-radius: 6px; background: color-mix(in srgb, var(--pf-st-error) 10%, var(--pf-card)); color: var(--pf-text); }
+.pf-err::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
+.pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (max-width: 599.98px) { .pf-dock { padding: 6px 10px; } }
+</style>

@@ -2,6 +2,7 @@ import { computed, getCurrentInstance, onBeforeUnmount, reactive, watch } from '
 import { ESC_PRIORITY } from './usePortfolioEsc'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { openQuery, parseTurnQuery, sinceList, stepTarget } from '@/utils/portfolioTurns'
+import { replyState } from '@/utils/portfolioReply'
 
 // Issue #2460 (Portfolio P11): the turn panel controller. Created by createPortfolioActions (so rows, the row menu
 // and P12 share it through usePortfolioActionsInject). It owns {open, sessionId, number, lookedAt, notice}, the URL
@@ -14,10 +15,17 @@ export const STEP_COALESCE_MS = 150
 export const DISPLAYED_SOURCE = 'portfolio-turn-panel'
 const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 
-export function createPortfolioTurnPanel({ router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true }) {
+// `sendMessage(sessionId, text)` -> {ok, status, error} (polling.sendMessageTo); `replyEnv()` -> {connected, backendBlocking} (#2461).
+export function createPortfolioTurnPanel({
+  router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true,
+  sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
+}) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
+    replyOpen: false, replySending: false, replyError: '',
   })
+  // issue #2461: reply drafts, per session, in memory only while the panel stays open (never auto-sent)
+  const drafts = reactive({})
   let opener = null
   let pushedEntry = false
   let unregisterSource = null
@@ -34,6 +42,10 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
   const since = computed(() => sinceList([...(entry.value?.headlines.values() ?? [])], state.lookedAt))
   const isLatest = computed(() => !!entry.value && state.number === entry.value.latest)
   const waiting = computed(() => turn.value?.status === 'waiting_on_you')
+  const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value }))
+  /** The bar shows only on the latest turn that is not waiting on the owner (a waiting turn owns the answer block). */
+  const replyVisible = computed(() => !!turn.value && isLatest.value && !waiting.value)
+  const replyExpanded = computed(() => state.replyOpen && replyVisible.value && reply.value.enabled)
   const canMarkRead = computed(() => !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
   const previousTurn = computed(() => {
     const n = (state.number ?? 0) - 1
@@ -111,6 +123,7 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
     const wasOpen = state.open
     Object.assign(state, {
       open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false,
+      replyOpen: false, replySending: false, replyError: '',
       lookedAt: sessionStore.readThroughMs(sessionId), name: sessionStore.getSession(sessionId)?.name || sessionId,
     })
     if (!unregisterSource) unregisterSource = sessionStore.registerDisplayedSource(DISPLAYED_SOURCE, displayedId)
@@ -126,7 +139,8 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
     openToken++
     unregisterSource?.()
     unregisterSource = null
-    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false })
+    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, replyOpen: false, replySending: false, replyError: '' })
+    for (const k of Object.keys(drafts)) delete drafts[k]
   }
   /** Close from the panel (Esc, ×, backdrop): history.back when the panel pushed its own entry, else drop the params. */
   function close() {
@@ -184,6 +198,44 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
     pushedEntry = false
     teardown()
     router.push({ name: 'session', params: { sessionId: id }, query })
+  }
+
+  // ---- reply / steer (#2461 PR-B) ---------------------------------------------------------------------
+  const draft = computed(() => drafts[state.sessionId] ?? '')
+  function setDraft(text) { if (state.sessionId) { drafts[state.sessionId] = text; state.replyError = '' } }
+  function expandReply() { if (reply.value.enabled && replyVisible.value) state.replyOpen = true }
+  function collapseReply() { state.replyOpen = false }
+  /**
+   * Send the draft through the existing message endpoint (busy = queued by the backend, nothing new). One send at a
+   * time. Success: clear the draft, optimistic row update, mark read, close (spec 13.3). Failure: inline error, draft
+   * kept, panel stays open. A 409 means the session is not active.
+   */
+  async function sendReply() {
+    const id = state.sessionId
+    if (!id || state.replySending) return false
+    const text = (drafts[id] ?? '').trim()
+    if (!text) return false
+    const rs = reply.value // re-evaluated against the live session at click time
+    if (!rs.enabled || !replyVisible.value) { state.replyError = rs.text || rs.reason || 'This session cannot take a reply right now'; return false }
+    if (!sendMessage) { state.replyError = 'Sending is not available here'; return false }
+    state.replySending = true
+    state.replyError = ''
+    let res
+    try { res = await sendMessage(id, text) } catch (e) { res = { ok: false, status: 0, error: e?.message || 'Failed to send message' } }
+    if (state.sessionId !== id) { return false }
+    state.replySending = false
+    if (!res?.ok) {
+      state.replyError = res?.status === 409 ? 'Session is not active' : `Could not send: ${res?.error || 'unknown error'}`
+      return false
+    }
+    delete drafts[id]
+    const name = state.name || id
+    const queued = rs.kind === 'queue'
+    if (session.value?.state === 'active') sessionStore.updateSession(id, { is_processing: true })
+    Promise.resolve(sessionStore.markRead(id)).catch((e) => toasts?.push({ kind: 'danger', text: `Could not mark read ${name}: ${e?.data?.detail || e?.message || e}` }))
+    toasts?.push({ kind: 'success', text: queued ? `Queued for ${name}` : `Sent to ${name}` })
+    close()
+    return true
   }
 
   // ---- live refresh ----------------------------------------------------------------------------------
@@ -256,10 +308,12 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
   )
 
   // ---- Esc ---------------------------------------------------------------------------------------------
+  esc?.register({ id: 'turnReply', priority: ESC_PRIORITY.turnReply, isOpen: () => replyExpanded.value, close: collapseReply })
   esc?.register({ id: 'turnPanel', priority: ESC_PRIORITY.turnPanel, isOpen: () => state.open, close })
   if (getCurrentInstance()) {
     onBeforeUnmount(() => {
       esc?.unregister('turnPanel')
+      esc?.unregister('turnReply')
       clearTimers()
       unregisterSource?.()
       unregisterSource = null
@@ -269,6 +323,7 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
   return {
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
     open, close, step, go, showNew, retry, markRead, openSession,
+    reply, replyVisible, replyExpanded, draft, setDraft, expandReply, collapseReply, sendReply,
     getOpener: () => opener,
     /** Selector of the row the panel returns focus to when the opener is gone. */
     fallbackRow: () => (state.sessionId ? `[data-pf-row][data-session-id="${CSS.escape(state.sessionId)}"]` : null),
