@@ -786,6 +786,14 @@ class PermissionService:
         if not session_pending:
             self.pending_by_session.pop(session_id, None)
 
+    def is_pending_for_session(self, request_id: str, session_id: str) -> bool:
+        """Pending AND registered for this session (``request_decision`` registers every request in
+        ``pending_by_session``, the single path shared by the SDK callback and the relay broker)."""
+        return (
+            request_id in self.pending_permissions
+            and request_id in self.pending_by_session.get(session_id, ())
+        )
+
     def open_permission_count(self, session_id: str) -> int:
         """Number of currently-open permission requests for a session (issue #1746)."""
         return len(self.pending_by_session.get(session_id, ()))

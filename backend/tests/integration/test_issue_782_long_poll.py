@@ -452,11 +452,12 @@ class TestPermissionEndpoint:
         loop = asyncio.get_event_loop()
         future = loop.create_future()
         request_id = "test-perm-allow-001"
-        webui.permission_service.pending_permissions[request_id] = future
-
         project = await api_integration_env["create_test_project"]()
         session = await api_integration_env["create_test_session"](project["project_id"])
         sid = session["session_id"]
+        # #2461 D7: a pending request is registered under the session that raised it
+        webui.permission_service.pending_permissions[request_id] = future
+        webui.permission_service.pending_by_session.setdefault(sid, set()).add(request_id)
 
         resp = await client.post(
             f"/api/sessions/{sid}/permission/{request_id}",
@@ -475,11 +476,12 @@ class TestPermissionEndpoint:
         loop = asyncio.get_event_loop()
         future = loop.create_future()
         request_id = "test-perm-deny-001"
-        webui.permission_service.pending_permissions[request_id] = future
-
         project = await api_integration_env["create_test_project"]()
         session = await api_integration_env["create_test_session"](project["project_id"])
         sid = session["session_id"]
+        # #2461 D7: a pending request is registered under the session that raised it
+        webui.permission_service.pending_permissions[request_id] = future
+        webui.permission_service.pending_by_session.setdefault(sid, set()).add(request_id)
 
         resp = await client.post(
             f"/api/sessions/{sid}/permission/{request_id}",
@@ -510,11 +512,12 @@ class TestPermissionEndpoint:
         loop = asyncio.get_event_loop()
         future = loop.create_future()
         request_id = "test-perm-input-001"
-        webui.permission_service.pending_permissions[request_id] = future
-
         project = await api_integration_env["create_test_project"]()
         session = await api_integration_env["create_test_session"](project["project_id"])
         sid = session["session_id"]
+        # #2461 D7: a pending request is registered under the session that raised it
+        webui.permission_service.pending_permissions[request_id] = future
+        webui.permission_service.pending_by_session.setdefault(sid, set()).add(request_id)
 
         updated_input = {"questions": [{"answer": "yes"}]}
         resp = await client.post(
@@ -533,11 +536,12 @@ class TestPermissionEndpoint:
         loop = asyncio.get_event_loop()
         future = loop.create_future()
         request_id = "test-perm-double-001"
-        webui.permission_service.pending_permissions[request_id] = future
-
         project = await api_integration_env["create_test_project"]()
         session = await api_integration_env["create_test_session"](project["project_id"])
         sid = session["session_id"]
+        # #2461 D7: a pending request is registered under the session that raised it
+        webui.permission_service.pending_permissions[request_id] = future
+        webui.permission_service.pending_by_session.setdefault(sid, set()).add(request_id)
 
         # First response succeeds
         resp1 = await client.post(

@@ -48,7 +48,7 @@ def test_audit_endpoint(tmp_path):
 def test_permission_endpoint_forwards_relay_choice():
     resolved = {}
     service = SimpleNamespace(
-        has_pending_permission=lambda rid: True,
+        has_pending_permission=lambda rid, sid: True,
         resolve_permission=lambda rid, resp: resolved.update(resp) or True,
     )
     app = FastAPI()
