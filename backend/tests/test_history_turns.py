@@ -185,20 +185,22 @@ async def test_compaction_continuation_is_not_a_turn_and_queued_message_is(tmp_p
     coordinator, _ = await build(tmp_path, records)
     page = await turns(coordinator, limit=10)
     assert [t["message_id"] for t in page["turns"]] == ["u2", "u1"]
-    assert page["turns"][1]["status"] == "done" and page["turns"][1]["ended_by"] == "next_turn"
-    assert page["turns"][0]["status"] == "done"
+    first = page["turns"][1]
+    assert (first["status"], first["ended_by"], first["continued_in"]) == ("continued", "next_turn", 2)
+    assert page["turns"][0]["status"] == "done" and page["turns"][0]["continued_in"] is None
 
 
 @pytest.mark.asyncio
-async def test_non_latest_turn_without_final_text_is_interrupted(tmp_path):
+async def test_non_latest_turn_without_terminal_is_continued_with_trigger_text_headline(tmp_path):
     c = Clock()
     records = [user(1, c), assistant("1", c, "Assistant response", has_tool_uses=True),
                user(2, c), assistant(2, c, "ok"), result(2, c)]
     coordinator, _ = await build(tmp_path, records)
     page = await turns(coordinator, limit=10)
     old = page["turns"][1]
-    assert old["status"] == "interrupted" and old["ended_by"] == "next_turn"
-    assert old["final_message"] is None and old["headline"]["rule"] == "fallback"
+    assert old["status"] == "continued" and old["ended_by"] == "next_turn"
+    assert old["continued_in"] == 2 and old["final_message"] is None
+    assert old["headline"] == {"text": "prompt 1", "rule": "trigger_text"}
 
 
 @pytest.mark.asyncio
@@ -403,7 +405,7 @@ async def test_resolved_prompt_and_stale_older_turn_prompt_are_not_pending(tmp_p
     page = await turns(coordinator, limit=10)
     assert [t["pending_prompts"] for t in page["turns"]] == [[], []]
     assert page["turns"][0]["status"] == "done"
-    assert page["turns"][1]["status"] == "interrupted"  # no final text, no result
+    assert page["turns"][1]["status"] == "continued"  # no terminal record: message 2 arrived mid-turn
 
 
 @pytest.mark.asyncio
@@ -478,7 +480,7 @@ async def test_headlines_view_is_slim_and_reads_only_tails(tmp_path):
     assert len(page["turns"]) == 20
     assert set(page["turns"][0]) == {
         "number", "message_id", "cursor", "started_at", "ended_at", "status", "trigger",
-        "headline", "pending_kinds"}
+        "headline", "ended_by", "continued_in", "pending_kinds"}
 
 
 @pytest.mark.asyncio
@@ -652,3 +654,56 @@ async def test_busy_per_session_semaphore_answers_turns_busy(tmp_path, monkeypat
         await turns(coordinator)
 
 
+
+
+@pytest.mark.asyncio
+async def test_comm_arrives_mid_turn_then_second_turn_completes(tmp_path):
+    c = Clock()
+    records = [user(1, c), assistant(1, c, "Working on the first request, here is progress."),
+               user(2, c, "Message from Dev: also do Y", comm={"from_display_name": "Dev"}),
+               assistant(2, c, "Done with both."), result(2, c)]
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, limit=10)
+    first, second = page["turns"][1], page["turns"][0]
+    assert (first["status"], first["continued_in"]) == ("continued", 2)
+    assert first["headline"]["rule"] != "fallback"  # real assistant text wins over trigger_text
+    assert (second["status"], second["trigger"]) == ("done", "comm")
+    heads = await turns(coordinator, view="headlines", limit=10)
+    assert [(t["status"], t["continued_in"]) for t in heads["turns"]] == [
+        ("done", None), ("continued", 2)]
+
+
+@pytest.mark.asyncio
+async def test_queued_message_mid_turn_then_interrupt(tmp_path):
+    c = Clock()
+    records = [user(1, c, "first thing"), tool("t1", "Bash", {"command": "ls"}, c),
+               user(2, c, "queued thing"), interrupt(2, c)]
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, limit=10)
+    first, second = page["turns"][1], page["turns"][0]
+    assert (first["status"], first["continued_in"]) == ("continued", 2)
+    assert first["headline"] == {"text": "first thing", "rule": "trigger_text"}
+    assert (second["status"], second["ended_by"]) == ("interrupted", "interrupt")
+
+
+@pytest.mark.asyncio
+async def test_mid_turn_message_then_session_failed(tmp_path):
+    c = Clock()
+    records = [user(1, c), assistant(1, c, "x"), user(2, c, "second"),
+               system(2, c, "session_failed")]
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, limit=10)
+    assert page["turns"][1]["status"] == "continued"
+    assert (page["turns"][0]["status"], page["turns"][0]["ended_by"]) == ("interrupted", "boundary")
+
+
+@pytest.mark.asyncio
+async def test_interrupted_only_from_interrupt_or_boundary_records(tmp_path):
+    c = Clock()
+    records = []
+    for i in range(1, 8):  # every message arrives while the previous turn still runs
+        records += [user(i, c), assistant(i, c, "partial")]
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, limit=10)
+    assert [t["status"] for t in page["turns"]] == ["running"] + ["continued"] * 6
+    assert not [t for t in page["turns"] if t["status"] == "interrupted"]

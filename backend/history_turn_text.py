@@ -161,10 +161,13 @@ def _first_sentence(text: str) -> str:
 
 
 def compute_headline(
-    status: str, pending: list[dict] | None, error_text: str | None, final_text: str | None
+    status: str, pending: list[dict] | None, error_text: str | None, final_text: str | None,
+    trigger_text: str | None = None,
 ) -> dict[str, str]:
     """``{text, rule}`` of a turn. Priority: pending permission / question, error message, the
-    final message (whole when short, else heading, else first sentence), fixed fallback."""
+    final message (whole when short, else heading, else first sentence), for a ``continued`` turn
+    without text the first line of the message that started it (``trigger_text``), then a fixed
+    fallback."""
     pending = pending or []
     if pending:
         first = pending[0]
@@ -201,7 +204,12 @@ def compute_headline(
         sentence = one_line(_first_sentence(stripped), HEADLINE_MAX_CHARS)
         if sentence:
             return {"text": sentence, "rule": "sentence"}
+    if status == "continued":
+        first = one_line(_first_line(trigger_text or ""), HEADLINE_MAX_CHARS)
+        if first:
+            return {"text": first, "rule": "trigger_text"}
     fallback = {
+        "continued": "Continued",
         "interrupted": "Interrupted", "running": "Running…", "waiting_on_you": "Waiting for you",
         "error": "Failed",
     }.get(status, "Finished")

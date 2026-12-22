@@ -33,6 +33,7 @@ from ..history_turns import (
 )
 from ..message_history_reader import FileMessageHistoryReader
 from ..models.messages import LegacyMessageFormatError
+from .history_backfill.__main__ import list_session_ids
 from .history_backfill.derive import Deriver, iter_units
 
 MIB = 1024 * 1024
@@ -128,7 +129,7 @@ def analyze_session(label: str, path: Path, *, pages: int, derive: bool, resourc
             "queued_display_users": rec.queued, "ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
-    status, trigger, rules = Counter(), Counter(), Counter()
+    status, trigger, rules, ended = Counter(), Counter(), Counter(), Counter()
     pending = 0
     tail_truncated = 0
     head_ms: list[float] = []
@@ -142,6 +143,8 @@ def analyze_session(label: str, path: Path, *, pages: int, derive: bool, resourc
         head_ms.append(ms)
         for r in reads:
             status[r.turn["status"]] += 1
+            if r.turn["status"] == "interrupted":
+                ended[r.turn["ended_by"]] += 1
             trigger[r.turn["trigger"]] += 1
             rules[r.turn["headline"]["rule"]] += 1
             pending += len(r.turn.get("pending_kinds", []))
@@ -149,7 +152,13 @@ def analyze_session(label: str, path: Path, *, pages: int, derive: bool, resourc
         before = numbers[-1]
         if before <= 1:
             break
-    out["status"] = dict(status)
+    out["turn_status"] = dict(status)
+    out["continued"] = status.get("continued", 0)
+    out["interrupted_by"] = dict(ended)
+    # must be 0: `interrupted` is only a real interrupt record or an explicit boundary
+    out["interrupted_without_interrupt_record"] = sum(
+        n for by, n in ended.items() if by != "interrupt"
+    )
     out["trigger"] = dict(trigger)
     out["headline_rule"] = dict(rules)
     out["pending_prompts_latest"] = pending
@@ -229,9 +238,14 @@ def _print_session(r: dict) -> None:
         print(f"   derive segments={d['segments']} idle_started={d['idle_started']} "
               f"(leading={d['leading']} inside={d['inside']} trailing={d['trailing']}) "
               f"queued_display_users={d['queued_display_users']} ms={d['ms']}")
-    for key in ("status", "trigger", "headline_rule"):
+    for key, label in (("turn_status", "status"), ("trigger", "trigger"),
+                       ("headline_rule", "headline_rule")):
         if isinstance(r.get(key), dict):
-            print(f"   {key}: {dict(sorted(r[key].items()))}")
+            print(f"   {label}: {dict(sorted(r[key].items()))}")
+    if "continued" in r:
+        print(f"   continued={r['continued']} "
+              f"interrupted_without_interrupt_record={r['interrupted_without_interrupt_record']} "
+              f"(interrupted by: {dict(sorted(r['interrupted_by'].items()))})")
     if "timings" in r:
         print(f"   pending_prompts(latest)={r['pending_prompts_latest']} "
               f"tail_truncated_turns={r['tail_truncated_turns']}")
@@ -252,7 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     jobs: list[tuple[str, Path, int | None]] = []
     if args.data_dir:
         sessions = args.data_dir / "sessions"
-        for sdir in sorted(p for p in sessions.glob("*") if p.is_dir()) if sessions.exists() else []:
+        for sid in list_session_ids(sessions):
+            sdir = sessions / sid
             if args.session and sdir.name != args.session:
                 continue
             res = _count_lines(sdir / "resources" / "resources.jsonl")

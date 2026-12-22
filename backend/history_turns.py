@@ -299,8 +299,10 @@ def _error_text(rec: dict) -> str:
 
 
 def decide_status(tail: Tail, is_latest: bool) -> tuple[str, str | None]:
-    """``(status, ended_by)`` per the plan: last terminal wins; activity after it re-opens a
-    latest turn; a non-latest turn without a terminal ended with the next user message."""
+    """``(status, ended_by)``: last terminal wins; activity after it re-opens a latest turn; a
+    non-latest turn with no terminal record and no boundary is ``continued`` (a new display-user
+    message arrived while it ran; the work continues in the next turn). ``interrupted`` is only a
+    real interrupt record or an explicit boundary."""
     if is_latest and tail.first_event == "assistant":
         return ("waiting_on_you" if tail.pending else "running"), None
     if tail.terminal is not None:
@@ -309,7 +311,9 @@ def decide_status(tail: Tail, is_latest: bool) -> tuple[str, str | None]:
         return "interrupted", "boundary"
     if is_latest:
         return ("waiting_on_you" if tail.pending else "running"), None
-    return ("done" if tail.final is not None else "interrupted"), "next_turn"
+    # no terminal record and no boundary, yet the next display-user message opened a new turn:
+    # that message arrived while this turn was still running (queued / comm / mid-turn message)
+    return "continued", "next_turn"
 
 
 # ---------------------------------------------------------------- forward scan
@@ -492,6 +496,7 @@ def read_turn(
     headline = compute_headline(
         status, tail.pending if is_latest else [], error_text,
         final_text if isinstance(final_text, str) else None,
+        trigger_text=opening.get("content") if status == "continued" else None,
     )
     # finished turns end at the last record of their range (a late tool_call / unprompted tail
     # included); running / waiting turns have no end
@@ -510,6 +515,8 @@ def read_turn(
         "status": status,
         "trigger": source,
         "headline": headline,
+        "ended_by": ended_by,
+        "continued_in": number + 1 if status == "continued" else None,
     }
     bytes_read = tail.bytes_read
     truncated = tail.truncated
@@ -531,7 +538,6 @@ def read_turn(
         "paused_s": forward.paused_s,
         "segments": forward.segments,
         "unprompted_segments": max(0, forward.segments - 1),
-        "ended_by": ended_by,
         "trigger_detail": detail,
         "final_message": _final_message(tail.final),
         "pending_prompts": tail.pending if is_latest else [],

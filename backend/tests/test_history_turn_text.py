@@ -30,6 +30,12 @@ QUESTION = {"kind": "question", "questions": [{"question": "Which env?"}, {"ques
         (("interrupted", [], None, None), "fallback", "Interrupted"),
         (("running", [], None, None), "fallback", "Running…"),
         (("error", [], "", None), "fallback", "Failed"),
+        (("continued", [], None, None, "Please check the logs\nand more"), "trigger_text",
+         "Please check the logs"),
+        (("continued", [], None, "Real text answer.", "ignored trigger"), "short_message",
+         "Real text answer."),
+        (("continued", [], None, None, ""), "fallback", "Continued"),
+        (("continued", [], None, None, None), "fallback", "Continued"),
     ],
 )
 def test_headline_rules(args, rule, text):

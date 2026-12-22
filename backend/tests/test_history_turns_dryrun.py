@@ -45,3 +45,24 @@ def test_dryrun_reports_pinned_fixture_counts(capsys):
 
 def test_dryrun_without_input_exits_2(capsys):
     assert turns_dryrun.main([]) == 2
+
+
+def test_dryrun_skips_non_sessions_and_reports_continued(tmp_path, capsys):
+    (tmp_path / "sessions" / ".legacy_pre_1230").mkdir(parents=True)
+    (tmp_path / "sessions" / "no-files").mkdir()
+    t = 1_800_000_000.0
+    recs = [
+        {"type": "user", "timestamp": t, "message_id": "u1", "content": "first"},
+        {"type": "assistant", "timestamp": t + 1, "message_id": "a1", "content": "partial"},
+        {"type": "user", "timestamp": t + 2, "message_id": "u2", "content": "second"},
+        {"type": "assistant", "timestamp": t + 3, "message_id": "a2", "content": "done"},
+        {"type": "result", "timestamp": t + 4, "message_id": "r2", "content": "ok", "metadata": {}},
+    ]
+    path = tmp_path / "sessions" / "real" / "messages.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    assert turns_dryrun.main(["--data-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "== real" in out and ".legacy" not in out and "no-files" not in out
+    assert "continued=1 interrupted_without_interrupt_record=0" in out
+    assert "status: {'continued': 1, 'done': 1}" in out

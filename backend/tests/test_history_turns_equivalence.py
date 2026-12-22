@@ -115,6 +115,13 @@ def _check_invariants(path: Path):
     assert set(rec.opened_by_display) <= set(ids)
     # (c) every index turn started a segment or arrived while one was open
     assert set(ids) == set(rec.opened_by_display) | set(rec.queued_display)
+    # (e) `continued` == the next display-user message arrived while the Deriver segment was open
+    for n, turn in enumerate(api[:-1], 1):
+        assert (turn["status"] == "continued") == (ids[n] in rec.queued_display), (n, turn["status"])
+        assert turn["continued_in"] == (n + 1 if turn["status"] == "continued" else None)
+    assert not api or (api[-1]["status"] != "continued" and api[-1]["continued_in"] is None)
+    assert not [t for t in api if t["status"] == "interrupted" and t["ended_by"] not in
+                ("interrupt", "boundary")]
     # (d) partition: leading + per-turn segments == derive segments + queued re-counts
     if lead is not None:
         assert lead + sum(t["segments"] for t in api) == rec.turns + len(rec.queued_display)
@@ -132,6 +139,7 @@ def test_equivalence_synthetic_cases(tmp_path):
     state, rec, api, lead = _check_invariants(tmp_path / "queued" / "messages.jsonl")
     assert (state.turn_count, rec.turns, rec.queued_display) == (2, 2, ["u2"])
     assert api[1]["unprompted_segments"] == 1  # the idle assistant after the result
+    assert (api[0]["status"], api[0]["continued_in"]) == ("continued", 2)
 
 
 def test_pinned_counts_raw_primary():

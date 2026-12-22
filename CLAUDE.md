@@ -1291,8 +1291,10 @@ relation to `analytics/history_backfill/derive.py` (`raw/primary`: 3 index turns
 11 leading / 3 inside / 17 trailing) and fails if either side drifts. Status comes from a BACKWARD scan of the range tail
 (<= 2 MiB: last terminal record, final text, unresolved `awaiting_permission`), calls / links / paused time from one FORWARD scan
 (`Deriver` driven for the range; <= 8 MiB per turn, 24 MiB per request; overflow sets `tool_calls_truncated`). Reader seam additions:
-`end=` on `iter_records_with_offsets`, `iter_lines_backward`, `parse_line`. Headlines are rule based (`rule` is returned so a
-summarizer can replace the text). Trigger source `queue`/`schedule` needs the forward-only `metadata.queue` stamp
+`end=` on `iter_records_with_offsets`, `iter_lines_backward`, `parse_line`. Status `continued` (+ `continued_in: N+1`) = the turn's range ended because the next display-user message
+arrived while it was still running (found on real data: queued/comm messages used to read as false `interrupted`);
+`interrupted` is only a real interrupt record or an explicit boundary. Headlines are rule based (`rule` is returned so a
+summarizer can replace the text; `trigger_text` = first line of the starting message for a continued turn without text). Trigger source `queue`/`schedule` needs the forward-only `metadata.queue` stamp
 (`queue_processor._queue_stamp`, handed through `SessionCoordinator.stamp_next_user_message`; older records read as `user`).
 No message content is ever logged (`turns: session=.. view=.. n=.. bytes=.. ms=.. truncated=..` only). Read-only,
 content-free analyzer for real data: `uv run python -m backend.analytics.turns_dryrun --data-dir <dir> [--session ID] [--pages N]`
