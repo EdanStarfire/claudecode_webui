@@ -58,14 +58,9 @@ def build_router(webui) -> APIRouter:
                     # event is what tells the browser to drop it.
                     continue
                 queue = webui.service.get_or_create_session_queue(session_id)
-            # Issue #1598: mark session viewed at poll START, not poll END —
-            # recording the timestamp here ensures any completion event arriving
-            # during multiplex_poll() is timestamped AFTER last_viewed_at and
-            # correctly surfaces as unread once the user navigates away.
-            try:
-                await webui.service.mark_session_viewed(session_id)
-            except Exception:
-                _polling_logger.exception("mark_viewed failed for session %s", session_id)
+            # Issue #2472: a subscription is NOT a viewing signal. Viewed is recorded
+            # only by POST /api/sessions/{id}/viewed, which the browser calls for the
+            # session it is actually displaying (visible document).
             valid_session_ids.append(session_id)
             streams[session_id] = (queue, query.since)
 

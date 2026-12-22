@@ -68,6 +68,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, watch, provide, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { useViewedReporting } from './composables/useViewedReporting'
 import HeaderRow1 from './components/layout/HeaderRow1.vue'
 import ProjectPillBar from './components/layout/ProjectPillBar.vue'
 import AgentStrip from './components/layout/AgentStrip.vue'
@@ -102,6 +103,7 @@ const taskStore = useTaskStore()
 const backgroundTasksStore = useBackgroundTasksStore()
 const router = useRouter()
 const route = useRoute()
+useViewedReporting() // Issue #2472
 
 // Provide function for adding resource to attachments
 const pendingResourceAttachment = ref(null)

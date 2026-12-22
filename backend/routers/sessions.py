@@ -215,6 +215,21 @@ def build_router(webui) -> APIRouter:
         success = await webui.service.mark_session_unread(session_id)
         return {"success": success}
 
+    @router.post("/api/sessions/{session_id}/viewed")
+    @handle_exceptions("mark session viewed")
+    async def mark_session_viewed(session_id: str):
+        """Record that the owner is displaying this session (issue #2472).
+
+        Sent by the browser only for the displayed session in a visible document.
+        Poll subscriptions never call this. Writes only when a completion is newer
+        than last_viewed_at (see SessionManager.mark_viewed).
+        """
+        if not await webui.service.get_session_exists(session_id):
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        await webui.service.mark_session_viewed(session_id)
+        return {"success": True}
+
     @router.post("/api/sessions/{session_id}/mark-read")
     @handle_exceptions("mark session read")
     async def mark_session_read(session_id: str):

@@ -331,7 +331,7 @@ describe('session store', () => {
   })
 
   describe('isUnreviewed active-session suppression (#1598)', () => {
-    it('returns false for the currently selected session even when completion > viewed', async () => {
+    it('returns false for the DISPLAYED session even when completion > viewed', async () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()
 
@@ -345,8 +345,68 @@ describe('session store', () => {
         is_processing: false
       }))
       store.currentSessionId = 'sess-active'
+      store.registerDisplayedSource('test', () => 'sess-active')
 
       expect(store.isUnreviewed('sess-active')).toBe(false)
+    })
+
+    it('issue #2472: current but not displayed (Portfolio open) shows unread', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('s1', makeSession({
+        session_id: 's1',
+        last_completion_at: new Date(Date.now() - 1000).toISOString(),
+        last_viewed_at: null,
+        is_processing: false
+      }))
+      store.currentSessionId = 's1'
+
+      expect(store.displayedSessionId).toBe(null)
+      expect(store.isUnreviewed('s1')).toBe(true)
+    })
+
+    it('issue #2472: a hidden document displays nothing (hidden-tab case)', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.registerDisplayedSource('test', () => 's1')
+      expect(store.displayedSessionId).toBe('s1')
+      store.setDocumentVisible(false)
+      expect(store.displayedSessionId).toBe(null)
+      store.setDocumentVisible(true)
+      expect(store.displayedSessionId).toBe('s1')
+    })
+
+    it('issue #2472: extra sources (future turn panel) can display a session; unregister removes it', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      const off = store.registerDisplayedSource('turn-panel', () => 's9')
+      expect(store.displayedSessionId).toBe('s9')
+      off()
+      expect(store.displayedSessionId).toBe(null)
+    })
+
+    it('issue #2472: reportViewed posts /viewed only when completion is newer than server viewed', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      apiMock.post.mockResolvedValue({ success: true })
+      const done = new Date(Date.now() - 1000).toISOString()
+      store.sessions.set('unread', makeSession({ session_id: 'unread', last_completion_at: done, last_viewed_at: null }))
+      store.sessions.set('read', makeSession({ session_id: 'read', last_completion_at: done, last_viewed_at: new Date().toISOString() }))
+      store.sessions.set('none', makeSession({ session_id: 'none', last_completion_at: null }))
+
+      await store.reportViewed('read')
+      await store.reportViewed('none')
+      expect(apiMock.post).not.toHaveBeenCalled()
+      await store.reportViewed('unread')
+      expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/unread/viewed')
+    })
+
+    it('issue #2472: reportViewed swallows a failing route (old Backend)', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      apiMock.post.mockRejectedValue(new Error('404'))
+      store.sessions.set('u', makeSession({ session_id: 'u', last_completion_at: new Date().toISOString(), last_viewed_at: null }))
+      await expect(store.reportViewed('u')).resolves.toBeUndefined()
     })
 
     it('returns true for a non-active session with unread completion', async () => {

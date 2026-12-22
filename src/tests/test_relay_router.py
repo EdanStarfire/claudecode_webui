@@ -160,3 +160,22 @@ async def test_issue_1933_other_paths_relayed_with_default_timeout():
 
     _, kwargs = webui.backend_client.relay.call_args
     assert kwargs["timeout"] is None
+
+
+@pytest.mark.asyncio
+async def test_issue_2472_viewed_signal_relayed_to_backend_unchanged():
+    """The displayed-session signal rides the generic relay (no Frontend-side special case)."""
+    app, webui = _make_success_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await client.post("/api/sessions/sess-1/viewed")
+
+    args, _ = webui.backend_client.relay.call_args
+    assert args[0].method == "POST"
+    assert args[1] == "/api/sessions/sess-1/viewed"
+
+
+def test_issue_2472_poll_endpoints_never_mark_viewed():
+    """Contract: neither tier's POST /api/poll writes viewed (a subscription is not viewing)."""
+    for rel in ("backend/routers/poll.py", "src/routers/poll.py", "src/poll_relay.py"):
+        text = (REPO_ROOT / rel).read_text()
+        assert "mark_session_viewed(" not in text and "mark_viewed(" not in text, rel
