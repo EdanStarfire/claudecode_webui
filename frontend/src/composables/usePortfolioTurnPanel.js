@@ -34,7 +34,10 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
   const isLatest = computed(() => !!entry.value && state.number === entry.value.latest)
   const waiting = computed(() => turn.value?.status === 'waiting_on_you')
   const canMarkRead = computed(() => !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
-  const previousTurn = computed(() => entry.value?.turns.get((state.number ?? 0) - 1) ?? null)
+  const previousTurn = computed(() => {
+    const n = (state.number ?? 0) - 1
+    return entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
+  })
 
   // ---- URL -----------------------------------------------------------------------------------------
   const queryWith = (panel, turnNo) => {

@@ -192,6 +192,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { usePollingStore } from '@/stores/polling'
+import { buildResourceAttachment } from '@/utils/resourceAttachment'
 import { useResourceStore } from '@/stores/resource'
 import { useUIStore } from '@/stores/ui'
 import { useSessionState } from '@/composables/useSessionState'
@@ -879,34 +880,7 @@ function addResourceAsAttachment(resource) {
     return
   }
 
-  // Determine if it's an image
-  const isImage = resourceStore.isImageResource(resource)
-  let preview = null
-  if (isImage) {
-    preview = resourceStore.getResourceUrl(sessionId, resource.resource_id)
-  }
-
-  // Add as pre-uploaded attachment
-  attachments.value = [...attachments.value, {
-    id: generateId(),
-    resourceId: resource.resource_id,
-    name: resource.original_filename || resource.title || 'Resource',
-    size: resource.size_bytes || 0,
-    type: resource.format || 'application/octet-stream',
-    file: null, // No file object - already uploaded
-    preview: preview,
-    uploading: false,
-    progress: 100,
-    uploaded: true,
-    uploadedInfo: {
-      id: resource.resource_id,
-      original_name: resource.original_filename || resource.title,
-      stored_path: resource.file_path || `/api/sessions/${sessionId}/resources/${resource.resource_id}`,
-      size_bytes: resource.size_bytes || 0
-    },
-    error: null,
-    isResourceReference: true // Mark as resource reference
-  }]
+  attachments.value = [...attachments.value, buildResourceAttachment(resource, sessionId, resourceStore)]
 
   console.log('Added resource as attachment:', resource.resource_id)
 }

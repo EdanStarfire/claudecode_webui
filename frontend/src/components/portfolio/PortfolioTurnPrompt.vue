@@ -1,0 +1,44 @@
+<template>
+  <section class="pf-wait" role="region" aria-label="Waiting on you" data-testid="turn-prompt">
+    <h4><PortfolioStatusDot :status="visual" /> {{ prompt.heading }}</h4>
+    <template v-if="prompt.kind === 'permission'">
+      <pre v-if="prompt.command" tabindex="0" data-no-step :aria-label="`Full ${prompt.tool || 'tool'} input`"><code>{{ prompt.command }}</code></pre>
+      <p v-if="prompt.inputTruncated" class="pf-why">The input is too large to show here. Open the session to read it.</p>
+      <p v-if="prompt.why" class="pf-why"><b>Why:</b> {{ prompt.why }}</p>
+    </template>
+    <template v-else-if="prompt.kind === 'question'">
+      <div v-for="(q, qi) in prompt.questions" :key="qi" class="pf-q">
+        <p class="pf-qt">{{ q.question }}</p>
+        <ul v-if="q.options?.length" class="pf-opts" role="list">
+          <li v-for="(o, i) in q.options" :key="i" class="pf-opt"><b>{{ i + 1 }}. {{ o.label }}</b><span v-if="o.description">{{ o.description }}</span></li>
+        </ul>
+      </div>
+    </template>
+    <p v-else-if="prompt.text" class="pf-qt">{{ prompt.text }}</p>
+    <p class="pf-ro">Read-only here: answer from the session (header button “Open session at this turn”).</p>
+    <!-- P12 seam (#2461): the answer component goes here; nothing renders in P11 -->
+    <slot name="answer" />
+  </section>
+</template>
+
+<script setup>
+import PortfolioStatusDot from './PortfolioStatusDot.vue'
+import { turnVisual } from '@/utils/portfolioTurns'
+
+// Issue #2460: the Waiting-on-you pane, READ-ONLY: the full command / question and options as plain text.
+defineProps({ prompt: { type: Object, required: true } })
+const visual = turnVisual('waiting_on_you')
+</script>
+
+<style scoped>
+.pf-wait { border: 2px solid var(--pf-st-paused); border-radius: 8px; padding: 10px 12px; background: var(--pf-panel); }
+h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--pf-text); }
+pre { margin: 6px 0; max-height: 220px; overflow: auto; padding: 8px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-bg); font-size: 12.5px; white-space: pre; tab-size: 2; color: var(--pf-text); }
+.pf-why { color: var(--pf-muted); margin: 4px 0; overflow-wrap: anywhere; }
+.pf-qt { margin: 4px 0; font-weight: 600; overflow-wrap: anywhere; }
+.pf-opts { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pf-opt { padding: 7px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); }
+.pf-opt b, .pf-opt span { display: block; overflow-wrap: anywhere; }
+.pf-opt span { color: var(--pf-muted); font-size: 12.5px; }
+.pf-ro { font-size: 12px; color: var(--pf-muted); margin: 6px 0 0; }
+</style>

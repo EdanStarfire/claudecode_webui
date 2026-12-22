@@ -24,11 +24,12 @@
     </div>
     <PortfolioToasts />
     <PortfolioMenu />
+    <PortfolioTurnPanel v-if="actions.turnPanel.state.open" />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
@@ -46,6 +47,8 @@ import PortfolioConfirmBar from './PortfolioConfirmBar.vue'
 import PortfolioSelectionBar from './PortfolioSelectionBar.vue'
 import PortfolioToasts from './PortfolioToasts.vue'
 import PortfolioMenu from './PortfolioMenu.vue'
+// Issue #2460: the turn panel is a lazy chunk, fetched on the first open
+const PortfolioTurnPanel = defineAsyncComponent(() => import('./PortfolioTurnPanel.vue'))
 import { providePortfolioActions } from '@/composables/usePortfolioActions'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { providePortfolioFilters } from '@/composables/usePortfolioFilters'

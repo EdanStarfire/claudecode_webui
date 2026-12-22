@@ -207,3 +207,57 @@ export function parseTurnQuery(v) {
   const n = Number(raw)
   return n >= 1 ? n : null
 }
+
+const pad = (n) => String(n).padStart(2, '0')
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "09:10" for today, "Dec 20 02:00" otherwise (local time); '' when unusable. */
+export function formatClock(v, nowMs = Date.now()) {
+  const ms = toMs(v)
+  if (ms === null) return ''
+  const d = new Date(ms)
+  const n = new Date(nowMs)
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()
+  return same ? time : `${MONTHS[d.getMonth()]} ${d.getDate()} ${time}`
+}
+
+/** Only http(s) URLs become links (a registered link is untrusted text). */
+export const safeHttpUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null)
+
+/** Resource kind chip + preview mode from the turns API resource shape. */
+export function resourceKind(r) {
+  const name = String(r?.original_name || r?.title || '').toLowerCase()
+  const ext = name.includes('.') ? name.split('.').pop() : ''
+  const mime = String(r?.mime_type || r?.format || '').toLowerCase()
+  if (r?.is_image === true || mime.startsWith('image/')) return { label: 'Image', preview: 'image' }
+  if (r?.is_video === true || mime.startsWith('video/')) return { label: 'Video', preview: null }
+  if (ext === 'md' || ext === 'markdown' || mime === 'text/markdown') return { label: 'Markdown', preview: 'markdown' }
+  if (ext === 'csv' || mime === 'text/csv') return { label: 'CSV', preview: 'csv' }
+  if (['py', 'js', 'ts', 'jsx', 'tsx', 'sh', 'sql', 'rs', 'go', 'java', 'c', 'cpp', 'h', 'rb', 'php', 'json', 'yaml', 'yml', 'toml', 'xml', 'html', 'css', 'vue'].includes(ext)) return { label: 'Code', preview: 'text' }
+  if (mime.startsWith('text/') || ['txt', 'log', 'ini', 'cfg', 'conf'].includes(ext)) return { label: 'Text', preview: 'text' }
+  return { label: 'File', preview: null }
+}
+
+/** Tiny CSV reader (quoted fields, doubled quotes); at most `maxRows` rows. */
+export function parseCsv(text, maxRows = 200) {
+  const rows = []
+  let row = []
+  let cell = ''
+  let q = false
+  const src = String(text ?? '')
+  for (let i = 0; i < src.length && rows.length < maxRows; i++) {
+    const c = src[i]
+    if (q) {
+      if (c === '"' && src[i + 1] === '"') { cell += '"'; i++ } else if (c === '"') q = false
+      else cell += c
+    } else if (c === '"') q = true
+    else if (c === ',') { row.push(cell); cell = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i + 1] === '\n') i++
+      row.push(cell); cell = ''
+      rows.push(row); row = []
+    } else cell += c
+  }
+  if ((cell || row.length) && rows.length < maxRows) { row.push(cell); rows.push(row) }
+  return rows
+}

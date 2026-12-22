@@ -94,3 +94,24 @@ describe('misc', () => {
     expect(promptModel({ pending_prompts: [] })).toBe(null)
   })
 })
+
+import { formatClock, safeHttpUrl, resourceKind, parseCsv } from '../portfolioTurns'
+describe('format helpers', () => {
+  it('formatClock same day vs other day', () => {
+    const now = new Date(2026, 11, 22, 15, 0).getTime()
+    expect(formatClock(new Date(2026, 11, 22, 9, 5).getTime() / 1000, now)).toBe('09:05')
+    expect(formatClock(new Date(2026, 11, 20, 2, 0).getTime() / 1000, now)).toBe('Dec 20 02:00')
+    expect(formatClock(null)).toBe('')
+  })
+  it('only http(s) links', () => {
+    expect(safeHttpUrl('https://x.dev/a')).toBe('https://x.dev/a')
+    expect(safeHttpUrl('javascript:alert(1)')).toBe(null)
+  })
+  it('resourceKind and parseCsv', () => {
+    expect(resourceKind({ original_name: 'a.CSV' })).toEqual({ label: 'CSV', preview: 'csv' })
+    expect(resourceKind({ original_name: 'n.md' }).preview).toBe('markdown')
+    expect(resourceKind({ is_image: true }).preview).toBe('image')
+    expect(resourceKind({ original_name: 'x.bin' }).preview).toBe(null)
+    expect(parseCsv('a,b\n"x,1","y ""q"""\n')).toEqual([['a', 'b'], ['x,1', 'y "q"']])
+  })
+})

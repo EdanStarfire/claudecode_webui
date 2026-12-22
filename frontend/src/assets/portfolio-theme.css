@@ -26,6 +26,8 @@
  *   error       triangle (accessible text carries "!")       "Error"          --pf-st-error
  *   idle        ring (hollow circle)                         "Idle"           --pf-st-idle
  *   stopped     square                                       "Stopped"        --pf-st-stopped
+ *   continued   DIAMOND (turn panel only: a turn whose work   "Continued"     --pf-muted (neutral)
+ *               continued in the next one; issue #2460)
  *   unread      RING OVERLAY around/next to any base shape   "Unread"         --pf-st-unread
  *               (a modifier, not a base). Drawn as a 2px ring in --pf-st-unread plus a 1px edge on its
  *               outer and inner side in --pf-st-unread-edge, e.g.
