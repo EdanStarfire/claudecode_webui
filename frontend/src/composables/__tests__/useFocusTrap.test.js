@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest'
+import { defineComponent, h, ref, nextTick } from 'vue'
+import { mount } from '@vue/test-utils'
+import { useFocusTrap } from '../useFocusTrap'
+
+const Host = defineComponent({
+  props: { opener: Object },
+  setup(props) {
+    const box = ref(null)
+    useFocusTrap({ container: box, opener: () => props.opener, fallback: '#fallback', inertRoot: () => document.getElementById('page'), initialFocus: () => box.value.querySelector('.first') })
+    return () => h('div', { ref: box, tabindex: -1 }, [h('button', { class: 'first' }, 'a'), h('button', { class: 'last' }, 'b')])
+  },
+})
+
+describe('useFocusTrap', () => {
+  it('focuses, loops Tab, makes the page inert and restores focus', async () => {
+    document.body.innerHTML = '<div id="page"><button id="opener">o</button><button id="fallback">f</button></div><div id="mount"></div>'
+    const opener = document.getElementById('opener')
+    opener.focus()
+    const w = mount(Host, { props: { opener }, attachTo: document.getElementById('mount') })
+    await nextTick()
+    const first = w.element.querySelector('.first')
+    const last = w.element.querySelector('.last')
+    expect(document.activeElement).toBe(first)
+    expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(true)
+    last.focus()
+    const ev = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(first)
+    const back = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+    first.dispatchEvent(back)
+    expect(document.activeElement).toBe(last)
+    w.unmount()
+    expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(false)
+    expect(document.activeElement).toBe(opener)
+  })
+  it('falls back when the opener is gone', async () => {
+    document.body.innerHTML = '<div id="page"><button id="fallback">f</button></div><div id="mount"></div>'
+    const gone = document.createElement('button')
+    const w = mount(Host, { props: { opener: gone }, attachTo: document.getElementById('mount') })
+    await nextTick()
+    w.unmount()
+    expect(document.activeElement).toBe(document.getElementById('fallback'))
+  })
+})
