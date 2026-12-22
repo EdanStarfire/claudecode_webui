@@ -14,6 +14,7 @@ import { moveAvailability, moveTargetItems } from '@/utils/portfolioSelection'
 import { createPortfolioBatch, pool } from './usePortfolioBatch'
 import { INERT_TURN_PANEL, createPortfolioTurnPanel } from './usePortfolioTurnPanel'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
+import { usePollingStore } from '@/stores/polling'
 
 // Portfolio actions (issue #2441, P8): the controllers (menu, toasts, confirm bar, fleet) and thin
 // action functions over the existing stores, provided once by PortfolioView so P9 (selection) reuses
@@ -30,6 +31,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const uiStore = useUIStore()
   const legionStore = useLegionStore()
   const queueStore = useQueueStore()
+  const pollingStore = usePollingStore()
   const menus = createPortfolioMenu()
   const toast = toasts ?? usePortfolioToastsLifecycle()
   const confirm = createPortfolioConfirm({
@@ -40,6 +42,8 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const turnPanel = createPortfolioTurnPanel({
     router, route, sessionStore, turnsStore: usePortfolioTurnsStore(), esc, toasts: toast,
     isLoaded: () => uiStore.appDataStatus === 'loaded',
+    sendMessage: (id, text) => pollingStore.sendMessageTo(id, text),
+    replyEnv: () => ({ connected: pollingStore.uiState === 'connected', backendBlocking: pollingStore.uiBackendStatus === 'unreachable' }),
   })
 
   // sessions with an action in flight: their menu items are disabled (no double Start / Stop)

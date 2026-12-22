@@ -92,6 +92,20 @@
             </div>
           </template>
         </div>
+        <PortfolioTurnReply
+          v-if="showTurn && ctl.replyVisible.value"
+          :name="name"
+          :state="ctl.reply.value"
+          :expanded="ctl.replyExpanded.value"
+          :draft="ctl.draft.value"
+          :sending="ctl.state.replySending"
+          :error="ctl.state.replyError"
+          @expand="ctl.expandReply()"
+          @collapse="ctl.collapseReply()"
+          @update:draft="ctl.setDraft"
+          @send="ctl.sendReply()"
+          @open-session="ctl.openSession()"
+        />
       </section>
     </div>
   </Teleport>
@@ -119,10 +133,11 @@ import PortfolioTurnMessage from './PortfolioTurnMessage.vue'
 import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
+import PortfolioTurnReply from './PortfolioTurnReply.vue'
 
 // Issue #2460 (Portfolio P11): the read-only turn panel (fly-in). A pure view over the controller
 // (usePortfolioTurnPanel, via the actions provider) and the turns store. Dialog semantics, focus trap,
-// backdrop close, arrow stepping. NO steering controls (P12 #2461 adds them through the prompt's `answer` slot).
+// backdrop close, arrow stepping. The docked reply bar (#2461 PR-B) is PortfolioTurnReply; answering prompts (PR-A) goes through the prompt's `answer` slot.
 const actions = usePortfolioActionsInject()
 const ctl = actions.turnPanel
 const turnsStore = usePortfolioTurnsStore()

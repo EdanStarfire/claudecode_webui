@@ -346,3 +346,16 @@ describe('guards', () => {
     expect(tid('turn-answer').hasAttribute('data-no-step')).toBe(true)
   })
 })
+
+describe('answer block and reply bar never render together (#2461 PR-A + PR-B)', () => {
+  it('a waiting turn shows no reply bar; a kept "answered elsewhere" block hides it too', async () => {
+    api.post.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }))
+    await openWaiting([perm()])
+    expect(tid('turn-answer')).not.toBe(null)
+    expect(tid('turn-reply')).toBe(null)
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Answered elsewhere or no longer pending'))
+    expect(tid('turn-reply')).toBe(null)
+  })
+})
