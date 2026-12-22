@@ -6,12 +6,13 @@
     aria-label="Portfolio sessions"
     data-testid="portfolio-rows"
     :aria-busy="stints.loadingRanges.length ? 'true' : null"
-    :class="{ 'pf-dragging': gestures.dragging.value, 'pf-compact': density === 'compact' }"
-    :style="{ '--pf-rows': model.rows.length, '--pf-track-w': `${trackPx}px`, '--pf-row-h': `${metrics.rowH}px` }"
+    :class="{ 'pf-dragging': gestures.dragging.value, 'pf-compact': density === 'compact', 'pf-resizing': nameCol.resizing.value }"
+    :style="gridStyle"
+    v-on="nameTip.handlers"
     @keydown="onKeydown"
     @scroll.passive="onScroll"
     @pointermove="onPointer"
-    @pointerleave="tip?.hide()"
+    @pointerleave="onLeave"
   >
     <PortfolioTrackDefs />
     <PortfolioRowsHeader />
@@ -37,11 +38,12 @@
     </div>
     <p class="pf-sr-only" role="status" data-testid="portfolio-loading-status">{{ loadingText }}</p>
     <PortfolioStintTooltip ref="tip" />
+    <PortfolioNameTip ref="nameTipComp" />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { makeComparator } from '@/utils/portfolioSort'
@@ -59,12 +61,15 @@ import { usePortfolioStatusSince } from '@/composables/usePortfolioStatusSince'
 import { usePollingStore } from '@/stores/polling'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { usePortfolioLiveStints } from '@/composables/usePortfolioLiveStints'
+import { createPortfolioNameCol } from '@/composables/usePortfolioNameCol'
+import { usePortfolioNameTip } from '@/composables/usePortfolioNameTip'
 import { providePortfolioTrack } from '@/composables/usePortfolioTrack'
 import { axisTicks, openStintStart, TRACK_METRICS } from '@/utils/portfolioTimeline'
 import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioRowsHeader from './PortfolioRowsHeader.vue'
 import PortfolioTrackDefs from './PortfolioTrackDefs.vue'
 import PortfolioStintTooltip from './PortfolioStintTooltip.vue'
+import PortfolioNameTip from './PortfolioNameTip.vue'
 import PortfolioWindowStatus from './PortfolioWindowStatus.vue'
 import PortfolioGroupRow from './PortfolioGroupRow.vue'
 import PortfolioSessionRow from './PortfolioSessionRow.vue'
@@ -83,6 +88,17 @@ const collapse = usePortfolioCollapse()
 const collapsed = computed(() => collapse.collapsedFor(viewOptions.grouping.value))
 const toggle = (key) => collapse.toggle(viewOptions.grouping.value, key)
 const selection = usePortfolioSelection()
+
+const grid = ref(null)
+// Issue #2470: Session column width (`--pf-name-w`: the header, group / session rows and the overlay all read it,
+// so setting it once here keeps them aligned). Only set when the owner chose a width; the CSS holds the defaults.
+const nameCol = createPortfolioNameCol({ gridEl: grid, viewOptions, selection })
+const gridStyle = computed(() => ({
+  '--pf-rows': model.value.rows.length,
+  '--pf-track-w': `${trackPx.value}px`,
+  '--pf-row-h': `${metrics.value.rowH}px`,
+  ...(nameCol.cssWidth.value === null ? {} : { '--pf-name-w': `${nameCol.cssWidth.value}px` }),
+}))
 
 const allSessions = computed(() => Array.from(sessionStore.sessions.values()))
 const { sinceMs } = usePortfolioStatusSince(() => allSessions.value)
@@ -125,6 +141,12 @@ function sinceFor(session) {
 }
 
 const tip = ref(null)
+const nameTipComp = ref(null)
+// Issue #2470: the full-name tooltip (hover / focus / long-press on a truncated name). The active row drops its
+// native description title while the tip is up (PortfolioSessionRow reads `pfNameTipRow`).
+const nameTip = usePortfolioNameTip(grid, nameTipComp)
+provide('pfNameTipRow', nameTip.tipRowId)
+function onLeave() { tip.value?.hide(); nameTip.hide() }
 function onPointer(e) {
   if (gestures.dragging.value) { tip.value?.hide(); return }
   const el = e.target?.closest?.('[data-stint]')
@@ -197,7 +219,6 @@ selection.setModelProvider?.(() => ({
 
 watch(() => model.value.shown, (shown) => filters.reportMatches(shown), { immediate: true })
 
-const grid = ref(null)
 const gestures = usePortfolioTimeGestures(grid, timeView)
 // The part of the track cell that shows between the sticky name and activity columns (phones scroll
 // the columns natively under them; on a wide screen it is the whole cell).
@@ -223,8 +244,27 @@ function scrollToNow() {
   el.scrollLeft = max
   updateVisible()
 }
+// Issue #2470: a Session width change moves the scroll range and the visible slice of the track. A grid that was
+// at its right edge (the phone's default position) stays there; `userScrolled` is never touched by a resize.
+watch(() => nameCol.cssWidth.value, () => {
+  const el = grid.value
+  const atEdge = !!el && el.scrollWidth - el.clientWidth > 0 && el.scrollWidth - el.clientWidth - el.scrollLeft <= 1
+  nextTick(() => {
+    const g = grid.value
+    if (!g) return
+    if (atEdge) {
+      const max = g.scrollWidth - g.clientWidth
+      lastProgrammatic = max
+      lastLeft = max
+      g.scrollLeft = max
+    }
+    updateVisible()
+    if (!nameCol.resizing.value) nameTip.recheck()
+  })
+}, { flush: 'pre' })
 function onScroll(e) {
   // vertical scrolling fires the same event: only a horizontal change is a user scroll
+  nameTip.hide()
   updateVisible()
   const left = e.target.scrollLeft
   if (Math.abs(left - lastLeft) <= 1) return
@@ -290,6 +330,11 @@ function onKeydown(e) {
 }
 .pf-grid .pf-cell-track { position: relative; touch-action: pan-y; cursor: grab; }
 .pf-grid.pf-dragging, .pf-grid.pf-dragging .pf-cell-track { cursor: grabbing; user-select: none; }
+.pf-grid.pf-resizing, .pf-grid.pf-resizing * { cursor: col-resize; user-select: none; }
+/* Issue #2470: a long-press on a name must not start the platform callout / text selection. */
+@media (pointer: coarse) {
+  .pf-grid [data-pf-name] { -webkit-touch-callout: none; user-select: none; }
+}
 .pf-grid .pf-sr-only {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;

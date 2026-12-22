@@ -116,7 +116,7 @@ describe('grouping through the page', () => {
     const row = r.container.querySelector('[data-group-key="cg:p1:g1"]')
     expect(row.querySelector('[data-testid="portfolio-group-qualifier"]').textContent).toBe('Alpha')
     expect(row.querySelector('[data-testid="portfolio-group-leaf"]').textContent).toBe('Next')
-    expect(row.querySelector('.pf-group-name').getAttribute('title')).toBe('Alpha › Next')
+    expect(row.querySelector('.pf-group-name').getAttribute('data-name-tip')).toBe('Alpha › Next')
     expect(row.getAttribute('aria-label')).toContain('Alpha › Next')
     expect(row.querySelector('[data-testid="portfolio-caret"]').getAttribute('aria-label')).toBe('Collapse Alpha › Next')
     // truncation rule: the project part shrinks ~1000x faster than the group name
