@@ -1,4 +1,5 @@
-import { computed, inject, provide, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, ref } from 'vue'
+import { PHONE_QUERY, parseStoredWidth } from '@/utils/portfolioColumns'
 import { DEFAULT_GROUPING, GROUPINGS, GROUPING_KEYS, isHierarchical } from '@/utils/portfolioGrouping'
 import { DEFAULT_SORT, SORT_KEYS } from '@/utils/portfolioSort'
 
@@ -12,6 +13,11 @@ export const STORAGE_KEYS = Object.freeze({
   density: 'webui-portfolio-density',
 })
 const DENSITIES = ['normal', 'compact']
+// Issue #2470: per device class Session column width (plain integer strings; invalid = default).
+export const NAME_W_KEYS = Object.freeze({
+  desktop: 'webui-portfolio-name-w-desktop',
+  phone: 'webui-portfolio-name-w-phone',
+})
 const ALLOWED = { grouping: GROUPING_KEYS, sort: SORT_KEYS, density: DENSITIES }
 const DEFAULTS = { grouping: DEFAULT_GROUPING, sort: DEFAULT_SORT, density: 'normal' }
 
@@ -24,6 +30,18 @@ function read(name) {
 function write(name, value) {
   try { window.localStorage.setItem(STORAGE_KEYS[name], value) } catch { /* blocked or full: keep the in-memory value */ }
 }
+
+function readWidth(cls) {
+  try { return parseStoredWidth(window.localStorage.getItem(NAME_W_KEYS[cls])) } catch { return null }
+}
+function writeWidth(cls, px) {
+  try {
+    if (px === null) window.localStorage.removeItem(NAME_W_KEYS[cls])
+    else window.localStorage.setItem(NAME_W_KEYS[cls], String(px))
+  } catch { /* blocked or full: keep the in-memory value */ }
+}
+const nameWDesktop = ref(readWidth('desktop'))
+const nameWPhone = ref(readWidth('phone'))
 
 const grouping = ref(read('grouping'))
 const sort = ref(read('sort'))
@@ -39,8 +57,37 @@ function set(name, value) {
 
 export const GROUPING_SUMMARY = Object.fromEntries(GROUPINGS.map((g) => [g.key, g.summary]))
 
+// Device class: same breakpoint as the CSS (matchMedia-less environments are desktop). One module-level
+// listener would leak, so each consumer registers its own and removes it on unmount.
+function usePhoneClass() {
+  const phone = ref(false)
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return phone
+  const mql = window.matchMedia(PHONE_QUERY)
+  phone.value = !!mql.matches
+  const onChange = (e) => { phone.value = !!e.matches }
+  mql.addEventListener?.('change', onChange)
+  onBeforeUnmount?.(() => mql.removeEventListener?.('change', onChange))
+  return phone
+}
+/** Width state for the current device class; call inside a component setup. */
+function useNameWidth() {
+  const phone = usePhoneClass()
+  const nameWidth = computed(() => (phone.value ? nameWPhone.value : nameWDesktop.value))
+  const cell = () => (phone.value ? nameWPhone : nameWDesktop)
+  return {
+    phone, nameWidth,
+    setNameWidth: (px) => {
+      if (!Number.isInteger(px)) return false
+      cell().value = px
+      writeWidth(phone.value ? 'phone' : 'desktop', px)
+      return true
+    },
+    resetNameWidth: () => { cell().value = null; writeWidth(phone.value ? 'phone' : 'desktop', null) },
+  }
+}
+
 const options = {
-  grouping, sort, density,
+  grouping, sort, density, useNameWidth,
   groupingLabel: computed(() => GROUPING_SUMMARY[grouping.value]),
   hierarchical: computed(() => isHierarchical(grouping.value)),
   setGrouping: (v) => set('grouping', v),
@@ -51,6 +98,8 @@ const options = {
 /** Test hook: re-read storage (module state outlives a test). */
 export function __resetPortfolioViewOptions() {
   for (const n of Object.keys(state)) state[n].value = read(n)
+  nameWDesktop.value = readWidth('desktop')
+  nameWPhone.value = readWidth('phone')
 }
 
 // Shipped defaults and no-op setters: a standalone PortfolioRows mount (and older tests) work unchanged.
@@ -58,6 +107,7 @@ const FALLBACK = Object.freeze({
   grouping: ref(DEFAULTS.grouping), sort: ref(DEFAULTS.sort), density: ref(DEFAULTS.density),
   groupingLabel: computed(() => GROUPING_SUMMARY[DEFAULTS.grouping]), hierarchical: computed(() => true),
   setGrouping: () => false, setSort: () => false, setDensity: () => false,
+  useNameWidth,
 })
 
 export function providePortfolioViewOptions() {

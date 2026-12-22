@@ -19,6 +19,7 @@
         >
       </label>
       Session
+      <PortfolioNameResizer />
     </div>
     <div class="pf-cell pf-cell-track" role="presentation"><PortfolioTrackAxis /></div>
     <div class="pf-cell pf-cell-activity" role="columnheader"><span class="pf-hide-phone">Last activity</span><span class="pf-show-phone">Activity</span></div>
@@ -29,6 +30,7 @@
 import { computed, nextTick } from 'vue'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import PortfolioTrackAxis from './PortfolioTrackAxis.vue'
+import PortfolioNameResizer from './PortfolioNameResizer.vue'
 
 // Issue #2429: sticky column header. Issue #2458: in select mode it carries the tri-state "Select all shown"
 // checkbox (every shown session, collapsed ones included).
