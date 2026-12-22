@@ -1,9 +1,9 @@
 <template>
   <section class="pf-wait" role="region" aria-label="Waiting on you" data-testid="turn-prompt">
-    <h4><PortfolioStatusDot :status="visual" /> {{ prompt.heading }}</h4>
+    <h4 ref="headingEl" tabindex="-1" data-testid="turn-prompt-heading"><PortfolioStatusDot :status="visual" /> {{ prompt.heading }}<span v-if="total > 1" class="pf-pos" data-testid="turn-prompt-pos"> · {{ position + 1 }} of {{ total }}</span></h4>
     <template v-if="prompt.kind === 'permission'">
       <pre v-if="prompt.command" tabindex="0" data-no-step :aria-label="`Full ${prompt.tool || 'tool'} input`"><code>{{ prompt.command }}</code></pre>
-      <p v-if="prompt.inputTruncated" class="pf-why">The input is too large to show here. Open the session to read it.</p>
+      <p v-if="prompt.inputTruncated" class="pf-why" data-testid="turn-truncated">{{ prompt.command ? 'Only the start of the input is shown. ' : '' }}Input too large to review here.</p>
       <p v-if="prompt.why" class="pf-why"><b>Why:</b> {{ prompt.why }}</p>
     </template>
     <template v-else-if="prompt.kind === 'question'">
@@ -15,18 +15,24 @@
       </div>
     </template>
     <p v-else-if="prompt.text" class="pf-qt">{{ prompt.text }}</p>
-    <p class="pf-ro">Read-only here: answer from the session (header button “Open session at this turn”).</p>
-    <!-- P12 seam (#2461): the answer component goes here; nothing renders in P11 -->
-    <slot name="answer" />
+    <slot name="answer"><p class="pf-ro">Read-only here: answer from the session (header button “Open session at this turn”).</p></slot>
   </section>
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import { turnVisual } from '@/utils/portfolioTurns'
 
-// Issue #2460: the Waiting-on-you pane, READ-ONLY: the full command / question and options as plain text.
-defineProps({ prompt: { type: Object, required: true } })
+// Issue #2460: the Waiting-on-you pane: the full command / question and options as plain text. Issue #2461 (P12): the
+// answer controls arrive through the `answer` slot; without one the pane stays read-only.
+defineProps({
+  prompt: { type: Object, required: true },
+  position: { type: Number, default: 0 },
+  total: { type: Number, default: 1 },
+})
+const headingEl = ref(null)
+defineExpose({ focusHeading: () => headingEl.value?.focus() })
 const visual = turnVisual('waiting_on_you')
 </script>
 
@@ -40,5 +46,8 @@ pre { margin: 6px 0; max-height: 220px; overflow: auto; padding: 8px 10px; borde
 .pf-opt { padding: 7px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); }
 .pf-opt b, .pf-opt span { display: block; overflow-wrap: anywhere; }
 .pf-opt span { color: var(--pf-muted); font-size: 12.5px; }
+.pf-pos { color: var(--pf-muted); font-weight: 400; }
+h4:focus { outline: 0; }
+h4:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .pf-ro { font-size: 12px; color: var(--pf-muted); margin: 6px 0 0; }
 </style>

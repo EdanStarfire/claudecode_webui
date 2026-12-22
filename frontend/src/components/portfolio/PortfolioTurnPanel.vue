@@ -62,7 +62,24 @@
                   <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
                 </div>
               </div>
-              <PortfolioTurnPrompt v-if="prompt" :prompt="prompt"><template #answer /></PortfolioTurnPrompt>
+              <PortfolioTurnPrompt
+                v-for="(p, pi) in prompts" :key="p.requestId || pi" ref="promptEls" :prompt="p" :position="pi" :total="prompts.length"
+              >
+                <template #answer>
+                  <PortfolioTurnQuestion
+                    v-if="p.kind === 'question'" :prompt="p" :ctl="ctl" :session-state="session?.state" :turn-status="turn.status"
+                    :active="activeId === p.requestId"
+                  />
+                  <PortfolioTurnAnswer
+                    v-else-if="p.kind === 'permission'" :prompt="p" :ctl="ctl" :session-state="session?.state" :turn-status="turn.status"
+                    :active="activeId === p.requestId" :name="name" @open-session="ctl.openSession()"
+                  />
+                  <div v-else class="pf-relay-ans" data-testid="turn-relay-answer" data-no-step>
+                    <p class="pf-ro-note">This approval is answered in the session.</p>
+                    <button type="button" class="pf-btn pf-link" data-testid="turn-answer-in-session" @click="ctl.openSession()">Answer in session</button>
+                  </div>
+                </template>
+              </PortfolioTurnPrompt>
               <PortfolioTurnMessage :turn="turn" :now-ms="now" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
@@ -90,10 +107,12 @@ import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { buildResourceAttachment } from '@/utils/resourceAttachment'
-import { headlineFor, promptModel, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
+import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
 import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
+import PortfolioTurnAnswer from './PortfolioTurnAnswer.vue'
+import PortfolioTurnQuestion from './PortfolioTurnQuestion.vue'
 import PortfolioTurnMessage from './PortfolioTurnMessage.vue'
 import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
@@ -140,7 +159,18 @@ const bodyLabel = computed(() => (ctl.state.number ? `Turn ${ctl.state.number} c
 const unreadRing = computed(() => ctl.isLatest.value && ctl.canMarkRead.value)
 const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn) : []))
 const lookupTurn = (n) => entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
-const prompt = computed(() => (turn.value?.status === 'waiting_on_you' ? promptModel(turn.value) : null))
+const prompts = ctl.shownPrompts
+// the one prompt that can be answered now (API order, oldest first); the others are read-only until it is answered
+const activeId = computed(() => ctl.activePrompt()?.requestId || null)
+const promptEls = ref([])
+// focus goes to the Waiting-on-you heading when a prompt appears or the next one takes over (never onto an Allow button)
+watch(activeId, (id, prev) => {
+  if (!id || id === prev) return
+  nextTick(() => {
+    const idx = prompts.value.findIndex((p) => p.requestId === id)
+    if (panelEl.value?.contains(document.activeElement) || document.activeElement === document.body) promptEls.value?.[idx]?.focusHeading?.()
+  })
+})
 const liveText = computed(() => {
   if (!showTurn.value) return ''
   const t = turn.value
@@ -218,6 +248,9 @@ useFocusTrap({
 .pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
 .pf-btn.pf-sm { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
+.pf-btn.pf-link { min-height: 44px; border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
+.pf-relay-ans { margin-top: 10px; }
+.pf-ro-note { margin: 6px 0; font-size: 12.5px; color: var(--pf-muted); }
 .pf-stopnote { padding: 7px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-panel); color: var(--pf-text); font-size: 13px; }
 .pf-stopnote span { color: var(--pf-st-stopped); margin-right: 4px; }
 .pf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; border: 1px solid var(--pf-accent); border-radius: 6px; background: var(--pf-accent-soft); }

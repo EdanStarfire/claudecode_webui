@@ -55,6 +55,11 @@ echo "migration exit: $?"`;
 
 const RUNNING_TEXT = "Backfill is at about 38% (1.8M of 4.8M rows). Batch size 500 is holding at roughly 2.1k rows/s and I haven't seen any lock waits in pg_stat_activity so far. Replica lag peaked at 3s, which is fine. I'm going to tail the log again in a couple of minutes; if lag stays under 5s I'll leave the batch size alone. One thing I noticed while reading the log: rows from before 2024 have NULL created_by, so the NOT NULL constraint in the next step will fail unless I backfill those first.";
 
+export const ROLLOUT_QUESTIONS = [{ question: 'Which rollout strategy should I plan for 2026.12?', header: 'Rollout', multiSelect: false, options: [
+        { label: 'Canary (10% for 1 hour)', description: 'Slowest, safest. Needs the metrics dashboard to be watched.' },
+        { label: 'Blue/green switch', description: 'Instant cutover and instant rollback, but doubles infrastructure cost for the window.' },
+        { label: 'Rolling, one node at a time', description: 'Cheapest. Mixed versions run side by side, which the DB migration does not tolerate.' }] }];
+
 const calls = (names: string[]) => names.map((n, i) => ({ tool_use_id: `tu${i}`, name: n.split(' ')[0], summary: n, status: 'completed', is_error: false }));
 
 export function turn(n: number, over: Turn = {}): Turn {
@@ -131,10 +136,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     const t = base(4, 'Plan');
     t[4] = turn(4, { status: 'waiting_on_you', ended_at: null, duration_s: null, started_at: NOW() - 540, ended_by: null,
       headline: { text: 'Which rollout strategy should I plan for 2026.12?', rule: 'question' }, final_message: msg("I have the scope and the risk review. The thing I can't decide for you is how to roll this out."),
-      pending_prompts: [{ kind: 'question', request_id: 'q1', tool: 'AskUserQuestion', input: {}, answerable: true, questions: [{ question: 'Which rollout strategy should I plan for 2026.12?', header: 'Rollout', multi_select: false, options: [
-        { label: 'Canary (10% for 1 hour)', description: 'Slowest, safest. Needs the metrics dashboard to be watched.' },
-        { label: 'Blue/green switch', description: 'Instant cutover and instant rollback, but doubles infrastructure cost for the window.' },
-        { label: 'Rolling, one node at a time', description: 'Cheapest. Mixed versions run side by side, which the DB migration does not tolerate.' }] }] }] });
+      pending_prompts: [{ kind: 'question', request_id: 'q1', tool: 'AskUserQuestion', input: { questions: ROLLOUT_QUESTIONS }, answerable: true, questions: ROLLOUT_QUESTIONS.map((x) => ({ question: x.question, header: x.header, multi_select: x.multiSelect, options: x.options })) }] });
     return { latest: 4, turns: t, readThroughTurn: 3 };
   })(),
   'flaky-tests': (() => {

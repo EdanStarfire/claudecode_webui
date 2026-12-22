@@ -164,13 +164,14 @@ describe('content', () => {
     await setup(); await openRow('b')
     expect(tid('turn-since').textContent).toContain('up to date')
   })
-  it('waiting turn shows a read-only prompt: full command, no inputs, no mark read', async () => {
+  it('waiting turn without an answerable prompt stays read-only: full command, no answer inputs, no mark read', async () => {
     turns[4] = turn(4, { status: 'waiting_on_you', ended_at: null, final_message: { text: 'I need to run it', truncated: false, total_chars: 16 },
       pending_prompts: [{ kind: 'permission', tool: 'Bash', input: { command: 'cd /srv && ./migrate.sh --apply' }, decision_reason: 'needs prod' }] })
     await setup(); await openRow('a')
     const p = tid('turn-prompt')
     expect(p.textContent).toContain('cd /srv && ./migrate.sh --apply')
-    expect(qa('button,input,textarea,select,a', p)).toHaveLength(0)
+    // #2461: a prompt the backend did not mark answerable offers no answer inputs, only the way into the session
+    expect(qa('input,textarea,select,[data-testid="turn-allow-once"],[data-testid="turn-deny"]', p)).toHaveLength(0)
     expect(tid('turn-mark-read')).toBe(null)
     expect(tid('turn-message').textContent).toContain('Latest message')
   })
