@@ -176,6 +176,11 @@ export const SCENARIOS: Record<string, Scenario> = {
       tool_calls: calls(Array.from({ length: 200 }, (_, i) => `Bash step-${i}`)), tool_calls_total: 240, tool_calls_truncated: true });
     return { latest: 200, turns: t, readThroughTurn: 160 };
   })(),
+  'no-text': (() => {
+    const t = base(2, 'Quiet');
+    t[2] = turn(2, { status: 'running', ended_at: null, duration_s: null, started_at: NOW() - 120, ended_by: null, headline: { text: 'Running: 2m so far', rule: 'fallback' }, final_message: null });
+    return { latest: 2, turns: t, readThroughTurn: 1 };
+  })(),
   'empty-one': { latest: 0, turns: {}, readThroughTurn: 0, empty: true },
 };
 

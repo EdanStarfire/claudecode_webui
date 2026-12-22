@@ -152,6 +152,8 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-meta')).toContainText('Processing');
       await expect(page.getByTestId('turn-meta')).toContainText('so far');
       await expect(page.getByTestId('turn-show-more')).toBeVisible();
+      await expect(page.getByTestId('turn-counts')).toContainText(/12 tool calls · Bash ×2, Read ×2, Edit/);
+      await expect(page.getByTestId('turn-counts')).toContainText('so far');
       await shot(page, theme, vp.name, '04-running');
       await page.getByTestId('turn-show-more').click();
       await body('NOT NULL constraint');
@@ -198,7 +200,7 @@ for (const theme of THEME_SET) {
       await closePanel(page);
       await openPanel(page, 'schema-designer');
       await expect(page.getByTestId('turn-notes')).toContainText('Continued from turn 3');
-      await expect(page.getByTestId('turn-notes')).toContainText('Includes 2 follow-up runs');
+      await expect(page.getByTestId('turn-notes')).toContainText('Includes 2 follow-up runs (turns 2–3 were continued into this turn)');
       await shot(page, theme, vp.name, '11-follow-up-runs');
       await closePanel(page);
 
@@ -215,6 +217,25 @@ for (const theme of THEME_SET) {
       await page.getByTestId('turn-res-preview').nth(1).click();
       await page.getByTestId('turn-res-preview').nth(2).click();
       await shot(page, theme, vp.name, '13-resources-links');
+      await closePanel(page);
+
+      // a running turn without any assistant text
+      await openPanel(page, 'no-text');
+      await body('The assistant has not written any text yet.');
+      await shot(page, theme, vp.name, '24-no-text');
+      await closePanel(page);
+
+      // the session stops while the panel is open: small neutral banner, data stays
+      await openPanel(page, 'link-checker');
+      await expect(page.getByTestId('turn-stopped')).toHaveCount(0);
+      await page.evaluate((id) => {
+        const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia;
+        const store = pinia._s.get('session');
+        store.sessions.set(id, { ...store.sessions.get(id), state: 'terminated' });
+      }, ids['link-checker']);
+      await expect(page.getByTestId('turn-stopped')).toContainText('This session was stopped while the panel was open');
+      await body('Links 3: step finished');
+      await shot(page, theme, vp.name, '25-stopped-while-open');
       await closePanel(page);
 
       // all read -> up to date

@@ -60,15 +60,26 @@ describe('status', () => {
 })
 
 describe('misc', () => {
-  it('countsLine', () => {
-    const t = { tool_calls_total: 7, resources: [1, 2], links: [1], paused_s: 120, duration_s: 1560, ended_at: 5 }
-    expect(countsLine(t)).toBe('7 tool calls · 2 resources · 1 link · 2m waiting on you · 26m')
+  it('countsLine: count, per-tool breakdown, duration; duration only without calls', () => {
+    const calls = [...Array(7).fill('Bash'), ...Array(4).fill('Read'), 'Edit'].map((name) => ({ name }))
+    const t = { tool_calls_total: 12, tool_calls: calls, resources: [1], links: [1], paused_s: 120, duration_s: 1560, ended_at: 5 }
+    expect(countsLine(t)).toBe('12 tool calls · Bash ×7, Read ×4, Edit · 26m')
+    expect(countsLine({ started_at: 1000, ended_at: null, tool_calls_total: 1, tool_calls: [{ name: 'Bash' }] }, 1000 * 1000 + 360000)).toBe('1 tool call · Bash · 6m so far')
     expect(countsLine({ started_at: 1000, ended_at: null }, 1000 * 1000 + 360000)).toBe('6m so far')
   })
   it('notes', () => {
     const prev = { number: 2, status: 'continued', continued_in: 3 }
     expect(turnNotes({ number: 3, unprompted_segments: 2 }, prev).map((n) => n.key)).toEqual(['from', 'follow'])
     expect(turnNotes({ number: 2, status: 'continued', continued_in: 3 }, null)[0].target).toBe(3)
+  })
+  it('follow-up note names the turns that were continued into this one', () => {
+    const all = { 2: { number: 2, status: 'continued', continued_in: 3 }, 3: { number: 3, status: 'continued', continued_in: 4 }, 1: { number: 1, status: 'done' } }
+    const look = (n) => all[n] ?? null
+    expect(turnNotes({ number: 4, unprompted_segments: 2 }, all[3], look).find((n) => n.key === 'follow').text)
+      .toBe('Includes 2 follow-up runs (turns 2–3 were continued into this turn)')
+    expect(turnNotes({ number: 3, unprompted_segments: 1 }, all[2], (n) => (n === 2 ? all[2] : null)).find((n) => n.key === 'follow').text)
+      .toBe('Includes 1 follow-up run (turn 2 was continued into this turn)')
+    expect(turnNotes({ number: 5, unprompted_segments: 3 }, null, look).find((n) => n.key === 'follow').text).toBe('Includes 3 follow-up runs')
   })
   it('step, query, open', () => {
     expect(stepTarget(1, 5, -1)).toBe(null)

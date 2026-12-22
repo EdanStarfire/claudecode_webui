@@ -40,10 +40,7 @@ const snip = computed(() => snippet300(text.value))
 const shown = computed(() => (more.value ? text.value : snip.value.text))
 const counts = computed(() => countsLine(props.turn, props.nowMs))
 const emptyText = computed(() => {
-  const s = props.turn.status
-  if (s === 'running') return 'No message yet. The assistant has not written any text in this turn.'
-  if (s === 'waiting_on_you') return 'No message yet.'
-  return 'No message in this turn.'
+  return 'The assistant has not written any text yet.'
 })
 const banner = computed(() => {
   const t = props.turn

@@ -47,6 +47,9 @@
             <p><button type="button" class="pf-btn" data-testid="turn-retry" @click="ctl.retry()">Retry</button></p>
           </div>
           <template v-else>
+            <div v-if="ctl.state.stopped" class="pf-stopnote" role="status" data-testid="turn-stopped">
+              <span aria-hidden="true">■</span> This session was stopped while the panel was open
+            </div>
             <div v-if="ctl.state.notice" class="pf-notice" role="status" data-testid="turn-notice">
               <b>New turn {{ ctl.state.notice }}</b> arrived while you were reading.
               <button type="button" class="pf-btn pf-sm" data-testid="turn-show-new" @click="ctl.showNew()">Show</button>
@@ -135,7 +138,8 @@ const busy = computed(() => viewState.value === 'loading' || (viewState.value ==
 const stateHeadline = computed(() => ({ loading: 'Loading…', empty: 'No turns yet', error: 'Could not load turns', unsupported: 'History format not supported' }[viewState.value] || ''))
 const bodyLabel = computed(() => (ctl.state.number ? `Turn ${ctl.state.number} contents` : 'Turn contents'))
 const unreadRing = computed(() => ctl.isLatest.value && ctl.canMarkRead.value)
-const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value) : []))
+const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn) : []))
+const lookupTurn = (n) => entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
 const prompt = computed(() => (turn.value?.status === 'waiting_on_you' ? promptModel(turn.value) : null))
 const liveText = computed(() => {
   if (!showTurn.value) return ''
@@ -214,6 +218,8 @@ useFocusTrap({
 .pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
 .pf-btn.pf-sm { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
+.pf-stopnote { padding: 7px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-panel); color: var(--pf-text); font-size: 13px; }
+.pf-stopnote span { color: var(--pf-st-stopped); margin-right: 4px; }
 .pf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; border: 1px solid var(--pf-accent); border-radius: 6px; background: var(--pf-accent-soft); }
 .pf-thins { display: flex; flex-direction: column; gap: 4px; margin-top: -6px; }
 .pf-thin { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; padding: 2px 8px; border-left: 3px solid var(--pf-line); font-size: 12.5px; color: var(--pf-muted); }

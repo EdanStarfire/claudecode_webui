@@ -1,5 +1,6 @@
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, watch } from 'vue'
 import { ESC_PRIORITY } from './usePortfolioEsc'
+import { displayStatus } from '@/utils/portfolioStatus'
 import { openQuery, parseTurnQuery, sinceList, stepTarget } from '@/utils/portfolioTurns'
 
 // Issue #2460 (Portfolio P11): the turn panel controller. Created by createPortfolioActions (so rows, the row menu
@@ -15,7 +16,7 @@ const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 
 export function createPortfolioTurnPanel({ router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true }) {
   const state = reactive({
-    open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '',
+    open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
   })
   let opener = null
   let pushedEntry = false
@@ -109,7 +110,7 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
     opener = el
     const wasOpen = state.open
     Object.assign(state, {
-      open: true, sessionId, number: null, notice: null, stale: false, turnLoading: false,
+      open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false,
       lookedAt: sessionStore.readThroughMs(sessionId), name: sessionStore.getSession(sessionId)?.name || sessionId,
     })
     if (!unregisterSource) unregisterSource = sessionStore.registerDisplayedSource(DISPLAYED_SOURCE, displayedId)
@@ -223,6 +224,11 @@ export function createPortfolioTurnPanel({ router, route, sessionStore, turnsSto
     return state.open && s ? [s.state, s.is_processing, s.last_completion_at, s.latest_message].join('|') : null
   }
   watch(signature, (sig, prev) => { if (sig !== null && prev !== null && sig !== prev) scheduleRefresh() })
+  // issue #2460: a live session that stops while the panel is open gets a small neutral banner (the data stays)
+  watch(() => (state.open && session.value ? displayStatus(session.value).key : null), (now, prev) => {
+    if (now === 'stopped' && prev && prev !== 'stopped') state.stopped = true
+    else if (now && now !== 'stopped') state.stopped = false
+  })
   // the session disappeared while the panel was open
   watch(() => state.open && state.sessionId && !sessionStore.getSession(state.sessionId), (gone) => { if (gone) goneClose() })
 

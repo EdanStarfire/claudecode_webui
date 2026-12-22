@@ -136,17 +136,19 @@ export function toolBreakdown(calls) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
-/** Counts line from stored records: tool calls, resources, links, paused time, duration. */
+/**
+ * Meta line of the "Latest message" block, deterministic from stored records:
+ * "12 tool calls · Bash ×7, Read ×4, Edit ×1 · 6m so far"; no tool calls = the duration only.
+ */
 export function countsLine(turn, nowMs = null) {
   if (!turn) return ''
   const parts = []
   const calls = Number.isFinite(turn.tool_calls_total) ? turn.tool_calls_total : (turn.tool_calls?.length ?? 0)
-  if (calls > 0) parts.push(plural(calls, 'tool call', 'tool calls'))
-  const res = turn.resources?.length ?? 0
-  if (res > 0) parts.push(plural(res, 'resource', 'resources'))
-  const links = turn.links?.length ?? 0
-  if (links > 0) parts.push(plural(links, 'link', 'links'))
-  if (Number.isFinite(turn.paused_s) && turn.paused_s >= 1) parts.push(`${formatDuration(turn.paused_s)} waiting on you`)
+  if (calls > 0) {
+    parts.push(plural(calls, 'tool call', 'tool calls'))
+    const breakdown = toolBreakdown(turn.tool_calls)
+    if (breakdown) parts.push(breakdown)
+  }
   const dur = formatDuration(elapsedSeconds(turn, nowMs))
   if (dur) parts.push(turn.ended_at == null ? `${dur} so far` : dur)
   return parts.join(' · ')
@@ -162,8 +164,19 @@ export function messageTitle(turn) {
 /** Whether the message is rendered as markdown (finished turns) or raw capped text (everything else). */
 export const rendersMarkdown = (turn) => turn?.status === 'done' || turn?.status === 'error'
 
-/** Thin one-line notes: continued from / in, and follow-up runs. */
-export function turnNotes(turn, previous) {
+/** First turn of the chain of `continued` turns that were continued into `turn` (== turn.number when none). */
+export function continuedChainStart(turn, lookup) {
+  let n = turn.number
+  while (n > 1) {
+    const prev = lookup(n - 1)
+    if (prev && prev.status === 'continued' && (prev.continued_in ?? n) === n) n--
+    else break
+  }
+  return n
+}
+
+/** Thin one-line notes: continued from / in, and follow-up runs. `lookup(number)` gives a turn or headline. */
+export function turnNotes(turn, previous, lookup = () => null) {
   const notes = []
   if (previous && previous.status === 'continued' && previous.continued_in === turn.number) {
     notes.push({ key: 'from', text: `Continued from turn ${previous.number}`, target: previous.number })
@@ -173,7 +186,11 @@ export function turnNotes(turn, previous) {
     notes.push({ key: 'in', text: `Continued in turn ${to}: a new message arrived while this turn was running`, target: to })
   }
   const follow = turn?.unprompted_segments
-  if (Number.isFinite(follow) && follow > 0) notes.push({ key: 'follow', text: `Includes ${plural(follow, 'follow-up run', 'follow-up runs')}`, target: null })
+  if (Number.isFinite(follow) && follow > 0) {
+    const from = continuedChainStart(turn, lookup)
+    const span = from < turn.number ? ` (turn${turn.number - from === 1 ? '' : 's'} ${from === turn.number - 1 ? from : `${from}–${turn.number - 1}`} ${turn.number - from === 1 ? 'was' : 'were'} continued into this turn)` : ''
+    notes.push({ key: 'follow', text: `Includes ${plural(follow, 'follow-up run', 'follow-up runs')}${span}`, target: null })
+  }
   return notes
 }
 
