@@ -21,6 +21,11 @@ records keyed by a monotonically increasing sequence (the opaque cursor), ``arou
 row (an indexed ``is_turn_start`` flag) plus ``seq >= c ORDER BY seq`` bounded by bytes; ``after`` =
 ``seq >= c AND seq < until`` bounded by bytes; ``resolve_message_id`` = a point lookup on a unique
 index over ``message_id`` and a secondary index over ``tool_use_id`` -> parent row (no pool needed).
+
+The turns API (issue #2459) adds ``iter_records_with_offsets(..., end=)`` (a bounded forward read of one
+turn's range), ``iter_lines_backward(start, end)`` + ``parse_line`` (newest-first raw lines of a range, so a
+caller decodes only what it needs). A database implementation maps them to ``seq >= a AND seq < b ORDER BY
+seq [DESC]`` over the same ranges (the turn ranges come from the history index's turn offsets).
 """
 
 import asyncio
@@ -185,8 +190,14 @@ class MessageHistoryReader(Protocol):
         progress: list[int] | None = None, regex: bool = False,
         skip_line: Callable[[bytes, int, int], bool] | None = None,
         include_unterminated: bool = True, throttle: float = 0.0, start: int = 0,
-        on_unparsable: Callable[[int, int], None] | None = None,
+        on_unparsable: Callable[[int, int], None] | None = None, end: int | None = None,
     ) -> Iterator[tuple[int, int, dict]]: ...
+
+    def iter_lines_backward(
+        self, start: int, end: int, *, cancel: Any = None, stats: list[int] | None = None,
+    ) -> Iterator[tuple[int, int, bytes]]: ...
+
+    def parse_line(self, line: bytes) -> dict | None: ...
 
     def search(
         self, query: str, cursor: str | None, caps: "hs.SearchCaps", cancel: Any = None
@@ -377,7 +388,7 @@ class FileMessageHistoryReader:
         progress: list[int] | None = None, regex: bool = False,
         skip_line: Callable[[bytes, int, int], bool] | None = None,
         include_unterminated: bool = True, throttle: float = 0.0, start: int = 0,
-        on_unparsable: Callable[[int, int], None] | None = None,
+        on_unparsable: Callable[[int, int], None] | None = None, end: int | None = None,
     ) -> Iterator[tuple[int, int, dict]]:
         """Like :meth:`iter_matching` but yields ``(start_offset, end_offset, record)``.
 
@@ -396,9 +407,12 @@ class FileMessageHistoryReader:
         ``start`` is the byte offset the scan begins at; it must be a line start (the end offset
         of an earlier yielded record, or 0). Offsets stay absolute. ``on_unparsable(offset, length)`` is
         called for every matching line that is not valid JSON (it neither yields nor raises).
+        ``end`` (issue #2459; a line boundary, e.g. a turn's range end) bounds the scan: no byte at or
+        past it is read, so a per-turn forward read costs the turn's bytes, not the file's.
         """
         needles = tuple(p.encode() for p in prefilters)
         pattern = _needle_pattern(needles, regex)
+        scan_limit = end  # (``end`` is reused below for the unterminated tail)
         try:
             f = open(self.path, "rb")
         except FileNotFoundError:
@@ -412,7 +426,12 @@ class FileMessageHistoryReader:
                 if cancel is not None and cancel.is_set():
                     return
                 batch_start = time.perf_counter()
-                chunk = f.read(1024 * 1024)
+                want = 1024 * 1024
+                if scan_limit is not None:
+                    want = min(want, scan_limit - consumed - len(carry))
+                    if want <= 0:
+                        break
+                chunk = f.read(want)
                 if not chunk:
                     break
                 data = carry + chunk
@@ -458,6 +477,33 @@ class FileMessageHistoryReader:
                                 progress[0] = end
                     elif self._try_json(carry) is not None and progress is not None:
                         progress[0] = end
+
+    def iter_lines_backward(
+        self, start: int, end: int, *, cancel: Any = None, stats: list[int] | None = None,
+    ) -> Iterator[tuple[int, int, bytes]]:
+        """Newest-first ``(start_offset, end_offset, raw_line)`` of the non-blank whole lines in
+        ``[start, end)`` (both line boundaries; issue #2459). Lines are read backward in
+        ``CHUNK_SIZE`` blocks, so stopping early costs only the bytes consumed (``stats[0]``
+        accumulates bytes read). Lines are NOT decoded: the caller filters on the raw bytes and
+        decodes only what it needs through :meth:`parse_line`."""
+        counter = stats if stats is not None else [0]
+        try:
+            f = open(self.path, "rb")
+        except FileNotFoundError:
+            return
+        with f:
+            for line_start, line in self._lines_backward(f, end, counter):
+                if cancel is not None and cancel.is_set():
+                    return
+                if line_start < start:
+                    return
+                if line.strip():
+                    yield line_start, line_start + len(line) + 1, line
+
+    def parse_line(self, line: bytes) -> dict | None:
+        """Decode one raw line (None when it is not a JSON object; raises the legacy-format error
+        for a pre-canonical record, like every other read)."""
+        return self._parse(line)
 
     def read_range(self, start: int, end: int) -> Iterator[tuple[int, int, dict]]:
         """Parsed records of the whole lines in ``[start, end)`` as ``(start_offset, end_offset,
