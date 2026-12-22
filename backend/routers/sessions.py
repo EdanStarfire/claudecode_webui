@@ -3,6 +3,7 @@
 import logging
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -11,9 +12,11 @@ from shared.exception_handlers import handle_exceptions
 
 from ..fixture_export import FixtureExportError
 from ..history_index import HistoryIndexBuildingError
+from ..models.messages import LegacyMessageFormatError
 from ..relay.handles import HandleConflictError
 from ..response_offload import offload_large_json
 from ..session_lifecycle import is_deliverable
+from ..session_query import TurnsBusyError
 from ._models import (
     FixtureExportRequest,
     MessageRequest,
@@ -625,6 +628,40 @@ def build_router(webui) -> APIRouter:
             raise HTTPException(
                 status_code=503, detail="index_building", headers={"Retry-After": "5"}
             ) from e
+
+    @router.get("/api/sessions/{session_id}/turns")
+    @handle_exceptions("get session turns")
+    async def get_session_turns(
+        session_id: str, before: int | None = None, after: int | None = None,
+        limit: int | None = None, view: Literal["full", "headlines"] = "full",
+    ):
+        """Per-session turns (issue #2459, Portfolio P10), newest first: outcome status, headline,
+        tool-call summaries, pending prompts, final message, resources and links of each turn.
+        Numbering is the browser's turn navigation (``history_index`` order). ``before`` / ``after``
+        are turn numbers (not both); ``limit`` default 1 (max 10; ``view=headlines``: 20 / 50).
+        404 unknown session, 400 ``before`` + ``after``, 422 bad value or ``legacy_format``,
+        503 ``index_building`` / ``turns_busy`` (both with ``Retry-After``)."""
+        if before is not None and after is not None:
+            raise HTTPException(status_code=400, detail="before and after are exclusive")
+        if not await webui.service.get_session_exists(session_id):
+            raise HTTPException(status_code=404, detail="Session not found")
+        try:
+            payload = await webui.service.get_session_turns(
+                session_id, before=before, after=after, limit=limit, view=view
+            )
+        except HistoryIndexBuildingError as e:
+            raise HTTPException(
+                status_code=503, detail="index_building", headers={"Retry-After": "5"}
+            ) from e
+        except TurnsBusyError as e:
+            raise HTTPException(
+                status_code=503, detail="turns_busy", headers={"Retry-After": "2"}
+            ) from e
+        except LegacyMessageFormatError as e:
+            raise HTTPException(status_code=422, detail={"code": "legacy_format"}) from e
+        if payload is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return await offload_large_json(payload)
 
     @router.get("/api/sessions/{session_id}/search")
     @handle_exceptions("search session history")

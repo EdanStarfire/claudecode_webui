@@ -56,3 +56,15 @@ async def test_cursor_invalid_409_passes_through_verbatim():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
         resp = await client.get("/api/sessions/s1/history_index")
     assert resp.status_code == 409 and resp.json() == {"detail": "cursor_invalid"}
+
+
+@pytest.mark.asyncio
+async def test_turns_route_is_relayed_with_its_query_string():
+    """Issue #2459: GET /api/sessions/{id}/turns needs no Frontend-side route."""
+    payload = {"schema_version": 1, "turns": []}
+    app, webui = _app(JSONResponse(payload))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+        resp = await client.get("/api/sessions/s1/turns?before=5&limit=3&view=headlines")
+    assert resp.status_code == 200 and resp.json() == payload
+    assert webui.backend_client.relay.call_args.args[1] == "/api/sessions/s1/turns"
+    webui.poll_relay.touch_session.assert_not_called()

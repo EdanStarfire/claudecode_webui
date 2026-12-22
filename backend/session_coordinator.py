@@ -1906,6 +1906,9 @@ class SessionCoordinator:
     async def get_history_index(self, session_id: str) -> dict[str, Any]:
         return await self._session_query.get_history_index(session_id)
 
+    async def get_session_turns(self, session_id: str, **params: Any) -> dict[str, Any] | None:
+        return await self._session_query.get_session_turns(session_id, **params)
+
     async def get_archive_history_index(self, session_id: str, archive_id: str) -> dict[str, Any]:
         if not self.legion_system:
             raise ValueError("archives unavailable")
