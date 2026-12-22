@@ -73,6 +73,9 @@
             <div class="spinner-border spinner-border-sm" role="status"></div>
             <span class="ms-2 small">Loading commits...</span>
           </div>
+          <div v-else-if="state.commitsError" class="alert alert-warning py-2 small mb-0" data-testid="commits-error">
+            Could not load commits for this branch: {{ state.commitsError }}
+          </div>
           <template v-else>
             <label class="form-label small mb-1">Commit</label>
             <div class="list-group commit-list" style="max-height: 160px; overflow-y: auto;">
@@ -93,6 +96,7 @@
                 @click="state.selectedCommitHash = c.hash"
               >
                 <span class="font-monospace">{{ c.short_hash }}</span> {{ c.subject }}
+                <CommitMarkers :commit="c" />
                 <span class="text-muted">— {{ getRelativeTime(c.date) }}</span>
               </button>
             </div>
@@ -112,6 +116,7 @@
 
 <script setup>
 import { getRelativeTime } from '@/utils/time'
+import CommitMarkers from './CommitMarkers.vue'
 
 defineProps({
   label: { type: String, required: true },

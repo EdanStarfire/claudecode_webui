@@ -11,7 +11,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from shared.exception_handlers import handle_exceptions
-from shared.git_restart import validate_git_ref_component
+from shared.git_restart import (
+    get_git_branches_info,
+    get_git_commits_info,
+    validate_git_ref_component,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -268,122 +272,13 @@ def build_router(webui) -> APIRouter:
     @handle_exceptions("get git branches")
     async def get_git_branches():
         """Return local + origin branches for the WebUI's own repo (issue #1760)."""
-        project_root = str(Path(__file__).parent.parent.parent)
-
-        remote_fetch_failed = False
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "git", "fetch", "origin",
-                cwd=project_root,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await asyncio.wait_for(proc.communicate(), timeout=15)
-            if proc.returncode != 0:
-                remote_fetch_failed = True
-        except (TimeoutError, OSError):
-            remote_fetch_failed = True
-
-        current_branch = await webui.service.run_git_command(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"], project_root
-        )
-
-        local_output = await webui.service.run_git_command(
-            ["git", "for-each-ref", "refs/heads", "--format=%(refname:short)"], project_root
-        )
-        local_branches = [line for line in (local_output or "").splitlines() if line]
-
-        remote_output = await webui.service.run_git_command(
-            ["git", "for-each-ref", "refs/remotes/origin", "--format=%(refname:short)"],
-            project_root,
-        )
-        remote_branches = [
-            line for line in (remote_output or "").splitlines()
-            if line and line != "origin/HEAD"
-        ]
-
-        branches = {}
-        for name in local_branches:
-            branches[name] = {
-                "name": name,
-                "is_current": name == current_branch,
-                "is_local": True,
-                "is_remote_only": False,
-            }
-        for full_name in remote_branches:
-            name = full_name.split("/", 1)[1] if "/" in full_name else full_name
-            if name in branches:
-                branches[name]["is_remote_only"] = False
-            else:
-                branches[name] = {
-                    "name": name,
-                    "is_current": name == current_branch,
-                    "is_local": False,
-                    "is_remote_only": True,
-                }
-
-        return {
-            "branches": sorted(branches.values(), key=lambda b: b["name"]),
-            "remote_fetch_failed": remote_fetch_failed,
-        }
+        return await get_git_branches_info(str(Path(__file__).parent.parent.parent))
 
     @router.get("/api/system/git-commits")
     @handle_exceptions("get git commits")
     async def get_git_commits(branch: str):
-        """Return up to 50 one-line commit summaries for a branch (issue #1760)."""
-        if not branch:
-            raise HTTPException(status_code=400, detail="branch is required")
-        validate_git_ref_component(branch, "branch")
-
-        project_root = str(Path(__file__).parent.parent.parent)
-
-        ref = None
-        local_ref_check = await webui.service.run_git_command(
-            ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], project_root
-        )
-        if local_ref_check:
-            ref = f"refs/heads/{branch}"
-        else:
-            remote_ref_check = await webui.service.run_git_command(
-                ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"],
-                project_root,
-            )
-            if remote_ref_check:
-                ref = f"refs/remotes/origin/{branch}"
-
-        if not ref:
-            raise HTTPException(status_code=404, detail=f"Branch not found: {branch}")
-
-        # Fetch one extra row so we can tell "exactly 50 commits" apart from "more than 50 exist".
-        log_output = await webui.service.run_git_command(
-            ["git", "log", ref, "-n", "51", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ad",
-             "--date=iso-strict"],
-            project_root,
-        )
-        commits = []
-        for line in (log_output or "").splitlines():
-            if not line:
-                continue
-            parts = line.split("\x1f")
-            if len(parts) != 5:
-                continue
-            commit_hash, short_hash, subject, author, date = parts
-            commits.append({
-                "hash": commit_hash,
-                "short_hash": short_hash,
-                "subject": subject,
-                "author": author,
-                "date": date,
-            })
-
-        truncated = len(commits) > 50
-        commits = commits[:50]
-
-        return {
-            "branch": branch,
-            "commits": commits,
-            "truncated": truncated,
-        }
+        """Return up to 50 commits (origin + local history merged) for a branch (issues #1760, #2457)."""
+        return await get_git_commits_info(str(Path(__file__).parent.parent.parent), branch)
 
     @router.post("/api/system/restart", status_code=202)
     @handle_exceptions("restart server")

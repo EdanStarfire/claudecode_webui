@@ -153,7 +153,6 @@ class TestSystemStatus:
     async def test_git_commits_exactly_50_is_not_marked_truncated(self, api_integration_env):
         """Issue #1760: a branch with exactly 50 commits must not falsely report truncated=true."""
         client = api_integration_env["client"]
-        webui = api_integration_env["webui"]
 
         log_output = "\n".join(
             f"hash{i}\x1fh{i}\x1fsubject {i}\x1fauthor\x1f2026-01-01T00:00:00+00:00"
@@ -163,11 +162,13 @@ class TestSystemStatus:
         def run_git_command_side_effect(args, cwd, allow_nonzero=False):
             if args == ["git", "rev-parse", "--verify", "--quiet", "refs/heads/main"]:
                 return "abc123"
+            if args[:3] == ["git", "rev-parse", "--verify"]:
+                return None  # no origin/main, HEAD unreadable
             if args[:2] == ["git", "log"]:
                 return log_output
             raise AssertionError(f"Unexpected _run_git_command call: {args}")
 
-        with patch.object(webui.service, "run_git_command", AsyncMock(side_effect=run_git_command_side_effect)):
+        with patch("shared.git_restart.run_git_command", AsyncMock(side_effect=run_git_command_side_effect)):
             resp = await client.get("/api/system/git-commits", params={"branch": "main"})
         assert resp.status_code == 200
         body = resp.json()
@@ -176,7 +177,6 @@ class TestSystemStatus:
 
     async def test_git_commits_over_50_is_marked_truncated(self, api_integration_env):
         client = api_integration_env["client"]
-        webui = api_integration_env["webui"]
 
         log_output = "\n".join(
             f"hash{i}\x1fh{i}\x1fsubject {i}\x1fauthor\x1f2026-01-01T00:00:00+00:00"
@@ -186,11 +186,13 @@ class TestSystemStatus:
         def run_git_command_side_effect(args, cwd, allow_nonzero=False):
             if args == ["git", "rev-parse", "--verify", "--quiet", "refs/heads/main"]:
                 return "abc123"
+            if args[:3] == ["git", "rev-parse", "--verify"]:
+                return None  # no origin/main, HEAD unreadable
             if args[:2] == ["git", "log"]:
                 return log_output
             raise AssertionError(f"Unexpected _run_git_command call: {args}")
 
-        with patch.object(webui.service, "run_git_command", AsyncMock(side_effect=run_git_command_side_effect)):
+        with patch("shared.git_restart.run_git_command", AsyncMock(side_effect=run_git_command_side_effect)):
             resp = await client.get("/api/system/git-commits", params={"branch": "main"})
         assert resp.status_code == 200
         body = resp.json()
