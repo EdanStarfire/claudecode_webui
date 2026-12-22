@@ -97,7 +97,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
       case 'edit': router.push(`/settings/session/${sessionId}/general`); return
-      case 'manage': uiStore.showModal('manage-session', { session: s }); return
+      case 'manage': uiStore.showModal('manage-session', { session: s, fromPortfolio: true, notify: (t) => toast.push(t) }); return
       case 'new-from-config':
         try { await sessionStore.fetchSessionDetails(sessionId) } catch (e) { console.error('Failed to refresh session before seeding:', e) }
         if (sessionStore.getSession(sessionId)) router.push(buildSeedSessionRoute(sessionStore.getSession(sessionId)))
