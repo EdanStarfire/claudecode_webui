@@ -59,7 +59,7 @@ ALLOWLIST: dict[str, int] = {
     # build_core_managers(); relay_manager/service/audit/gate/bridge/mcp_tools are properties).
     # Issue #2103 stage 3a: 348->349 — one `self.relay.inbound.bind(self)` line (delivery sink).
     # Issue #2362: 349->350 — one `self._pending_boot = PendingBoot(self)` line.
-    "__init__": 350,
+    "__init__": 351,
     # --- Orchestration ---
     # Issue #2103: 69->70 — one `await self.relay_service.initialize()` line.
     # Issue #2103 stage 3a: 70->71 — one `await self.relay.inbound.start()` line.
@@ -78,7 +78,7 @@ ALLOWLIST: dict[str, int] = {
     # calling the 11 step-split helpers below, in order, inside one try/except.
     # Issue #2103 stage 3a: 37->38 — one `await self.relay.inbound.on_session_deleted(...)` line.
     "delete_session": 38,
-    "send_message": 64,
+    "send_message": 65,
     "interrupt_session": 63,
     "set_permission_mode": 55,
     "set_model": 55,

@@ -441,3 +441,75 @@ class TestQueueProcessorWaitTimeoutByState:
 
             coord.start_session.assert_awaited_once_with("s1", None)
             wait_mock.assert_awaited_once_with("s1", timeout=120)
+
+
+class TestQueueStampIssue2459:
+    """The delivered user record carries metadata.queue (forward-only provenance)."""
+
+    def test_queue_stamp_shape(self):
+        from backend.queue_processor import _queue_stamp
+
+        item = MagicMock()
+        item.queue_id = "q1"
+        item.metadata = None
+        assert _queue_stamp(item) == {"queue_id": "q1"}
+        item.metadata = {"schedule_id": "sc1", "schedule_name": "Nightly", "source": "cron"}
+        assert _queue_stamp(item) == {
+            "queue_id": "q1", "schedule_id": "sc1", "schedule_name": "Nightly",
+        }
+
+    @pytest.mark.asyncio
+    async def test_stamp_reaches_coordinator_before_send_without_changing_send_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = Path(tmp)
+            info = _make_session_info(state=SessionState.ACTIVE, is_processing=False)
+            coord = _make_coordinator(info, sdir)
+            info.queue_config = {"min_wait_seconds": 0, "min_idle_seconds": 0}
+            order = []
+            coord.stamp_next_user_message = MagicMock(
+                side_effect=lambda *a, **k: order.append("stamp")
+            )
+            coord.send_message = AsyncMock(
+                side_effect=lambda *a, **k: order.append("send") or True
+            )
+            proc = QueueProcessor(coord)
+            await coord.queue_manager.enqueue("s1", sdir, "hello", reset_session=False)
+            proc.ensure_running("s1")
+            await asyncio.sleep(1.5)
+            proc.stop("s1")
+            assert order == ["stamp", "send"]
+            (sid, stamp), _ = coord.stamp_next_user_message.call_args
+            assert sid == "s1" and set(stamp) == {"queue"} and "queue_id" in stamp["queue"]
+            coord.send_message.assert_called_once_with("s1", "hello", inject_timestamp=True)
+
+    @pytest.mark.asyncio
+    async def test_coordinator_merges_and_consumes_stamp(self):
+        from backend.session_coordinator import SessionCoordinator
+
+        coord = SessionCoordinator.__new__(SessionCoordinator)
+        coord._user_stamps = {}
+        coord._active_sdks = {}
+        coord.stamp_next_user_message("s1", {"queue": {"queue_id": "q"}})
+        assert await coord.send_message("s1", "x") is False  # no SDK: still consumed
+        assert coord._user_stamps == {}
+
+    @pytest.mark.asyncio
+    async def test_coordinator_passes_stamp_to_sdk_metadata(self):
+        from backend.session_coordinator import SessionCoordinator
+
+        coord = SessionCoordinator.__new__(SessionCoordinator)
+        coord._user_stamps = {}
+        sdk = MagicMock()
+        sdk.inject_timestamps_enabled = False
+        sdk.send_message = AsyncMock(return_value=True)
+        coord._active_sdks = {"s1": sdk}
+        coord.session_manager = MagicMock()
+        coord.session_manager.record_activity = MagicMock()
+        coord.session_manager.start_turn = AsyncMock()
+        coord.stamp_next_user_message("s1", {"queue": {"queue_id": "q"}})
+        assert await coord.send_message("s1", "x", {"a": 1}) is True
+        sdk.send_message.assert_awaited_once_with(
+            "x", metadata={"a": 1, "queue": {"queue_id": "q"}}
+        )
+        await coord.send_message("s1", "y")
+        assert sdk.send_message.await_args.kwargs["metadata"] is None  # stamp not reused

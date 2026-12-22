@@ -22,6 +22,19 @@ queue_proc_logger = get_logger('queue_processor', category='QUEUE')
 logger = logging.getLogger(__name__)
 
 
+def _queue_stamp(item: Any) -> dict:
+    """``metadata.queue`` of the delivered user record (issue #2459, forward-only): the queue id
+    plus, for scheduler-enqueued items, the schedule id/name so the turns API can tell a
+    scheduled prompt from a manually queued one. Plain short strings only."""
+    stamp: dict[str, Any] = {"queue_id": item.queue_id}
+    meta = item.metadata if isinstance(item.metadata, dict) else {}
+    for key in ("schedule_id", "schedule_name"):
+        value = meta.get(key)
+        if isinstance(value, str) and value:
+            stamp[key] = value[:120]
+    return stamp
+
+
 class QueueProcessor:
     """
     Delivers queued messages to a session one at a time.
@@ -267,7 +280,10 @@ class QueueProcessor:
                     # branching on it instead of calling prepare_for_send()/send_queued()/
                     # wait_until_idle() directly and unconditionally as it does today.
                     delivery=DeliveryPolicy.WHEN_IDLE,
-                    metadata=item.metadata or {},
+                    # Issue #2459: provenance stamp (consumed by DeliveryGate.send_queued, stored
+                    # on the user record as metadata.queue). A copy: the item's own metadata is
+                    # untouched.
+                    metadata={**(item.metadata or {}), "queue_stamp": _queue_stamp(item)},
                 )
 
                 prepared = await self._coordinator.delivery_gate.prepare_for_send(

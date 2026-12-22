@@ -980,6 +980,9 @@ class DeliveryGate:
         gate_logger.info(
             f"Sending queued message to session {session_id}: {comm.content[:80]}..."
         )
+        stamp = comm.metadata.get("queue_stamp") if comm.metadata else None
+        if stamp:  # issue #2459: provenance for the stored user record (forward-only)
+            self._coordinator.stamp_next_user_message(session_id, {"queue": stamp})
         send_result = await self._coordinator.send_message(
             session_id, comm.content, inject_timestamp=inject_timestamp
         )
