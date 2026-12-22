@@ -1,0 +1,180 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { fireEvent } from '@testing-library/vue'
+import { flushPromises } from '@vue/test-utils'
+import { renderWithStores } from '@/test-utils/render'
+import PortfolioView from '@/components/portfolio/PortfolioView.vue'
+import { useProjectStore } from '@/stores/project'
+import { useSessionStore } from '@/stores/session'
+import { useUIStore } from '@/stores/ui'
+import { usePollingStore } from '@/stores/polling'
+import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
+import { api, apiGet } from '@/utils/api'
+import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
+
+vi.mock('@/utils/api', () => ({
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn() },
+  apiGet: vi.fn(), getAuthToken: vi.fn(),
+}))
+vi.mock('@/components/common/MarkdownView.vue', () => ({
+  default: { props: ['content'], template: '<div class="md-stub" data-testid="md-stub">{{ content }}</div>' },
+}))
+
+// Issue #2461 (Portfolio P12, PR-B): the docked reply bar / composer through the real page.
+const stub = { template: '<div />' }
+const routes = [
+  { path: '/', name: 'home', component: stub },
+  { path: '/portfolio', name: 'portfolio', component: PortfolioView },
+  { path: '/session/:sessionId', name: 'session', component: stub },
+]
+const H = 3600000
+const iso = (ms) => new Date(ms).toISOString()
+const sess = (id, extra = {}) => ({ session_id: id, name: id, project_id: 'p1', state: 'active', is_processing: false, last_activity_at: iso(Date.now() - H), ...extra })
+const P = (id, name, session_ids = []) => ({ project_id: id, name, session_ids, order: 0 })
+const T0 = Math.floor(Date.now() / 1000) - 10000
+
+let turns // number -> turn
+let latest
+const turn = (n, extra = {}) => ({
+  number: n, message_id: `m${n}`, status: 'done', started_at: T0 + n * 100, ended_at: T0 + n * 100 + 50, duration_s: 50, paused_s: 0,
+  trigger: 'user', trigger_detail: null, ended_by: 'result', continued_in: null, segments: 1, unprompted_segments: 0,
+  headline: { text: `Headline ${n}`, rule: 'short_message' }, final_message: { text: `Final message ${n}`, truncated: false, total_chars: 15 },
+  pending_prompts: [], tool_calls: [], tool_calls_total: 0, tool_calls_truncated: false, links: [], resources: [], ...extra,
+})
+function installApi() {
+  apiGet.mockImplementation(async (url, { params } = {}) => {
+    if (!url.includes('/turns')) return { server_time: Date.now() / 1000, since: 1, until: 2, sessions: [] }
+    const base = { history_id: 'h', total_turns: latest, latest_turn: latest, has_more_before: false, next_before: null }
+    if (params.view === 'headlines') {
+      return { ...base, turns: Array.from({ length: latest }, (_, i) => latest - i).map((n) => { const t = turns[n]; return { number: n, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in } }) }
+    }
+    const n = (params.before ?? latest + 1) - 1
+    return { ...base, turns: turns[n] ? [turns[n]] : [] }
+  })
+}
+
+let errorSpy
+beforeEach(() => {
+  localStorage.clear(); __resetPortfolioViewOptions()
+  errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  Object.values(api).forEach((fn) => fn.mockReset())
+  api.get.mockResolvedValue({ stopped_session_ids: [], processing_session_ids: [] })
+  api.post.mockResolvedValue({}); api.put.mockResolvedValue({})
+  latest = 4
+  turns = { 1: turn(1), 2: turn(2), 3: turn(3), 4: turn(4) }
+  installApi()
+})
+afterEach(() => { document.body.querySelectorAll('[data-testid="turn-panel-root"],.pf-menu').forEach((e) => e.remove()); expect(errorSpy).not.toHaveBeenCalled(); errorSpy.mockRestore() })
+
+const q = (sel, root = document) => root.querySelector(sel)
+const qa = (sel, root = document) => Array.from(root.querySelectorAll(sel))
+const tid = (id, root = document) => q(`[data-testid="${id}"]`, root)
+const row = (id) => q(`[data-testid="portfolio-session-row"][data-session-id="${id}"]`)
+const panel = () => tid('turn-panel')
+const click = async (el, init = {}) => { await fireEvent.click(el, init); await flushPromises() }
+const key = async (k, el = document.activeElement || document.body) => { await fireEvent.keyDown(el, { key: k }); await flushPromises() }
+
+async function setup({ sessions, projects } = {}) {
+  const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
+  await r.router.isReady(); await r.router.push('/portfolio')
+  const pStore = useProjectStore(r.pinia); const sStore = useSessionStore(r.pinia); const ui = useUIStore(r.pinia)
+  pStore.projects = new Map((projects ?? [P('p1', 'Alpha', ['a', 'b'])]).map((p) => [p.project_id, p]))
+  sStore.sessions = new Map((sessions ?? [sess('a', { last_completion_at: iso((T0 + 450) * 1000), last_viewed_at: iso((T0 + 250) * 1000) }), sess('b', { last_completion_at: iso((T0 + 450) * 1000), last_viewed_at: iso(Date.now()) })]).map((s) => [s.session_id, s]))
+  ui.setAppDataStatus('loaded')
+  usePollingStore(r.pinia).uiState = 'connected' // the page's live transport
+  await flushPromises()
+  // memory history can not be relied on for back(): it pops to wherever the shared test router started
+  vi.spyOn(r.router, 'back').mockImplementation(() => { r.router.replace('/portfolio') })
+  return { ...r, pStore, sStore, ui, turnsStore: usePortfolioTurnsStore(r.pinia) }
+}
+const settle = async () => { await vi.waitFor(() => expect(panel()).not.toBe(null)); await vi.waitFor(() => expect(tid('turn-panel').getAttribute('aria-busy')).toBe(null)); await flushPromises() }
+const openRow = async (id = 'a') => { await click(row(id)); await settle() }
+
+
+const bar = () => tid('turn-reply-bar')
+const input = () => tid('turn-reply-input')
+const type = async (text) => { const el = input(); el.value = text; await fireEvent.input(el); await flushPromises() }
+const posts = (suffix) => api.post.mock.calls.filter((c) => String(c[0]).endsWith(suffix))
+
+describe('reply bar', () => {
+  it('collapsed one-line bar; expanding focuses the textarea; × returns focus to the bar', async () => {
+    await setup(); await openRow('a')
+    expect(bar().textContent).toContain('Reply or steer a')
+    expect(input()).toBe(null)
+    await click(bar())
+    expect(document.activeElement).toBe(input())
+    expect(tid('turn-reply-send').textContent.trim()).toBe('Send')
+    await click(tid('turn-reply-collapse'))
+    expect(input()).toBe(null)
+    expect(document.activeElement).toBe(bar())
+  })
+  it('Enter inserts a newline (never sends); Ctrl+Enter sends, marks read, patches the row and closes', async () => {
+    const r = await setup(); await openRow('a')
+    await click(bar()); await type('hello there')
+    await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
+    expect(posts('/messages')).toHaveLength(0)
+    await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); await flushPromises()
+    expect(posts('/messages')).toEqual([['/api/sessions/a/messages', { message: 'hello there' }]])
+    expect(posts('/mark-read')).toHaveLength(1)
+    expect(r.sStore.getSession('a').is_processing).toBe(true)
+    expect(panel()).toBe(null)
+  })
+  it('busy session shows Queue', async () => {
+    await setup({ sessions: [sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
+    await click(bar())
+    expect(tid('turn-reply-send').textContent.trim()).toBe('Queue')
+    expect(tid('turn-reply-hint').textContent).toContain('does not interrupt')
+  })
+  it('409 shows "Session is not active" and keeps the draft, panel and composer', async () => {
+    await setup(); await openRow('a')
+    api.post.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, data: { detail: 'Session is not active' } }))
+    await click(bar()); await type('keep this')
+    await click(tid('turn-reply-send'))
+    expect(tid('turn-reply-error').textContent).toContain('Session is not active')
+    expect(input().value).toBe('keep this')
+    expect(panel()).not.toBe(null)
+    expect(posts('/mark-read')).toHaveLength(0)
+  })
+  it('a server error shows inline and the retry sends once more', async () => {
+    await setup(); await openRow('a')
+    api.post.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500, data: { detail: 'boom' } }))
+    await click(bar()); await type('x'); await click(tid('turn-reply-send'))
+    expect(tid('turn-reply-error').textContent).toContain('boom')
+    await click(tid('turn-reply-send'))
+    expect(posts('/messages')).toHaveLength(2)
+    expect(panel()).toBe(null)
+  })
+  it('stopped session: disabled bar with the explanation and Open session (no auto-start)', async () => {
+    const r = await setup({ sessions: [sess('a', { state: 'terminated', last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
+    expect(bar().disabled).toBe(true)
+    expect(bar().textContent).toContain('a is stopped')
+    await click(tid('turn-reply-open'))
+    expect(r.router.currentRoute.value.name).toBe('session')
+    expect(posts('/start')).toHaveLength(0)
+  })
+  it('starting session: disabled, no Open session', async () => {
+    await setup({ sessions: [sess('a', { state: 'starting', last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
+    expect(bar().disabled).toBe(true)
+    expect(tid('turn-reply-open')).toBe(null)
+  })
+  it('Esc: collapses the composer first, then closes the panel; the draft survives the collapse', async () => {
+    await setup(); await openRow('a')
+    await click(bar()); await type('draft')
+    await key('Escape', input())
+    expect(input()).toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(document.activeElement).toBe(bar())
+    await click(bar())
+    expect(input().value).toBe('draft')
+    await key('Escape', input()); await key('Escape')
+    expect(panel()).toBe(null)
+  })
+  it('a waiting latest turn shows no reply bar', async () => {
+    turns[4] = turn(4, { status: 'waiting_on_you', final_message: null, pending_prompts: [{ request_id: 'r1', tool: 'Bash', input: { command: 'ls' }, answerable: true }] })
+    await setup({ sessions: [sess('a', { state: 'paused' })] }); await openRow('a')
+    expect(tid('turn-reply')).toBe(null)
+  })
+  it('older turns show no reply bar', async () => {
+    const r = await setup(); await r.router.push('/portfolio?panel=a&turn=2'); await settle()
+    expect(tid('turn-reply')).toBe(null)
+  })
+})

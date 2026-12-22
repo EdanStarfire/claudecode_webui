@@ -42,7 +42,7 @@ beforeEach(() => {
   sessions.sessions.set('s1', sess())
   make()
 })
-afterEach(() => { scope.stop(); vi.useRealTimers() })
+afterEach(() => { scope.stop(); esc.dispose(); vi.useRealTimers() })
 
 describe('turn panel controller', () => {
   it('open pushes ?panel=, loads the latest turn and snapshots the read boundary', async () => {
@@ -189,5 +189,104 @@ describe('live refresh', () => {
     sessions.sessions.delete('s1'); await flush()
     expect(panel.state.open).toBe(false)
     expect(toasts.push).toHaveBeenCalledWith(expect.objectContaining({ text: 'One was deleted' }))
+  })
+})
+
+describe('reply / steer (issue #2461 PR-B)', () => {
+  let send, env
+  const build = () => {
+    scope.stop()
+    esc.dispose()
+    esc = createPortfolioEsc({ isDialogOpen: () => false })
+    send = vi.fn(async () => ({ ok: true, status: 200, error: null }))
+    env = { connected: true, backendBlocking: false }
+    scope = effectScope()
+    panel = scope.run(() => createPortfolioTurnPanel({
+      router, route, sessionStore: sessions, turnsStore: usePortfolioTurnsStore(), esc, toasts, sendMessage: (...a) => send(...a), replyEnv: () => env,
+    }))
+  }
+  const openIt = async () => { panel.open('s1'); await flush() }
+  beforeEach(() => { build(); sessions.markRead = vi.fn(async () => {}) })
+
+  it('idle: Send; success clears the draft, patches the row, marks read and closes', async () => {
+    await openIt()
+    expect(panel.reply.value).toMatchObject({ kind: 'send', enabled: true })
+    panel.setDraft('  hello  ')
+    expect(await panel.sendReply()).toBe(true)
+    expect(send).toHaveBeenCalledWith('s1', 'hello')
+    expect(sessions.getSession('s1').is_processing).toBe(true)
+    expect(sessions.markRead).toHaveBeenCalledWith('s1')
+    expect(panel.state.open).toBe(false)
+    expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Sent to One' })
+  })
+  it('busy: Queue wording', async () => {
+    sessions.sessions.set('s1', sess({ is_processing: true })); await openIt()
+    expect(panel.reply.value.label).toBe('Queue')
+    panel.setDraft('x'); await panel.sendReply()
+    expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Queued for One' })
+  })
+  it('409 keeps the draft and the panel, shows "Session is not active"', async () => {
+    send.mockResolvedValue({ ok: false, status: 409, error: 'Session is not active' })
+    await openIt(); panel.setDraft('keep me')
+    expect(await panel.sendReply()).toBe(false)
+    expect(panel.state.replyError).toBe('Session is not active')
+    expect(panel.draft.value).toBe('keep me')
+    expect(panel.state.open).toBe(true)
+    expect(panel.state.replySending).toBe(false)
+    expect(sessions.markRead).not.toHaveBeenCalled()
+    panel.setDraft('keep me!')
+    expect(panel.state.replyError).toBe('')
+  })
+  it('other failures and thrown senders show an inline error, draft kept', async () => {
+    send.mockResolvedValueOnce({ ok: false, status: 500, error: 'boom' })
+    await openIt(); panel.setDraft('a'); await panel.sendReply()
+    expect(panel.state.replyError).toBe('Could not send: boom')
+    send.mockRejectedValueOnce(new Error('net'))
+    await panel.sendReply()
+    expect(panel.state.replyError).toBe('Could not send: net')
+    expect(panel.draft.value).toBe('a')
+  })
+  it('one send at a time', async () => {
+    let release
+    send.mockImplementation(() => new Promise((r) => { release = r }))
+    await openIt(); panel.setDraft('a')
+    const p1 = panel.sendReply(); const p2 = await panel.sendReply()
+    expect(p2).toBe(false)
+    expect(send).toHaveBeenCalledTimes(1)
+    release({ ok: true, status: 200 }); await p1
+  })
+  it('empty draft, stopped, paused-with-prompt and offline never send', async () => {
+    await openIt()
+    panel.setDraft('   '); expect(await panel.sendReply()).toBe(false)
+    panel.setDraft('x')
+    sessions.updateSession('s1', { state: 'terminated' })
+    expect(await panel.sendReply()).toBe(false)
+    expect(panel.state.replyError).toContain('stopped')
+    sessions.updateSession('s1', { state: 'active' }); env.connected = false
+    expect(await panel.sendReply()).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('drafts are per session and cleared when the panel closes; expand needs an enabled bar', async () => {
+    sessions.sessions.set('s2', sess({ session_id: 's2', name: 'Two' }))
+    await openIt(); panel.setDraft('one'); panel.expandReply()
+    expect(panel.state.replyOpen).toBe(true)
+    panel.open('s2'); await flush()
+    expect(panel.draft.value).toBe('')
+    expect(panel.state.replyOpen).toBe(false)
+    panel.close()
+    expect(panel.draft.value).toBe('')
+  })
+  it('Esc collapses an expanded composer first, then closes the panel', async () => {
+    await openIt(); panel.expandReply()
+    expect(panel.replyExpanded.value).toBe(true)
+    const press = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+
+    expect(esc.layers.get('turnReply')).toMatchObject({ priority: 110 }); press(); expect(panel.state.replyOpen).toBe(false); expect(panel.state.open).toBe(true)
+    press(); expect(panel.state.open).toBe(false)
+  })
+  it('a waiting latest turn hides the bar (PR-A owns the answer)', async () => {
+    statusOf = 'waiting_on_you'; sessions.sessions.set('s1', sess({ state: 'paused' })); await openIt()
+    expect(panel.replyVisible.value).toBe(false)
+    expect(panel.reply.value.reason).toBe('waiting')
   })
 })
