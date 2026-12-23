@@ -95,3 +95,34 @@ export function groupByCustom(projects, assigned, scope) {
   }
   return out
 }
+
+/**
+ * Issue #2507: the custom-group filter options for a scope. Groups are per project (as in the overview's
+ * filter, which works on group ids within one project), so an option is one (project, group) pair keyed like
+ * the grouping rows (`cg:<project>:<group>`), plus that project's Unassigned. Only projects that define at
+ * least one group are offered; the label is `Project › Group` once more than one project in scope has groups.
+ * @returns {{key: string, projectId: string, groupId: string, name: string, label: string, qualifier: string|null}[]}
+ */
+export function customGroupOptions(projects, scope) {
+  const withGroups = projects.filter((p) => (scope === 'all' || p.project_id === scope) && Array.isArray(p.kanban_groups) && p.kanban_groups.length)
+  const qualify = withGroups.length > 1
+  const out = []
+  for (const p of withGroups) {
+    const pname = p.name || 'Untitled'
+    const mk = (groupId, name) => ({
+      key: customGroupKey(p.project_id, groupId), projectId: p.project_id, groupId, name,
+      label: qualify ? `${pname} › ${name}` : name, qualifier: qualify ? pname : null,
+    })
+    for (const d of p.kanban_groups) out.push(mk(d.group_id, d.name || 'Untitled'))
+    out.push(mk('unassigned', UNASSIGNED_NAME))
+  }
+  return out
+}
+
+/** Filter key of a session's custom group: its project's group, or that project's Unassigned (also for a deleted group id). */
+export function sessionCustomGroupKey(project, sessionId) {
+  if (!project) return null
+  const gid = project.kanban_group_assignments?.[sessionId]
+  const known = gid && Array.isArray(project.kanban_groups) && project.kanban_groups.some((d) => d.group_id === gid)
+  return customGroupKey(project.project_id, known ? gid : 'unassigned')
+}

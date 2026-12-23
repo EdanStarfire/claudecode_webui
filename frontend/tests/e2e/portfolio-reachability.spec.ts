@@ -150,6 +150,23 @@ for (const vp of SIZES) {
       await context.close();
     });
 
+    test('R7 filter by custom group (#2507): the panel lists the groups plus Unassigned, filters and Clear restores', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await openPanel(page);
+      await expect(page.getByTestId('portfolio-options-groups')).toBeVisible();
+      await page.getByTestId(`portfolio-group-cg:${ids.project}:${ids.group}`).click();
+      await expect(sessionRows(page)).toHaveCount(1);
+      await expect(sess(page, ids.lead)).toBeVisible();
+      await page.getByTestId(`portfolio-group-cg:${ids.project}:unassigned`).click();
+      await expect(sessionRows(page)).toHaveCount(5);
+      await page.getByTestId(`portfolio-group-cg:${ids.project}:${ids.group}`).click();
+      await expect(sessionRows(page)).toHaveCount(4);
+      await page.getByTestId('portfolio-groups-clear').click();
+      await expect(sessionRows(page)).toHaveCount(5);
+      expect(await noHScroll(page)).toBe(true);
+      await context.close();
+    });
+
     test('R8 select via the status dot replaced by Select mode: row menu, panel action and project menu all enter it', async ({ browser }) => {
       const { context, page } = await open(browser, vp.size);
       await menuBtn(sess(page, ids.unread)).click();
