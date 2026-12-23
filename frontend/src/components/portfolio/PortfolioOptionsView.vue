@@ -64,4 +64,8 @@ const groups = [
 .pf-options-panel .pf-opt-radio:focus-within { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 .pf-options-panel .pf-opt-radio-on { border-color: var(--pf-accent-btn); border-width: 2px; font-weight: 600; background: var(--pf-accent-soft); }
 .pf-options-panel .pf-opt-radio-hint { font-size: 11px; font-weight: 400; color: var(--pf-muted); }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-options-panel .pf-opt-radio { min-height: 44px; }
+}
 </style>

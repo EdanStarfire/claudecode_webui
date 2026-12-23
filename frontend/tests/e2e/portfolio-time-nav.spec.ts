@@ -304,11 +304,24 @@ test.describe('Portfolio time navigation (#2438)', () => {
     await context.close();
   });
 
+  // Issue #2487: at <= 600 px the range buttons live in the options panel (#2440); open it, click, close it again.
+  const clickRange = async (page: Page, key: string) => {
+    const btn = page.getByTestId(`portfolio-range-${key}`);
+    if (!(await btn.isVisible())) {
+      await page.getByTestId('portfolio-options-button').click();
+      await btn.click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('portfolio-options-panel')).toHaveCount(0);
+      return;
+    }
+    await btn.click();
+  };
+
   test('the Now label never overlaps a tick label (1440/390/360, default and zoomed)', async ({ browser }) => {
     for (const vp of VIEWPORTS) {
       const { context, page } = await open(browser, 'sensitive-dark', vp.size);
       for (const step of ['default', '1d', '1w', 'all', 'zoom', 'zoom', 'zoom']) {
-        if (step === '1d' || step === '1w' || step === 'all') await page.getByTestId(`portfolio-range-${step}`).click();
+        if (step === '1d' || step === '1w' || step === 'all') await clickRange(page, step);
         if (step === 'zoom') await page.getByTestId('portfolio-zoom-in').click();
         await page.waitForTimeout(150);
         const nowBox = await page.getByTestId('portfolio-axis-now').boundingBox();
@@ -330,7 +343,7 @@ test.describe('Portfolio time navigation (#2438)', () => {
       await page.keyboard.press('ArrowLeft'); // Now visible: the widest state
       await expect(page.getByTestId('portfolio-now-button')).toBeVisible();
       const centers: number[] = [];
-      for (const sel of ['portfolio-range-text', 'portfolio-now-button', 'portfolio-range-1d', 'portfolio-range-all', 'portfolio-zoom-out', 'portfolio-zoom-in']) {
+      for (const sel of ['portfolio-range-text', 'portfolio-now-button', 'portfolio-zoom-out', 'portfolio-zoom-in']) {
         const b = (await page.getByTestId(sel).boundingBox())!;
         expect(b.x, `${vp.name} ${sel}`).toBeGreaterThanOrEqual(0);
         expect(b.x + b.width, `${vp.name} ${sel}`).toBeLessThanOrEqual(vp.size.width);
@@ -340,11 +353,15 @@ test.describe('Portfolio time navigation (#2438)', () => {
       const lines = centers.sort((a, b) => a - b).reduce((acc: number[], c) => (acc.length && c - acc[acc.length - 1] < 12 ? acc : [...acc, c]), []);
       expect(lines.length, `${vp.name} lines`).toBeLessThanOrEqual(2);
       expect(await noHScroll(page)).toBe(true);
-      await page.getByTestId('portfolio-range-1w').click();
+      await clickRange(page, '1w');
+      await page.getByTestId('portfolio-options-button').click();
       await expect(page.getByTestId('portfolio-range-1w')).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
       await page.getByTestId('portfolio-zoom-out').click();
-      await page.getByTestId('portfolio-range-all').click();
+      await clickRange(page, 'all');
+      await page.getByTestId('portfolio-options-button').click();
       await expect(page.getByTestId('portfolio-range-all')).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
       await context.close();
     }
   });

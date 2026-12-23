@@ -126,4 +126,9 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
   .pf-show-sm { display: inline; }
   .pf-tp-meta { margin-left: 0; }
 }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-ib { min-width: 44px; min-height: 44px; }
+  .pf-modechip, .pf-btn, .pf-btn.pf-sm { min-height: 44px; }
+}
 </style>

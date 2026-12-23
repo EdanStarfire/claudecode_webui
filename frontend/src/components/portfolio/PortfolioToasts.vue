@@ -14,7 +14,7 @@
     >
       <span class="pf-toast-icon" aria-hidden="true">{{ ICONS[t.kind] }}</span>
       <span class="pf-toast-text">{{ t.text }}</span>
-      <button v-if="!AUTO[t.kind]" type="button" class="pf-toast-x" data-testid="portfolio-toast-dismiss" @click="toasts.dismiss(t.id)">Dismiss</button>
+      <button v-if="!AUTO[t.kind]" type="button" class="pf-toast-x" data-testid="portfolio-toast-dismiss" :aria-label="`Dismiss: ${t.text}`" @click="toasts.dismiss(t.id)">Dismiss</button>
     </div>
   </div>
 </template>
@@ -77,5 +77,6 @@ const ICONS = { success: '✓', info: 'ⓘ', warning: '⚠', danger: '✗' }
   font-size: 12px;
   cursor: pointer;
 }
+@media (pointer: coarse) { .pf-toast-x { min-height: 44px; min-width: 44px; } }
 .pf-toast-x:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 </style>

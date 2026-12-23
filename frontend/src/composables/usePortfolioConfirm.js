@@ -54,7 +54,11 @@ export function createPortfolioConfirm({ onRefused } = {}) {
       console.error('Portfolio confirmation action failed:', err)
     } finally {
       // a replacement cannot happen while running, so this always closes this very spec
-      if (spec.value === run) close(false)
+      // the Confirm button leaves the DOM with the bar: when focus was in the bar (or lost) it goes back to the invoker
+      if (spec.value === run) {
+        const a = typeof document === 'undefined' ? null : document.activeElement
+        close(!a || a === document.body || !!a.closest?.('[data-testid="portfolio-confirm"]'))
+      }
     }
     return true
   }

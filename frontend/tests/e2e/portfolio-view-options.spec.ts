@@ -28,7 +28,7 @@ const OVERRIDES: Record<string, (s: any) => any> = {
   'kid-paused': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'paused', last_activity_at: iso(3 * H) }),
   'kid-error': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'error', last_activity_at: iso(5 * H) }),
   'kid-running': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'active', is_processing: true }),
-  'solo-unread': (s) => ({ ...s, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), last_activity_at: iso(H) }),
+  'solo-unread': (s) => ({ ...s, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), last_activity_at: iso(H), finished_turn_count: 2, read_up_to: 1 }),
   'solo-quiet': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(7 * 24 * H), latest_message_time: iso(7 * 24 * H) }),
   'solo-stopped': (s) => ({ ...s, state: 'terminated', last_activity_at: iso(30 * H) }),
   'beta-idle': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(20 * 60_000) }),

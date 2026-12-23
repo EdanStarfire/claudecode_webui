@@ -54,4 +54,8 @@ const n = (key) => props.counts?.[key] ?? 0
 @media (max-width: 767.98px) {
   .pf-count-label { display: none; }
 }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-count { min-height: 44px; min-width: 44px; }
+}
 </style>

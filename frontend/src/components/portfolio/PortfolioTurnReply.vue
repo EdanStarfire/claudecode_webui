@@ -104,4 +104,9 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-err::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 599.98px) { .pf-dock { padding: 6px 10px; } }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-bar, .pf-open, .pf-send, .pf-row textarea { min-height: 44px; }
+  .pf-x { width: 44px; min-height: 44px; }
+}
 </style>

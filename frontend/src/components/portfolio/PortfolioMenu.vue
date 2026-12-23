@@ -104,7 +104,10 @@ function onKeydown(e) {
   else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus() }
   else if (e.key === 'Home') { e.preventDefault(); list[0]?.focus() }
   else if (e.key === 'End') { e.preventDefault(); list[list.length - 1]?.focus() }
-  else if (e.key === 'Tab') { if (overPanel.value) { e.preventDefault(); close(true) } else close(false) }
+  else if (e.key === 'Tab') {
+    if (overPanel.value) { e.preventDefault(); close(true) }
+    else { entry.value?.anchorEl?.focus?.({ preventScroll: true }); close(false) } // the browser's Tab then continues from the opener, not from the end of <body>
+  }
   else if (e.key === 'Enter' || e.key === ' ') {
     const it = items.value.find((x) => x.key === document.activeElement?.getAttribute?.('data-key'))
     if (it) { e.preventDefault(); select(it) }
@@ -196,4 +199,6 @@ onBeforeUnmount(detach)
 .pf-menu-hint { flex: none; font-size: 11px; color: var(--pf-muted); }
 .pf-menu-sep { height: 1px; margin: 4px 0; background: var(--pf-line); }
 .pf-menu-h { padding: 4px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-muted); }
+/* Issue #2487 (P14 PR-4): 44 px items on a coarse pointer (after the base rule) */
+@media (pointer: coarse) { .pf-menu-item { min-height: 44px; } }
 </style>

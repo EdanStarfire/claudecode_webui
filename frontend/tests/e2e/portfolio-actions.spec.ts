@@ -266,7 +266,7 @@ test.describe('Portfolio actions evidence (#2441)', () => {
             if (x.session_id === running) return { ...x, state: 'active', is_processing: true };
             if (x.session_id === paused) return { ...x, state: 'paused' };
             if (x.session_id === errored) return { ...x, state: 'error' };
-            if (x.session_id === unread) return { ...x, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H) };
+            if (x.session_id === unread) return { ...x, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), finished_turn_count: 2, read_up_to: 1 };
             return x;
           });
           await route.fulfill({ response: res, json: body });

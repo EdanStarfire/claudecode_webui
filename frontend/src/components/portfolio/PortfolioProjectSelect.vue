@@ -244,4 +244,8 @@ onBeforeUnmount(() => {
 
 .pf-select-option.active { background: var(--pf-accent-soft); }
 .pf-select-option.selected .pf-select-label { font-weight: 600; }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-select-trigger, .pf-select-option { min-height: 44px; }
+}
 </style>

@@ -55,4 +55,8 @@ h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing
 .pf-here { flex: none; font-size: 11px; border: 1px solid var(--pf-accent); border-radius: 9px; padding: 0 6px; }
 .pf-tm { flex: none; color: var(--pf-muted); font-size: 12px; }
 .pf-btn { min-height: 32px; padding: 0 10px; margin-bottom: 6px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 12.5px; cursor: pointer; }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-since-list button, .pf-btn { min-height: 44px; }
+}
 </style>
