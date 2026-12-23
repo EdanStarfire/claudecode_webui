@@ -102,4 +102,8 @@ h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing
   .pf-btns { margin-left: 0; width: 100%; }
   .pf-btns .pf-btn { flex: 1 1 0; justify-content: center; }
 }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-btn { min-height: 44px; }
+}
 </style>

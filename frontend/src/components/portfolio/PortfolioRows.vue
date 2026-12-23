@@ -423,4 +423,11 @@ const nav = createPortfolioGridNav({
 @media (prefers-reduced-motion: reduce) {
   .pf-grid .pf-caret-glyph { transition: none; }
 }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-grid .pf-empty-clear { min-height: 44px; }
+  .pf-grid .pf-caret, .pf-grid .pf-check { width: 44px; }
+  .pf-grid .pf-caret { margin: 0 -14px 0 -14px; }
+  .pf-grid .pf-check { margin: 0 -10px; }
+}
 </style>

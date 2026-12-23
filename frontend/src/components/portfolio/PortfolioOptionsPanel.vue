@@ -97,4 +97,8 @@ defineProps({ id: { type: String, required: true }, counts: { type: Object, defa
   .pf-options-panel { left: 0; right: 0; width: auto; border-radius: 0 0 8px 8px; }
   .pf-options-panel .pf-opt-list { grid-template-columns: 1fr; }
 }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-options-panel .pf-opt-input, .pf-options-panel .pf-opt-btn, .pf-options-panel .pf-opt-item { min-height: 44px; min-width: 44px; }
+}
 </style>

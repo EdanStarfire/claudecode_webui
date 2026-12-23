@@ -83,4 +83,9 @@ defineExpose({ openMenu })
 }
 .pf-tp-tools .pf-menu-btn:hover, .pf-tp-tools .pf-menu-btn:focus-visible, .pf-tp-tools .pf-menu-btn-on { color: var(--pf-text); background: var(--pf-accent-soft); }
 .pf-tp-tools .pf-menu-btn svg { width: 16px; height: 16px; overflow: visible; }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-grid .pf-menu-btn { width: 44px; margin-right: -8px; }
+  .pf-tp-tools .pf-menu-btn { min-width: 44px; min-height: 44px; }
+}
 </style>

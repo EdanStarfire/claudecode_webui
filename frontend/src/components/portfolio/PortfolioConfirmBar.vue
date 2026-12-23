@@ -29,7 +29,7 @@
         >
       </label>
     </div>
-    <p v-if="ctl.error.value && !running" class="pf-confirm-error" role="alert" data-testid="portfolio-confirm-error">{{ ctl.error.value }}</p>
+    <p v-if="ctl.error.value && !running" class="pf-confirm-error" data-testid="portfolio-confirm-error">{{ ctl.error.value }}</p>
     <p v-if="running" class="pf-confirm-progress" data-testid="portfolio-confirm-progress">{{ ctl.progress.value || 'Working…' }}</p>
     <div class="pf-confirm-actions">
       <button ref="cancelBtn" type="button" class="pf-confirm-btn" :disabled="running" data-testid="portfolio-confirm-cancel" @click="ctl.cancel()">{{ spec.cancelLabel || 'Cancel' }}</button>
@@ -125,6 +125,9 @@ watch(() => ctl?.focusTick.value, async () => {
 .pf-confirm-btn:disabled { opacity: 0.5; cursor: default; }
 .pf-confirm-go { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 600; }
 .pf-confirm-go-danger { background: var(--pf-st-error); border-color: var(--pf-st-error); color: var(--pf-on-accent); }
+@media (pointer: coarse) {
+  .pf-confirm-btn, .pf-confirm-input { min-height: 44px; min-width: 44px; }
+}
 @media (max-width: 767.98px) {
   .pf-confirm-actions { flex: 1 0 100%; }
   .pf-confirm-btn { flex: 1 1 0; }

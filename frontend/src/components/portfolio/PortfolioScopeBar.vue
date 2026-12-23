@@ -89,4 +89,8 @@ defineEmits(['dismiss-notice'])
   outline: 2px solid var(--pf-accent) !important;
   outline-offset: -2px;
 }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-notice-dismiss { min-width: 44px; min-height: 44px; }
+}
 </style>

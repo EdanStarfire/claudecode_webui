@@ -79,4 +79,8 @@ function goNow() {
 .pf-tc-active:hover { background: var(--pf-accent-btn); }
 .pf-tc-btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .pf-tc-btn[aria-disabled='true']:hover { background: transparent; }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-tc-btn { min-width: 44px; height: 44px; }
+}
 </style>

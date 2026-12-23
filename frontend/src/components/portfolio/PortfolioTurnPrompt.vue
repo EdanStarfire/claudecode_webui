@@ -1,8 +1,8 @@
 <template>
-  <section class="pf-wait" role="region" aria-label="Waiting on you" data-testid="turn-prompt">
+  <section class="pf-wait" role="region" :aria-label="total > 1 ? `Waiting on you, ${position + 1} of ${total}` : 'Waiting on you'" data-testid="turn-prompt">
     <h4 ref="headingEl" tabindex="-1" data-testid="turn-prompt-heading"><PortfolioStatusDot :status="visual" /> {{ prompt.heading }}<span v-if="total > 1" class="pf-pos" data-testid="turn-prompt-pos"> · {{ position + 1 }} of {{ total }}</span></h4>
     <template v-if="prompt.kind === 'permission'">
-      <pre v-if="prompt.command" tabindex="0" data-no-step :aria-label="`Full ${prompt.tool || 'tool'} input`"><code>{{ prompt.command }}</code></pre>
+      <pre v-if="prompt.command" tabindex="0" role="region" data-no-step :aria-label="`Full ${prompt.tool || 'tool'} input`"><code>{{ prompt.command }}</code></pre>
       <p v-if="prompt.inputTruncated" class="pf-why" data-testid="turn-truncated">{{ prompt.command ? 'Only the start of the input is shown. ' : '' }}Input too large to review here.</p>
       <p v-if="prompt.why" class="pf-why"><b>Why:</b> {{ prompt.why }}</p>
     </template>

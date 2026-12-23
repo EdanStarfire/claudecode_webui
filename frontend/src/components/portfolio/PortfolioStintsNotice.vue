@@ -38,4 +38,8 @@ defineEmits(['retry', 'dismiss'])
   cursor: pointer;
 }
 .pf-notice-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
+/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+@media (pointer: coarse) {
+  .pf-notice-btn { min-height: 44px; min-width: 44px; }
+}
 </style>

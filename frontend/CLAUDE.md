@@ -514,6 +514,28 @@ One Tab stop for the whole grid, arrow-key navigation over the row MODEL. `compo
 - **Focus restore** is unchanged: the turn panel / menu / confirmation bar restore focus to their invoking control (which sits in the same row, so it stays the active row).
 - **Tests**: `composables/__tests__/usePortfolioGridNav.test.js` (pure table, fallback), `components/portfolio/__tests__/PortfolioGridNav.test.js` (mount), e2e `tests/e2e/portfolio-keyboard.spec.ts` (keyboard only; the 500-row case logs Home / End / PageDown timing; `E2E_SHOTS_DIR` writes focus-ring frames).
 
+## Portfolio accessibility and Esc / focus audit (issue #2487, P14 PR-4)
+
+Audit of the Portfolio surfaces (rows, counts, menus, confirmation bar, toasts, selection bar, options panel, turn panel) for keyboard, focus, Esc layering, names / roles, live regions, reduced motion and touch targets. Fixed:
+
+- **Confirmation bar**: the inline error is no longer `role=alert` inside the polite live region (it was announced twice); after a COMPLETED run focus returns to the invoking button when it was in the bar or had fallen to `<body>` (the Confirm button unmounts with the bar); a focus the owner moved elsewhere on purpose stays.
+- **Row / group menu**: Tab from the teleported menu focuses the opening button first, so the browser continues from the opener instead of from the end of `<body>` (the panel-layer menu already returned focus on Tab).
+- **Names**: a toast's Dismiss button is named `Dismiss: <toast text>`; several prompts in the turn panel get `Waiting on you, N of M` (a single one keeps `Waiting on you`); the permission input `<pre>` is a labelled region.
+- **Touch targets**: every Portfolio control is raised to 44 px under `@media (pointer: coarse)` (bars, counts, time buttons, options panel, menu items, toasts, notices, turn panel header / since list / resources / tools / reply). Rows are 34 / 26 px tall, so the row's caret, checkbox and ⋯ button widen to 44 px only (the whole row stays the click target); this is the documented exception. Desktop sizes are unchanged.
+- **Verified, no change needed**: Esc layer matrix (`composables/__tests__/portfolioEscMatrix.test.js`: every combination of 2-4 registry layers closes exactly one layer, the highest priority, drains in priority order, returns focus to the closed layer's opener; IME / handled / Bootstrap-dialog yield rules), reduced motion (every animation / transition is gated, guarded by `PortfolioA11y.test.js`), turn panel dialog semantics and inert page, live regions (all polite, none assertive).
+- **Known and deferred**: the treegrid contains three non-row children (the empty-state `role=status`, the visually hidden loading `role=status` and the aria-hidden track overlay). Moving them out needs a wrapper around the single `.pf-grid` scroller; screen readers announce the statuses regardless, so it is left for a later restructuring (with PR-2b row windowing, which touches the same root).
+- **Tests**: `PortfolioA11y.test.js`, `portfolioEscMatrix.test.js`, e2e `tests/e2e/portfolio-a11y.spec.ts` (accessibility tree, Esc / focus return pairs, 44 px on a touch context, reduced motion; `E2E_SHOTS_DIR` writes frames of the menu / confirmation / selection states).
+
+### Owner screen-reader checklist (NVDA / VoiceOver; the real pass is manual)
+
+1. Tab into the page: ONE stop in the grid. Expect "Portfolio sessions, treegrid", then the row: "<name>, <status>, unread?, <label>, <stint summary>, level N". Arrow keys read the next row; Right / Left on a parent announces expanded / collapsed.
+2. Shift+F10 on a row: "Actions for <name>, menu"; arrows read items; Esc returns to the row's ⋯ button; Tab closes the menu and moves on (not to the browser chrome).
+3. Status counts: "Error, 2, toggle button, not pressed"; activating announces pressed.
+4. Stop all: the bar appears with focus on Cancel, the sentence is read, an invalid field announces its error once; Esc returns to the project's ⋯ button; after Confirm focus returns there too.
+5. Toasts: success / info announce politely once; a persistent toast's button reads "Dismiss: <text>".
+6. Select mode: the count line announces "N selected" politely; each checkbox reads "Select <name>".
+7. Turn panel: opening reads "<name>, dialog"; the page behind is not reachable; Tab loops inside; two prompts read "Waiting on you, 1 of 2" / "2 of 2"; Esc closes (menu / reply composer first) and focus lands on the row.
+
 ## Portfolio history rebuild indicator (issue #2437, Part B)
 
 The backend rebuilds missing processing history in the background (A7 contract: per session `history {coverage, covered_from, reason?}`, top level `history_rebuild {state: idle|running, sessions_total, sessions_done, sessions_unrebuildable, generation}` on `GET /api/portfolio/stints`; `GET /api/portfolio/history-rebuild` returns `{history_rebuild}`). Absent or malformed fields degrade to idle / `unknown` (old backend), so nothing shows.
