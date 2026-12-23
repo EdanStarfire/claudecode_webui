@@ -95,13 +95,13 @@ async function frame(page: Page, theme: Theme, label: string, frames: Frame[], c
   frames.push({ label, buf: await page.screenshot({ clip: { x: 0, y: 0, width: vp.width, height: Math.min(clipH, vp.height) } }) });
 }
 
-async function sheet(browser: Browser, theme: Theme, vpName: string, frames: Frame[], cols: number, cellW: number) {
+async function sheet(browser: Browser, theme: Theme, vpName: string, frames: Frame[], cols: number, cellW: number, tag = '#2440') {
   const ctx = await browser.newContext({ viewport: { width: cols * (cellW + 16) + 16, height: 600 } });
   const p = await ctx.newPage();
   const cells = frames
     .map((f) => `<figure><figcaption>${f.label}</figcaption><img src="data:image/png;base64,${f.buf.toString('base64')}" width="${cellW}"></figure>`)
     .join('');
-  await p.setContent(`<body style="margin:0;padding:16px;background:#888;font:600 14px sans-serif;color:#fff"><div style="font-size:18px;margin-bottom:8px">#2440 ${theme} @ ${vpName}px</div><div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:16px">${cells}</div></body>`);
+  await p.setContent(`<body style="margin:0;padding:16px;background:#888;font:600 14px sans-serif;color:#fff"><div style="font-size:18px;margin-bottom:8px">${tag} ${theme} @ ${vpName}px</div><div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:16px">${cells}</div></body>`);
   mkdirSync(SHOTS_DIR!, { recursive: true });
   await p.screenshot({ path: path.join(SHOTS_DIR!, `sheet__${theme}__${vpName}.png`), fullPage: true });
   await ctx.close();
@@ -147,6 +147,40 @@ test.describe('Portfolio view options (#2440)', () => {
     await page.evaluate(() => { localStorage.setItem('webui-portfolio-group', '{bad'); localStorage.setItem('webui-portfolio-sort', 'zzz'); });
     await page.reload();
     await expect(page.locator('[data-testid=portfolio-group-row]')).toHaveCount(3);
+    await context.close();
+  });
+
+  test('sort direction toggle (#2506): reverses Name and Created, persists, applies in flat and hierarchy', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP);
+    const dir = page.getByTestId('portfolio-sort-direction');
+    await pick(page, 'group', 'none');
+    await pick(page, 'sort', 'name');
+    await expect(dir).toHaveAttribute('aria-pressed', 'false');
+    await expect(dir).toContainText('A to Z');
+    const top = (all: string[]) => all.filter((n) => !n.startsWith('kid-'));
+    const asc = top(await names(page));
+    await dir.click();
+    await expect(dir).toHaveAttribute('aria-pressed', 'true');
+    await expect(dir).toContainText('Z to A');
+    await expect(dir).toHaveAccessibleName('Sort direction: Z to A. Activate to reverse.');
+    await expect.poll(async () => top(await names(page))).toEqual([...asc].reverse());
+    expect(await page.evaluate(() => localStorage.getItem('webui-portfolio-sort-dir'))).toBe('reverse');
+    // grouped (hierarchy) view: groups keep their order, sessions inside flip
+    await pick(page, 'group', 'project');
+    await expect(dir).toHaveAttribute('aria-pressed', 'true');
+    const alpha = page.locator('[data-testid=portfolio-session-row]').filter({ hasText: /lead-planner|solo-|kid-/ });
+    const inAlpha = top(await alpha.locator('.pf-name').allTextContents());
+    expect(inAlpha).toEqual([...inAlpha].sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' })));
+    // survives reload; other keys switch label with the same flag
+    await page.reload();
+    await expect(page.getByTestId('portfolio-rows')).toBeVisible();
+    await openPanel(page);
+    await expect(dir).toHaveAttribute('aria-pressed', 'true');
+    await pick(page, 'sort', 'created');
+    await expect(dir).toContainText('newest first');
+    await dir.click();
+    await expect(dir).toContainText('oldest first');
+    expect(await page.evaluate(() => localStorage.getItem('webui-portfolio-sort-dir'))).toBe('default');
     await context.close();
   });
 
@@ -276,6 +310,44 @@ test.describe('Portfolio view options evidence (#2440)', () => {
         }
         await context.close();
         await sheet(browser, theme, vp.name, frames, phone ? 4 : 3, phone ? vp.size.width : 640);
+      }
+    }
+  });
+});
+
+test.describe('Portfolio sort direction evidence (#2506)', () => {
+  test('contact sheets: toggle in both directions and list order flipped, 4 themes x 1440 / 390 / 360', async ({ browser }) => {
+    test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR to capture');
+    test.setTimeout(900_000);
+    for (const theme of THEMES) {
+      for (const vp of VIEWPORTS) {
+        const phone = vp.size.width < 768;
+        const clipH = phone ? vp.size.height : 520;
+        const frames: Frame[] = [];
+        const { context, page } = await open(browser, theme, vp.size);
+        const closePanel = async () => { if ((await page.getByTestId('portfolio-options-button').getAttribute('aria-expanded')) === 'true') await page.getByTestId('portfolio-options-button').click(); };
+        const sortPanel = async (label: string, text: string) => {
+          await openPanel(page);
+          const panel = page.getByTestId('portfolio-options-panel');
+          await panel.evaluate((el) => { const t = el.querySelector('[data-testid=portfolio-view-sort]')!; el.scrollTop = t.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 24; });
+          await frame(page, theme, label, frames, clipH + 200, text);
+        };
+        await pick(page, 'group', 'none');
+        await pick(page, 'sort', 'name');
+        await sortPanel('panel: Name, A to Z', 'A to Z');
+        await closePanel();
+        await frame(page, theme, 'list: Name A to Z', frames, clipH, 'lead-planner');
+        await openPanel(page);
+        await page.getByTestId('portfolio-sort-direction').click();
+        await sortPanel('panel: Name, Z to A (pressed)', 'Z to A');
+        await closePanel();
+        await frame(page, theme, 'list: Name Z to A', frames, clipH, 'lead-planner');
+        await pick(page, 'sort', 'activity');
+        await sortPanel('panel: Activity reversed, oldest first', 'oldest first');
+        await closePanel();
+        await frame(page, theme, 'list: Activity, oldest first', frames, clipH, 'lead-planner');
+        await context.close();
+        await sheet(browser, theme, vp.name, frames, phone ? 3 : 2, phone ? vp.size.width : 700, '#2506');
       }
     }
   });

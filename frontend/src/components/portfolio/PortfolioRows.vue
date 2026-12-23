@@ -189,7 +189,7 @@ watch(() => stints.status, () => nextTick(scrollToNow))
 watch(() => timeView.nowTick.value, () => { userScrolled = false; nextTick(scrollToNow) })
 
 // Issue #2440: the Portfolio's own sort (independent of the overview's), with a stable id tie-break.
-const compare = computed(() => makeComparator(viewOptions.sort.value))
+const compare = computed(() => makeComparator(viewOptions.sort.value, viewOptions.sortReversed.value))
 
 // Issue #2439: status filter + search (null when inactive: the hierarchy path is untouched).
 const filters = usePortfolioFiltersInject()
