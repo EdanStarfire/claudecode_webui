@@ -380,3 +380,73 @@ test('resource full view: reduced motion, draft and inline preview survive, clos
   await expect(panel(page)).toBeVisible();
   await context.close();
 });
+
+// Issue #2514: the "new turn arrived" control lives in the sticky header, so it stays visible while the body is scrolled down.
+for (const theme of THEME_SET) {
+  for (const vp of VP_SET) {
+    test(`new-turn indicator in the sticky header: ${theme} ${vp.name}`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const { context, page } = await open(browser, theme, vp.size);
+      const sc = SCENARIOS['docs-rewrite'];
+      const base = sc.turns[sc.latest];
+      const startLatest = sc.latest;
+      const arrive = async (n: number) => {
+        sc.turns[n] = { ...base, number: n, message_id: `${base.message_id}-new${n}`, headline: `Follow-up turn ${n}` };
+        sc.latest = n;
+        await page.evaluate((id) => {
+          const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia;
+          const store = pinia._s.get('session');
+          const s = store.sessions.get(id);
+          store.sessions.set(id, { ...s, last_completion_at: new Date().toISOString(), finished_turn_count: (s.finished_turn_count || 0) + 1, latest_message: 'x' });
+        }, ids['docs-rewrite']);
+      };
+      try {
+        await openPanel(page, 'docs-rewrite');
+        const bodyEl = page.getByTestId('turn-body');
+        await bodyEl.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+        expect(await bodyEl.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        const head = page.getByTestId('turn-header');
+        const h0 = (await head.boundingBox())!.height;
+        const ctl = page.getByTestId('turn-new');
+        await expect(ctl).toHaveCount(0);
+
+        await arrive(startLatest + 1);
+        await expect(ctl).toBeVisible({ timeout: 10_000 });
+        await expect(ctl).toContainText(String(startLatest + 1));
+        await expect(page.getByTestId('turn-new-count')).toHaveCount(0);
+        expect(await bodyEl.evaluate((el) => el.scrollTop)).toBeGreaterThan(0); // the view did not move
+        // the control never grows the header; on a phone it replaces the lower-priority meta items, so it may become one line shorter
+        const h1 = (await head.boundingBox())!.height;
+        if (vp.size.width >= 600) expect(h1).toBe(h0); else expect(h1).toBeLessThanOrEqual(h0);
+        await expect(page.getByTestId('turn-notice')).toHaveCount(0);
+        const box = (await ctl.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(vp.size.width);
+        for (const id of ['turn-mark-read', 'turn-close', 'turn-newer', 'turn-older']) {
+          const el = page.getByTestId(id);
+          const b = (await el.count()) ? await el.boundingBox() : null;
+          if (b) expect(b.x + b.width).toBeLessThanOrEqual(vp.size.width + 0.5);
+        }
+        await shot(page, theme, vp.name, '40-new-turn-1');
+
+        await arrive(startLatest + 2); await arrive(startLatest + 3);
+        await expect(page.getByTestId('turn-new-count')).toHaveText('3', { timeout: 10_000 });
+        await expect(ctl).toHaveCount(1);
+        await expect(ctl).toContainText(String(startLatest + 3));
+        expect((await head.boundingBox())!.height).toBe(h1);
+        await shot(page, theme, vp.name, '41-new-turn-3-scrolled');
+
+        // keyboard: reachable in the header's tab order, Enter goes to the newest turn
+        await ctl.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${startLatest + 3} of ${startLatest + 3}`);
+        await expect(ctl).toHaveCount(0);
+        expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+        await context.close();
+      } finally {
+        for (let n = startLatest + 1; n <= sc.latest; n++) delete sc.turns[n];
+        sc.latest = startLatest;
+      }
+    });
+  }
+}
