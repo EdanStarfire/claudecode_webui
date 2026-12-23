@@ -82,7 +82,7 @@ describe('PortfolioRows', () => {
     const { container } = await setup({ sessions: [
       S('a', { is_processing: true }), S('b', { state: 'paused' }), S('c', { state: 'error' }),
       S('d'), S('e', { state: 'terminated' }),
-      S('u', { last_completion_at: ago(H), last_viewed_at: ago(5 * H) }),
+      S('u', { last_completion_at: ago(H), last_viewed_at: ago(5 * H), finished_turn_count: 2, read_up_to: 1 }),
     ] })
     const shape = (id) => rowOf(container, id).querySelector('[data-testid="portfolio-status-dot"]').dataset.shape
     expect(['a', 'b', 'c', 'd', 'e'].map(shape)).toEqual(['filled', 'half', 'triangle', 'ring', 'square'])
@@ -219,10 +219,10 @@ describe('PortfolioRows', () => {
 
   it('unread parity (T7): flag === sessionStore.isUnreviewed; no second predicate in portfolio files', async () => {
     const { container, sStore } = await setup({ sessions: [
-      S('done', { last_completion_at: ago(H), last_viewed_at: ago(3 * H) }),
-      S('seen', { last_completion_at: ago(3 * H), last_viewed_at: ago(H) }),
-      S('busy', { is_processing: true, last_completion_at: ago(H) }),
-      S('never', { last_completion_at: ago(H) }),
+      S('done', { last_completion_at: ago(H), last_viewed_at: ago(3 * H), finished_turn_count: 2, read_up_to: 1 }),
+      S('seen', { last_completion_at: ago(3 * H), last_viewed_at: ago(H), finished_turn_count: 1, read_up_to: 1 }),
+      S('busy', { is_processing: true, last_completion_at: ago(H), finished_turn_count: 1, read_up_to: 0 }),
+      S('never', { last_completion_at: ago(H), finished_turn_count: 1, read_up_to: 0 }),
     ] })
     for (const id of ['done', 'seen', 'busy', 'never']) {
       const dot = rowOf(container, id).querySelector('[data-testid="portfolio-status-dot"]')
