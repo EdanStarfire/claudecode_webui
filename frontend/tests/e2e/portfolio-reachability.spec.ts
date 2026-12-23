@@ -1,0 +1,264 @@
+import { test, expect, type Page } from '@playwright/test';
+import { getApi, createProject, createSession, startSession, deleteAllProjects } from '../helpers/api';
+import { applyThemeOnLoad } from './helpers/contrast';
+
+/**
+ * Issue #2487 (Portfolio P14, PR-6): spec section 3 reachability. Every control of the project overview page
+ * has a home on the Portfolio page; this asserts the mapped control exists AND is operable, on desktop and at
+ * 360 px. The table in portfolio_proposal/portfolio-p14-acceptance-report.md names the row each test covers
+ * (R1..R14). Controls the Portfolio does not have are listed there as gaps with issue numbers, not asserted here.
+ * State: the real Backend (mock SDK); GET /api/sessions is rewritten in the browser for the parent link, role,
+ * unread state and last message (same pattern as portfolio-view-options.spec.ts).
+ */
+const SIZES = [
+  { name: 'desktop 1440', size: { width: 1440, height: 900 }, phone: false },
+  { name: 'phone 360', size: { width: 360, height: 740 }, phone: true },
+];
+const H = 3600_000;
+const iso = (agoMs: number) => new Date(Date.now() - agoMs).toISOString();
+const MESSAGE = 'Reachability check: the last message of the lead';
+const ids: Record<string, string> = {};
+let api: Awaited<ReturnType<typeof getApi>>;
+
+const OVERRIDES: Record<string, (s: any) => any> = {
+  'lead-planner': (s) => ({ ...s, state: 'active', is_processing: false, role: 'planner', latest_message: MESSAGE, last_activity_at: iso(2 * H), finished_turn_count: 1, read_up_to: 1, last_completion_at: iso(2 * H), last_viewed_at: iso(H) }),
+  'kid-running': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'active', is_processing: true }),
+  'solo-unread': (s) => ({ ...s, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), last_activity_at: iso(H), finished_turn_count: 2, read_up_to: 1 }),
+  'solo-stopped': (s) => ({ ...s, state: 'terminated', last_activity_at: iso(30 * H) }),
+};
+
+test.beforeAll(async () => {
+  api = await getApi();
+  await deleteAllProjects(api);
+  ids.project = await createProject(api, 'Reach Project');
+  ids.lead = await createSession(api, ids.project, 'lead-planner');
+  ids.kid = await createSession(api, ids.project, 'kid-running');
+  ids.unread = await createSession(api, ids.project, 'solo-unread');
+  ids.stopped = await createSession(api, ids.project, 'solo-stopped');
+  ids.live = await createSession(api, ids.project, 'single_turn');
+  await startSession(api, ids.live);
+  const group = await (await api.post(`/api/projects/${ids.project}/kanban-groups`, { data: { name: 'Next' } })).json();
+  ids.group = group.project.kanban_groups.at(-1).group_id;
+  await api.put(`/api/projects/${ids.project}/sessions/${ids.lead}/kanban-group`, { data: { group_id: ids.group } });
+});
+
+async function open(browser: any, size: { width: number; height: number }) {
+  const context = await browser.newContext({ viewport: size });
+  await applyThemeOnLoad(context, 'light');
+  const page: Page = await context.newPage();
+  await page.route('**/api/sessions', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const body = await res.json();
+    body.sessions = body.sessions.map((s: any) => (OVERRIDES[s.name] ? OVERRIDES[s.name](s) : s));
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(`/#/portfolio?project=${ids.project}`);
+  await expect(page.getByTestId('portfolio-rows')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('portfolio-count-processing')).toBeVisible({ timeout: 20_000 });
+  return { context, page };
+}
+
+const sess = (p: Page, id: string) => p.locator(`[data-testid=portfolio-session-row][data-session-id="${id}"]`);
+const sessionRows = (p: Page) => p.locator('[data-testid=portfolio-session-row]');
+const menuBtn = (row: ReturnType<typeof sess>) => row.getByTestId('portfolio-menu-button');
+const item = (p: Page, key: string) => p.getByTestId(`portfolio-menu-item-${key}`);
+const projRow = (p: Page) => p.locator(`[data-testid=portfolio-group-row][data-project-id="${ids.project}"]`);
+const openPanel = async (p: Page) => {
+  if ((await p.getByTestId('portfolio-options-button').getAttribute('aria-expanded')) !== 'true') await p.getByTestId('portfolio-options-button').click();
+  await expect(p.getByTestId('portfolio-options-panel')).toBeVisible();
+};
+const noHScroll = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+for (const vp of SIZES) {
+  test.describe(`Portfolio reachability of the overview controls (${vp.name})`, () => {
+    test('R1 status counts and R7 status filters: bar counts filter and restore, the panel lists all six plus All', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      for (const k of ['processing', 'paused', 'error', 'unread', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-count-${k}`)).toBeVisible();
+      await page.getByTestId('portfolio-count-unread').click();
+      await expect(sessionRows(page)).toHaveCount(1);
+      await expect(sess(page, ids.unread)).toBeVisible();
+      await page.getByTestId('portfolio-count-unread').click();
+      await expect(sessionRows(page)).toHaveCount(5);
+      await openPanel(page);
+      await expect(page.getByTestId('portfolio-status-all')).toBeVisible();
+      for (const k of ['processing', 'paused', 'error', 'unread', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-status-${k}`)).toBeVisible();
+      await page.getByTestId('portfolio-status-stopped').click();
+      await expect(sessionRows(page)).toHaveCount(1);
+      await expect(sess(page, ids.stopped)).toBeVisible();
+      await page.getByTestId('portfolio-clear-all').click();
+      await expect(sessionRows(page)).toHaveCount(5);
+      expect(await noHScroll(page)).toBe(true);
+      await context.close();
+    });
+
+    test('R2 hierarchy, R3 flat and R4 density: carets nest and collapse, Collapse all / search go flat, Compact shrinks rows', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await expect(sess(page, ids.kid)).toBeVisible();
+      await expect(sess(page, ids.lead).getByTestId('portfolio-caret')).toBeVisible();
+      await sess(page, ids.lead).getByTestId('portfolio-caret').click();
+      await expect(sess(page, ids.kid)).toHaveCount(0);
+      await sess(page, ids.lead).getByTestId('portfolio-caret').click();
+      await expect(sess(page, ids.kid)).toBeVisible();
+      // Collapse all / Expand all
+      await openPanel(page);
+      await page.getByTestId('portfolio-collapse-all').click();
+      await expect(sessionRows(page)).toHaveCount(0);
+      await page.getByTestId('portfolio-expand-all').click();
+      await expect(sessionRows(page)).toHaveCount(5);
+      // search makes the list flat: no carets
+      await page.getByTestId('portfolio-search-input').fill('kid');
+      await expect(sessionRows(page)).toHaveCount(1);
+      await expect(sessionRows(page).getByTestId('portfolio-caret')).toHaveCount(0);
+      await page.getByTestId('portfolio-clear-all').click();
+      // density
+      const h = async () => (await sess(page, ids.unread).boundingBox())!.height;
+      const normal = await h();
+      await page.getByTestId('portfolio-view-density-compact').check({ force: true });
+      await expect.poll(h).toBeLessThan(normal);
+      await page.getByTestId('portfolio-view-density-normal').check({ force: true });
+      await expect.poll(h).toBe(normal);
+      await context.close();
+    });
+
+    test('R5 sort and R6 group: the four sorts and four groupings are selectable and change the list', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await openPanel(page);
+      for (const k of ['created', 'name', 'activity', 'quiet']) await expect(page.getByTestId(`portfolio-view-sort-${k}`)).toBeVisible();
+      await page.getByTestId('portfolio-view-sort-name').check({ force: true });
+      await expect(page.getByTestId('portfolio-view-sort-name')).toBeChecked();
+      for (const k of ['project', 'status', 'custom', 'none']) await expect(page.getByTestId(`portfolio-view-group-${k}`)).toBeVisible();
+      await page.getByTestId('portfolio-view-group-custom').check({ force: true });
+      await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name')).toContainText([/Next/, /Unassigned/]);
+      await page.getByTestId('portfolio-view-group-status').check({ force: true });
+      await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name').first()).toBeVisible();
+      await page.getByTestId('portfolio-view-group-none').check({ force: true });
+      await expect(page.locator('[data-testid=portfolio-group-row]')).toHaveCount(0);
+      await page.getByTestId('portfolio-view-group-project').check({ force: true });
+      await expect(projRow(page)).toBeVisible();
+      await context.close();
+    });
+
+    test('R7 search by name and role: the box filters and Clear restores', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await openPanel(page);
+      await page.getByTestId('portfolio-search-input').fill('planner');
+      await expect(sessionRows(page)).toHaveCount(1);
+      await expect(sess(page, ids.lead)).toBeVisible();
+      await page.getByTestId('portfolio-search-clear').click();
+      await expect(sessionRows(page)).toHaveCount(5);
+      await context.close();
+    });
+
+    test('R8 select via the status dot replaced by Select mode: row menu, panel action and project menu all enter it', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await menuBtn(sess(page, ids.unread)).click();
+      await item(page, 'select').click();
+      await expect(page.getByTestId('portfolio-selection-bar')).toBeVisible();
+      await expect(page.getByTestId('portfolio-row-check').first()).toBeVisible();
+      await page.getByTestId('portfolio-selection-done').click();
+      await expect(page.getByTestId('portfolio-selection-bar')).toBeHidden();
+      await openPanel(page);
+      await page.getByTestId('portfolio-action-select').click();
+      await expect(page.getByTestId('portfolio-selection-bar')).toBeVisible();
+      await page.getByTestId('portfolio-selection-done').click();
+      await menuBtn(projRow(page)).click();
+      await item(page, 'select-all').click();
+      await expect(page.getByTestId('portfolio-selection-bar')).toBeVisible();
+      await expect(page.getByTestId('portfolio-selection-count')).toContainText('5 selected');
+      await page.getByTestId('portfolio-selection-done').click();
+      await context.close();
+    });
+
+    test('R9 Stop All and Resume Sessions: project menu and panel carry both, each opens a confirmation that Cancel dismisses', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await menuBtn(projRow(page)).click();
+      await expect(item(page, 'resume')).toBeVisible();
+      await expect(item(page, 'stop-all')).toBeEnabled();
+      await item(page, 'stop-all').click();
+      await expect(page.getByTestId('portfolio-confirm')).toBeVisible();
+      await page.getByTestId('portfolio-confirm-cancel').click();
+      await expect(page.getByTestId('portfolio-confirm')).toHaveCount(0);
+      await openPanel(page);
+      await expect(page.getByTestId('portfolio-action-resume')).toBeVisible();
+      await expect(page.getByTestId('portfolio-action-stop-all')).toBeVisible();
+      // nothing is stopped by the owner here, so Resume is disabled with its reason; the batch fields are
+      // exercised for real in portfolio-actions.spec.ts ("Resume in batches")
+      await expect(page.getByTestId('portfolio-action-resume')).toBeDisabled();
+      await expect(page.getByTestId('portfolio-action-resume')).toHaveAttribute('title', 'Nothing to resume');
+      await page.getByTestId('portfolio-action-stop-all').click();
+      await expect(page.getByTestId('portfolio-confirm')).toBeVisible();
+      await page.getByTestId('portfolio-confirm-cancel').click();
+      await context.close();
+    });
+
+    test('R10 Edit project and Add Minion: project menu and panel open the project editor / the new session form', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await menuBtn(projRow(page)).click();
+      await expect(item(page, 'edit-project')).toBeVisible();
+      await item(page, 'edit-project').click();
+      await expect(page.locator('.modal.show')).toBeVisible();
+      await page.locator('.modal.show').getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('.modal.show')).toHaveCount(0);
+      await openPanel(page);
+      await expect(page.getByTestId('portfolio-action-edit-project')).toBeVisible();
+      await page.getByTestId('portfolio-action-new-session').click();
+      await expect(page).toHaveURL(/settings\/session\/__new__\/general\?project_id=/);
+      await context.close();
+    });
+
+    test('R11 session menu: every overview item has an entry; Edit and Manage open, Show last turn opens the panel', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await menuBtn(sess(page, ids.stopped)).click();
+      for (const k of ['open', 'show-turn', 'select', 'start', 'edit', 'manage', 'new-from-config', 'move:' + ids.group]) await expect(item(page, k)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await menuBtn(sess(page, ids.unread)).click();
+      await expect(item(page, 'mark-read')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await menuBtn(sess(page, ids.lead)).click();
+      await expect(item(page, 'mark-unread')).toBeVisible();
+      await expect(item(page, 'stop')).toBeVisible();
+      await expect(item(page, 'select-subtree')).toBeVisible();
+      await item(page, 'show-turn').click();
+      await expect(page.getByTestId('turn-panel')).toBeVisible();
+      await page.getByTestId('turn-close').click();
+      await menuBtn(sess(page, ids.stopped)).click();
+      await item(page, 'edit').click();
+      await expect(page).toHaveURL(new RegExp(`settings/session/${ids.stopped}/general`));
+      await context.close();
+    });
+
+    test('R12 Manage dialog: the same dialog as the overview (Reset, Move to new parent, Delete; history / archive deletes when present)', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await menuBtn(sess(page, ids.stopped)).click();
+      await item(page, 'manage').click();
+      const modal = page.locator('.modal.show');
+      await expect(modal).toBeVisible();
+      for (const t of [/Reset Session/, /Move to new parent/, /Delete Session/]) await expect(modal).toContainText(t);
+      // Knowledge Management (Delete History / Delete Archives) appears only when the session has history / archives (same rule as the overview)
+      await modal.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('.modal.show')).toHaveCount(0);
+      await context.close();
+    });
+
+    test('R13 last-message snippet: the row carries the last message as its tooltip', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      await expect(sess(page, ids.lead)).toHaveAttribute('title', MESSAGE);
+      await context.close();
+    });
+
+    test('R14 configuration card: the project path sits on the group row (desktop); phones reach it through Edit project', async ({ browser }) => {
+      const { context, page } = await open(browser, vp.size);
+      if (!vp.phone) {
+        await expect(projRow(page).locator('.pf-group-cwd')).toBeVisible();
+        await expect(projRow(page).locator('.pf-group-cwd')).not.toBeEmpty();
+      } else {
+        await expect(projRow(page).locator('.pf-group-cwd')).toBeHidden();
+      }
+      await menuBtn(projRow(page)).click();
+      await item(page, 'edit-project').click();
+      await expect(page.locator('.modal.show')).toBeVisible();
+      await context.close();
+    });
+  });
+}
