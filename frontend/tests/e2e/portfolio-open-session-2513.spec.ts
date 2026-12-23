@@ -81,6 +81,24 @@ test('Back returns to the panel on the same turn with one history step', async (
   await expect(page.getByTestId('turn-meta')).toContainText(`Turn 5 of ${TURNS}`);
 });
 
+test('the entry points share one label that fits at 360 px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const page = await context.newPage();
+  await openPanel(page);
+  const label = 'Open session at the start of this turn';
+  await expect(page.getByTestId('turn-open-session')).toHaveAttribute('aria-label', label);
+  await expect(page.getByTestId('turn-open-session')).toHaveAttribute('title', label);
+  await page.waitForTimeout(400); // slide-in
+  const reply = page.getByTestId('turn-reply-open'); // the session is stopped (error): the reply bar offers the link
+  await expect(reply).toHaveText(label);
+  const fits = await reply.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1; });
+  expect(fits).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await reply.click();
+  await expectLandedOnQuestion(page, TURNS);
+  await context.close();
+});
+
 test('an unknown message id opens the session normally with the notice', async ({ page }) => {
   await page.goto(`/#/session/${h.sessionId}?msg=no-such-message`);
   await expect(page.getByTestId('history-notice')).toContainText("Couldn't find that message in the history", { timeout: 20_000 });
