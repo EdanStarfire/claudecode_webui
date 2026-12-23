@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import grid from './fixtures/labelGridFrozen.json'
 import { labelKind, sessionLabel } from '@/utils/portfolioLabels'
 import {
-  STATUS_FILTERS, classifySession, countStatuses, makeSessionFilter, scopeSummaryParts, truncateQuery,
+  STATUS_FILTERS, classifySession, countStatuses, isIdleSession, makeSessionFilter, scopeSummaryParts, truncateQuery,
 } from '@/utils/portfolioFilter'
 import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
 import { sessionsInScope, countSessions } from '@/utils/portfolioScope'
@@ -68,17 +68,36 @@ describe('classifySession / countStatuses', () => {
     expect(k(S('a', { last_activity_at: iso(NOW - 5 * D + 3600000) }))).toBeNull()
     expect(k(S('a', { last_activity_at: iso(NOW - 5 * D) }))).toBe('quiet')
   })
-  it('every session is in at most one bucket (sum <= total)', () => {
+  it('every session is in at most one bucket (sum <= total; Idle is the overlapping filter)', () => {
     const states = ['active', 'paused', 'error', 'starting', 'terminated']
     const list = []
     for (let i = 0; i < 300; i++) {
       list.push(S(`s${i}`, { state: states[i % 5], is_processing: i % 3 === 0, last_activity_at: iso(NOW - (i % 9) * D) }))
     }
     const c = countStatuses(list, { isUnread: (id) => Number(id.slice(1)) % 4 === 0, nowMs: NOW })
-    expect(Object.values(c).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(list.length)
+    const { idle, ...buckets } = c
+    expect(Object.values(buckets).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(list.length)
   })
-  it('STATUS_FILTERS is the ordered table of the six buckets', () => {
-    expect(STATUS_FILTERS.map((f) => f.key)).toEqual(['processing', 'paused', 'error', 'unread', 'quiet', 'stopped'])
+  it('Idle (#2508) is display status idle: it overlaps Unread and Quiet, never the live statuses', () => {
+    const list = [
+      S('plain'), S('unread'), S('quiet', { last_activity_at: iso(NOW - 6 * D) }), S('unknown', { last_activity_at: undefined, created_at: undefined }),
+      S('proc', { is_processing: true }), S('paused', { state: 'paused' }), S('err', { state: 'error' }),
+      S('starting', { state: 'starting' }), S('stopped', { state: 'terminated' }),
+    ]
+    const c = countStatuses(list, { isUnread: (id) => id === 'unread', nowMs: NOW })
+    expect(c).toEqual({ processing: 1, paused: 1, error: 1, unread: 1, idle: 4, quiet: 1, stopped: 1 })
+    expect(list.filter(isIdleSession).map((s) => s.session_id)).toEqual(['plain', 'unread', 'quiet', 'unknown'])
+    const f = makeSessionFilter({ status: 'idle', nowMs: NOW, isUnread: (id) => id === 'unread' })
+    expect(list.filter((s) => f(s, null)).map((s) => s.session_id)).toEqual(['plain', 'unread', 'quiet', 'unknown'])
+    const both = makeSessionFilter({ status: 'idle', query: 'QUI', nowMs: NOW })
+    expect(list.filter((s) => both(s, null)).map((s) => s.session_id)).toEqual(['quiet'])
+    // the quiet filter still shows only the quiet one: Idle does not change it
+    const q = makeSessionFilter({ status: 'quiet', nowMs: NOW })
+    expect(list.filter((s) => q(s, null)).map((s) => s.session_id)).toEqual(['quiet'])
+  })
+  it('STATUS_FILTERS is the ordered table of the seven filters', () => {
+    expect(STATUS_FILTERS.map((f) => f.key)).toEqual(['processing', 'paused', 'error', 'unread', 'idle', 'quiet', 'stopped'])
+    expect(STATUS_FILTERS.find((f) => f.key === 'idle').label).toBe('Idle')
     expect(STATUS_FILTERS.find((f) => f.key === 'quiet').label).toBe('Quiet over 5 days')
   })
 })

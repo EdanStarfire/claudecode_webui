@@ -6,7 +6,7 @@
     </ul>
     <p class="pf-key-note" data-testid="portfolio-key-quiet">
       Quiet over 5 days shares the idle ring: quiet means idle with no activity for 5 days or more; plain idle
-      means active within the last 5 days.
+      means active within the last 5 days. The Idle filter shows every idle ring, quiet or not (and counts it).
     </p>
     <ul class="pf-key-list">
       <li>

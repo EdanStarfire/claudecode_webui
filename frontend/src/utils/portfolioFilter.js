@@ -19,12 +19,26 @@ export function classifySession({ session, unread = false, nowMs }) {
   return COUNTED.has(kind) ? kind : null
 }
 
-/** One O(n) pass: {processing, paused, error, unread, quiet, stopped}. */
+/**
+ * Issue #2508: Idle is the one status that is NOT a bucket. It means "display status idle" (active,
+ * not processing), so it overlaps Unread and Quiet over 5 days (an idle session that is unread or quiet
+ * is counted in both). Every other status stays a single first-match bucket.
+ */
+export const isIdleSession = (session) => displayStatus(session).key === 'idle'
+
+/** Does the session match the status filter `key` (an exclusive bucket, or the overlapping Idle)? */
+export function matchesStatus({ session, key, unread = false, nowMs }) {
+  if (key === 'idle') return isIdleSession(session)
+  return classifySession({ session, unread, nowMs }) === key
+}
+
+/** One O(n) pass: {processing, paused, error, unread, idle, quiet, stopped}. */
 export function countStatuses(sessions, { isUnread = () => false, nowMs }) {
-  const out = { processing: 0, paused: 0, error: 0, unread: 0, quiet: 0, stopped: 0 }
+  const out = { processing: 0, paused: 0, error: 0, unread: 0, idle: 0, quiet: 0, stopped: 0 }
   for (const s of sessions) {
     const k = classifySession({ session: s, unread: !!isUnread(s?.session_id), nowMs })
     if (k) out[k]++
+    if (isIdleSession(s)) out.idle++
   }
   return out
 }
@@ -37,6 +51,7 @@ export const STATUS_FILTERS = Object.freeze([
   { key: 'paused', label: 'Paused on you', status: dot('paused'), unread: false },
   { key: 'error', label: 'Error', status: dot('error'), unread: false },
   { key: 'unread', label: 'Unread', status: dot('active'), unread: true },
+  { key: 'idle', label: 'Idle', status: dot('active'), unread: false },
   { key: 'quiet', label: 'Quiet over 5 days', status: dot('active'), unread: false },
   { key: 'stopped', label: 'Stopped', status: dot('stopped'), unread: false },
 ])
@@ -54,7 +69,7 @@ export function makeSessionFilter({ status = null, query = '', nowMs, isUnread =
   if (!status && !q) return null
   const groupLower = new Map()
   return (session, group) => {
-    if (status && classifySession({ session, unread: !!isUnread(session?.session_id), nowMs }) !== status) return false
+    if (status && !matchesStatus({ session, key: status, unread: !!isUnread(session?.session_id), nowMs })) return false
     if (!q) return true
     if (String(session?.name ?? '').toLowerCase().includes(q)) return true
     if (String(session?.role ?? '').toLowerCase().includes(q)) return true

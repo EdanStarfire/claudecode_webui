@@ -74,7 +74,7 @@ for (const vp of SIZES) {
   test.describe(`Portfolio reachability of the overview controls (${vp.name})`, () => {
     test('R1 status counts and R7 status filters: bar counts filter and restore, the panel lists all six plus All', async ({ browser }) => {
       const { context, page } = await open(browser, vp.size);
-      for (const k of ['processing', 'paused', 'error', 'unread', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-count-${k}`)).toBeVisible();
+      for (const k of ['processing', 'paused', 'error', 'unread', 'idle', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-count-${k}`)).toBeVisible();
       await page.getByTestId('portfolio-count-unread').click();
       await expect(sessionRows(page)).toHaveCount(1);
       await expect(sess(page, ids.unread)).toBeVisible();

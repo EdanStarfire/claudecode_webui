@@ -80,7 +80,7 @@ const openPanel = async (p: Page) => {
 test.describe('Portfolio filters (#2439)', () => {
   test('counts match the rows, click filters flat, click again restores the hierarchy', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
-    for (const [k, n] of Object.entries({ processing: 1, paused: 1, error: 1, unread: 1, quiet: 1, stopped: 1 })) {
+    for (const [k, n] of Object.entries({ processing: 1, paused: 1, error: 1, unread: 1, idle: 5, quiet: 1, stopped: 1 })) {
       await expect(count(page, k)).toContainText(String(n));
     }
     const before = await sessionRows(page).count();
@@ -96,6 +96,24 @@ test.describe('Portfolio filters (#2439)', () => {
     await count(page, 'paused').click();
     await expect(sessionRows(page)).toHaveCount(before);
     await expect(count(page, 'paused')).toHaveAttribute('aria-pressed', 'false');
+    await context.close();
+  });
+
+  test('Idle filter (#2508): idle = display status idle (incl. unread and quiet), combines with search, panel agrees', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP);
+    await count(page, 'idle').click();
+    await expect(count(page, 'idle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(sessionRows(page)).toHaveCount(5);
+    for (const n of ['lead-planner', 'solo-unread', 'solo-quiet', 'beta-idle', 'orphan-loose']) await expect(row(page, n)).toBeVisible();
+    await expect(page.getByTestId('portfolio-scope-summary')).toContainText('Idle');
+    await openPanel(page);
+    await expect(page.getByTestId('portfolio-status-idle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('portfolio-status-idle')).toContainText('5');
+    await page.getByTestId('portfolio-search-input').fill('solo');
+    await expect(sessionRows(page)).toHaveCount(2);
+    await page.getByTestId('portfolio-status-quiet').click();
+    await expect(sessionRows(page)).toHaveCount(1);
+    await expect(row(page, 'solo-quiet')).toBeVisible();
     await context.close();
   });
 
@@ -151,7 +169,7 @@ test.describe('Portfolio filters (#2439)', () => {
     const time = (await page.getByTestId('portfolio-zoom-group').boundingBox())!;
     const last = (await count(page, 'stopped').boundingBox())!;
     expect(last.y + last.height).toBeLessThanOrEqual(time.y + 1);
-    for (const k of ['processing', 'paused', 'error', 'unread', 'quiet', 'stopped']) {
+    for (const k of ['processing', 'paused', 'error', 'unread', 'idle', 'quiet', 'stopped']) {
       const b = (await count(page, k).boundingBox())!;
       expect(b.height).toBeGreaterThanOrEqual(31.5);
       expect(b.x + b.width).toBeLessThanOrEqual(PHONE_360.width + 0.5);
@@ -203,10 +221,10 @@ test.describe('Portfolio filters evidence (#2439)', () => {
         const frames: Frame[] = [];
         const { context, page } = await open(browser, theme, vp.size);
         await frame(page, theme, 'bar with counts', frames, clipH, 'Paused on you');
-        for (const [k, label] of [['processing', 'Processing'], ['paused', 'Paused on you'], ['error', 'Error'], ['unread', 'Unread'], ['quiet', 'Quiet over 5 days'], ['stopped', 'Stopped']]) {
+        for (const [k, label] of [['processing', 'Processing'], ['paused', 'Paused on you'], ['error', 'Error'], ['unread', 'Unread'], ['idle', 'Idle'], ['quiet', 'Quiet over 5 days'], ['stopped', 'Stopped']]) {
           await count(page, k).click();
           await expect(count(page, k)).toHaveAttribute('aria-pressed', 'true');
-          await expect(sessionRows(page)).toHaveCount(1);
+          await expect(sessionRows(page)).toHaveCount(k === 'idle' ? 5 : 1);
           await frame(page, theme, `filter: ${label}`, frames, clipH, /flat while filtering/);
           await count(page, k).click();
         }
