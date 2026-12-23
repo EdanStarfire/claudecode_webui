@@ -125,7 +125,10 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-reply-send')).toContainText('Sending');
       await shot(page, theme, vp.name, '04-sending');
       release();
-      await expect(panel(page)).toHaveCount(0); // real 200: the panel closes
+      await expect(panel(page)).toBeVisible(); // real 200: the panel stays open (#2484)
+      await expect(input(page)).toHaveCount(0); // composer collapsed, draft cleared
+      await expect(bar(page)).toBeFocused();
+      await shot(page, theme, vp.name, '04b-sent-stays-open');
       await page.unroute('**/api/sessions/*/messages');
 
       // real 409 (session never started on the backend): inline error, draft kept
@@ -197,8 +200,27 @@ test('success reaches the real backend, marks read and updates the row; Esc laye
   await bar(page).click();
   await input(page).fill('hello from the panel');
   await page.keyboard.press('Control+Enter');
-  await expect(panel(page)).toHaveCount(0);
+  // #2484 T1: the panel stays open, the draft is cleared, the composer collapsed, focus on the bar, URL unchanged
+  await expect(bar(page)).toBeFocused();
+  await expect(panel(page)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`panel=${ids['idle-one']}`));
   expect(sent).toEqual([`${ids['idle-one']} {"message":"hello from the panel"}`]);
+  // T4: an immediate follow-up from the same panel
+  await bar(page).click();
+  await expect(input(page)).toHaveValue('');
+  await input(page).fill('and a follow-up');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(panel(page)).toBeVisible();
+  // T5: Esc, the close button and the backdrop still close
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await openPanel(page, 'idle-one');
+  await page.getByTestId('turn-close').click();
+  await expect(panel(page)).toHaveCount(0);
+  await openPanel(page, 'idle-one');
+  await page.getByTestId('turn-scrim').click({ position: { x: 5, y: 200 } });
+  await expect(panel(page)).toHaveCount(0);
   const api = await getApi();
   await expect.poll(async () => JSON.stringify(await (await api.get(`/api/sessions/${ids['idle-one']}/messages?limit=50`)).json())).toContain('hello from the panel');
   await context.close();

@@ -208,7 +208,7 @@ describe('reply / steer (issue #2461 PR-B)', () => {
   const openIt = async () => { panel.open('s1'); await flush() }
   beforeEach(() => { build(); sessions.markRead = vi.fn(async () => {}) })
 
-  it('idle: Send; success clears the draft, patches the row, marks read and closes', async () => {
+  it('idle: Send; success clears the draft, patches the row, marks read and stays open (#2484)', async () => {
     await openIt()
     expect(panel.reply.value).toMatchObject({ kind: 'send', enabled: true })
     panel.setDraft('  hello  ')
@@ -216,7 +216,9 @@ describe('reply / steer (issue #2461 PR-B)', () => {
     expect(send).toHaveBeenCalledWith('s1', 'hello')
     expect(sessions.getSession('s1').is_processing).toBe(true)
     expect(sessions.markRead).toHaveBeenCalledWith('s1')
-    expect(panel.state.open).toBe(false)
+    expect(panel.state.open).toBe(true)
+    expect(panel.state.replyOpen).toBe(false)
+    expect(panel.draft.value).toBe('')
     expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Sent to One' })
   })
   it('busy: Queue wording', async () => {

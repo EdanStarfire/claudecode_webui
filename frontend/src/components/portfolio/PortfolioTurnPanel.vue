@@ -189,6 +189,18 @@ watch(activeId, (id, prev) => {
     if (panelEl.value?.contains(document.activeElement) || document.activeElement === document.body) promptEls.value?.[idx]?.focusHeading?.()
   })
 })
+// after the last prompt is answered the panel stays open: focus moves to that (now answered) prompt block, never lost to the page
+const answeredCount = computed(() => prompts.value.filter((p) => ctl.answers[p.requestId]?.phase === 'answered').length)
+watch(answeredCount, (n, prev) => {
+  if (n <= prev) return
+  nextTick(() => {
+    if (activeId.value) return
+    if (!(panelEl.value?.contains(document.activeElement) || document.activeElement === document.body)) return
+    const last = promptEls.value?.[prompts.value.length - 1]
+    if (last) last.focusHeading?.()
+    else panelEl.value?.focus?.()
+  })
+})
 const liveText = computed(() => {
   if (!showTurn.value) return ''
   const t = turn.value
