@@ -1740,8 +1740,8 @@ class SessionManager:
         """Record that the owner saw finished turns up to *turn* (issues #1513, #2472, #2488).
 
         ``read_up_to = max(read_up_to, min(turn, count))``; only a no-op repeat writes nothing.
-        When that catches up with the counter, ``last_viewed_at`` is dual-written (rollback
-        parity). Without *turn* (an old tab) everything finished is read; counted and logged.
+        ``last_viewed_at`` is written exactly as before (now(), only when the completion is
+        newer than the last view), so old tabs and a rolled-back build see the same state. Without *turn* (an old tab) everything finished is read; counted and logged.
         """
         async with self._get_session_lock(session_id):
             try:
@@ -1760,11 +1760,20 @@ class SessionManager:
                 count = session.finished_turn_count or 0
                 target = count if turn is None else min(turn, count)
                 current = session.read_up_to or 0
-                if target <= current:
+                # Today's rule, unchanged: a catch-up writes last_viewed_at = now() when the
+                # completion is newer than the last view (also covers interrupted/error turns
+                # that end without a ResultMessage for the turn-panel boundary).
+                completion = session.last_completion_at
+                legacy_write = (
+                    target == count
+                    and completion is not None
+                    and (session.last_viewed_at is None or session.last_viewed_at < completion)
+                )
+                if target <= current and not legacy_write:
                     return True
-                session.read_up_to = target
-                if target == count and session.last_completion_at is not None:
-                    session.last_viewed_at = max(datetime.now(UTC), session.last_completion_at)
+                session.read_up_to = max(current, target)
+                if legacy_write:
+                    session.last_viewed_at = datetime.now(UTC)
                 await self._commit_read_change(session, session_id, "viewed")
                 return True
             except Exception as e:

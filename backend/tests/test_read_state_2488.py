@@ -263,7 +263,8 @@ async def test_old_predicate_matches_after_every_operation_and_after_reload(tmp_
         else:
             await mgr.mark_read(sid)
         info = mgr._active_sessions[sid]
-        _assert_invariants(info)
+        assert 0 <= info.read_up_to <= info.finished_turn_count
+        assert old_unread(info) == new_unread(info)
         # restart persistence: the reloaded session decides identically
         reloaded = (await _reload(tmp_path))._active_sessions[sid]
         assert new_unread(reloaded) == new_unread(info)
@@ -282,7 +283,9 @@ async def test_clock_skew_does_not_change_decision(tmp_path):
         assert new_unread(info)
         await mgr.mark_viewed(sid, info.finished_turn_count)
         assert not new_unread(info)
-        assert not old_unread(info)  # also with a completion timestamp in the future
+        # Legacy timestamps are written exactly as before (viewed = now()), so a completion
+        # stamped in the future stays "unread" for an old build, as it always did.
+        assert old_unread(info) == (skew > timedelta(0))
     # timestamps shifted by hours in the file: the counters still decide
     data = _disk(tmp_path, sid)
     data["last_viewed_at"] = (T0 - timedelta(days=30)).isoformat()
@@ -451,9 +454,9 @@ async def test_dryrun_counts_and_writes_nothing(tmp_path):
 
     counts = scan(tmp_path)
 
-    assert counts["sessions"] == 5 and counts["unreadable"] == 1
+    assert counts["sessions"] == 5 and counts["unparseable_state"] == 1
     assert counts["would_migrate"] == 4 and counts["already_migrated"] == 0
-    assert counts["with_completion"] == 3 and counts["would_self_heal"] == 1
+    assert counts["with_completion_field"] == 2 and counts["with_completion_derivable"] == 1 and counts["would_self_heal"] == 1
     assert counts["would_migrate_unread_flip_to_read"] == 2
     assert counts["would_migrate_read_stays_read"] == 1
     assert snapshot == {p: p.read_bytes() for p in (tmp_path / "sessions").rglob("*") if p.is_file()}
@@ -461,3 +464,30 @@ async def test_dryrun_counts_and_writes_nothing(tmp_path):
     await _reload(tmp_path)
     after = scan(tmp_path)
     assert after["would_migrate"] == 0 and after["already_migrated"] == 4
+
+
+@pytest.mark.asyncio
+async def test_viewed_writes_now_not_completion_time_like_before(tmp_path):
+    """Turn-panel boundary: a catch-up stamps last_viewed_at = now(), so a turn that ended
+    after the last completion without a ResultMessage (interrupt/error) counts as seen."""
+    mgr, sid = await _mgr(tmp_path)
+    done = datetime.now(UTC) - timedelta(minutes=10)
+    await mgr.mark_completion(sid, done, result_id="r1")
+    before = datetime.now(UTC)
+    await mgr.mark_viewed(sid, 1)
+    info = mgr._active_sessions[sid]
+    assert info.last_viewed_at >= before and info.last_viewed_at > info.last_completion_at
+    stamp = info.last_viewed_at
+    await mgr.mark_viewed(sid, 1)  # repeat: no rewrite
+    await mgr.mark_viewed(sid)
+    assert info.last_viewed_at == stamp
+
+
+@pytest.mark.asyncio
+async def test_old_tab_viewed_rewrites_stale_timestamp_like_before(tmp_path):
+    mgr, sid = await _mgr(tmp_path)
+    await mgr.mark_completion(sid, T0, result_id="r1")
+    await mgr.mark_read(sid)
+    mgr._active_sessions[sid].last_viewed_at = T0 - timedelta(hours=1)  # legacy-only drift
+    await mgr.mark_viewed(sid)
+    assert mgr._active_sessions[sid].last_viewed_at > T0

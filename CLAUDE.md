@@ -1314,7 +1314,7 @@ Unread is a counter comparison, not a clock comparison: `SessionInfo.finished_tu
   and increments `viewed_without_turn_total` (INFO log once per 100 calls per session). `mark_read` = all read, `mark_unread` = `read_up_to = count - 1`.
   Restart leaves everything unchanged; reset clears counters and timestamps.
 - **Rollback parity**: `last_completion_at` / `last_viewed_at` are dual-written so the legacy predicate gives the same answer: a counted result always gets a
-  completion timestamp strictly newer than the last completion and last view (clock skew cannot hide it); a catch-up view sets `last_viewed_at = max(now, completion)`.
+  completion timestamp strictly newer than the last completion and last view (clock skew cannot hide it); `/viewed` writes `last_viewed_at = now()` exactly as before (only when the completion is newer; the turn-panel boundary needs it for turns that end without a ResultMessage), `mark_read` aligns it with `last_completion_at`.
   An old build drops the counters when it persists a session, so a later re-upgrade re-runs the all-read cutover (sessions that completed under the old build become read).
 - **Dry run** (read-only, counts only): `uv run python -m backend.session_read_state_dryrun --data-dir DIR` reports how many sessions the cutover would initialise
   and how many unread ones flip to read. Run it on real data before deploying.

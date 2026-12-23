@@ -34,8 +34,11 @@ def _unread_old(completion: datetime | None, viewed: datetime | None) -> bool:
 def scan(data_dir: Path) -> dict[str, int]:
     counts = {
         "sessions": 0,
-        "unreadable": 0,
-        "with_completion": 0,
+        "unparseable_state": 0,
+        "with_completion_field": 0,
+        "with_completion_derivable": 0,
+        "processing": 0,
+        "paused": 0,
         "already_migrated": 0,
         "would_migrate": 0,
         "would_self_heal": 0,
@@ -55,9 +58,13 @@ def scan(data_dir: Path) -> dict[str, int]:
             if not isinstance(data, dict):
                 raise ValueError("not an object")
         except (OSError, ValueError):
-            counts["unreadable"] += 1
+            counts["unparseable_state"] += 1
             continue
+        counts["processing"] += bool(data.get("is_processing"))
+        counts["paused"] += data.get("state") == "paused"
         completion = _parse(data.get("last_completion_at"))
+        if completion is not None:
+            counts["with_completion_field"] += 1
         viewed = _parse(data.get("last_viewed_at"))
         migrated = isinstance(data.get("finished_turn_count"), int) and not isinstance(
             data.get("finished_turn_count"), bool
@@ -68,8 +75,7 @@ def scan(data_dir: Path) -> dict[str, int]:
                 completion = _derive_last_completion_from_jsonl(messages)
                 if completion is not None:
                     counts["would_self_heal"] += 1
-        if completion is not None:
-            counts["with_completion"] += 1
+                    counts["with_completion_derivable"] += 1
         if migrated:
             counts["already_migrated"] += 1
             continue
