@@ -1,4 +1,4 @@
-import { buildApplyPayload, buildQuestionAnswer, buildQuestionPayload, deduplicateSuggestions, OTHER, ruleText } from './permissionAnswer'
+import { buildApplyPayload, buildQuestionAnnotations, buildQuestionAnswer, buildQuestionPayload, deduplicateSuggestions, OTHER, ruleText } from './permissionAnswer'
 
 // Issue #2461 (Portfolio P12, PR-A): pure rules for answering a waiting turn from the turn panel.
 // No Vue, no stores, no colours. The panel UI and the controller both read these.
@@ -86,9 +86,11 @@ export function questionsComplete(questions, selections, otherTexts = {}) {
   })
 }
 /** REST body of a question answer: answers keyed by question text, `updated_input.questions` = the tool's original array. */
-export function questionBody(prompt, selections, otherTexts) {
+export function questionBody(prompt, selections, otherTexts, notes = null) {
   const clean = Object.fromEntries(Object.entries(otherTexts || {}).map(([k, v]) => [k, (v || '').trim()]))
-  return buildQuestionPayload(prompt.inputQuestions, buildQuestionAnswer(prompt.questions, selections, clean))
+  // Notes are keyed by the same index as the selections; `prompt.questions[i].question` is the answer key.
+  return buildQuestionPayload(prompt.inputQuestions, buildQuestionAnswer(prompt.questions, selections, clean),
+    buildQuestionAnnotations(prompt.questions, notes || {}))
 }
 
 /**

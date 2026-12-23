@@ -18,6 +18,18 @@
           :id="`${idBase}-${qi}`" rows="2" maxlength="4000" placeholder="Your answer" data-testid="turn-own-words"
           :value="draft.otherTexts[qi] || ''" @input="onOther(qi, q, $event.target.value)"
         />
+        <button
+          v-if="!noteOpen(qi)" type="button" class="pf-notetoggle" data-testid="turn-note-toggle"
+          :aria-controls="`${idBase}-note-${qi}`" aria-expanded="false" @click="openNote(qi)"
+        >+ Add a note</button>
+        <template v-else>
+          <label :for="`${idBase}-note-${qi}`" class="pf-own">Note for the agent (optional)</label>
+          <textarea
+            :id="`${idBase}-note-${qi}`" rows="2" :maxlength="NOTE_MAX" placeholder="Qualify your choice" data-testid="turn-note"
+            :value="draft.notes[qi] || ''" @input="draft.notes[qi] = $event.target.value"
+          />
+          <div class="pf-notecount" aria-hidden="true">{{ (draft.notes[qi] || '').length }}/{{ NOTE_MAX }}</div>
+        </template>
       </fieldset>
       <div class="pf-slotrow">
         <button type="button" class="pf-btn pf-primary" data-testid="turn-send-answer" :disabled="busy || !complete" @click="send">Send answer</button>
@@ -27,13 +39,13 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { OTHER } from '@/utils/permissionAnswer'
+import { computed, reactive } from 'vue'
+import { NOTE_MAX, OTHER } from '@/utils/permissionAnswer'
 import { answerNotice, answerState, questionBody, questionsComplete } from '@/utils/portfolioAnswer'
 
 // Issue #2461 (P12): answer an AskUserQuestion from the turn panel with the same builders as the in-session prompt.
-// One single-select question answers on the option click (as in the approved mockup); anything else is chosen,
-// then sent with "Send answer".
+// One single-select question answers on the option click (as in the approved mockup) unless its note field has text
+// (issue #2483: the note is then sent with the choice via "Send answer"); anything else is chosen, then sent with "Send answer".
 const props = defineProps({
   prompt: { type: Object, required: true },
   ctl: { type: Object, required: true },
@@ -44,7 +56,11 @@ const props = defineProps({
 
 const rid = computed(() => props.prompt.requestId)
 const idBase = computed(() => `pf-own-${rid.value}`)
-const draft = computed(() => props.ctl.draftFor(rid.value || '_'))
+const draft = computed(() => {
+  const d = props.ctl.draftFor(rid.value || '_')
+  if (!d.notes) d.notes = {}
+  return d
+})
 const entry = computed(() => props.ctl.answers[rid.value] || null)
 const phase = computed(() => entry.value?.phase || null)
 const st = computed(() => answerState(props.prompt, { sessionState: props.sessionState, turnStatus: props.turnStatus }))
@@ -53,6 +69,12 @@ const showControls = computed(() => (phase.value === 'sending' ? true : notice.v
 const busy = computed(() => phase.value === 'sending')
 const direct = computed(() => props.prompt.questions.length === 1 && !props.prompt.questions[0].multiSelect)
 const complete = computed(() => questionsComplete(props.prompt.questions, draft.value.selections, draft.value.otherTexts))
+
+// Note fields are collapsed until used; one with text stays open (a restored draft included).
+const openNotes = reactive({})
+const hasNote = (qi) => !!(draft.value.notes?.[qi] || '').trim()
+const noteOpen = (qi) => !!openNotes[qi] || hasNote(qi)
+const openNote = (qi) => { openNotes[qi] = true }
 
 const isOn = (qi, label) => {
   const s = draft.value.selections[qi]
@@ -68,7 +90,8 @@ function pick(qi, q, label) {
     return
   }
   sel[qi] = label
-  if (direct.value) {
+  // #2483: one-click send stays when no note was entered; a note turns this into choose, then "Send answer".
+  if (direct.value && !hasNote(qi)) {
     draft.value.otherTexts[qi] = ''
     send()
   }
@@ -83,7 +106,7 @@ function onOther(qi, q, text) {
   } else if (has) d.selections[qi] = OTHER
   else if (d.selections[qi] === OTHER) d.selections[qi] = null
 }
-const send = () => props.ctl.answer(props.prompt, questionBody(props.prompt, draft.value.selections, draft.value.otherTexts))
+const send = () => props.ctl.answer(props.prompt, questionBody(props.prompt, draft.value.selections, draft.value.otherTexts, draft.value.notes))
 </script>
 
 <style scoped>
@@ -100,6 +123,8 @@ const send = () => props.ctl.answer(props.prompt, questionBody(props.prompt, dra
 .pf-opt.pf-on { border: 2px solid var(--pf-accent); padding: 7px 9px; }
 .pf-own { display: block; font-size: 12.5px; color: var(--pf-muted); margin-bottom: 4px; }
 textarea { width: 100%; min-height: 44px; max-height: 120px; resize: vertical; padding: 8px; line-height: 20px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-bg); color: var(--pf-text); font: inherit; }
+.pf-notetoggle { display: inline-block; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--pf-muted); font-size: 12.5px; text-decoration: underline; cursor: pointer; }
+.pf-notecount { text-align: right; font-size: 11.5px; color: var(--pf-muted); }
 .pf-slotrow { display: flex; gap: 12px; }
 .pf-btn { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
 .pf-btn:disabled { opacity: .5; cursor: not-allowed; }

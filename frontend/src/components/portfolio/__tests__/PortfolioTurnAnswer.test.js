@@ -327,6 +327,54 @@ describe('questions', () => {
     await click(tid('turn-send-answer'))
     expect(permPosts()[0][1].updated_input).toEqual({ questions: MQ, answers: { Pick: 'X, Z, zed' } })
   })
+  it('issue #2483: a note is collapsed until opened; a note on a single-select turns the click into choose + Send answer', async () => {
+    await openWaiting([ask()])
+    expect(tid('turn-note')).toBe(null)
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), '  but keep the old endpoint  ')
+    expect(tid('turn-note').getAttribute('maxlength')).toBe('1000')
+    await click(qa('[data-testid="turn-option"]')[1])
+    expect(permPosts()).toHaveLength(0)
+    await click(tid('turn-send-answer'))
+    expect(permPosts()).toEqual([['/api/sessions/a/permission/q1', { decision: 'allow', updated_input: {
+      questions: QS, answers: { 'Which strategy?': 'Blue/green' }, annotations: { 'Which strategy?': { notes: 'but keep the old endpoint' } } } }]])
+  })
+  it('issue #2483: an empty or whitespace note keeps the one-click answer and sends no annotations', async () => {
+    await openWaiting([ask()])
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), '   ')
+    await click(qa('[data-testid="turn-option"]')[0])
+    expect(permPosts()[0][1].updated_input).toEqual({ questions: QS, answers: { 'Which strategy?': 'Canary' } })
+  })
+  it('issue #2483: notes work with multi-select and Other, each tied to its own question', async () => {
+    const MQ = [
+      { question: 'Pick', header: 'P', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
+      { question: 'Why', header: 'W', multiSelect: false, options: [{ label: 'A' }] },
+    ]
+    await openWaiting([ask(MQ)])
+    const toggles = qa('[data-testid="turn-note-toggle"]')
+    await click(toggles[1])
+    await type(tid('turn-note'), 'second only')
+    await click(qa('[data-testid="turn-option"]')[0])
+    await type(qa('[data-testid="turn-own-words"]')[1], 'mine')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()[0][1].updated_input).toEqual({
+      questions: MQ, answers: { Pick: 'X', Why: 'mine' }, annotations: { Why: { notes: 'second only' } } })
+  })
+  it('issue #2483: a failed send keeps the note; a successful one clears the draft', async () => {
+    api.post.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }))
+    await openWaiting([ask()])
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), 'keep me')
+    await click(qa('[data-testid="turn-option"]')[0])
+    await click(tid('turn-send-answer'))
+    await vi.waitFor(() => expect(tid('turn-question-answer').getAttribute('data-phase')).toBe('error'))
+    expect(tid('turn-note').value).toBe('keep me')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()).toHaveLength(2)
+    expect(permPosts()[1][1].updated_input.annotations).toEqual({ 'Which strategy?': { notes: 'keep me' } })
+    await vi.waitFor(() => expect(tid('turn-note')).toBe(null))
+  })
   it('a question whose input is not available is not answerable here', async () => {
     await openWaiting([ask(QS, { input: null, input_truncated: true })])
     expect(tid('turn-option')).toBe(null)

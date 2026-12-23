@@ -85,6 +85,8 @@
         <div v-for="(answer, question) in completedAnswers" :key="question" class="answer-item mb-2">
           <div class="answer-question text-muted small">{{ question }}</div>
           <div class="answer-value fw-medium">{{ answer }}</div>
+          <!-- #2483: the owner's note, plain text only (text interpolation, never v-html / markdown) -->
+          <div v-if="noteFor(question)" class="answer-note small text-muted" data-testid="answer-note">Note: {{ noteFor(question) }}</div>
         </div>
       </div>
       <div v-else class="text-muted small">
@@ -176,6 +178,34 @@
               </div>
             </div>
           </div>
+
+          <!-- Optional note (#2483): collapsed until used so it never pushes the options down -->
+          <div class="question-note mt-2">
+            <button
+              v-if="!noteOpen(qIndex)"
+              type="button"
+              class="btn btn-link btn-sm p-0 note-toggle"
+              data-testid="question-note-toggle"
+              :aria-controls="`q${qIndex}-note`"
+              aria-expanded="false"
+              :disabled="disabled"
+              @click="openNotes[qIndex] = true"
+            >+ Add a note</button>
+            <template v-else>
+              <label :for="`q${qIndex}-note`" class="form-label small text-muted mb-1">Note for the agent (optional)</label>
+              <textarea
+                :id="`q${qIndex}-note`"
+                class="form-control form-control-sm"
+                rows="2"
+                :maxlength="NOTE_MAX"
+                placeholder="Qualify your choice"
+                data-testid="question-note"
+                v-model="notes[qIndex]"
+                :disabled="disabled"
+              />
+              <div class="note-count small text-muted text-end">{{ (notes[qIndex] || '').length }}/{{ NOTE_MAX }}</div>
+            </template>
+          </div>
         </div>
       </div>
 
@@ -190,7 +220,7 @@
 <script setup>
 import { ref, computed, watch, toRef } from 'vue'
 import { useToolStatus } from '@/composables/useToolStatus'
-import { buildQuestionAnswer } from '@/utils/permissionAnswer'
+import { buildQuestionAnnotations, buildQuestionAnswer, NOTE_MAX } from '@/utils/permissionAnswer'
 
 const props = defineProps({
   toolCall: {
@@ -300,6 +330,17 @@ function getOrphanedOtherText(question) {
 // For single-select: string value
 // For multi-select: array of string values
 const selections = ref({})
+
+// Per-question notes (#2483) and which note fields are expanded
+const notes = ref({})
+const openNotes = ref({})
+const noteOpen = (qIndex) => !!openNotes.value[qIndex] || !!(notes.value[qIndex] || '').trim()
+
+// Note of an answered question, from the annotations the answer was sent with (toolCall.annotations / input.annotations)
+const noteFor = (question) => {
+  const n = (props.toolCall.annotations || props.toolCall.input?.annotations)?.[question]?.notes
+  return typeof n === 'string' ? n.trim() : ''
+}
 
 // Store "Other" text inputs
 const otherTexts = ref({})
@@ -431,6 +472,7 @@ const result = computed(() => props.toolCall.result || null)
 defineExpose({
   allQuestionsAnswered,
   getAnswers: () => buildQuestionAnswer(questions.value, selections.value, otherTexts.value),
+  getAnnotations: () => buildQuestionAnnotations(questions.value, notes.value),
   summary,
   params,
   result
@@ -463,6 +505,15 @@ defineExpose({
 
 .answer-question {
   font-size: var(--tool-code-font-size, 11px);
+}
+
+.answer-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-toggle {
+  font-size: 12px;
 }
 
 .answer-value {

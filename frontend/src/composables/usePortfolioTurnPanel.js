@@ -221,7 +221,7 @@ export function createPortfolioTurnPanel({
   }
   /** Per-prompt draft (note text, question selections) kept in the controller so it survives re-renders and errors. */
   function draftFor(requestId) {
-    if (!answerDrafts[requestId]) answerDrafts[requestId] = { note: '', selections: {}, otherTexts: {} }
+    if (!answerDrafts[requestId]) answerDrafts[requestId] = { note: '', selections: {}, otherTexts: {}, notes: {} }
     return answerDrafts[requestId]
   }
   const pollingOf = () => pollingStore || usePollingStore()
