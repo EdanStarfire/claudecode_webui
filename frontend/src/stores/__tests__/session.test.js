@@ -411,6 +411,27 @@ describe('session store', () => {
       expect(apiMock.post).toHaveBeenLastCalledWith('/api/sessions/unread/viewed', { turn: 4 })
     })
 
+    it('issue #2488: selecting a session (optimistic local read) does not suppress the /viewed report', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      apiMock.post.mockResolvedValue({ success: true })
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 2, read_up_to: 0 }))
+      store.localReadUpTo.set('a', { n: 2, base: 0 }) // what selectSession sets
+      await store.reportViewed('a')
+      expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/a/viewed', { turn: 2 })
+    })
+
+    it('issue #2488: a failed report is retried on the next trigger', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 1, read_up_to: 0 }))
+      apiMock.post.mockRejectedValueOnce(new Error('net'))
+      await store.reportViewed('a')
+      apiMock.post.mockResolvedValue({ success: true })
+      await store.reportViewed('a')
+      expect(apiMock.post).toHaveBeenCalledTimes(2)
+    })
+
     it('issue #2472: reportViewed swallows a failing route (old Backend)', async () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()

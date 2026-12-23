@@ -93,13 +93,21 @@ export const useSessionStore = defineStore('session', () => {
     if (!localReadUpTo.value.delete(sessionId)) return
     localReadUpTo.value = new Map(localReadUpTo.value)
   }
+  function validLocalN(map, sessionId, s) {
+    const entry = map.get(sessionId)
+    if (!entry || entry.base !== s.read_up_to || !(s.finished_turn_count >= entry.n)) return 0
+    return entry.n
+  }
   function effectiveReadUpTo(sessionId) {
     const s = sessions.value.get(sessionId)
     if (!s || !Number.isInteger(s.read_up_to)) return 0
-    const local = localReadUpTo.value.get(sessionId)
-    if (!local || local.base !== s.read_up_to || !(s.finished_turn_count >= local.n)) return s.read_up_to
-    return Math.max(s.read_up_to, local.n)
+    return Math.max(s.read_up_to, validLocalN(localReadUpTo.value, sessionId, s))
   }
+
+  // Highest N this tab has already POSTed to /viewed (same validity rule as localReadUpTo). Kept
+  // apart from the optimistic position: selecting a session sets that to the count immediately,
+  // which must not suppress the report that tells the server.
+  const reportedUpTo = new Map()
 
   // Issue #2472: "displayed" = a session the owner is actually looking at (not merely subscribed
   // or "current"). Sources register a getter returning a session id or null; the first non-null
@@ -762,6 +770,7 @@ export const useSessionStore = defineStore('session', () => {
     for (const deletedId of deletedIds) {
       sessions.value.delete(deletedId)
       localReadUpTo.value.delete(deletedId)
+      reportedUpTo.delete(deletedId)
       inputCache.value.delete(deletedId)
       attachmentCache.value.delete(deletedId)
       initData.value.delete(deletedId)
@@ -1184,7 +1193,9 @@ export const useSessionStore = defineStore('session', () => {
     const s = sessions.value.get(sessionId)
     if (!s) return
     const n = s.finished_turn_count
-    if (!Number.isInteger(n) || n <= effectiveReadUpTo(sessionId)) return
+    if (!Number.isInteger(n) || !Number.isInteger(s.read_up_to)) return
+    if (n <= Math.max(s.read_up_to, validLocalN(reportedUpTo, sessionId, s))) return
+    reportedUpTo.set(sessionId, { n, base: s.read_up_to })
     setLocalRead(sessionId, n)
     localViewedAt.value.set(sessionId, Date.now())
     localViewedAt.value = new Map(localViewedAt.value)
@@ -1192,6 +1203,7 @@ export const useSessionStore = defineStore('session', () => {
       await api.post(`/api/sessions/${sessionId}/viewed`, { turn: n })
     } catch (error) {
       // Best effort: the local position stays; the next trigger retries.
+      reportedUpTo.delete(sessionId)
       console.debug('reportViewed failed', sessionId, error)
     }
   }
