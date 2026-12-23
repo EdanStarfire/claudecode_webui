@@ -2774,6 +2774,33 @@ describe('tail-first history (issue #2030, stage 1b)', () => {
       vi.restoreAllMocks()
     })
 
+    it('issue #2513: a landing whose row is not at the top after the layout settled is re-aimed (and not when it is)', async () => {
+      const writes = async (rowTop) => {
+        const rect = Element.prototype.getBoundingClientRect
+        const calls = []
+        const scrollTo = Element.prototype.scrollTo
+        Element.prototype.getBoundingClientRect = function () {
+          const top = this.classList?.contains('virtual-item-row') ? rowTop : 0
+          return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON() {} }
+        }
+        try {
+          const { unmount } = await mountLinked('msg-55')
+          const wrap = Element.prototype.scrollTo
+          Element.prototype.scrollTo = function (opts) { calls.push(opts?.top); return wrap.call(this, opts) }
+          await new Promise(r => setTimeout(r, 1500))
+          unmount?.()
+        } finally {
+          Element.prototype.getBoundingClientRect = rect
+          Element.prototype.scrollTo = scrollTo
+        }
+        return calls.length
+      }
+      const settled = await writes(0) // the row is at the top: nothing to correct
+      const displaced = await writes(900) // the layout moved the row away (the clamped compensation): re-aim
+      expect(displaced).toBeGreaterThan(settled)
+      vi.restoreAllMocks()
+    })
+
     it('an id the server does not know shows the notice and drops only the msg param', async () => {
       const { historyBackfill } = await import('@/composables/useHistoryBackfill')
       vi.spyOn(historyBackfill, 'jumpAround').mockImplementation(() => ({ promise: Promise.reject(Object.assign(new Error('nf'), { reason: 'not-found' })), cancel() {} }))

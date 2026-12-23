@@ -4,7 +4,7 @@
       <button ref="barEl" type="button" class="pf-bar" disabled aria-describedby="pf-reply-why" data-testid="turn-reply-bar">
         <span class="pf-txt" id="pf-reply-why">{{ state.text }}</span>
       </button>
-      <button v-if="state.openSession" type="button" class="pf-open" data-testid="turn-reply-open" @click="$emit('open-session')">Open session</button>
+      <button v-if="state.openSession" type="button" class="pf-open" data-testid="turn-reply-open" @click="$emit('open-session')">{{ OPEN_SESSION_LABEL }}</button>
     </template>
     <button
       v-else-if="!expanded"
@@ -46,6 +46,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import { isSendChord } from '@/utils/portfolioReply'
+import { OPEN_SESSION_LABEL } from '@/utils/portfolioTurns'
 
 // Issue #2461 (P12, PR-B): the docked reply bar. Collapsed it is one thin line; expanded it is one row (growing
 // textarea up to 120 px, compact Send, ×). Pure view: the controller owns draft / sending / error and the send.
@@ -92,7 +93,7 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-bar:disabled { cursor: default; opacity: 1; }
 .pf-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-bar:disabled .pf-txt { white-space: normal; }
-.pf-open { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-accent); font-size: 13px; cursor: pointer; }
+.pf-open { flex: 0 1 auto; max-width: 48%; line-height: 1.2; text-align: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-accent); font-size: 13px; cursor: pointer; }
 .pf-row { flex: 1 1 100%; display: flex; gap: 8px; align-items: flex-start; }
 .pf-row textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 120px; resize: none; overflow: auto; padding: 7px 8px; line-height: 20px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-bg); color: var(--pf-text); font: inherit; font-size: 14px; }
 .pf-send { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--pf-accent-btn); border-radius: 6px; background: var(--pf-accent-btn); color: var(--pf-on-accent); font-size: 13px; cursor: pointer; }
