@@ -143,9 +143,15 @@ describe('portfolioTurns store', () => {
     })
   })
   it('maps 404, legacy_format, and other errors; keeps going after abort supersede', async () => {
-    apiGet.mockRejectedValue(err(404)); expect((await store.open('a')).status).toBe('gone')
+    apiGet.mockRejectedValue(Object.assign(new Error('x'), { status: 404, data: { detail: 'Session not found' } })); expect((await store.open('a')).status).toBe('gone')
     apiGet.mockRejectedValue(err(422, 'legacy_format')); expect((await store.open('b')).status).toBe('unsupported')
     apiGet.mockRejectedValue(err(500)); expect((await store.open('c')).status).toBe('error')
+  })
+  it('a route 404 (old Backend, detail "Not Found") is an error with a message, not gone', async () => {
+    apiGet.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404, data: { detail: 'Not Found' } }))
+    const e = await store.open('a')
+    expect(e.status).toBe('error')
+    expect(e.error).toBe('Not Found')
   })
   it('a newer open supersedes an older one', async () => {
     let release

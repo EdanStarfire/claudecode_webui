@@ -13,6 +13,7 @@ export const HEADLINES_PAGE = 20
 export const RETRY_TRIES = 3
 export const RETRY_DELAY_MS = 2000
 const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
+const SESSION_NOT_FOUND = 'Session not found'
 const RETRYABLE = new Set(['index_building', 'turns_busy'])
 
 const errCode = (e) => {
@@ -85,7 +86,8 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
 
   /** Classify a failure into the entry state. */
   function failure(e) {
-    if (e?.status === 404) return { status: 'gone', error: 'Session not found' }
+    // The turns route answers 404 "Session not found" for an unknown session; any other 404 is a missing route (old Backend)
+    if (e?.status === 404 && e?.data?.detail === SESSION_NOT_FOUND) return { status: 'gone', error: 'Session not found' }
     if (e?.status === 422 && errCode(e) === 'legacy_format') return { status: 'unsupported', error: 'History format not supported' }
     return { status: 'error', error: (typeof e?.message === 'string' && e.message) || 'Could not load turns' }
   }
@@ -219,7 +221,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
       const grew = !reset && e.latest > before.latest
       return { entry: put(id, e), newLatest: grew ? e.latest : null, reset }
     } catch (err) {
-      if (!isAbort(err) && err?.status === 404) return { entry: put(id, { ...cur, ...failure(err) }), newLatest: null }
+      if (!isAbort(err) && err?.status === 404 && err?.data?.detail === SESSION_NOT_FOUND) return { entry: put(id, { ...cur, ...failure(err) }), newLatest: null }
       return { entry: entryOf(id), newLatest: null }
     }
   }

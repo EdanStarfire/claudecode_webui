@@ -98,7 +98,7 @@ async function open(browser: Browser, theme: Theme, vp: { width: number; height:
     await route.fulfill({ json: stintsBody(Number(u.searchParams.get('since')), Number(u.searchParams.get('until')), m as any) });
   });
   await page.route('**/api/portfolio/history-rebuild**', (route) => route.fulfill({ json: { history_rebuild: { state: 'running', sessions_total: 40, sessions_done: 8, sessions_unrebuildable: 1, generation: 3 } } }));
-  if (o.turns) await page.route('**/api/sessions/*/turns*', (route) => route.fulfill({ status: Number(o.turns), json: { detail: 'unavailable' } }));
+  if (o.turns) await page.route('**/api/sessions/*/turns*', (route) => route.fulfill({ status: Number(o.turns), json: { detail: o.turns === '404' ? 'Not Found' : 'unavailable' } }));
   await page.goto(`/#${hash}`);
   return { context, page, errors, state };
 }
@@ -223,7 +223,7 @@ test.describe('Portfolio degraded states (#2487)', () => {
     await context.close();
   });
 
-  test('turn panel: a failing turns API shows the error state with Retry; a missing one (404, old Backend) closes the panel', async ({ browser }) => {
+  test('turn panel: a failing turns API shows the error state with Retry; a missing route (404, old Backend) shows the same state, not a silent close', async ({ browser }) => {
     const bad = await open(browser, 'light', DESKTOP, { turns: '500' });
     await rowsReady(bad.page);
     await bad.page.evaluate((h) => { location.hash = h; }, `/portfolio?panel=${ids['dg-idle']}`);
@@ -231,11 +231,12 @@ test.describe('Portfolio degraded states (#2487)', () => {
     await expect(bad.page.getByTestId('turn-retry')).toBeVisible();
     expect(bad.errors).toEqual([]);
     await bad.context.close();
-    // a 404 from an old Backend (no turns route) reads as "session gone": the panel closes, nothing crashes
+    // a route 404 from an old Backend (detail "Not Found", no turns route) is not "session gone": error state + Retry
     const old = await open(browser, 'light', DESKTOP, { turns: '404' });
     await rowsReady(old.page);
     await old.page.evaluate((h) => { location.hash = h; }, `/portfolio?panel=${ids['dg-idle']}`);
-    await expect(old.page.getByTestId('turn-panel')).toHaveCount(0, { timeout: 10_000 });
+    await expect(old.page.getByTestId('turn-error')).toBeVisible({ timeout: 10_000 });
+    await expect(old.page.getByTestId('turn-retry')).toBeVisible();
     await expect(sessRows(old.page)).toHaveCount(NAMES.length);
     expect(old.errors).toEqual([]);
     await old.context.close();
@@ -271,6 +272,7 @@ test.describe('Portfolio degraded states (#2487)', () => {
           ['history rebuild', { stints: 'rebuild' }, PHONE, '/portfolio', async (p) => { await expect(p.getByTestId('portfolio-history-rebuild')).toBeVisible(); }],
           ['old backend', { stints: 'old', sessions: 'old' }, DESKTOP, '/portfolio', async (p) => { await rowsReady(p); }],
           ['turns API failing: panel', { turns: '500' }, PHONE, `/portfolio?panel=${ids['dg-idle']}`, async (p) => { await expect(p.getByTestId('turn-error')).toBeVisible(); }],
+          ['turns route 404: panel', { turns: '404' }, PHONE, `/portfolio?panel=${ids['dg-idle']}`, async (p) => { await expect(p.getByTestId('turn-error')).toBeVisible(); }],
         ];
         for (const [label, o, vp, hash, ready] of cases) {
           const { context, page } = await open(browser, theme, vp, o, hash);
