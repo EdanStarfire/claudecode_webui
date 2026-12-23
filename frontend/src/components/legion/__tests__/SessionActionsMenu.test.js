@@ -30,7 +30,7 @@ describe('SessionActionsMenu', () => {
     const { useSessionStore } = await import('@/stores/session')
     const sessionStore = useSessionStore(pinia)
     sessionStore.sessions.set('sess-1', makeSession({
-      session_id: 'sess-1', last_completion_at: '2024-01-01T00:00:00Z'
+      session_id: 'sess-1', last_completion_at: '2024-01-01T00:00:00Z', finished_turn_count: 1, read_up_to: 1
     }))
     // Not unreviewed -> canMarkUnread true, canMarkRead false
     vi.spyOn(sessionStore, 'isUnreviewed').mockReturnValue(false)
@@ -48,7 +48,7 @@ describe('SessionActionsMenu', () => {
     const { useSessionStore } = await import('@/stores/session')
     const sessionStore = useSessionStore(pinia)
     sessionStore.sessions.set('sess-1', makeSession({
-      session_id: 'sess-1', last_completion_at: '2024-01-01T00:00:00Z'
+      session_id: 'sess-1', last_completion_at: '2024-01-01T00:00:00Z', finished_turn_count: 1, read_up_to: 1
     }))
     vi.spyOn(sessionStore, 'isUnreviewed').mockReturnValue(true)
 
@@ -64,7 +64,7 @@ describe('SessionActionsMenu', () => {
     })
     const { useSessionStore } = await import('@/stores/session')
     const sessionStore = useSessionStore(pinia)
-    sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1', last_completion_at: null }))
+    sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1', last_completion_at: null, finished_turn_count: 0, read_up_to: 0 }))
 
     await openMenu()
 
@@ -79,7 +79,7 @@ describe('SessionActionsMenu', () => {
     const { useSessionStore } = await import('@/stores/session')
     const sessionStore = useSessionStore(pinia)
     sessionStore.sessions.set('sess-1', makeSession({
-      session_id: 'sess-1', last_completion_at: '2024-01-01T00:00:00Z'
+      session_id: 'sess-1', last_completion_at: '2024-01-01T00:00:00Z', finished_turn_count: 1, read_up_to: 1
     }))
     vi.spyOn(sessionStore, 'isUnreviewed').mockReturnValue(true)
     const markReadSpy = vi.spyOn(sessionStore, 'markRead').mockResolvedValue()

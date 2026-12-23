@@ -41,14 +41,14 @@ describe('sessionMenuItems state grid', () => {
 
   it.each([
     ['no completion yet', mk('active'), false, []],
-    ['read', mk('active', { last_completion_at: 1 }), false, ['mark-unread']],
-    ['unread', mk('active', { last_completion_at: 1 }), true, ['mark-read']],
+    ['read', mk('active', { last_completion_at: 1, finished_turn_count: 1 }), false, ['mark-unread']],
+    ['unread', mk('active', { last_completion_at: 1, finished_turn_count: 1 }), true, ['mark-read']],
   ])('mark read / unread: %s', (_l, s, unread, expected) => {
     expect(keys(sessionMenuItems(s, { unread })).filter((k) => k.startsWith('mark'))).toEqual(expected)
   })
 
   it('mark read / unread is disabled while processing', () => {
-    const s = mk('active', { is_processing: true, last_completion_at: 1 })
+    const s = mk('active', { is_processing: true, last_completion_at: 1, finished_turn_count: 1 })
     expect(by(sessionMenuItems(s, { unread: true }), 'mark-read').disabled).toBe(true)
   })
 
