@@ -43,7 +43,7 @@ const OVERRIDES: Record<string, (s: any) => any> = {
   'kid-paused': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'paused', last_activity_at: iso(3 * H) }),
   'kid-error': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'error', last_activity_at: iso(5 * H) }),
   'kid-running': (s) => ({ ...s, parent_overseer_id: ids.lead, state: 'active', is_processing: true }),
-  'solo-unread': (s) => ({ ...s, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), last_activity_at: iso(H) }),
+  'solo-unread': (s) => ({ ...s, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), last_activity_at: iso(H), finished_turn_count: 2, read_up_to: 1 }),
   'solo-quiet': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(7 * 24 * H), latest_message_time: iso(7 * 24 * H) }),
   'solo-stopped': (s) => ({ ...s, state: 'terminated', last_activity_at: iso(30 * H) }),
   'beta-idle': (s) => ({ ...s, state: 'active', is_processing: false, last_activity_at: iso(20 * 60_000) }),
@@ -139,12 +139,13 @@ test.describe('Portfolio rows (#2429)', () => {
     // tooltip
     await expect(row(page, 'lead-planner')).toHaveAttribute('title', 'Reviewing the plan');
     // row click opens the session
+    // a row click opens the turn panel (P11); the session itself stays in the menu / panel header
     await row(page, 'solo-quiet').click();
-    await expect(page).toHaveURL(/#\/session\//);
+    await expect(page).toHaveURL(/#\/portfolio\?panel=/);
     await context.close();
   });
 
-  test('keyboard: arrows move between rows, Enter opens, focus ring visible', async ({ browser }) => {
+  test('keyboard: arrows move between rows, Enter opens the turn panel, focus ring visible', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
     const lead = row(page, 'lead-planner');
     await lead.focus();
@@ -158,7 +159,7 @@ test.describe('Portfolio rows (#2429)', () => {
     await expect(lead).toHaveAttribute('aria-expanded', 'true');
     expect(await lead.evaluate((el) => getComputedStyle(el, '::after').borderTopStyle)).toBe('solid');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/#\/session\//);
+    await expect(page).toHaveURL(/#\/portfolio\?panel=/);
     await context.close();
   });
 
@@ -242,7 +243,8 @@ test.describe('Portfolio rows (#2429)', () => {
         await expect(row(page, 'kid-paused')).toBeVisible();
         await row(page, 'kid-error').focus();
         await page.keyboard.press('ArrowDown');
-        await expect(row(page, 'kid-paused')).toBeFocused();
+        // sibling order is a model order (created, id tie-break), so assert the NEXT row in the grid, not a fixed name
+        await expect(row(page, 'kid-error').locator('xpath=following-sibling::*[@data-pf-row][1]')).toBeFocused();
         await shot(page, theme, vp.name, '3-focus');
         await context.close();
       }
