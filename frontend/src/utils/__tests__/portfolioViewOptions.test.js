@@ -33,6 +33,29 @@ describe('portfolioSort', () => {
     ]
     expect(sorted('quiet', list)).toEqual(['old', 'new', 'never', 'live', 'paused'])
   })
+  it('reversed (#2506): primary key flips; missing values, order and id tie-breaks keep their direction', () => {
+    const rs = (sort, list) => [...list].sort(makeComparator(sort, true)).map((s) => s.session_id)
+    const list = [S('c', { created_at: iso(NOW) }), S('a', { created_at: iso(NOW - 5 * MIN) }), S('z'), S('y', { order: 1 }), S('x', { order: 0 })]
+    expect(rs('created', list)).toEqual(['c', 'a', 'x', 'y', 'z'])
+    const names = [S('1', { name: 'b10' }), S('2', { name: 'B2' }), S('3', { name: 'a' }), S('5', { name: 'a' })]
+    expect(rs('name', names)).toEqual(['1', '2', '3', '5'])
+    const act = [S('a', { last_activity_at: iso(NOW - 10 * MIN) }), S('b', { latest_message_time: iso(NOW - 1 * MIN) }), S('d'), S('e')]
+    expect(rs('activity', act)).toEqual(['a', 'b', 'd', 'e'])
+    const q = [
+      S('live', { is_processing: true, last_activity_at: iso(NOW - 99 * MIN) }), S('new', { last_activity_at: iso(NOW - 1 * MIN) }),
+      S('old', { last_activity_at: iso(NOW - 50 * MIN) }), S('never'),
+    ]
+    expect(rs('quiet', q)).toEqual(['new', 'old', 'never', 'live'])
+  })
+  it('reversed comparators stay deterministic total orders', () => {
+    const list = Array.from({ length: 20 }, (_, i) => S(`s${i}`, { name: ['a', 'B'][i % 2], created_at: i % 3 ? iso(NOW - (i % 4) * MIN) : undefined, last_activity_at: i % 4 ? iso(NOW - (i % 5) * MIN) : undefined }))
+    for (const { key } of SORT_OPTIONS) {
+      const cmp = makeComparator(key, true)
+      const ref = [...list].sort(cmp).map((s) => s.session_id)
+      expect([...list].reverse().sort(cmp).map((s) => s.session_id)).toEqual(ref)
+      for (const a of list) for (const b of list) expect(Math.sign(cmp(a, b)) + Math.sign(cmp(b, a))).toBe(0)
+    }
+  })
   it('every comparator is a deterministic total order (shuffles, equal keys fall back to id)', () => {
     let seed = 3
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647

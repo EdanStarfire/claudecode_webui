@@ -17,6 +17,18 @@
           <span v-if="o.hint" class="pf-opt-radio-hint">{{ o.hint }}</span>
         </label>
       </div>
+      <button
+        v-if="g.name === 'sort'"
+        type="button"
+        class="pf-opt-btn pf-opt-dir"
+        :class="{ 'pf-opt-dir-on': options.sortReversed.value }"
+        :aria-pressed="options.sortReversed.value"
+        :aria-label="`Sort direction: ${directionLabel}. Activate to reverse.`"
+        data-testid="portfolio-sort-direction"
+        @click="options.setSortDir(options.sortReversed.value ? 'default' : 'reverse')"
+      >
+        <span aria-hidden="true">{{ options.sortReversed.value ? '↑' : '↓' }}</span> {{ directionLabel }}
+      </button>
     </div>
     <div class="pf-opt-search-row">
       <button type="button" class="pf-opt-btn" aria-label="Collapse all" data-testid="portfolio-collapse-all" @click="collapse.collapseAll(options.grouping.value)">Collapse all</button>
@@ -26,6 +38,7 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { usePortfolioViewOptionsInject } from '@/composables/usePortfolioViewOptions'
 import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { GROUPINGS } from '@/utils/portfolioGrouping'
@@ -37,9 +50,14 @@ const options = usePortfolioViewOptionsInject()
 const collapse = usePortfolioCollapse()
 const groups = [
   { name: 'group', title: 'Group', value: options.grouping, set: options.setGrouping, options: GROUPINGS.map((g) => ({ key: g.key, label: g.label })) },
-  { name: 'sort', title: 'Sort', value: options.sort, set: options.setSort, options: SORT_OPTIONS.map((o) => ({ key: o.key, label: o.label, hint: o.hint })) },
+  // Hints follow the direction (issue #2506): the reversed hint shows while the sort is reversed.
+  { name: 'sort', title: 'Sort', value: options.sort, set: options.setSort, get options() { return SORT_OPTIONS.map((o) => ({ key: o.key, label: o.label, hint: options.sortReversed.value ? o.reverseHint : o.hint })) } },
   { name: 'density', title: 'Density', value: options.density, set: options.setDensity, options: [{ key: 'normal', label: 'Normal' }, { key: 'compact', label: 'Compact' }] },
 ]
+const directionLabel = computed(() => {
+  const o = SORT_OPTIONS.find((x) => x.key === options.sort.value) || SORT_OPTIONS[0]
+  return options.sortReversed.value ? o.reverseHint : o.hint
+})
 </script>
 
 <style>
@@ -63,9 +81,11 @@ const groups = [
 .pf-options-panel .pf-opt-radio input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .pf-options-panel .pf-opt-radio:focus-within { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 .pf-options-panel .pf-opt-radio-on { border-color: var(--pf-accent-btn); border-width: 2px; font-weight: 600; background: var(--pf-accent-soft); }
+.pf-options-panel .pf-opt-dir { margin-top: 6px; min-height: 32px; }
+.pf-options-panel .pf-opt-dir-on { border-color: var(--pf-accent-btn); background: var(--pf-accent-soft); font-weight: 600; }
 .pf-options-panel .pf-opt-radio-hint { font-size: 11px; font-weight: 400; color: var(--pf-muted); }
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
-  .pf-options-panel .pf-opt-radio { min-height: 44px; }
+  .pf-options-panel .pf-opt-radio, .pf-options-panel .pf-opt-dir { min-height: 44px; }
 }
 </style>
