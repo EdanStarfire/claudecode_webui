@@ -4,8 +4,10 @@
     class="pf-row pf-session-row"
     :class="{ 'pf-muted-row': status.muted }"
     role="row"
-    tabindex="0"
+    :tabindex="isActive ? 0 : -1"
     data-pf-row
+    :data-pf-key="row.key"
+    :aria-rowindex="nav.rowIndex(row.key)"
     data-testid="portfolio-session-row"
     :data-session-id="row.id"
     :data-status="status.key"
@@ -26,6 +28,7 @@
       <label v-if="selection.active" class="pf-check" data-pf-no-open @click.stop>
         <input
           type="checkbox"
+          :tabindex="isActive ? 0 : -1"
           :checked="selection.isSelected(row.key)"
           :aria-label="`Select ${name}`"
           data-pf-no-open
@@ -37,6 +40,7 @@
         v-if="row.hasChildren"
         type="button"
         class="pf-caret"
+        :tabindex="isActive ? 0 : -1"
         data-testid="portfolio-caret"
         :aria-expanded="row.expanded ? 'true' : 'false'"
         :aria-label="`${row.expanded ? 'Collapse' : 'Expand'} ${name}`"
@@ -55,6 +59,7 @@
       <PortfolioMenuButton
         ref="menuBtn"
         :menu-id="`s:${row.id}`"
+        :tab-stop="isActive"
         :label="`Actions for ${name}`"
         :get-items="() => actions.sessionItems(row.id)"
         :on-select="(key, ctx) => actions.runSession(key, row.id, ctx)"
@@ -87,6 +92,7 @@ import { stintSummary } from '@/utils/portfolioTimeline'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import { usePortfolioGridNavInject } from '@/composables/usePortfolioGridNav'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 
 // Issue #2429: session row. Row click opens the session (D7); the caret and any interactive child
@@ -102,6 +108,9 @@ const router = useRouter()
 const selection = usePortfolioSelection()
 const actions = usePortfolioActionsInject()
 const menuBtn = ref(null)
+const nav = usePortfolioGridNavInject()
+// Issue #2487: the roving tab stop; inner controls are Tab stops only on the active row.
+const isActive = computed(() => nav.isActive(props.row.key))
 // Issue #2470: the row whose full-name tip is up drops its native description title (no double tooltips).
 const tipRowId = inject('pfNameTipRow', ref(null))
 

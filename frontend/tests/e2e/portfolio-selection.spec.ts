@@ -124,7 +124,7 @@ test.describe('Portfolio selection (#2458)', () => {
           if (route.request().method() !== 'GET') return route.continue();
           const res = await route.fetch();
           const body = await res.json();
-          body.sessions = body.sessions.map((x: any) => (x.session_id === unread ? { ...x, state: 'active', is_processing: false, last_completion_at: iso(3_600_000), last_viewed_at: iso(5 * 3_600_000) } : x));
+          body.sessions = body.sessions.map((x: any) => (x.session_id === unread ? { ...x, state: 'active', is_processing: false, last_completion_at: iso(3_600_000), last_viewed_at: iso(5 * 3_600_000), finished_turn_count: 2, read_up_to: 1 } : x));
           await route.fulfill({ response: res, json: body });
         });
       },
@@ -257,7 +257,7 @@ test.describe('Portfolio selection evidence (#2458)', () => {
           body.sessions = body.sessions.map((x: any) => {
             if (x.session_id === running) return { ...x, state: 'active', is_processing: true };
             if (x.session_id === paused) return { ...x, state: 'paused' };
-            if (x.session_id === unread) return { ...x, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H) };
+            if (x.session_id === unread) return { ...x, state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), finished_turn_count: 2, read_up_to: 1 };
             return x;
           });
           await route.fulfill({ response: res, json: body });
