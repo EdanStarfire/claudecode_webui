@@ -116,7 +116,7 @@ const timeView = usePortfolioTimeView()
 const { nowMs: trackNow, scale, trackPx } = timeView
 const density = computed(() => props.density ?? viewOptions.density.value)
 const metrics = computed(() => TRACK_METRICS[density.value] ?? TRACK_METRICS.normal)
-const ticks = computed(() => axisTicks(scale.value, trackNow.value))
+const ticks = computed(() => axisTicks(scale.value, trackNow.value, { visibleFromPx: timeView.viewport.value.visFromPx, visibleToPx: timeView.viewport.value.visToPx }))
 providePortfolioTrack({
   scale, nowMs: trackNow, state: computed(() => stints.status), density, ticks,
 })

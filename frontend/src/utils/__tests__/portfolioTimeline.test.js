@@ -222,7 +222,7 @@ describe('axisTicks (adaptive ladder, issue #2438)', () => {
       const nowX = scale.x(now)
       for (const t of ticks) {
         const overlap = t.x + 3 < nowX + 20 && t.x + 3 + t.label.length * (t.strong ? 7.8 : 6.4) > nowX - 20
-        expect(t.showLabel).toBe(!overlap)
+        if (t.x + 3 >= 0) expect(t.showLabel).toBe(!overlap)
       }
       expect(ticks.some((t) => !t.showLabel)).toBe(true)
       const away = axisTicks(viewScale(NOW - 30 * DAY_MS, 14 * DAY_MS), NOW)
@@ -249,6 +249,46 @@ describe('axisTicks (adaptive ladder, issue #2438)', () => {
           }
         }
       }
+    })
+  })
+
+  // issue #2505: sticky Session column
+  it('a label starting left of the visible edge is dropped, one at or right of it stays', () => {
+    withTZ('UTC', () => {
+      const scale = viewScale(NOW, 14 * DAY_MS, 1000)
+      for (const edge of [0, 40, 120, 300]) {
+        const ticks = axisTicks(scale, NOW, { visibleFromPx: edge })
+        for (const t of ticks) if (t.x + 3 < edge) expect(t.showLabel, `${t.label} at ${t.x}, edge ${edge}`).toBe(false)
+        expect(ticks.some((t) => t.showLabel && t.x + 3 >= edge)).toBe(true)
+      }
+    })
+  })
+
+  it('sweep: no shown label starts under the sticky column for any scroll offset, span and time of day', () => {
+    withTZ('UTC', () => {
+      for (const [spanDays, trackPx] of [[14, 374], [14, 700], [7, 600], [3, 600], [42, 600], [1, 1000]]) {
+        for (let min = 0; min < 24 * 60; min += 37) {
+          const now = Date.UTC(2026, 11, 21, 0, 0) + min * 60000
+          const scale = viewScale(now, spanDays * DAY_MS, trackPx)
+          for (let edge = 0; edge <= 200; edge += 9) {
+            const toEdge = trackPx - edge * 2
+            for (const t of axisTicks(scale, now, { visibleFromPx: edge, visibleToPx: toEdge })) {
+              if (!t.showLabel) continue
+              const w = t.label.length * (t.strong ? 7.8 : 6.4)
+              const where = `span ${spanDays} d, ${trackPx} px, minute ${min}, edge ${edge}-${toEdge}, ${t.label}`
+              expect(t.x + 3 >= edge, where).toBe(true)
+              expect(t.x + 3 + w <= toEdge, where).toBe(true)
+            }
+          }
+        }
+      }
+    })
+  })
+
+  it('default edge 0 keeps labels that start inside the cell', () => {
+    withTZ('UTC', () => {
+      const scale = viewScale(NOW, 14 * DAY_MS, 1000)
+      expect(axisTicks(scale, NOW).every((t) => t.x + 3 >= 0 || !t.showLabel)).toBe(true)
     })
   })
 })

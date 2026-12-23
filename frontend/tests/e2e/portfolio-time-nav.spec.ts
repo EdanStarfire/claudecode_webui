@@ -336,6 +336,30 @@ test.describe('Portfolio time navigation (#2438)', () => {
     }
   });
 
+  // Issue #2505: a phone scrolls the track under the sticky Session column; an axis label that starts under it
+  // read cut ("Dec 21" as "21"). No visible label may be partially covered, at any scroll offset.
+  test('no visible axis label is partially covered by a sticky column (390/360, scrolled and zoomed)', async ({ browser }) => {
+    for (const vp of [VIEWPORTS[1], VIEWPORTS[2]]) {
+      const { context, page } = await open(browser, 'sensitive-dark', vp.size);
+      for (const step of ['default', 'scroll-1', 'scroll-2', 'scroll-3', 'scroll-0', '1w', 'all']) {
+        if (step === '1w' || step === 'all') await clickRange(page, step);
+        const m = /^scroll-(\d)$/.exec(step);
+        if (m) await page.getByTestId('portfolio-rows').evaluate((el, i) => { el.scrollLeft = i === 0 ? 0 : i * 37 + 11; el.dispatchEvent(new Event('scroll')); }, Number(m[1]));
+        await page.waitForTimeout(200);
+        const nameRight = await page.locator('.pf-header-row .pf-cell-name').evaluate((e) => e.getBoundingClientRect().right);
+        const actLeft = await page.locator('.pf-header-row .pf-cell-activity').evaluate((e) => e.getBoundingClientRect().left);
+        const labels = await page.getByTestId('portfolio-axis-label').all();
+        for (const l of labels) {
+          const b = (await l.boundingBox())!;
+          const text = await l.textContent();
+          expect(b.x >= nameRight - 0.5, `${vp.name} ${step}: "${text}" starts at ${b.x}, sticky column ends at ${nameRight}`).toBe(true);
+          expect(b.x + b.width <= actLeft + 0.5, `${vp.name} ${step}: "${text}" ends at ${b.x + b.width}, Activity column starts at ${actLeft}`).toBe(true);
+        }
+      }
+      await context.close();
+    }
+  });
+
   test('phone: every time control is reachable, the bar wraps to two lines, the page never scrolls horizontally', async ({ browser }) => {
     for (const vp of [VIEWPORTS[1], VIEWPORTS[2]]) {
       const { context, page } = await open(browser, 'dark', vp.size);
