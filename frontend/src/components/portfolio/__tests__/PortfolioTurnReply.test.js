@@ -107,7 +107,7 @@ describe('reply bar', () => {
     expect(input()).toBe(null)
     expect(document.activeElement).toBe(bar())
   })
-  it('Enter inserts a newline (never sends); Ctrl+Enter sends, marks read, patches the row and closes', async () => {
+  it('Enter inserts a newline (never sends); Ctrl+Enter sends, marks read, patches the row and stays open (#2484)', async () => {
     const r = await setup(); await openRow('a')
     await click(bar()); await type('hello there')
     await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
@@ -116,7 +116,9 @@ describe('reply bar', () => {
     expect(posts('/messages')).toEqual([['/api/sessions/a/messages', { message: 'hello there' }]])
     expect(posts('/mark-read')).toHaveLength(1)
     expect(r.sStore.getSession('a').is_processing).toBe(true)
-    expect(panel()).toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(input()).toBe(null)
+    expect(document.activeElement).toBe(bar())
   })
   it('busy session shows Queue', async () => {
     await setup({ sessions: [sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
@@ -141,7 +143,7 @@ describe('reply bar', () => {
     expect(tid('turn-reply-error').textContent).toContain('boom')
     await click(tid('turn-reply-send'))
     expect(posts('/messages')).toHaveLength(2)
-    expect(panel()).toBe(null)
+    expect(panel()).not.toBe(null)
   })
   it('stopped session: disabled bar with the explanation and Open session (no auto-start)', async () => {
     const r = await setup({ sessions: [sess('a', { state: 'terminated', last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
