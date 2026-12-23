@@ -8,7 +8,7 @@ import { SCENARIOS, serveTurns } from './helpers/turnsFixture';
  * Issue #2487 (Portfolio P14, AC7): the visual QA matrix.
  *
  * 4 themes x 1440 / 768 / 390 / 360 x normal / compact density, per surface: rows + track + markers,
- * selection bar, row menu + options panel, confirmation bar + toast, turn panel. Every cell asserts the
+ * selection bar, row menu + options panel, confirmation bar, turn panel. Every cell asserts the
  * page never scrolls horizontally and the theme really applied; with E2E_SHOTS_DIR set, one contact sheet
  * per surface and density is written (`<surface>__<density>__<main|768>.png`: the main sheet is
  * 4 themes x 1440 / 390 / 360, the 768 sheet 4 themes x 768). Real Backend (mock SDK) supplies projects and
@@ -153,7 +153,7 @@ const SURFACES: Surface[] = [
     },
   },
   {
-    id: 'confirm-bar-and-toast', sheetDensities: ['normal'],
+    id: 'confirm-bar', sheetDensities: ['normal'],
     run: async (page, theme, vp, _d, frames) => {
       const group = page.locator('[data-testid=portfolio-group-row]').first();
       await group.getByTestId('portfolio-menu-button').click();
