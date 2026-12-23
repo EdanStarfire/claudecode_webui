@@ -534,6 +534,17 @@ describe('session store', () => {
       }
     })
 
+    it('a local read position does not revive when read_up_to returns to its base (read -> Mark unread)', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 3, read_up_to: 2 }))
+      store.localReadUpTo.set('a', { n: 3, base: 2 })
+      store.updateSession('a', { read_up_to: 3 }) // server confirmed the read
+      expect(store.localReadUpTo.has('a')).toBe(false)
+      store.updateSession('a', { read_up_to: 2 }) // later Mark unread: base would match again
+      expect(store.isUnreviewed('a')).toBe(true)
+    })
+
     it('does not read the clock: skewed timestamps and fake timers change nothing', async () => {
       vi.useFakeTimers()
       try {

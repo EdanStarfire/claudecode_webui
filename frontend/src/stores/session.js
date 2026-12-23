@@ -98,6 +98,15 @@ export const useSessionStore = defineStore('session', () => {
     if (!entry || entry.base !== s.read_up_to || !(s.finished_turn_count >= entry.n)) return 0
     return entry.n
   }
+  // A local entry must die as soon as the payload disagrees with it, NOT just be ignored: read_up_to
+  // can come back to the entry's base later (read -> Mark unread), which would revive a stale
+  // optimistic position and mask the server.
+  function pruneLocalRead(sessionId, s) {
+    const stale = (entry) => !entry || entry.base !== s.read_up_to || !(s.finished_turn_count >= entry.n)
+    if (stale(localReadUpTo.value.get(sessionId))) clearLocalRead(sessionId)
+    if (stale(reportedUpTo.get(sessionId))) reportedUpTo.delete(sessionId)
+  }
+
   function effectiveReadUpTo(sessionId) {
     const s = sessions.value.get(sessionId)
     if (!s || !Number.isInteger(s.read_up_to)) return 0
@@ -748,6 +757,7 @@ export const useSessionStore = defineStore('session', () => {
     if (session) {
       // Update existing session
       Object.assign(session, updates)
+      pruneLocalRead(sessionId, session)
     } else {
       // Add new session (e.g., from state_change broadcast after creation)
       sessions.value.set(sessionId, updates)
