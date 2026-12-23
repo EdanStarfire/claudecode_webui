@@ -1,5 +1,6 @@
 """Session CRUD and messaging endpoints: /api/sessions*"""
 
+import json
 import logging
 import uuid
 from datetime import datetime
@@ -220,17 +221,30 @@ def build_router(webui) -> APIRouter:
 
     @router.post("/api/sessions/{session_id}/viewed")
     @handle_exceptions("mark session viewed")
-    async def mark_session_viewed(session_id: str):
-        """Record that the owner is displaying this session (issue #2472).
+    async def mark_session_viewed(session_id: str, request: Request):
+        """Record that the owner is displaying this session (issues #2472, #2488).
 
-        Sent by the browser only for the displayed session in a visible document.
-        Poll subscriptions never call this. Writes only when a completion is newer
-        than last_viewed_at (see SessionManager.mark_viewed).
+        Sent by the browser only for the displayed session in a visible document. The optional
+        JSON body ``{"turn": N}`` is the finished-turn count the browser displayed; the server
+        raises ``read_up_to`` to ``min(N, finished_turn_count)`` (never lowers it). A missing,
+        empty or unparseable body is an old tab: everything finished counts as read (counted
+        and logged for retirement). Poll subscriptions never call this.
         """
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
 
-        await webui.service.mark_session_viewed(session_id)
+        turn = None
+        try:
+            raw = await request.body()
+            body = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            body = None
+        if isinstance(body, dict) and body.get("turn") is not None:
+            turn = body["turn"]
+            if isinstance(turn, bool) or not isinstance(turn, int) or turn < 0:
+                raise HTTPException(status_code=422, detail="turn must be a non-negative integer")
+
+        await webui.service.mark_session_viewed(session_id, turn)
         return {"success": True}
 
     @router.post("/api/sessions/{session_id}/mark-read")

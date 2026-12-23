@@ -3,15 +3,20 @@ import { onBeforeUnmount, onMounted } from 'vue'
 // Issue #2460: modal focus handling for the Portfolio turn panel (also reusable). While active:
 // - Tab / Shift+Tab loop inside `container`; focus that escapes (screen reader, script) is pulled back;
 // - the page behind is `inert` (every child of `inertRoot()` except `keep` elements and the container's own subtree);
+// - `paused()` true (a viewer layered above the container) suspends the Tab loop and the focus pull-back;
 // - initial focus goes to `initialFocus()` (default: the first tabbable element);
 // - on deactivate focus returns to `opener()` if it is still connected, else to `fallback()` (an element or selector).
 const TABBABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"]),summary'
+
+// Elements that belong to the dialog without being inside it: toasts, the teleported Portfolio menu (#2485: the turn panel's
+// session menu and mode picker) and Bootstrap modals opened over it (Manage session). Focus in them is left alone.
+const KEEP = '.pf-toasts, .pf-menu, .modal'
 
 export function tabbables(root) {
   return [...root.querySelectorAll(TABBABLE)].filter((el) => !el.closest('[inert]') && !el.closest('[hidden]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden')
 }
 
-export function useFocusTrap({ container, opener = () => null, fallback = () => null, initialFocus = () => null, inertRoot = () => null, keep = '.pf-toasts' }) {
+export function useFocusTrap({ container, opener = () => null, fallback = () => null, initialFocus = () => null, inertRoot = () => null, keep = KEEP, paused = () => false }) {
   const inerted = []
   let active = false
 
@@ -27,18 +32,19 @@ export function useFocusTrap({ container, opener = () => null, fallback = () => 
   function clearInert() { for (const el of inerted.splice(0)) el.removeAttribute('inert') }
 
   function onKeydown(e) {
-    if (e.key !== 'Tab' || !container.value) return
+    if (e.key !== 'Tab' || !container.value || paused()) return
     const list = tabbables(container.value)
     if (list.length === 0) { e.preventDefault(); container.value.focus(); return }
     const first = list[0]
     const last = list[list.length - 1]
     const cur = document.activeElement
+    if (cur?.closest?.(keep)) return
     if (e.shiftKey && (cur === first || cur === container.value || !container.value.contains(cur))) { e.preventDefault(); last.focus() }
     else if (!e.shiftKey && (cur === last || !container.value.contains(cur))) { e.preventDefault(); first.focus() }
   }
   function onFocusIn(e) {
     const el = container.value
-    if (!el || el.contains(e.target) || e.target.closest?.(keep)) return
+    if (!el || paused() || el.contains(e.target) || e.target.closest?.(keep)) return
     const list = tabbables(el)
     ;(list[0] || el).focus()
   }

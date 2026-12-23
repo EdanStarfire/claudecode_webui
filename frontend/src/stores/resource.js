@@ -924,6 +924,23 @@ export const useResourceStore = defineStore('resource', () => {
   }
 
   /**
+   * Issue #2486: open the full view for one exact resource record (a specific version) that need not
+   * be in the gallery list, e.g. a Portfolio turn resource. Pinned, so there is no gallery navigation.
+   */
+  function openFullViewForResource(sessionId, resource) {
+    if (!sessionId || !resource?.resource_id) return
+    directContent.value = null
+    directTitle.value = null
+    directImageData.value = null
+    directImageMime.value = null
+    fullViewSessionId.value = sessionId
+    fullViewPinnedResource.value = resource
+    fullViewNewerVersionAvailable.value = null
+    currentResourceIndex.value = 0
+    fullViewOpen.value = true
+  }
+
+  /**
    * Toggle expand/collapse of a resource's version group in the gallery.
    */
   function toggleResourceGroup(sessionId, groupKey) {
@@ -1014,6 +1031,7 @@ export const useResourceStore = defineStore('resource', () => {
     removeResource,
     handleResourceRemoved,
     openFullView,
+    openFullViewForResource,
     openWithDirectContent,
     openWithDirectImage,
     closeFullView,

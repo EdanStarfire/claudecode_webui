@@ -282,3 +282,11 @@ describe('Esc layering on the page', () => {
     expect(document.activeElement).toBe(q('[data-testid="portfolio-group-row"][data-group-kind="custom"] [data-testid="portfolio-menu-button"]'))
   })
 })
+
+describe('panelMenu priority (#2485)', () => {
+  it('outranks the turn reply and panel layers', async () => {
+    const { ESC_PRIORITY } = await import('@/composables/usePortfolioEsc')
+    expect(ESC_PRIORITY.panelMenu).toBeGreaterThan(ESC_PRIORITY.turnReply)
+    expect(ESC_PRIORITY.panelMenu).toBeGreaterThan(ESC_PRIORITY.turnPanel)
+  })
+})

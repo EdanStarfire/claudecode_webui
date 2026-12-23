@@ -36,7 +36,7 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | `POST` | `/api/sessions/{id}/start` | Start or resume session |
 | `POST` | `/api/sessions/{id}/terminate` | Terminate session |
 | `POST` | `/api/sessions/{id}/restart` | Restart session (keep message history); allowed from ACTIVE/ERROR/TERMINATED, else 409; on failure returns `{success:false, error}` (issue #2293) |
-| `POST` | `/api/sessions/{id}/viewed` | Owner is displaying this session (issue #2472): sets `last_viewed_at` only when `last_completion_at` is newer; 404 unknown session. Sent by the browser for the DISPLAYED session in a visible document only. `POST /api/poll` never marks viewed (a subscription is not viewing) |
+| `POST` | `/api/sessions/{id}/viewed` | Owner is displaying this session (issues #2472, #2488). Optional JSON body `{turn: N}` = finished-turn count the browser displayed: `read_up_to = max(read_up_to, min(N, finished_turn_count))`, never lowered; `turn` must be a non-negative integer (bool / string / negative -> 422). No body, empty body, invalid JSON or `{}` = old tab: everything finished counts as read (counted in `viewed_without_turn_total` and logged; retired by #2489). 404 unknown session. Browser sends it for the DISPLAYED session in a visible document only; `POST /api/poll` never marks viewed. Session payloads carry `finished_turn_count`, `read_up_to` and derived `unread` (`count > read_up_to`; absent counters = not migrated, never unread); `last_completion_at` / `last_viewed_at` stay dual-written for rollback |
 | `POST` | `/api/sessions/{id}/reset` | Clear messages and fresh start |
 | `POST` | `/api/sessions/{id}/disconnect` | End SDK session, keep state |
 | `DELETE` | `/api/sessions/{id}` | Delete session |
