@@ -6,6 +6,7 @@
     class="pf-menu-btn"
     :class="{ 'pf-menu-btn-on': isOpen }"
     data-pf-no-open
+    :tabindex="tabStop ? 0 : -1"
     data-testid="portfolio-menu-button"
     aria-haspopup="menu"
     :aria-expanded="isOpen ? 'true' : 'false'"
@@ -35,6 +36,8 @@ const props = defineProps({
   onSelect: { type: Function, required: true },
   // 'panel' (issue #2485): the menu renders above the turn panel and its Esc layer outranks the panel's
   layer: { type: String, default: '' },
+  // issue #2487: a grid row's button is a Tab stop only on the active row (the turn panel's always is)
+  tabStop: { type: Boolean, default: true },
 })
 const actions = usePortfolioActionsInject()
 const btn = ref(null)

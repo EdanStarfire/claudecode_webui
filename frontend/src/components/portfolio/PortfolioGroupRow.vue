@@ -2,8 +2,10 @@
   <div
     class="pf-row pf-group-row"
     role="row"
-    tabindex="0"
+    :tabindex="isActive ? 0 : -1"
     data-pf-row
+    :data-pf-key="row.key"
+    :aria-rowindex="nav.rowIndex(row.key)"
     data-testid="portfolio-group-row"
     :data-project-id="row.kind === 'status' ? null : row.id"
     :data-group-kind="row.kind || 'project'"
@@ -21,6 +23,7 @@
       <label v-if="selection.active" class="pf-check" data-pf-no-open @click.stop>
         <input
           type="checkbox"
+          :tabindex="isActive ? 0 : -1"
           :checked="check === 'all'"
           :indeterminate="check === 'some'"
           :disabled="row.items.length === 0"
@@ -34,6 +37,7 @@
       <button
         type="button"
         class="pf-caret"
+        :tabindex="isActive ? 0 : -1"
         data-testid="portfolio-caret"
         :aria-expanded="row.expanded ? 'true' : 'false'"
         :aria-label="`${row.expanded ? 'Collapse' : 'Expand'} ${shownName}`"
@@ -51,6 +55,7 @@
         v-if="hasMenu"
         ref="menuBtn"
         :menu-id="row.key"
+        :tab-stop="isActive"
         :label="`Actions for ${shownName}`"
         :get-items="getItems"
         :on-select="onSelect"
@@ -87,6 +92,7 @@ import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import { usePortfolioGridNavInject } from '@/composables/usePortfolioGridNav'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 
@@ -100,6 +106,9 @@ defineEmits(['toggle'])
 const selection = usePortfolioSelection()
 const actions = usePortfolioActionsInject()
 const menuBtn = ref(null)
+const nav = usePortfolioGridNavInject()
+// Issue #2487: the roving tab stop; inner controls are Tab stops only on the active row.
+const isActive = computed(() => nav.isActive(props.row.key))
 // Issue #2441 (P8): project rows get the project menu, custom groups the group menu; status groups and the
 // synthetic "No project" group have none.
 const isProject = computed(() => (props.row.kind || 'project') === 'project' && !props.row.synthetic && props.row.id !== NO_PROJECT_ID)

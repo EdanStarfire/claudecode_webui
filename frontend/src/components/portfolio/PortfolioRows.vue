@@ -4,12 +4,14 @@
     class="pf-grid"
     role="treegrid"
     aria-label="Portfolio sessions"
+    :aria-rowcount="nav.rowCount.value"
     data-testid="portfolio-rows"
     :aria-busy="stints.loadingRanges.length ? 'true' : null"
     :class="{ 'pf-dragging': gestures.dragging.value, 'pf-compact': density === 'compact', 'pf-resizing': nameCol.resizing.value }"
     :style="gridStyle"
     v-on="nameTip.handlers"
-    @keydown="onKeydown"
+    @keydown="nav.onKeydown"
+    @focusin="nav.onFocusin"
     @scroll.passive="onScroll"
     @pointermove="onPointer"
     @pointerleave="onLeave"
@@ -66,6 +68,7 @@ import { usePortfolioNameTip } from '@/composables/usePortfolioNameTip'
 import { providePortfolioTrack } from '@/composables/usePortfolioTrack'
 import { axisTicks, openStintStart, TRACK_METRICS } from '@/utils/portfolioTimeline'
 import { displayStatus } from '@/utils/portfolioStatus'
+import { createPortfolioGridNav } from '@/composables/usePortfolioGridNav'
 import PortfolioRowsHeader from './PortfolioRowsHeader.vue'
 import PortfolioTrackDefs from './PortfolioTrackDefs.vue'
 import PortfolioStintTooltip from './PortfolioStintTooltip.vue'
@@ -272,23 +275,17 @@ function onScroll(e) {
   if (lastProgrammatic !== null && Math.abs(e.target.scrollLeft - lastProgrammatic) <= 1) return
   userScrolled = true
 }
-// Keyboard rule (issue #2438): keys act only on the element that HAS focus (`e.target === element`).
-// This handler needs the focused element to be the row itself; the timeline region (the axis in the
-// header) handles its own keys the same way, so the two never both fire and a row key is unchanged.
-function onKeydown(e) {
-  const rowEl = e.target?.closest?.('[data-pf-row]')
-  if (!rowEl || e.target !== rowEl) return
-  const rows = Array.from(grid.value.querySelectorAll('[data-pf-row]'))
-  const i = rows.indexOf(rowEl)
-  if (e.key === 'ArrowDown' && rows[i + 1]) { e.preventDefault(); rows[i + 1].focus() }
-  else if (e.key === 'ArrowUp' && rows[i - 1]) { e.preventDefault(); rows[i - 1].focus() }
-  else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    const expanded = rowEl.getAttribute('aria-expanded')
-    if (expanded === null) return
-    const want = e.key === 'ArrowRight' ? 'true' : 'false'
-    if (expanded !== want) { e.preventDefault(); rowEl.querySelector('.pf-caret')?.click() }
-  }
-}
+// Keyboard rule (issue #2438): keys act only on the element that HAS focus (`e.target === element`). The
+// row handler needs the focused element to be the row itself; the timeline region (the axis in the header)
+// handles its own keys the same way, so the two never both fire. Issue #2487 (PR-3): one roving tab stop and
+// navigation over the row MODEL (`usePortfolioGridNav`), not the DOM.
+const nav = createPortfolioGridNav({
+  rows: () => model.value.rows,
+  grid,
+  toggle,
+  // PageUp / PageDown: one viewport of rows minus one (the sticky header takes 28 px)
+  pageSize: () => Math.max(1, Math.floor(((grid.value?.clientHeight || 0) - 28) / metrics.value.rowH) - 1),
+})
 </script>
 
 <style>

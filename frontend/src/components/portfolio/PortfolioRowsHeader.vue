@@ -2,6 +2,7 @@
   <div
     class="pf-row pf-header-row"
     role="row"
+    aria-rowindex="1"
     data-testid="portfolio-rows-header"
     :data-selected="selection.active && selection.isSelected('header') ? 'true' : null"
   >
