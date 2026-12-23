@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { apiGet } from '@/utils/api'
+import { retryDelayMs } from '@/utils/retryAfter'
 import { DAY_MS, MIN_MS, applyTransition, computeOffsetMs, normalizeRebuild, normalizeSessionStints } from '@/utils/portfolioTimeline'
 import { formatRangeText } from '@/utils/portfolioView'
 import {
@@ -56,6 +57,21 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   let refreshing = null
   let refreshTrailing = false
   const activeRequests = new Set() // {touched: Set<id>} per request in flight
+  // Issue #2487: pending Retry-After waits ({timer, resolve}); cancelled on scope change / reset.
+  const retryWaits = new Set()
+
+  function waitRetry(ms) {
+    return new Promise((resolve) => {
+      const w = { timer: null, resolve }
+      w.timer = setTimeout(() => { retryWaits.delete(w); resolve() }, ms)
+      retryWaits.add(w)
+    })
+  }
+
+  function cancelRetryWaits() {
+    for (const w of retryWaits) { clearTimeout(w.timer); w.resolve() }
+    retryWaits.clear()
+  }
 
   /** Server-aligned now (AC9): the client clock only supplies elapsed time between server syncs. */
   function alignedNow() { return Date.now() + offsetMs.value }
@@ -157,6 +173,15 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
         }
         return
       }
+      if (info.status === 503 && e?.retryAfter != null && !ctx.retried503) {
+        // One bounded automatic retry per range when the server says when to come back (issue #2487).
+        ctx.retried503 = true
+        await waitRetry(retryDelayMs(e, 0))
+        if (mine !== seq) return
+        ctx.requests-- // the wait and its single retry do not eat the bisect budget
+        await resolveRange(range, mine, ctx, silent)
+        return
+      }
       if (silent) ctx.silentFailed = true // stale data stays; the next refresh retries
       else markFailed(range, info)
     } finally {
@@ -224,6 +249,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
    */
   async function load({ projectId = null, want = null } = {}) {
     seq++
+    cancelRetryWaits()
     lastProjectId = projectId
     byId.value = new Map()
     coverage.value = []
@@ -318,6 +344,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
 
   function reset() {
     seq++
+    cancelRetryWaits()
     status.value = 'idle'
     byId.value = new Map()
     coverage.value = []

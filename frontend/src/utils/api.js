@@ -4,6 +4,7 @@
  */
 
 import { ref } from 'vue'
+import { parseRetryAfter } from './retryAfter'
 
 // ==================== Auth Token Management (Issue #728) ====================
 
@@ -41,12 +42,14 @@ export function triggerReauth(status) {
 
 // ==================== API Error ====================
 
-class APIError extends Error {
-  constructor(message, status, data) {
+export class APIError extends Error {
+  constructor(message, status, data, { retryAfter = null } = {}) {
     super(message)
     this.name = 'APIError'
     this.status = status
     this.data = data
+    // Seconds from the Retry-After response header (issue #2487); null when absent or unparseable.
+    this.retryAfter = retryAfter
   }
 }
 
@@ -148,7 +151,8 @@ async function apiRequestInner(endpoint, options = {}) {
       throw new APIError(
         errorData.detail || `HTTP ${response.status}: ${response.statusText}`,
         response.status,
-        errorData
+        errorData,
+        { retryAfter: parseRetryAfter(response.headers?.get?.('retry-after')) }
       )
     }
 

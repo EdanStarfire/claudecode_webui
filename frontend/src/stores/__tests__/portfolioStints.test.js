@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
 vi.mock('@/utils/api', () => ({ apiGet: vi.fn() }))
@@ -396,5 +396,68 @@ describe('portfolioStints store: history rebuild (issue #2437)', () => {
     expect(apiGet).toHaveBeenLastCalledWith('/api/portfolio/history-rebuild')
     apiGet.mockRejectedValueOnce(new Error('x'))
     expect(await store.fetchRebuild()).toBeNull()
+  })
+})
+
+describe('portfolioStints store: Retry-After (issue #2487)', () => {
+  const e503 = (retryAfter) => Object.assign(err(503, { code: 'audit_unavailable' }), { retryAfter })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('503 + Retry-After retries once after the delay and clears the hatch', async () => {
+    vi.useFakeTimers()
+    apiGet.mockRejectedValueOnce(e503(2)).mockResolvedValueOnce(ok([sess('a')]))
+    const p = store.load({})
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(apiGet).toHaveBeenCalledTimes(1)
+    expect(store.loadingRanges.length).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await p
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    expect(store.status).toBe('ready')
+    expect(store.loadingRanges).toEqual([])
+    expect(store.notice).toBeNull()
+  })
+  it('two consecutive 503s: one retry, then the notice with Retry', async () => {
+    vi.useFakeTimers()
+    apiGet.mockRejectedValueOnce(e503(1)).mockRejectedValueOnce(e503(1))
+    const p = store.load({})
+    await vi.advanceTimersByTimeAsync(5000)
+    await p
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    expect(store.status).toBe('unavailable')
+    expect(store.notice.retry).toBe(true)
+  })
+  it('503 without Retry-After: no automatic retry', async () => {
+    vi.useFakeTimers()
+    apiGet.mockRejectedValueOnce(e503(null))
+    await store.load({})
+    expect(apiGet).toHaveBeenCalledTimes(1)
+    expect(store.status).toBe('unavailable')
+  })
+  it('a scope change during the wait cancels the timer', async () => {
+    vi.useFakeTimers()
+    apiGet.mockRejectedValueOnce(e503(5)).mockResolvedValue(ok([sess('b')]))
+    const p = store.load({ projectId: 'p1' })
+    await vi.advanceTimersByTimeAsync(1000)
+    const q = store.load({ projectId: 'p2' })
+    await vi.advanceTimersByTimeAsync(10000)
+    await Promise.all([p, q])
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    expect(apiGet.mock.calls.every((c, i) => i === 0 ? c[1].params.project_id === 'p1' : c[1].params.project_id === 'p2')).toBe(true)
+  })
+  it('retry() during the wait does not double-fetch', async () => {
+    vi.useFakeTimers()
+    apiGet.mockRejectedValueOnce(e503(2)).mockResolvedValue(ok([sess('a')]))
+    const p = store.load({})
+    await vi.advanceTimersByTimeAsync(500)
+    const r = store.retry()
+    await vi.advanceTimersByTimeAsync(3000)
+    await Promise.all([p, r])
+    expect(apiGet).toHaveBeenCalledTimes(2)
+  })
+  it('413 still bisects (unchanged)', async () => {
+    apiGet.mockRejectedValueOnce(err(413, { code: 'too_many_stints' })).mockResolvedValue(ok([]))
+    await store.load({})
+    expect(apiGet.mock.calls.length).toBeGreaterThanOrEqual(3)
   })
 })
