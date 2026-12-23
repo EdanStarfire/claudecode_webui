@@ -7,6 +7,8 @@ import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
+import ResourceFullView from '@/components/common/ResourceFullView.vue'
+import { useResourceStore } from '@/stores/resource'
 import { api, apiGet } from '@/utils/api'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 
@@ -72,8 +74,8 @@ const panel = () => tid('turn-panel')
 const click = async (el, init = {}) => { await fireEvent.click(el, init); await flushPromises() }
 const key = async (k, el = document.activeElement || document.body) => { await fireEvent.keyDown(el, { key: k }); await flushPromises() }
 
-async function setup({ sessions, projects } = {}) {
-  const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
+async function setup({ sessions, projects, withViewer = false } = {}) {
+  const r = renderWithStores(withViewer ? { components: { ResourceFullView }, template: '<router-view /><ResourceFullView />' } : { template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
   await r.router.isReady(); await r.router.push('/portfolio')
   const pStore = useProjectStore(r.pinia); const sStore = useSessionStore(r.pinia); const ui = useUIStore(r.pinia)
   pStore.projects = new Map((projects ?? [P('p1', 'Alpha', ['a', 'b'])]).map((p) => [p.project_id, p]))
@@ -205,6 +207,32 @@ describe('content', () => {
     await click(tid('turn-res-add'))
     expect(r.sStore.getAttachments('a')).toHaveLength(1)
     expect(qa('[data-testid="portfolio-toast"]').map((t) => t.textContent).join(' ')).toContain('Added report.md to a')
+  })
+  it('Expand (#2486): only previewable types; opens the viewer pinned to the shown version; Esc closes viewer, then panel; focus returns', async () => {
+    const res = (id, name, marker, extra = {}) => ({ resource_id: id, title: name, original_name: name, format: name.split('.').pop(), size_bytes: 10, marker, version_number: 1, version_count: 2, download_url: '/x', ...extra })
+    turns[4] = turn(4, { resources: [res('r1', 'old.md', 'v1'), res('r2', 'data.bin', 'new'), res('r3', 'pic.png', 'new', { mime_type: 'image/png' })] })
+    api.get.mockResolvedValue({ stopped_session_ids: [], processing_session_ids: [] })
+    const r = await setup({ withViewer: true }); await openRow('a')
+    const rs = useResourceStore(r.pinia)
+    vi.spyOn(rs, 'fetchTextContent').mockResolvedValue('# text')
+    const btns = qa('[data-testid="turn-res-expand"]')
+    expect(btns).toHaveLength(2)
+    expect(btns[0].getAttribute('aria-label')).toBe('Expand old.md (full view)')
+    btns[0].focus()
+    await click(btns[0])
+    expect(rs.fullViewOpen).toBe(true)
+    expect(rs.currentFullViewResource.resource_id).toBe('r1')
+    expect(rs.currentFullViewResource.marker).toBe('v1')
+    expect(tid('resource-fullview')).not.toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(r.router.currentRoute.value.query.panel).toBe('a')
+    await key('Escape')
+    expect(rs.fullViewOpen).toBe(false)
+    expect(tid('resource-fullview')).toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(document.activeElement).toBe(btns[0])
+    await key('Escape')
+    expect(panel()).toBe(null)
   })
   it('Open session at this turn goes to the session route with ?msg=', async () => {
     const r = await setup(); await openRow('a')

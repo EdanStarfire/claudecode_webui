@@ -317,3 +317,66 @@ for (const theme of THEME_SET) {
     await context.close();
   });
 }
+
+// Issue #2486: Expand opens the existing full-view resource viewer over the panel.
+for (const theme of THEME_SET) {
+  for (const vp of VP_SET) {
+    test(`resource full view from the turn panel: ${theme} ${vp.name}`, async ({ browser }) => {
+      test.setTimeout(240_000);
+      const { page } = await open(browser, theme, vp.size);
+      await openPanel(page, 'nightly-report');
+      const url0 = page.url();
+      const buttons = page.getByTestId('turn-res-expand');
+      await expect(buttons).toHaveCount(4);
+      await expect(buttons.first()).toHaveAttribute('aria-label', /^Expand .+ \(full view\)$/);
+      expect((await buttons.first().boundingBox())!.height).toBeGreaterThanOrEqual(32);
+      const kinds = ['md', 'csv', 'image', 'text'];
+      for (let i = 0; i < 4; i++) {
+        const btn = buttons.nth(i);
+        await btn.focus();
+        await btn.click();
+        const viewer = page.getByTestId('resource-fullview');
+        await expect(viewer).toBeVisible();
+        await page.waitForTimeout(300);
+        // layering: the viewer, not the panel, is what sits at the centre of the screen
+        const above = await page.evaluate(() => {
+          const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+          return !!el?.closest('[data-testid="resource-fullview"]');
+        });
+        expect(above).toBe(true);
+        expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="resource-fullview"]'))).toBe(true);
+        await shot(page, theme, vp.name, `20-expand-${kinds[i]}`);
+        await page.keyboard.press('Escape');
+        await expect(viewer).toHaveCount(0);
+        await expect(panel(page)).toBeVisible(); // viewer first, panel stays
+        await expect(btn).toBeFocused();
+        expect(page.url()).toBe(url0);
+      }
+      await page.keyboard.press('Escape');
+      await expect(panel(page)).toHaveCount(0); // the next Esc closes the panel
+    });
+  }
+}
+
+test('resource full view: reduced motion, draft and inline preview survive, close button reachable at 360', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await routes(page);
+  await page.goto('/#/portfolio');
+  await expect(page.locator('[data-testid=portfolio-session-row]')).toHaveCount(SCEN_NAMES.length + EXTRA.length, { timeout: 20_000 });
+  await openPanel(page, 'nightly-report');
+  await page.getByTestId('turn-res-preview').first().click();
+  await expect(page.locator('[data-testid=turn-resources] .pf-pv')).toBeVisible();
+  await page.getByTestId('turn-res-expand').nth(1).click();
+  const viewer = page.getByTestId('resource-fullview');
+  await expect(viewer).toBeVisible();
+  const close = viewer.locator('.close-btn');
+  const box = (await close.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  await close.click();
+  await expect(viewer).toHaveCount(0);
+  await expect(page.locator('[data-testid=turn-resources] .pf-pv')).toBeVisible();
+  await expect(panel(page)).toBeVisible();
+  await context.close();
+});
