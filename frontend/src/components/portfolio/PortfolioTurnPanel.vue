@@ -33,6 +33,9 @@
           :mode-label="session ? permissionModeLabel(session.current_permission_mode) : ''"
           :mode-blocked="session ? permissionModeBlocked(session) || '' : ''"
           @mode-picker="(el) => actions.openModePicker(ctl.state.sessionId, el)"
+          :new-turn="ctl.state.notice || null"
+          :new-count="ctl.state.notice && ctl.state.number ? ctl.state.notice - ctl.state.number : 0"
+          @show-new="onShowNew"
           @mark-read="ctl.markRead()"
           @open-session="ctl.openSession()"
           @step="ctl.step"
@@ -54,10 +57,6 @@
           <template v-else>
             <div v-if="ctl.state.stopped" class="pf-stopnote" role="status" data-testid="turn-stopped">
               <span aria-hidden="true">■</span> This session was stopped while the panel was open
-            </div>
-            <div v-if="ctl.state.notice" class="pf-notice" role="status" data-testid="turn-notice">
-              <b>New turn {{ ctl.state.notice }}</b> arrived while you were reading.
-              <button type="button" class="pf-btn pf-sm" data-testid="turn-show-new" @click="ctl.showNew()">Show</button>
             </div>
             <PortfolioTurnSince :since="ctl.since.value" :current="ctl.state.number" :has-more="canLoadOlder" @jump="ctl.go" @load-older="loadOlder" />
             <template v-if="showTurn">
@@ -211,7 +210,7 @@ watch(answeredCount, (n, prev) => {
 const liveText = computed(() => {
   if (!showTurn.value) return ''
   const t = turn.value
-  return `Turn ${t.number} of ${entry.value.latest}, ${turnStatusLabel(t)}. ${headlineFor(t)}${ctl.state.notice ? `. New turn ${ctl.state.notice} available` : ''}`
+  return `Turn ${t.number} of ${entry.value.latest}, ${turnStatusLabel(t)}. ${headlineFor(t)}`
 })
 
 // older unread headlines: load automatically up to three pages, then offer a button
@@ -242,6 +241,11 @@ function addToChat(r) {
   actions.toasts?.push({ kind: 'success', text: `Added ${label} to ${name.value}. It is in the message box when you open the session.` })
 }
 
+// issue #2514: the header control disappears when activated; keep focus inside the panel
+function onShowNew() {
+  ctl.showNew()
+  nextTick(() => { if (!panelEl.value?.contains(document.activeElement)) panelEl.value?.focus?.() })
+}
 function onScrimClick() {
   const was = scrimDown.value
   scrimDown.value = false
@@ -295,7 +299,6 @@ useFocusTrap({
 .pf-ro-note { margin: 6px 0; font-size: 12.5px; color: var(--pf-muted); }
 .pf-stopnote { padding: 7px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-panel); color: var(--pf-text); font-size: 13px; }
 .pf-stopnote span { color: var(--pf-st-stopped); margin-right: 4px; }
-.pf-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 10px; border: 1px solid var(--pf-accent); border-radius: 6px; background: var(--pf-accent-soft); }
 .pf-thins { display: flex; flex-direction: column; gap: 4px; margin-top: -6px; }
 .pf-thin { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 28px; padding: 2px 8px; border-left: 3px solid var(--pf-line); font-size: 12.5px; color: var(--pf-muted); }
 .pf-thin button { background: transparent; border: 0; padding: 0 2px; min-height: 28px; color: var(--pf-accent); text-decoration: underline; font-size: 12.5px; cursor: pointer; }
