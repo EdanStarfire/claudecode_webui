@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   OTHER, ruleText, parseRuleText, selectSuggestions, reconstructEditedSuggestions,
   deduplicateSuggestions, buildPermissionBody, buildAllowPayload, buildDenyPayload,
-  buildApplyPayload, buildSessionAllowPayload, buildQuestionAnswer, buildQuestionPayload
+  buildApplyPayload, buildSessionAllowPayload, buildQuestionAnswer, buildQuestionPayload, buildQuestionAnnotations
 } from '../permissionAnswer'
 
 const SG = [
@@ -60,5 +60,22 @@ describe('permissionAnswer', () => {
       decision: 'allow', updated_input: { questions: qs, answers: ans }
     })
     expect(buildQuestionPayload(undefined, {}).updated_input.questions).toEqual([])
+  })
+
+  it('issue #2483: an answer without notes is byte-identical (characterization)', () => {
+    const qs = [{ question: 'a', options: [{ label: 'X' }] }]
+    const ans = buildQuestionAnswer(qs, { 0: 'X' })
+    expect(JSON.stringify(buildQuestionPayload(qs, ans)))
+      .toBe('{"decision":"allow","updated_input":{"questions":[{"question":"a","options":[{"label":"X"}]}],"answers":{"a":"X"}}}')
+  })
+
+  it('issue #2483: annotations carry only trimmed non-empty notes keyed by question text', () => {
+    const qs = [{ question: 'a' }, { question: 'b' }, { question: 'c' }]
+    expect(buildQuestionAnnotations(qs, { 0: '  hi  ', 1: '   ', 2: '' })).toEqual({ a: { notes: 'hi' } })
+    expect(buildQuestionAnnotations(qs, { 1: ' ' })).toBeNull()
+    expect(buildQuestionAnnotations(qs, undefined)).toBeNull()
+    const body = buildQuestionPayload(qs, { a: 'x' }, buildQuestionAnnotations(qs, { 0: 'n' }))
+    expect(body.updated_input.annotations).toEqual({ a: { notes: 'n' } })
+    expect(JSON.stringify(buildQuestionPayload(qs, { a: 'x' }, null))).not.toContain('annotations')
   })
 })

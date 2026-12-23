@@ -5,7 +5,7 @@ import { useSessionStore, buildSeedSessionRoute } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { useLegionStore } from '@/stores/legion'
 import { useQueueStore } from '@/stores/queue'
-import { groupMenuItems, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { createPortfolioMenu } from './usePortfolioMenu'
 import { createPortfolioConfirm } from './usePortfolioConfirm'
 import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
@@ -65,15 +65,31 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     if (!p) return null
     return { id: p.project_id, groups: p.kanban_groups || [], assignments: p.kanban_group_assignments || {} }
   }
-  function sessionItems(sessionId) {
+  // `panel` (issue #2485): the turn panel's session menu (no Show last turn / Select entries, adds Permission mode)
+  function sessionItems(sessionId, { panel = false } = {}) {
     const s = sessionStore.getSession(sessionId)
     if (!s) return []
     const items = sessionMenuItems(s, {
-      unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s),
-      ...(selection ? { selectable: true, descendants: Math.max(0, selection.subtreeOf(sessionId).length - 1) } : {}),
+      unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s), panel,
+      ...(selection && !panel ? { selectable: true, descendants: Math.max(0, selection.subtreeOf(sessionId).length - 1) } : {}),
     })
     if (!pending.value.has(sessionId)) return items
     return items.map((it) => (it.divider || it.heading ? it : { ...it, disabled: true, hint: 'Working…' }))
+  }
+  /** The turn panel's menu entry for a session (the header "…" button feeds it to PortfolioMenuButton). */
+  const panelMenuProps = (sessionId) => ({
+    getItems: () => sessionItems(sessionId, { panel: true }),
+    onSelect: (key, ctx) => runSession(key, sessionId, ctx),
+  })
+  /** Open the permission mode picker (radio items of the same menu component) over the panel. */
+  function openModePicker(sessionId, anchorEl) {
+    if (!anchorEl) return
+    const s = sessionStore.getSession(sessionId)
+    menus.open({
+      id: `pm:${sessionId}`, anchorEl, layer: 'panel', label: `Permission mode of ${nameOf(s) || sessionId}`,
+      getItems: () => permissionModeItems(sessionStore.getSession(sessionId)),
+      onSelect: (key, ctx) => runSession(key, sessionId, ctx),
+    })
   }
   function projectItems(projectId) {
     const p = projectStore.getProject(projectId)
@@ -107,6 +123,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     switch (key) {
       case 'open': router.push({ name: 'session', params: { sessionId } }); return
       case 'show-turn': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null }); return
+      case 'permission-mode': openModePicker(sessionId, ctx?.returnFocus ?? ctx?.opener ?? null); return
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
       case 'edit': router.push(`/settings/session/${sessionId}/general`); return
@@ -141,6 +158,15 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
           } catch (e) { fail('restart', e) }
         })
       default:
+        if (key.startsWith('mode:')) {
+          const mode = key.slice(5)
+          return withPending(sessionId, async () => {
+            try {
+              await sessionStore.setPermissionMode(sessionId, mode)
+              toast.push({ kind: 'success', text: `${name}: ${permissionModeLabel(mode)} permission mode` })
+            } catch (e) { toast.push({ kind: 'danger', text: `Could not set the permission mode of ${name}: ${errText(e)}` }) }
+          })
+        }
         if (key.startsWith('move:')) {
           const gid = key.slice(5)
           const p = s.project_id ? projectStore.getProject(s.project_id) : null
@@ -269,7 +295,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   return {
     selection, batch, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
     turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
-    sessionItems, projectItems, groupItems, runSession, runProject, runGroup,
+    sessionItems, panelMenuProps, openModePicker, projectItems, groupItems, runSession, runProject, runGroup,
   }
 }
 

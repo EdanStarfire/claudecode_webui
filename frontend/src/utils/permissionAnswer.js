@@ -159,7 +159,28 @@ export function buildQuestionAnswer(questions, selections, otherTexts = {}) {
   return answers
 }
 
-/** Body that answers an AskUserQuestion: allow with `updated_input {questions, answers}`. */
-export function buildQuestionPayload(questions, answers) {
-  return { decision: 'allow', updated_input: { questions: questions || [], answers } }
+/** Longest per-question note the UI accepts (the CLI's own cap is 8192; a note is a short qualifier). */
+export const NOTE_MAX = 1000
+
+/**
+ * `annotations` object `{questionText: {notes}}` from `notes[i]` (issue #2483), or null when no question has a
+ * non-empty trimmed note. Only `notes` is ever sent (never `preview`). Keyed by question text like `answers`.
+ */
+export function buildQuestionAnnotations(questions, notes = {}) {
+  const annotations = {}
+  ;(questions || []).forEach((q, index) => {
+    const text = (notes?.[index] || '').trim()
+    if (text) annotations[q.question] = { notes: text }
+  })
+  return Object.keys(annotations).length ? annotations : null
+}
+
+/**
+ * Body that answers an AskUserQuestion: allow with `updated_input {questions, answers}`, plus `annotations`
+ * only when given and non-empty (so an answer without notes is byte-identical to the pre-#2483 body).
+ */
+export function buildQuestionPayload(questions, answers, annotations = null) {
+  const updated_input = { questions: questions || [], answers }
+  if (annotations && Object.keys(annotations).length) updated_input.annotations = annotations
+  return { decision: 'allow', updated_input }
 }

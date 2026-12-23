@@ -2441,6 +2441,10 @@ export const useMessageStore = defineStore('message', () => {
       if (toolCall.updated_input?.answers) {
         existing.answers = toolCall.updated_input.answers
       }
+      // Issue #2483: the owner's per-question notes, kept like answers
+      if (toolCall.updated_input?.annotations) {
+        existing.annotations = toolCall.updated_input.annotations
+      }
 
       // Issue #1694/#1958: owning assistant turn id, for permission-prompt anchoring
       if (toolCall.turn_id) {
@@ -2528,6 +2532,8 @@ export const useMessageStore = defineStore('message', () => {
         messageId: toolCall.turn_id || null,
         // Issue #1774: persist AskUserQuestion answers independent of `.input` churn
         answers: toolCall.updated_input?.answers || null,
+        // Issue #2483: per-question notes
+        annotations: toolCall.updated_input?.annotations || null,
       }
 
       if (toolCall.error) {

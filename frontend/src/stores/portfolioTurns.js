@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 import { apiGet } from '@/utils/api'
+import { retryDelayMs } from '@/utils/retryAfter'
 
 // Issue #2460 (Portfolio P11): per-session cache of the turns API (#2459) for the turn panel.
 // Per session entry {historyId, latest, total, headlines Map(number -> headline), turns Map(number -> full turn),
@@ -66,7 +67,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
     return ac
   }
 
-  /** GET one turns page; 503 index_building / turns_busy are retried (RETRY_TRIES, fixed backoff). */
+  /** GET one turns page; 503 index_building / turns_busy are retried (RETRY_TRIES, Retry-After, else fixed backoff). */
   async function fetchPage(id, params, signal) {
     let lastErr = null
     for (let attempt = 1; attempt <= RETRY_TRIES; attempt++) {
@@ -75,7 +76,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
       } catch (e) {
         lastErr = e
         if (isAbort(e) || e?.status !== 503 || !RETRYABLE.has(errCode(e) ?? 'index_building') || attempt === RETRY_TRIES) throw e
-        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS * attempt))
+        await new Promise((r) => setTimeout(r, retryDelayMs(e, RETRY_DELAY_MS * attempt)))
         if (signal?.aborted) throw lastErr
       }
     }
