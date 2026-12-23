@@ -74,7 +74,32 @@ export const useSessionStore = defineStore('session', () => {
   // (orange) indicator immediately on selection, without waiting for the
   // server's mark_viewed write at the next poll boundary (up to 30s away).
   // Server-side last_viewed_at remains the source of truth across reloads.
+  // Kept ONLY for readThroughMs (the turn-panel "since you last looked" boundary); the unread
+  // decision itself no longer uses clocks (issue #2488, see localReadUpTo).
   const localViewedAt = ref(new Map()) // sessionId → epoch ms
+
+  // Issue #2488: optimistic local read position, sessionId → { n, base }. `n` = finished-turn
+  // count the owner has seen here; `base` = the payload's read_up_to when it was set. The entry
+  // only counts while the payload's read_up_to still equals `base` and finished_turn_count >= n:
+  // another tab's read (read_up_to rose), Mark unread or a reset (it fell) all change read_up_to,
+  // so a stale optimistic value can never mask the server again.
+  const localReadUpTo = ref(new Map())
+  function setLocalRead(sessionId, n) {
+    const s = sessions.value.get(sessionId)
+    localReadUpTo.value.set(sessionId, { n, base: Number.isInteger(s?.read_up_to) ? s.read_up_to : 0 })
+    localReadUpTo.value = new Map(localReadUpTo.value)
+  }
+  function clearLocalRead(sessionId) {
+    if (!localReadUpTo.value.delete(sessionId)) return
+    localReadUpTo.value = new Map(localReadUpTo.value)
+  }
+  function effectiveReadUpTo(sessionId) {
+    const s = sessions.value.get(sessionId)
+    if (!s || !Number.isInteger(s.read_up_to)) return 0
+    const local = localReadUpTo.value.get(sessionId)
+    if (!local || local.base !== s.read_up_to || !(s.finished_turn_count >= local.n)) return s.read_up_to
+    return Math.max(s.read_up_to, local.n)
+  }
 
   // Issue #2472: "displayed" = a session the owner is actually looking at (not merely subscribed
   // or "current"). Sources register a getter returning a session id or null; the first non-null
@@ -311,8 +336,9 @@ export const useSessionStore = defineStore('session', () => {
       .sort((a, b) => a.order - b.order)
   )
 
-  // Issue #1513: True when a session has a completion the user has not viewed yet.
-  // Issue #1589: Uses max(server, local) viewed timestamp to clear immediately on selection.
+  // Issue #2488: unread = finished_turn_count > read_up_to (counter vs read position, no clocks;
+  // the same rule as the backend's derived `unread`), with the optimistic local read position
+  // folded in. Payloads without the counters (not migrated) are never unread.
   // Issue #2472: Suppress only for the DISPLAYED session (visible document), not for the
   // merely "current" one, so Mark unread sticks while the Portfolio is open.
   function isUnreviewed(sessionId) {
@@ -320,10 +346,15 @@ export const useSessionStore = defineStore('session', () => {
     const s = sessions.value.get(sessionId)
     if (!s) return false
     if (s.is_processing) return false
-    if (!s.last_completion_at) return false
-    const effectiveViewed = readThroughMs(sessionId)
-    if (!effectiveViewed) return true
-    return Date.parse(s.last_completion_at) > effectiveViewed
+    if (!Number.isInteger(s.finished_turn_count) || !Number.isInteger(s.read_up_to)) return false
+    return s.finished_turn_count > effectiveReadUpTo(sessionId)
+  }
+
+  // Issue #2488: true once the session has finished at least one turn (what "can mark read /
+  // unread" rules need instead of reading last_completion_at).
+  function hasFinishedTurn(sessionId) {
+    const s = sessions.value.get(sessionId)
+    return Number.isInteger(s?.finished_turn_count) && s.finished_turn_count > 0
   }
 
   // Issue #2460 (Portfolio P11): the read boundary, max(server last_viewed_at, local optimistic
@@ -484,6 +515,8 @@ export const useSessionStore = defineStore('session', () => {
     // immediately on selection. Server is told via reportViewed() (see useViewedReporting).
     localViewedAt.value.set(sessionId, Date.now())
     localViewedAt.value = new Map(localViewedAt.value) // trigger reactivity
+    const selected = sessions.value.get(sessionId)
+    if (Number.isInteger(selected?.finished_turn_count)) setLocalRead(sessionId, selected.finished_turn_count)
 
     if (wasAlreadyCurrent && !selectingSession.value) {
       return
@@ -728,6 +761,7 @@ export const useSessionStore = defineStore('session', () => {
     // Remove all deleted sessions from maps
     for (const deletedId of deletedIds) {
       sessions.value.delete(deletedId)
+      localReadUpTo.value.delete(deletedId)
       inputCache.value.delete(deletedId)
       attachmentCache.value.delete(deletedId)
       initData.value.delete(deletedId)
@@ -1141,82 +1175,96 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
-   * Issue #2472: tell the server the owner is displaying this session. The ONLY writer of
-   * last_viewed_at besides mark-read; poll subscriptions never mark viewed. Skips the call
-   * when the loaded session is already read; the server also no-ops without a newer completion.
+   * Issue #2472/#2488: tell the server the owner is displaying this session, with the number of
+   * finished turns the browser has (`{turn: N}`; the server raises read_up_to to min(N, count) and
+   * never lowers it). The ONLY writer of the read position besides mark-read; poll subscriptions
+   * never mark viewed. Skips the call when the loaded session is already read through N.
    */
   async function reportViewed(sessionId) {
     const s = sessions.value.get(sessionId)
-    if (!s || !s.last_completion_at) return
-    const serverViewed = s.last_viewed_at ? Date.parse(s.last_viewed_at) : 0
-    if (serverViewed >= Date.parse(s.last_completion_at)) return
+    if (!s) return
+    const n = s.finished_turn_count
+    if (!Number.isInteger(n) || n <= effectiveReadUpTo(sessionId)) return
+    setLocalRead(sessionId, n)
     localViewedAt.value.set(sessionId, Date.now())
     localViewedAt.value = new Map(localViewedAt.value)
     try {
-      await api.post(`/api/sessions/${sessionId}/viewed`)
+      await api.post(`/api/sessions/${sessionId}/viewed`, { turn: n })
     } catch (error) {
-      // Best effort: older Backends have no route (they still mark on poll); next trigger retries.
+      // Best effort: the local position stays; the next trigger retries.
       console.debug('reportViewed failed', sessionId, error)
     }
   }
 
   /**
-   * Restore the unread indicator for a session (issue #1597).
-   * Synchronously clears the local optimistic timestamp BEFORE the API call so
-   * isUnreviewed() re-evaluates immediately — the local timestamp would otherwise
-   * keep masking the cleared server value.
+   * Restore the unread indicator for a session (issue #1597, #2488).
+   * Synchronously drops the local optimistic position and patches the payload's read_up_to to
+   * count - 1 (what the server will write) BEFORE the API call, so isUnreviewed() re-evaluates
+   * immediately; both are rolled back if the call fails.
    */
   async function markUnread(sessionId) {
-    // Step 1 (synchronous): drop the optimistic viewed timestamp so isUnreviewed()
-    // re-evaluates as true on the very next reactivity flush, before the API response.
-    // Save the old value so we can roll back if the API call fails — without rollback,
-    // serverViewed (from sessions Map) would keep dominating and the indicator would
-    // stay hidden even though the intent was to show it.
     const previousLocalViewed = localViewedAt.value.get(sessionId)
+    const previousLocalRead = localReadUpTo.value.get(sessionId)
+    const s = sessions.value.get(sessionId)
+    const previousReadUpTo = s?.read_up_to
     localViewedAt.value.delete(sessionId)
     localViewedAt.value = new Map(localViewedAt.value) // trigger Vue reactivity
+    clearLocalRead(sessionId)
+    const patch = (value) => {
+      if (!s || !Number.isInteger(s.finished_turn_count)) return
+      s.read_up_to = value
+      sessions.value = new Map(sessions.value)
+    }
+    if (s && Number.isInteger(s.finished_turn_count) && s.finished_turn_count > 0) {
+      patch(Math.max(0, s.finished_turn_count - 1))
+    }
 
-    // Step 2: persist the cleared state on the server
     try {
       await api.post(`/api/sessions/${sessionId}/mark-unread`)
     } catch (error) {
-      // Rollback: restore the local timestamp so the indicator doesn't stay hidden
       if (previousLocalViewed !== undefined) {
         localViewedAt.value.set(sessionId, previousLocalViewed)
         localViewedAt.value = new Map(localViewedAt.value)
       }
+      if (previousLocalRead) {
+        localReadUpTo.value.set(sessionId, previousLocalRead)
+        localReadUpTo.value = new Map(localReadUpTo.value)
+      }
+      if (previousReadUpTo !== undefined) patch(previousReadUpTo)
       throw error
     }
-    // Step 3: state-change broadcast from the server will update last_viewed_at in sessions Map
+    // The server's metadata broadcast confirms read_up_to / last_viewed_at in the sessions Map.
   }
 
   /**
-   * Mark a session as read (issue #1646).
-   *
-   * Symmetric inverse of markUnread(): synchronously SETS the optimistic viewed timestamp
-   * to now so isUnreviewed() re-evaluates as false on the next reactivity flush, before the
-   * API response. On failure, rolls back to the previous local timestamp.
+   * Mark a session as read (issue #1646, #2488): optimistic local read position = count, rolled
+   * back on failure.
    */
   async function markRead(sessionId) {
-    // Step 1 (synchronous): set the optimistic viewed timestamp to clear the indicator immediately.
     const previousLocalViewed = localViewedAt.value.get(sessionId)
+    const previousLocalRead = localReadUpTo.value.get(sessionId)
     localViewedAt.value.set(sessionId, Date.now())
     localViewedAt.value = new Map(localViewedAt.value) // trigger Vue reactivity
+    const s = sessions.value.get(sessionId)
+    if (Number.isInteger(s?.finished_turn_count)) setLocalRead(sessionId, s.finished_turn_count)
 
-    // Step 2: persist on the server (sets last_viewed_at = last_completion_at).
     try {
       await api.post(`/api/sessions/${sessionId}/mark-read`)
     } catch (error) {
-      // Rollback: restore the previous local timestamp.
       if (previousLocalViewed === undefined) {
         localViewedAt.value.delete(sessionId)
       } else {
         localViewedAt.value.set(sessionId, previousLocalViewed)
       }
       localViewedAt.value = new Map(localViewedAt.value)
+      if (previousLocalRead) {
+        localReadUpTo.value.set(sessionId, previousLocalRead)
+        localReadUpTo.value = new Map(localReadUpTo.value)
+      } else {
+        clearLocalRead(sessionId)
+      }
       throw error
     }
-    // Step 3: state-change broadcast from the server will update last_viewed_at in sessions Map.
   }
 
   // ========== GHOST AGENT ACTIONS ==========
@@ -1242,6 +1290,7 @@ export const useSessionStore = defineStore('session', () => {
     ghostAgents,
     lastViewedArchive,
     localViewedAt,
+    localReadUpTo,
     scrollPositions,
     sessionResets,
     archiveChanges,
@@ -1258,6 +1307,7 @@ export const useSessionStore = defineStore('session', () => {
     getAttachments,
     setAttachments,
     isUnreviewed,
+    hasFinishedTurn,
     readThroughMs,
     displayedSessionId,
     registerDisplayedSource,

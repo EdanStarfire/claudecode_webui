@@ -20,8 +20,8 @@ const viewedCalls = () => apiMock.post.mock.calls.filter(([u]) => u.endsWith('/v
 let mounted = null
 function setup() {
   const store = useSessionStore()
-  store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: iso(5000), last_viewed_at: null }))
-  store.sessions.set('B', makeSession({ session_id: 'B', last_completion_at: iso(5000), last_viewed_at: null }))
+  store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: iso(5000), last_viewed_at: null, finished_turn_count: 1, read_up_to: 0 }))
+  store.sessions.set('B', makeSession({ session_id: 'B', last_completion_at: iso(5000), last_viewed_at: null, finished_turn_count: 1, read_up_to: 0 }))
   const wrapper = mounted = mount(defineComponent({ setup() { useViewedReporting(); return () => h('div') } }))
   return { store, wrapper }
 }
@@ -62,25 +62,26 @@ describe('useViewedReporting (#2472)', () => {
     apiMock.post.mockClear()
     await show(store, 'B')
     expect(viewedCalls()).toEqual(['/api/sessions/B/viewed'])
+    expect(apiMock.post).toHaveBeenLastCalledWith('/api/sessions/B/viewed', { turn: 1 })
   })
 
-  it('(c) a completion on the displayed session is reported; stays read', async () => {
+  it('(c) a finished turn on the displayed session is reported with its count; stays read', async () => {
     const { store } = setup()
     await show(store, 'A')
-    store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: iso(5000), last_viewed_at: new Date().toISOString() }))
+    store.sessions.set('A', makeSession({ session_id: 'A', finished_turn_count: 1, read_up_to: 1 }))
     await nextTick()
     apiMock.post.mockClear()
-    store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: new Date(Date.now() + 1000).toISOString(), last_viewed_at: iso(0) }))
+    store.sessions.set('A', makeSession({ session_id: 'A', finished_turn_count: 2, read_up_to: 1 }))
     await nextTick()
     expect(viewedCalls()).toEqual(['/api/sessions/A/viewed'])
+    expect(apiMock.post).toHaveBeenLastCalledWith('/api/sessions/A/viewed', { turn: 2 })
   })
 
   it('Mark unread while displayed is not undone by further store updates (no timer, no re-mark)', async () => {
     const { store } = setup()
     await show(store, 'A')
     apiMock.post.mockClear()
-    const done = store.sessions.get('A').last_completion_at
-    store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: done, last_viewed_at: null }))
+    store.sessions.set('A', makeSession({ session_id: 'A', finished_turn_count: 1, read_up_to: 0 }))
     await nextTick()
     expect(viewedCalls()).toEqual([])
   })

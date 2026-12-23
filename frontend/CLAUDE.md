@@ -548,21 +548,18 @@ A docked reply bar at the bottom of the turn panel (`PortfolioTurnReply.vue`, pu
 
 `PortfolioTurnResources.vue` shows an **Expand** button (`turn-res-expand`, `aria-label` "Expand <title> (full view)", 32 px) on every resource whose `resourceKind(r).preview` is set (image, markdown, CSV, text / code); other types keep Download only. It calls `resourceStore.openFullViewForResource(sessionId, resource)`, which opens the ONE existing `ResourceFullView` (mounted app-wide inside `RightSidebar`; the aside is only `v-show`n, the viewer teleports to `body` at z-index 9999, above the panel 1040 and toasts 1045) **pinned to that exact turn resource** (`fullViewPinnedResource`), so the expanded version is the one shown (`new` / `vN`), independent of the gallery list (not loaded on `/portfolio`); no gallery stepping, no "newer version" banner. Esc: registry layer `resourceViewer` (priority 120, registered by `PortfolioTurnPanel`) closes the viewer, the next Esc closes the panel. `useFocusTrap({paused})`: while the viewer is open the panel's Tab loop and focus pull-back are suspended (the viewer is outside the inert `.pf-view` subtree). Focus returns to the Expand button when the viewer closes; panel state and URL are untouched. Tests: `PortfolioTurnPanel.test.js` (Expand case), `useFocusTrap.test.js`.
 
-## Viewed / unread signal (issue #2472)
+## Viewed / unread signal (issues #2472, #2488)
 
-Being subscribed to a session's poll stream is NOT viewing it: `POST /api/poll` never writes `last_viewed_at`.
-The server learns "viewed" only from `POST /api/sessions/{id}/viewed` (`sessionStore.reportViewed`, skipped when the
-loaded session is already read, errors swallowed so an older Backend without the route is harmless) and from `mark-read`.
+Being subscribed to a session's poll stream is NOT viewing it: `POST /api/poll` never marks anything read.
+The server learns "viewed" only from `POST /api/sessions/{id}/viewed {turn: N}` (`sessionStore.reportViewed`, errors swallowed) and from `mark-read`.
 
-- **`sessionStore.displayedSessionId`** (one computed) = the first non-null getter among registered *displayed sources*,
-  or null while the document is hidden (`setDocumentVisible`). `isUnreviewed` suppresses only the displayed session, so a
-  *current* session shown on the Portfolio still shows unread after Mark unread.
-- **Registration seam**: `registerDisplayedSource(name, getter) -> unregister`. `composables/useViewedReporting.js` (mounted
-  once in `App.vue`) registers `session-route` (route `session` whose id is the current session). The Portfolio turn panel
-  (P11, #2460) shows a session's turn without the session route and registers its own source the same way (see "Portfolio turn panel").
-- **Triggers** (no timer): the displayed session changes (open, back from Portfolio, tab becomes visible) or its
-  `last_completion_at` changes while displayed. Mark unread on a displayed session therefore sticks until the next trigger.
-- **Upgrade note**: reload open tabs after upgrading the Backend; a stale tab never calls `/viewed`.
+- **Unread is a counter comparison (#2488)**: `isUnreviewed(id)` = not displayed, not processing, `finished_turn_count > max(read_up_to, local position)` using the session payload; payloads without the counters (not migrated) are never unread. No clock is read. It is the same rule as the backend's derived `unread` (`count > read_up_to`; parity test over a grid in `session.test.js`). `hasFinishedTurn(id)` (count > 0) is the getter for "can mark read / unread" rules.
+- **Local read position**: `localReadUpTo` (sessionId -> `{n, base}`): `selectSession`, `reportViewed` and `markRead` set it optimistically to the finished-turn count; `base` is the payload's `read_up_to` at that moment and the entry counts only while the payload's `read_up_to` still equals `base` and `finished_turn_count >= n`, so another tab's read, Mark unread or a reset can never be masked by a stale optimistic value. `markUnread` drops it and patches the payload's `read_up_to` to `count - 1` (rolled back on failure). `localViewedAt` (epoch ms) remains ONLY for `readThroughMs`, the turn panel's "since you last looked" boundary (timestamps are still dual-written by the server).
+- **`reportViewed(id)`** reads `N = finished_turn_count` at call time, skips when `N <= max(read_up_to, local)`, sets the local position and posts `{turn: N}`. The server raises `read_up_to` to `min(N, count)` and never lowers it, so a turn that finishes between render and report stays unread. Residuals (documented): the result message (session stream) and the counter (UI stream) can arrive in either order; counter first means a turn may be reported read about one poll round trip before its text paints (safe direction: it was delivered to the displayed tab); a stale N after a reset is clamped by the server and can mark the first new turn read.
+- **`sessionStore.displayedSessionId`** (one computed) = the first non-null getter among registered *displayed sources*, or null while the document is hidden (`setDocumentVisible`). `isUnreviewed` suppresses only the displayed session, so a *current* session shown on the Portfolio still shows unread after Mark unread.
+- **Registration seam**: `registerDisplayedSource(name, getter) -> unregister`. `composables/useViewedReporting.js` (mounted once in `App.vue`) registers `session-route` (route `session` whose id is the current session). The Portfolio turn panel registers its own source the same way (see "Portfolio turn panel"; its staleness signature includes `finished_turn_count`).
+- **Triggers** (no timer): the displayed session changes (open, back from Portfolio, tab becomes visible) or its `finished_turn_count` changes while displayed. Mark unread on a displayed session therefore sticks until the next trigger.
+- **Upgrade note**: reload open tabs after upgrading the Backend; a stale tab without `{turn}` is accepted by the server as "read everything" (counted, to be retired by #2489).
 
 ## Naming Conventions
 
