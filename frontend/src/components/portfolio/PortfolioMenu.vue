@@ -4,6 +4,7 @@
       v-if="entry && items.length"
       ref="menu"
       class="pf-menu"
+      :class="{ 'pf-menu-over': overPanel }"
       role="menu"
       :aria-label="entry.label"
       :style="style"
@@ -13,20 +14,23 @@
       <template v-for="it in items" :key="it.key">
         <div v-if="it.divider" role="separator" class="pf-menu-sep" />
         <div v-else-if="it.heading" role="presentation" class="pf-menu-h">{{ it.label }}</div>
+        <div v-else-if="it.note" role="presentation" class="pf-menu-note" data-testid="portfolio-menu-note">{{ it.note }}</div>
         <button
           v-else
           type="button"
-          role="menuitem"
+          :role="it.checked !== undefined ? 'menuitemradio' : 'menuitem'"
+          :aria-checked="it.checked !== undefined ? (it.checked ? 'true' : 'false') : null"
           class="pf-menu-item"
           :class="{ 'pf-menu-danger': it.danger, 'pf-menu-disabled': it.disabled }"
           :tabindex="-1"
           :aria-disabled="it.disabled ? 'true' : null"
-          :title="it.hint || null"
+          :title="it.hint || it.title || null"
           :data-key="it.key"
           :data-testid="`portfolio-menu-item-${it.key}`"
           @click="select(it)"
         >
           <span class="pf-menu-label">{{ it.label }}</span>
+          <span v-if="it.checked" class="pf-menu-check" aria-hidden="true">✓</span>
           <span v-if="it.hint && it.disabled" class="pf-menu-hint">{{ it.hint }}</span>
         </button>
       </template>
@@ -54,7 +58,14 @@ const items = computed(() => {
   const list = entry.value?.getItems?.()
   return Array.isArray(list) ? list : []
 })
-usePortfolioEscLayer({ id: 'menu', priority: ESC_PRIORITY.menu, isOpen: () => !!entry.value, close: () => close(true) })
+// issue #2485: a menu opened from the turn panel (entry.layer === 'panel') sits above the panel's own Esc layers
+const overPanel = computed(() => entry.value?.layer === 'panel')
+usePortfolioEscLayer({
+  id: 'menu',
+  get priority() { return overPanel.value ? ESC_PRIORITY.panelMenu : ESC_PRIORITY.menu },
+  isOpen: () => !!entry.value,
+  close: () => close(true),
+})
 const menu = ref(null)
 const pos = ref(null)
 let openedAt = 0
@@ -63,7 +74,7 @@ const style = computed(() => (pos.value
   ? { left: `${pos.value.left}px`, top: `${pos.value.top}px`, maxHeight: `${pos.value.maxHeight}px` }
   : { left: '0px', top: '0px', visibility: 'hidden' }))
 
-const enabled = () => Array.from(menu.value?.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])') || [])
+const enabled = () => Array.from(menu.value?.querySelectorAll('[role^="menuitem"]:not([aria-disabled="true"])') || [])
 
 function measure() {
   const el = menu.value
@@ -93,7 +104,7 @@ function onKeydown(e) {
   else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus() }
   else if (e.key === 'Home') { e.preventDefault(); list[0]?.focus() }
   else if (e.key === 'End') { e.preventDefault(); list[list.length - 1]?.focus() }
-  else if (e.key === 'Tab') { close(false) }
+  else if (e.key === 'Tab') { if (overPanel.value) { e.preventDefault(); close(true) } else close(false) }
   else if (e.key === 'Enter' || e.key === ' ') {
     const it = items.value.find((x) => x.key === document.activeElement?.getAttribute?.('data-key'))
     if (it) { e.preventDefault(); select(it) }
@@ -132,7 +143,8 @@ watch(entry, async (e, prev) => {
   await nextTick()
   measure()
   await nextTick()
-  enabled()[0]?.focus()
+  const list = enabled()
+  ;(list.find((el) => el.getAttribute('aria-checked') === 'true') || list[0])?.focus()
 }, { flush: 'post' })
 
 // the target went away (deleted session, anchor removed): close; the items re-derive on every state change
@@ -158,6 +170,9 @@ onBeforeUnmount(detach)
   border-radius: 8px;
   box-shadow: 0 8px 20px var(--pf-grid-strong);
 }
+.pf-menu-over { z-index: var(--pf-z-menu-over, 1045); /* above the turn panel (1040), below Bootstrap modals (1055) */ }
+.pf-menu-check { flex: none; font-weight: 700; color: var(--pf-accent); }
+.pf-menu-note { padding: 2px 12px 4px; font-size: 11px; line-height: 1.35; color: var(--pf-muted); }
 .pf-menu-item {
   width: 100%;
   min-height: 32px;

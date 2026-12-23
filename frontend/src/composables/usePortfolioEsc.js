@@ -6,11 +6,11 @@ import { inject, onBeforeUnmount, provide } from 'vue'
 // dialog is open (it handles its own Esc), when IME composition is running and when another handler
 // already handled it (defaultPrevented).
 //
-// Priorities (descending): turnReply 110 (#2461: an expanded reply composer collapses before the panel closes), turnPanel 100 (seam: P11 registers it), dialog 90 (yield rule, not a layer),
+// Priorities (descending): panelMenu 115 (#2485: a menu / picker opened from the turn panel closes before the panel's own layers), turnReply 110 (#2461: an expanded reply composer collapses before the panel closes), turnPanel 100 (seam: P11 registers it), dialog 90 (yield rule, not a layer),
 // menu 80, confirm 75 (open only while `confirming`), projectSelect 70, optionsPanel 60, select 10.
 // confirm sits above the project list and the options panel because that is what the P8 listeners did
 // (the confirmation's capture listener ran first; the P8 tests pin it); the plan's draft had it below them.
-export const ESC_PRIORITY = Object.freeze({ turnReply: 110, turnPanel: 100, dialog: 90, menu: 80, confirm: 75, projectSelect: 70, optionsPanel: 60, select: 10 })
+export const ESC_PRIORITY = Object.freeze({ panelMenu: 115, turnReply: 110, turnPanel: 100, dialog: 90, menu: 80, confirm: 75, projectSelect: 70, optionsPanel: 60, select: 10 })
 export const PORTFOLIO_ESC = Symbol('portfolio-esc')
 
 const dialogOpen = () => typeof document !== 'undefined' && !!document.querySelector('.modal.show')

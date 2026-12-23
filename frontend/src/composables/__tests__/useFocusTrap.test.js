@@ -44,3 +44,24 @@ describe('useFocusTrap', () => {
     expect(document.activeElement).toBe(document.getElementById('fallback'))
   })
 })
+
+describe('useFocusTrap keep (#2485)', () => {
+  it('leaves focus inside the teleported menu or a Bootstrap modal alone (focusin and Tab)', async () => {
+    document.body.innerHTML = '<div id="page"><button id="o">o</button></div><div id="mount"></div><div class="pf-menu"><button id="mi">m</button></div><div class="modal show"><input id="mf"></div>'
+    const w = mount(Host, { attachTo: document.getElementById('mount') })
+    await nextTick()
+    for (const id of ['mi', 'mf']) {
+      const el = document.getElementById(id)
+      el.focus()
+      el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(document.activeElement).toBe(el)
+      const ev = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+      el.dispatchEvent(ev)
+      expect(ev.defaultPrevented).toBe(false)
+    }
+    document.getElementById('o').focus()
+    document.getElementById('o').dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(w.element.contains(document.activeElement)).toBe(true)
+    w.unmount()
+  })
+})

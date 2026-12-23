@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupMenuItems, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { placeMenu } from '@/utils/menuPlacement'
 import { settingsTimingNote } from '@/utils/sessionRules'
 import { captureStopTargets } from '@/utils/fleetEngine'
@@ -159,4 +159,48 @@ describe('settingsTimingNote (AC5)', () => {
     ['paused', /next start/], ['terminated', /next start/], ['created', /next start/], ['error', /next start/],
   ])('%s', (state, re) => expect(settingsTimingNote(state)).toMatch(re))
   it.each([['starting'], ['terminating'], [undefined], ['x']])('no note for %s', (s) => expect(settingsTimingNote(s)).toBeNull())
+})
+
+// issue #2485: the turn panel's session menu is the same rule table
+describe('sessionMenuItems panel option', () => {
+  const states = ['created', 'terminated', 'starting', 'active', 'paused', 'error', 'terminating']
+  it.each(states)('%s: same items and disabled states as the row menu minus Show last turn / Select', (state) => {
+    const s = mk(state, { last_completion_at: '2026-01-01T00:00:00Z', is_processing: state === 'active' })
+    const opts = { unread: true, selectable: true, descendants: 2 }
+    const row = sessionMenuItems(s, opts).filter((i) => !['show-turn', 'select', 'select-subtree'].includes(i.key))
+    const panel = sessionMenuItems(s, { ...opts, panel: true }).filter((i) => i.key !== 'permission-mode' && i.key !== 'edit')
+    expect(panel).toEqual(row.filter((i) => i.key !== 'edit'))
+    expect(by(sessionMenuItems(s, { panel: true }), 'open')).toBeTruthy()
+    expect(by(sessionMenuItems(s, { panel: true }), 'show-turn')).toBeUndefined()
+    expect(by(sessionMenuItems(s, { panel: true }), 'select')).toBeUndefined()
+    expect(by(sessionMenuItems(s, { panel: true }), 'edit').title).toMatch(/Back returns/)
+  })
+  it('the row menu has no permission mode entry; the panel shows the current mode and blocks it while starting / stopping', () => {
+    expect(by(sessionMenuItems(mk('active')), 'permission-mode')).toBeUndefined()
+    expect(by(sessionMenuItems(mk('active', { current_permission_mode: 'plan' }), { panel: true }), 'permission-mode').label).toBe('Permission mode: Plan…')
+    expect(by(sessionMenuItems(mk('active'), { panel: true }), 'permission-mode').label).toBe('Permission mode: Manual…')
+    for (const st of ['starting', 'terminating']) {
+      const it = by(sessionMenuItems(mk(st), { panel: true }), 'permission-mode')
+      expect(it.disabled).toBe(true)
+      expect(it.hint).toBeTruthy()
+    }
+    for (const st of ['active', 'paused', 'created', 'terminated', 'error']) expect(by(sessionMenuItems(mk(st), { panel: true }), 'permission-mode').disabled).toBeUndefined()
+  })
+})
+
+describe('permissionModeItems', () => {
+  it('offers the six session page modes, checks the current one (manual = default)', () => {
+    const items = permissionModeItems(mk('active', { current_permission_mode: 'manual' }))
+    expect(items.filter((i) => i.key.startsWith('mode:')).map((i) => i.key)).toEqual(['mode:default', 'mode:acceptEdits', 'mode:plan', 'mode:dontAsk', 'mode:auto', 'mode:bypassPermissions'])
+    expect(items.filter((i) => i.checked).map((i) => i.key)).toEqual(['mode:default'])
+    expect(permissionModeItems(mk('active', { current_permission_mode: 'auto' })).filter((i) => i.checked).map((i) => i.key)).toEqual(['mode:auto'])
+    expect(permissionModeLabel('bypassPermissions')).toBe('Bypass')
+  })
+  it('stopped sessions get the "next start" note; starting / stopping disable every mode', () => {
+    expect(permissionModeItems(mk('terminated')).find((i) => i.note).note).toMatch(/next start/)
+    expect(permissionModeItems(mk('active')).find((i) => i.note).note).toMatch(/now/)
+    const blocked = permissionModeItems(mk('starting')).filter((i) => i.key.startsWith('mode:'))
+    expect(blocked.every((i) => i.disabled)).toBe(true)
+    expect(permissionModeItems(null)).toEqual([])
+  })
 })
