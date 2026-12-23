@@ -114,8 +114,9 @@ const liveSession = computed(() => sessionStore.getSession(props.sessionId))
 
 // Issue #1597/#1646: same visibility rules as the old node-action buttons
 const isUnreviewed = computed(() => sessionStore.isUnreviewed(props.sessionId))
-const canMarkUnread = computed(() => !!liveSession.value?.last_completion_at && !isUnreviewed.value)
-const canMarkRead = computed(() => !!liveSession.value?.last_completion_at && isUnreviewed.value)
+const hasFinishedTurn = computed(() => sessionStore.hasFinishedTurn(props.sessionId))
+const canMarkUnread = computed(() => hasFinishedTurn.value && !isUnreviewed.value)
+const canMarkRead = computed(() => hasFinishedTurn.value && isUnreviewed.value)
 
 const project = computed(() => props.projectId ? projectStore.getProject(props.projectId) : null)
 

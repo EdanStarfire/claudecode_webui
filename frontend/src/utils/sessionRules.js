@@ -6,6 +6,12 @@
 // test sessionRules.contract.test.js parses the Python constant.
 export const RESTARTABLE_STATES = Object.freeze(['ACTIVE', 'ERROR', 'TERMINATED'])
 
+// Issue #2488: "has at least one finished turn" from the payload counter (what the mark read /
+// unread rules need; raw clock-field checks are not allowed outside the label code).
+export function hasFinishedTurn(session) {
+  return Number.isInteger(session?.finished_turn_count) && session.finished_turn_count > 0
+}
+
 export function isRestartable(state) {
   return RESTARTABLE_STATES.includes(String(state ?? '').toUpperCase())
 }
