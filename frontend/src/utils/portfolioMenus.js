@@ -1,7 +1,7 @@
 // Portfolio action menus (issue #2441, P8): pure rule tables. Plain objects in, item descriptors out;
 // the caller maps `key` to an action. Item: {key, label, disabled?, hint?, danger?, divider?, heading?}.
 import { displayStatus } from '@/utils/portfolioStatus'
-import { isRestartable, settingsTimingNote } from '@/utils/sessionRules'
+import { hasFinishedTurn, isRestartable, settingsTimingNote } from '@/utils/sessionRules'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 
 export const UNASSIGNED_ID = 'unassigned'
@@ -62,7 +62,7 @@ export function sessionMenuItems(session, { unread = false, project = null, sele
     if (descendants > 0) out.push(item('select-subtree', `Select with children (${descendants + 1})`))
   }
 
-  if (session.last_completion_at) {
+  if (hasFinishedTurn(session)) {
     out.push(unread
       ? item('mark-read', 'Mark read', { disabled: !!session.is_processing, hint: session.is_processing ? 'Not while processing' : undefined })
       : item('mark-unread', 'Mark unread', { disabled: !!session.is_processing, hint: session.is_processing ? 'Not while processing' : undefined }))

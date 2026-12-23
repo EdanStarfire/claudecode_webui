@@ -351,6 +351,8 @@ describe('project store', () => {
       return makeSession({
         last_completion_at: '2026-01-01T00:00:00.000Z',
         last_viewed_at: null,
+        finished_turn_count: 1,
+        read_up_to: 0,
         ...overrides
       })
     }

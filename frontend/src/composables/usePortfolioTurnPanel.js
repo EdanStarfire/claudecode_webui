@@ -390,7 +390,7 @@ export function createPortfolioTurnPanel({
   }
   const signature = () => {
     const s = session.value
-    return state.open && s ? [s.state, s.is_processing, s.last_completion_at, s.latest_message].join('|') : null
+    return state.open && s ? [s.state, s.is_processing, s.last_completion_at, s.finished_turn_count, s.latest_message].join('|') : null
   }
   watch(signature, (sig, prev) => { if (sig !== null && prev !== null && sig !== prev) scheduleRefresh() })
   // issue #2460: a live session that stops while the panel is open gets a small neutral banner (the data stays)

@@ -82,7 +82,7 @@ describe('End Session: session page (unchanged)', () => {
 describe('Mark Unread: session page (unchanged)', () => {
   it('current session: navigates to its project (no disconnect needed, #2472)', async () => {
     const { router, sessionStore, disconnect } = await setup({
-      initialRoute: '/session/sess-1', sessionOverrides: { last_completion_at: '2026-01-01T00:00:00Z', last_viewed_at: '2026-01-02T00:00:00Z' },
+      initialRoute: '/session/sess-1', sessionOverrides: { last_completion_at: '2026-01-01T00:00:00Z', last_viewed_at: '2026-01-02T00:00:00Z', finished_turn_count: 1, read_up_to: 1 },
     })
     vi.spyOn(sessionStore, 'isUnreviewed').mockReturnValue(false)
     vi.spyOn(sessionStore, 'markUnread').mockResolvedValue()
@@ -137,7 +137,7 @@ describe.each([
   it('Mark Unread does not navigate or disconnect', async () => {
     const { data } = notifyData()
     const { router, sessionStore, disconnect } = await setup({
-      initialRoute, data, sessionOverrides: { last_completion_at: '2026-01-01T00:00:00Z', last_viewed_at: '2026-01-02T00:00:00Z' },
+      initialRoute, data, sessionOverrides: { last_completion_at: '2026-01-01T00:00:00Z', last_viewed_at: '2026-01-02T00:00:00Z', finished_turn_count: 1, read_up_to: 1 },
     })
     vi.spyOn(sessionStore, 'isUnreviewed').mockReturnValue(false)
     const mark = vi.spyOn(sessionStore, 'markUnread').mockResolvedValue()

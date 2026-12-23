@@ -357,6 +357,8 @@ describe('session store', () => {
         session_id: 's1',
         last_completion_at: new Date(Date.now() - 1000).toISOString(),
         last_viewed_at: null,
+        finished_turn_count: 1,
+        read_up_to: 0,
         is_processing: false
       }))
       store.currentSessionId = 's1'
@@ -385,27 +387,56 @@ describe('session store', () => {
       expect(store.displayedSessionId).toBe(null)
     })
 
-    it('issue #2472: reportViewed posts /viewed only when completion is newer than server viewed', async () => {
+    it('issue #2488: reportViewed posts /viewed with the displayed finished-turn count only when ahead of the read position', async () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()
       apiMock.post.mockResolvedValue({ success: true })
-      const done = new Date(Date.now() - 1000).toISOString()
-      store.sessions.set('unread', makeSession({ session_id: 'unread', last_completion_at: done, last_viewed_at: null }))
-      store.sessions.set('read', makeSession({ session_id: 'read', last_completion_at: done, last_viewed_at: new Date().toISOString() }))
-      store.sessions.set('none', makeSession({ session_id: 'none', last_completion_at: null }))
+      store.sessions.set('unread', makeSession({ session_id: 'unread', finished_turn_count: 3, read_up_to: 1 }))
+      store.sessions.set('read', makeSession({ session_id: 'read', finished_turn_count: 3, read_up_to: 3 }))
+      store.sessions.set('none', makeSession({ session_id: 'none', finished_turn_count: 0, read_up_to: 0 }))
+      store.sessions.set('old', makeSession({ session_id: 'old' })) // payload without counters
 
       await store.reportViewed('read')
       await store.reportViewed('none')
+      await store.reportViewed('old')
+      await store.reportViewed('missing')
       expect(apiMock.post).not.toHaveBeenCalled()
       await store.reportViewed('unread')
-      expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/unread/viewed')
+      expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/unread/viewed', { turn: 3 })
+      // already reported locally: no second call until the counter moves
+      await store.reportViewed('unread')
+      expect(apiMock.post).toHaveBeenCalledTimes(1)
+      store.sessions.get('unread').finished_turn_count = 4
+      await store.reportViewed('unread')
+      expect(apiMock.post).toHaveBeenLastCalledWith('/api/sessions/unread/viewed', { turn: 4 })
+    })
+
+    it('issue #2488: selecting a session (optimistic local read) does not suppress the /viewed report', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      apiMock.post.mockResolvedValue({ success: true })
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 2, read_up_to: 0 }))
+      store.localReadUpTo.set('a', { n: 2, base: 0 }) // what selectSession sets
+      await store.reportViewed('a')
+      expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/a/viewed', { turn: 2 })
+    })
+
+    it('issue #2488: a failed report is retried on the next trigger', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 1, read_up_to: 0 }))
+      apiMock.post.mockRejectedValueOnce(new Error('net'))
+      await store.reportViewed('a')
+      apiMock.post.mockResolvedValue({ success: true })
+      await store.reportViewed('a')
+      expect(apiMock.post).toHaveBeenCalledTimes(2)
     })
 
     it('issue #2472: reportViewed swallows a failing route (old Backend)', async () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()
       apiMock.post.mockRejectedValue(new Error('404'))
-      store.sessions.set('u', makeSession({ session_id: 'u', last_completion_at: new Date().toISOString(), last_viewed_at: null }))
+      store.sessions.set('u', makeSession({ session_id: 'u', finished_turn_count: 1, read_up_to: 0 }))
       await expect(store.reportViewed('u')).resolves.toBeUndefined()
     })
 
@@ -420,6 +451,8 @@ describe('session store', () => {
         session_id: 'sess-other',
         last_completion_at: recent,
         last_viewed_at: past,
+        finished_turn_count: 1,
+        read_up_to: 0,
         is_processing: false
       }))
       store.sessions.set('sess-active', makeSession({ session_id: 'sess-active' }))
@@ -439,6 +472,8 @@ describe('session store', () => {
         session_id: 'sess-read',
         last_completion_at: recent,
         last_viewed_at: evenMoreRecent,
+        finished_turn_count: 1,
+        read_up_to: 1,
         is_processing: false
       }))
       store.sessions.set('sess-active', makeSession({ session_id: 'sess-active' }))
@@ -447,32 +482,106 @@ describe('session store', () => {
       expect(store.isUnreviewed('sess-read')).toBe(false)
     })
 
-    it('isUnreviewed grid over server / local viewed timestamps (characterization, issue #2460)', async () => {
+    it('isUnreviewed grid over counters / local read position (issue #2488)', async () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()
-      const done = '2026-01-01T00:00:10Z'
-      const t = Date.parse(done)
       const cases = [
-        // [server last_viewed_at, local viewed ms, is_processing, expected unreviewed]
-        [undefined, 0, false, true],
-        ['2026-01-01T00:00:05Z', 0, false, true],
-        ['2026-01-01T00:00:10Z', 0, false, false],
-        ['2026-01-01T00:00:20Z', 0, false, false],
-        [undefined, t + 1, false, false],
-        ['2026-01-01T00:00:05Z', t - 1, false, true],
-        ['2026-01-01T00:00:05Z', t + 5, false, false],
-        ['not a date', 0, false, true],
-        [undefined, 0, true, false],
+        // [finished_turn_count, read_up_to, local n (base = read_up_to), is_processing, expected]
+        [1, 0, null, false, true],
+        [3, 1, null, false, true],
+        [3, 3, null, false, false],
+        [3, 1, 3, false, false],
+        [3, 1, 2, false, true],
+        [4, 1, 3, false, true], // a turn finished after the local position
+        [3, 1, 3, true, false],
+        [0, 0, null, false, false],
+        [undefined, undefined, null, false, false], // not migrated
       ]
-      cases.forEach(([viewed, local, processing, expected], i) => {
+      cases.forEach(([count, read, local, processing, expected], i) => {
         const id = `g${i}`
-        store.sessions.set(id, makeSession({ session_id: id, last_completion_at: done, last_viewed_at: viewed, is_processing: processing }))
-        if (local) store.localViewedAt.set(id, local)
+        store.sessions.set(id, makeSession({ session_id: id, finished_turn_count: count, read_up_to: read, is_processing: processing }))
+        if (local !== null) store.localReadUpTo.set(id, { n: local, base: read })
         expect(store.isUnreviewed(id), `case ${i}`).toBe(expected)
       })
-      store.sessions.set('none', makeSession({ session_id: 'none', last_completion_at: undefined }))
-      expect(store.isUnreviewed('none')).toBe(false)
       expect(store.isUnreviewed('missing')).toBe(false)
+    })
+
+    it('a stale local read position is ignored once the payload read_up_to moved (other tab, Mark unread, reset)', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 3, read_up_to: 1 }))
+      store.localReadUpTo.set('a', { n: 3, base: 1 })
+      expect(store.isUnreviewed('a')).toBe(false)
+      // another tab's Mark unread / a reset lowers read_up_to: base no longer matches
+      store.sessions.get('a').read_up_to = 0
+      expect(store.isUnreviewed('a')).toBe(true)
+      // counter shrinks below the local position (reset): ignored
+      store.sessions.set('b', makeSession({ session_id: 'b', finished_turn_count: 1, read_up_to: 0 }))
+      store.localReadUpTo.set('b', { n: 3, base: 0 })
+      expect(store.isUnreviewed('b')).toBe(true)
+    })
+
+    it('parity with the backend unread rule (count > read_up_to) over a grid', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      let i = 0
+      for (let count = 0; count <= 4; count++) {
+        for (let read = 0; read <= count; read++) {
+          const id = `p${i++}`
+          store.sessions.set(id, makeSession({ session_id: id, finished_turn_count: count, read_up_to: read }))
+          expect(store.isUnreviewed(id), `${count}/${read}`).toBe(count > read)
+        }
+      }
+    })
+
+    it('a local read position does not revive when read_up_to returns to its base (read -> Mark unread)', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 3, read_up_to: 2 }))
+      store.localReadUpTo.set('a', { n: 3, base: 2 })
+      store.updateSession('a', { read_up_to: 3 }) // server confirmed the read
+      expect(store.localReadUpTo.has('a')).toBe(false)
+      store.updateSession('a', { read_up_to: 2 }) // later Mark unread: base would match again
+      expect(store.isUnreviewed('a')).toBe(true)
+    })
+
+    it('does not read the clock: skewed timestamps and fake timers change nothing', async () => {
+      vi.useFakeTimers()
+      try {
+        const { useSessionStore } = await import('@/stores/session')
+        const store = useSessionStore()
+        store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 2, read_up_to: 1,
+          last_completion_at: '2000-01-01T00:00:00Z', last_viewed_at: '2099-01-01T00:00:00Z' }))
+        expect(store.isUnreviewed('a')).toBe(true)
+        vi.setSystemTime(new Date('2090-01-01'))
+        expect(store.isUnreviewed('a')).toBe(true)
+        expect(store.hasFinishedTurn('a')).toBe(true)
+        expect(store.hasFinishedTurn('missing')).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('markUnread patches read_up_to to count - 1 at once and rolls back on failure; markRead reads through', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 3, read_up_to: 3 }))
+      apiMock.post.mockRejectedValueOnce(new Error('boom'))
+      await expect(store.markUnread('a')).rejects.toThrow()
+      expect(store.sessions.get('a').read_up_to).toBe(3)
+      expect(store.isUnreviewed('a')).toBe(false)
+      apiMock.post.mockResolvedValue({ success: true })
+      const p = store.markUnread('a')
+      expect(store.sessions.get('a').read_up_to).toBe(2)
+      expect(store.isUnreviewed('a')).toBe(true)
+      await p
+      apiMock.post.mockRejectedValueOnce(new Error('boom'))
+      await expect(store.markRead('a')).rejects.toThrow()
+      expect(store.isUnreviewed('a')).toBe(true)
+      apiMock.post.mockResolvedValue({ success: true })
+      const r = store.markRead('a')
+      expect(store.isUnreviewed('a')).toBe(false)
+      await r
     })
 
     it('readThroughMs is max(server, local) and 0 when never viewed; isUnreviewed agrees with it (issue #2460)', async () => {

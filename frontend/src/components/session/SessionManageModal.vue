@@ -349,7 +349,7 @@ const selectedReparentTargetId = ref(undefined)
 
 // Computed
 const canMarkUnread = computed(() =>
-  !!session.value?.last_completion_at &&
+  sessionStore.hasFinishedTurn(session.value?.session_id) &&
   !sessionStore.isUnreviewed(session.value?.session_id)
 )
 
