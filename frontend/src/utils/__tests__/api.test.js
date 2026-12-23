@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { apiPost, apiGet, authRequired, setAuthToken, getAuthToken } from '../api.js'
+import { APIError, apiPost, apiGet, authRequired, setAuthToken, getAuthToken } from '../api.js'
 
 async function gunzip(bytes) {
   const stream = new ReadableStream({
@@ -151,5 +151,56 @@ describe('apiGet signal passthrough (issue #2140)', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortErr))
 
     await expect(apiGet('/api/sessions/123/messages', { signal: controller.signal })).rejects.toThrow()
+  })
+})
+
+describe('APIError.retryAfter (issue #2487)', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  const withHeader = (status, retryAfter, extra = {}) => vi.fn().mockResolvedValue({
+    ok: false,
+    status,
+    statusText: `status ${status}`,
+    headers: { get: (n) => (n === 'retry-after' ? retryAfter : 'application/json') },
+    json: async () => ({ detail: { code: 'index_building' } }),
+    ...extra
+  })
+
+  it('reads delta-seconds and keeps status / data intact', async () => {
+    vi.stubGlobal('fetch', withHeader(503, '3'))
+    const e = await apiGet('/x').catch((err) => err)
+    expect(e.retryAfter).toBe(3)
+    expect(e.status).toBe(503)
+    expect(e.data).toEqual({ detail: { code: 'index_building' } })
+  })
+  it('reads an HTTP-date', async () => {
+    vi.stubGlobal('fetch', withHeader(503, new Date(Date.now() + 10000).toUTCString()))
+    const e = await apiGet('/x').catch((err) => err)
+    expect(e.retryAfter).toBeGreaterThanOrEqual(8)
+    expect(e.retryAfter).toBeLessThanOrEqual(10)
+  })
+  it.each([null, 'garbage', '-1'])('is null for %j', async (v) => {
+    vi.stubGlobal('fetch', withHeader(503, v))
+    expect((await apiGet('/x').catch((err) => err)).retryAfter).toBeNull()
+  })
+  it('is carried by non-503 errors too', async () => {
+    vi.stubGlobal('fetch', withHeader(429, '7'))
+    expect((await apiGet('/x').catch((err) => err)).retryAfter).toBe(7)
+  })
+  it('is null for a network error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('boom')))
+    const e = await apiGet('/x').catch((err) => err)
+    expect(e.status).toBe(0)
+    expect(e.retryAfter).toBeNull()
+  })
+  it('does not throw when the response has no headers', async () => {
+    vi.stubGlobal('fetch', withHeader(503, null, { headers: undefined }))
+    const e = await apiGet('/x').catch((err) => err)
+    expect(e.status).toBe(503)
+    expect(e.retryAfter).toBeNull()
+  })
+  it('3-argument construction still works', () => {
+    const e = new APIError('m', 500, { a: 1 })
+    expect([e.status, e.data, e.retryAfter]).toEqual([500, { a: 1 }, null])
   })
 })

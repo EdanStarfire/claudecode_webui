@@ -93,6 +93,55 @@ describe('portfolioTurns store', () => {
     await vi.advanceTimersByTimeAsync(20000)
     expect((await p).status).toBe('ready')
   })
+  describe('Retry-After (issue #2487)', () => {
+    const withRa = (ra) => Object.assign(err(503, 'index_building'), { retryAfter: ra })
+    const setup = (e) => {
+      let n = 0
+      apiGet.mockImplementation(async () => {
+        n++
+        if (n <= 2) throw e // open() requests two pages in parallel
+        return page([turn(1)], { latest_turn: 1, total_turns: 1 })
+      })
+      return () => n
+    }
+    it('waits the server value, not the fixed backoff', async () => {
+      vi.useFakeTimers()
+      const calls = setup(withRa(3))
+      const p = store.open('s1')
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(calls()).toBe(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await p).status).toBe('ready')
+    })
+    it('falls back to 2000 ms x attempt without it', async () => {
+      vi.useFakeTimers()
+      const calls = setup(err(503, 'index_building'))
+      const p = store.open('s1')
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(calls()).toBe(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await p).status).toBe('ready')
+    })
+    it('clamps a long value to 30 s', async () => {
+      vi.useFakeTimers()
+      const calls = setup(withRa(60))
+      const p = store.open('s1')
+      await vi.advanceTimersByTimeAsync(29999)
+      expect(calls()).toBe(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect((await p).status).toBe('ready')
+    })
+    it('stops when aborted during the wait', async () => {
+      vi.useFakeTimers()
+      const calls = setup(withRa(3))
+      const p = store.open('s1')
+      await vi.advanceTimersByTimeAsync(1000)
+      const q = store.open('s1') // supersedes (aborts) the first
+      await vi.advanceTimersByTimeAsync(3000)
+      await Promise.all([p, q])
+      expect(calls()).toBe(4) // 2 failed first-attempt calls + the superseding open's 2 (the aborted retry never fires)
+    })
+  })
   it('maps 404, legacy_format, and other errors; keeps going after abort supersede', async () => {
     apiGet.mockRejectedValue(err(404)); expect((await store.open('a')).status).toBe('gone')
     apiGet.mockRejectedValue(err(422, 'legacy_format')); expect((await store.open('b')).status).toBe('unsupported')
