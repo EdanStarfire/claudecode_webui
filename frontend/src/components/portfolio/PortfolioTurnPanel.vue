@@ -28,6 +28,11 @@
           :headline-text="stateHeadline"
           :title-id="titleId"
           :headline-id="headlineId"
+          :session-id="ctl.state.sessionId || ''"
+          :menu="session ? actions.panelMenuProps(ctl.state.sessionId) : null"
+          :mode-label="session ? permissionModeLabel(session.current_permission_mode) : ''"
+          :mode-blocked="session ? permissionModeBlocked(session) || '' : ''"
+          @mode-picker="(el) => actions.openModePicker(ctl.state.sessionId, el)"
           @mark-read="ctl.markRead()"
           @open-session="ctl.openSession()"
           @step="ctl.step"
@@ -122,6 +127,7 @@ import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { useFocusTrap } from '@/composables/useFocusTrap'
 import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 import { displayStatus } from '@/utils/portfolioStatus'
+import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
 import { buildResourceAttachment } from '@/utils/resourceAttachment'
 import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'

@@ -11,28 +11,54 @@
         <button type="button" class="pf-ib" data-testid="turn-open-session" aria-label="Open session at this turn" title="Open session at this turn" @click="$emit('open-session')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
         </button>
+        <PortfolioMenuButton
+          v-if="menu"
+          ref="menuBtn"
+          :menu-id="`p:${sessionId}`"
+          :label="`Session actions for ${name}`"
+          :get-items="menu.getItems"
+          :on-select="menu.onSelect"
+          layer="panel"
+          data-testid="turn-menu"
+        />
         <span class="pf-vsep" aria-hidden="true" />
         <button type="button" class="pf-ib" data-testid="turn-older" aria-label="Previous turn (older)" title="Older turn (←)" aria-keyshortcuts="ArrowLeft" :disabled="!turn || turn.number <= 1" @click="$emit('step', -1)">‹</button>
         <button type="button" class="pf-ib" data-testid="turn-newer" aria-label="Next turn (newer)" title="Newer turn (→)" aria-keyshortcuts="ArrowRight" :disabled="!turn || turn.number >= latest" @click="$emit('step', 1)">›</button>
         <button type="button" class="pf-ib" data-testid="turn-close" aria-label="Close turn panel" title="Close (Esc)" @click="$emit('close')">×</button>
       </div>
     </div>
-    <div v-if="turn" class="pf-tp-meta" data-testid="turn-meta">
-      <b>{{ statusText }}</b>
-      <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
-      <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}</span>
-      <span class="pf-sep">Started by {{ by }}</span>
-      <span v-if="at" class="pf-sep">{{ at }}</span>
-      <span v-if="dur" class="pf-sep">{{ dur }}</span>
-      <span v-if="project" class="pf-sep pf-show-sm">in {{ project }}</span>
+    <div v-if="turn || modeLabel" class="pf-tp-meta" data-testid="turn-meta">
+      <template v-if="turn">
+        <b>{{ statusText }}</b>
+        <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
+        <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}</span>
+        <span class="pf-sep">Started by {{ by }}</span>
+        <span v-if="at" class="pf-sep">{{ at }}</span>
+        <span v-if="dur" class="pf-sep">{{ dur }}</span>
+        <span v-if="project" class="pf-sep pf-show-sm">in {{ project }}</span>
+      </template>
+      <button
+        v-if="modeLabel"
+        ref="modeBtn"
+        type="button"
+        class="pf-modechip"
+        :class="{ 'pf-sep': !!turn }"
+        data-testid="turn-mode"
+        aria-haspopup="menu"
+        :aria-label="`Permission mode: ${modeLabel}. Change`"
+        :title="modeBlocked || 'Change the permission mode'"
+        :disabled="!!modeBlocked"
+        @click="$emit('mode-picker', modeBtn)"
+      >Mode: <b>{{ modeLabel }}</b> <span aria-hidden="true">▾</span></button>
     </div>
     <h3 :id="headlineId" class="pf-tp-title" data-testid="turn-headline">{{ headline }}</h3>
   </header>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
+import PortfolioMenuButton from './PortfolioMenuButton.vue'
 import { elapsedSeconds, formatClock, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
 
 // Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
@@ -48,8 +74,14 @@ const props = defineProps({
   headlineText: { type: String, default: '' },
   titleId: { type: String, required: true },
   headlineId: { type: String, required: true },
+  // issue #2485: the session actions menu ({getItems, onSelect}), the current permission mode and why it cannot change now
+  sessionId: { type: String, default: '' },
+  menu: { type: Object, default: null },
+  modeLabel: { type: String, default: '' },
+  modeBlocked: { type: String, default: '' },
 })
-defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump'])
+defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker'])
+const modeBtn = ref(null)
 
 const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
 const statusText = computed(() => turnStatusLabel(props.turn))
@@ -77,6 +109,11 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-tp-meta { margin: 2px 0 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12.5px; color: var(--pf-muted); }
 .pf-tp-meta b { color: var(--pf-text); }
 .pf-sep::before { content: '·'; margin-right: 6px; }
+.pf-modechip { min-height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--pf-muted); font-size: 12.5px; cursor: pointer; }
+.pf-modechip b { color: var(--pf-text); }
+.pf-modechip:not(:disabled):hover { background: var(--pf-accent-soft); }
+.pf-modechip:disabled { cursor: default; opacity: 0.7; }
+.pf-modechip.pf-sep::before { margin-right: 6px; }
 .pf-tp-title { margin: 4px 0 0; font-size: 15px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
 .pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
 .pf-btn.pf-sm { min-height: 32px; padding: 0 10px; font-size: 12.5px; }

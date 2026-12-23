@@ -8,11 +8,15 @@ import { onBeforeUnmount, onMounted } from 'vue'
 // - on deactivate focus returns to `opener()` if it is still connected, else to `fallback()` (an element or selector).
 const TABBABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"]),summary'
 
+// Elements that belong to the dialog without being inside it: toasts, the teleported Portfolio menu (#2485: the turn panel's
+// session menu and mode picker) and Bootstrap modals opened over it (Manage session). Focus in them is left alone.
+const KEEP = '.pf-toasts, .pf-menu, .modal'
+
 export function tabbables(root) {
   return [...root.querySelectorAll(TABBABLE)].filter((el) => !el.closest('[inert]') && !el.closest('[hidden]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden')
 }
 
-export function useFocusTrap({ container, opener = () => null, fallback = () => null, initialFocus = () => null, inertRoot = () => null, keep = '.pf-toasts', paused = () => false }) {
+export function useFocusTrap({ container, opener = () => null, fallback = () => null, initialFocus = () => null, inertRoot = () => null, keep = KEEP, paused = () => false }) {
   const inerted = []
   let active = false
 
@@ -34,6 +38,7 @@ export function useFocusTrap({ container, opener = () => null, fallback = () => 
     const first = list[0]
     const last = list[list.length - 1]
     const cur = document.activeElement
+    if (cur?.closest?.(keep)) return
     if (e.shiftKey && (cur === first || cur === container.value || !container.value.contains(cur))) { e.preventDefault(); last.focus() }
     else if (!e.shiftKey && (cur === last || !container.value.contains(cur))) { e.preventDefault(); first.focus() }
   }

@@ -1,7 +1,7 @@
 // Portfolio action menus (issue #2441, P8): pure rule tables. Plain objects in, item descriptors out;
 // the caller maps `key` to an action. Item: {key, label, disabled?, hint?, danger?, divider?, heading?}.
 import { displayStatus } from '@/utils/portfolioStatus'
-import { isRestartable } from '@/utils/sessionRules'
+import { isRestartable, settingsTimingNote } from '@/utils/sessionRules'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 
 export const UNASSIGNED_ID = 'unassigned'
@@ -11,19 +11,53 @@ const heading = (key, label) => ({ key, heading: true, label })
 
 const stateOf = (session) => String(session?.state ?? '').toLowerCase()
 
+// Permission modes (issue #2485), same six and labels as the session page's mode button (SessionStatusBar).
+// 'manual' is the canonical new-write value of the legacy 'default'.
+export const PERMISSION_MODES = Object.freeze([
+  { value: 'default', label: 'Manual', icon: '🔒' },
+  { value: 'acceptEdits', label: 'Accept Edits', icon: '✏️' },
+  { value: 'plan', label: 'Plan', icon: '📋' },
+  { value: 'dontAsk', label: "Don't Ask", icon: '🚫' },
+  { value: 'auto', label: 'Auto', icon: '🤖' },
+  { value: 'bypassPermissions', label: 'Bypass', icon: '☢️' },
+])
+export const normalizeMode = (mode) => (!mode || mode === 'manual' ? 'default' : mode)
+export const permissionModeLabel = (mode) => PERMISSION_MODES.find((m) => m.value === normalizeMode(mode))?.label ?? String(mode)
+// The backend rejects a mode change only while the session is starting or stopping (active: live; any stopped state:
+// persisted for the next start). Mirrors SessionCoordinator.set_permission_mode.
+export const permissionModeBlocked = (session) => {
+  const state = stateOf(session)
+  return state === 'starting' ? 'Starting…' : state === 'terminating' ? 'Stopping…' : null
+}
+
+/** Radio items of the permission mode picker (panel, issue #2485): the current mode is checked. */
+export function permissionModeItems(session) {
+  if (!session) return []
+  const current = normalizeMode(session.current_permission_mode)
+  const blocked = permissionModeBlocked(session)
+  const out = PERMISSION_MODES.map((m) => item(`mode:${m.value}`, `${m.icon} ${m.label}`, {
+    checked: m.value === current, ...(blocked ? { disabled: true, hint: blocked } : {}),
+  }))
+  const note = settingsTimingNote(session.state)
+  if (note && !blocked) out.push(divider('pm-d'), { key: 'pm-note', note: note.replace('Model and permission changes', 'Permission changes') })
+  return out
+}
+
 /**
  * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
  * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop; Edit, Manage, New
  * from configuration; Move to. `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
- * count of the row (Select with children (N) only when > 0, N includes the session itself).
+ * count of the row (Select with children (N) only when > 0, N includes the session itself). `panel` (issue #2485, the turn
+ * panel's session menu) drops Show last turn and the Select entries and adds Permission mode.
  */
-export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0 } = {}) {
+export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0, panel = false } = {}) {
   if (!session) return []
   const state = stateOf(session)
   const status = displayStatus(session).key
   const stopping = state === 'terminating'
-  const out = [item('open', 'Open session'), item('show-turn', 'Show last turn')]
-  if (selectable) {
+  const out = [item('open', 'Open session')]
+  if (!panel) out.push(item('show-turn', 'Show last turn'))
+  if (selectable && !panel) {
     out.push(item('select', 'Select'))
     if (descendants > 0) out.push(item('select-subtree', `Select with children (${descendants + 1})`))
   }
@@ -46,8 +80,13 @@ export function sessionMenuItems(session, { unread = false, project = null, sele
     out.push(item('stop', 'Stop', { danger: true, ...(status === 'starting' ? { disabled: true, hint: 'Starting…' } : {}) }))
   }
 
-  out.push(divider('d1'), item('edit', 'Edit session…'), item('manage', 'Manage session…'),
-    item('new-from-config', 'New session from this configuration'))
+  out.push(divider('d1'), item('edit', 'Edit session…', panel ? { title: 'Opens the settings; Back returns to this panel' } : {}), item('manage', 'Manage session…'))
+  // issue #2485: the turn panel adds the permission mode picker (the Portfolio row has no such entry)
+  if (panel) {
+    const blocked = permissionModeBlocked(session)
+    out.push(item('permission-mode', `Permission mode: ${permissionModeLabel(session.current_permission_mode)}…`, blocked ? { disabled: true, hint: blocked } : {}))
+  }
+  out.push(item('new-from-config', 'New session from this configuration'))
 
   if (project && project.id && project.id !== NO_PROJECT_ID && Array.isArray(project.groups) && project.groups.length > 0) {
     const current = project.assignments?.[session.session_id] || UNASSIGNED_ID
