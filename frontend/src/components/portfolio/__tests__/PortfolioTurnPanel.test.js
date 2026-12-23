@@ -7,6 +7,8 @@ import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
+import ResourceFullView from '@/components/common/ResourceFullView.vue'
+import { useResourceStore } from '@/stores/resource'
 import { api, apiGet } from '@/utils/api'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 
@@ -72,8 +74,8 @@ const panel = () => tid('turn-panel')
 const click = async (el, init = {}) => { await fireEvent.click(el, init); await flushPromises() }
 const key = async (k, el = document.activeElement || document.body) => { await fireEvent.keyDown(el, { key: k }); await flushPromises() }
 
-async function setup({ sessions, projects } = {}) {
-  const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
+async function setup({ sessions, projects, withViewer = false } = {}) {
+  const r = renderWithStores(withViewer ? { components: { ResourceFullView }, template: '<router-view /><ResourceFullView />' } : { template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
   await r.router.isReady(); await r.router.push('/portfolio')
   const pStore = useProjectStore(r.pinia); const sStore = useSessionStore(r.pinia); const ui = useUIStore(r.pinia)
   pStore.projects = new Map((projects ?? [P('p1', 'Alpha', ['a', 'b'])]).map((p) => [p.project_id, p]))
@@ -206,6 +208,32 @@ describe('content', () => {
     expect(r.sStore.getAttachments('a')).toHaveLength(1)
     expect(qa('[data-testid="portfolio-toast"]').map((t) => t.textContent).join(' ')).toContain('Added report.md to a')
   })
+  it('Expand (#2486): only previewable types; opens the viewer pinned to the shown version; Esc closes viewer, then panel; focus returns', async () => {
+    const res = (id, name, marker, extra = {}) => ({ resource_id: id, title: name, original_name: name, format: name.split('.').pop(), size_bytes: 10, marker, version_number: 1, version_count: 2, download_url: '/x', ...extra })
+    turns[4] = turn(4, { resources: [res('r1', 'old.md', 'v1'), res('r2', 'data.bin', 'new'), res('r3', 'pic.png', 'new', { mime_type: 'image/png' })] })
+    api.get.mockResolvedValue({ stopped_session_ids: [], processing_session_ids: [] })
+    const r = await setup({ withViewer: true }); await openRow('a')
+    const rs = useResourceStore(r.pinia)
+    vi.spyOn(rs, 'fetchTextContent').mockResolvedValue('# text')
+    const btns = qa('[data-testid="turn-res-expand"]')
+    expect(btns).toHaveLength(2)
+    expect(btns[0].getAttribute('aria-label')).toBe('Expand old.md (full view)')
+    btns[0].focus()
+    await click(btns[0])
+    expect(rs.fullViewOpen).toBe(true)
+    expect(rs.currentFullViewResource.resource_id).toBe('r1')
+    expect(rs.currentFullViewResource.marker).toBe('v1')
+    expect(tid('resource-fullview')).not.toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(r.router.currentRoute.value.query.panel).toBe('a')
+    await key('Escape')
+    expect(rs.fullViewOpen).toBe(false)
+    expect(tid('resource-fullview')).toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(document.activeElement).toBe(btns[0])
+    await key('Escape')
+    expect(panel()).toBe(null)
+  })
   it('Open session at this turn goes to the session route with ?msg=', async () => {
     const r = await setup(); await openRow('a')
     await click(tid('turn-open-session'))
@@ -292,5 +320,117 @@ describe('layering and motion', () => {
     const path = await import('node:path')
     const src = readFileSync(path.resolve(process.cwd(), 'src/components/portfolio/PortfolioTurnPanel.vue'), 'utf8')
     expect(src).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.pf-tp-panel \{ animation: none; \} \}/)
+  })
+})
+
+// Issue #2485: session actions menu + permission mode in the panel header
+describe('session actions menu (#2485)', () => {
+  const menu = () => tid('portfolio-menu')
+  const items = () => qa('[role^="menuitem"]', menu()).map((e) => e.getAttribute('data-key'))
+  it('the header button opens the row rule table above the panel, without Show last turn / Select, Open session stays', async () => {
+    await setup(); await openRow('a')
+    const btn = tid('turn-menu')
+    expect(btn.getAttribute('aria-label')).toBe('Session actions for a')
+    await click(btn)
+    expect(menu().classList.contains('pf-menu-over')).toBe(true)
+    const ks = items()
+    expect(ks).toContain('open'); expect(ks).toContain('permission-mode'); expect(ks).toContain('manage'); expect(ks).toContain('edit')
+    expect(ks).not.toContain('show-turn'); expect(ks).not.toContain('select')
+    expect(ks).toEqual(expect.arrayContaining(['mark-unread', 'restart', 'stop', 'new-from-config']))
+  })
+  it('Esc closes the menu first (focus back on the button), then the panel', async () => {
+    await setup(); await openRow('a')
+    const btn = tid('turn-menu')
+    await click(btn)
+    await vi.waitFor(() => expect(menu().contains(document.activeElement)).toBe(true))
+    await key('Escape')
+    expect(menu()).toBe(null)
+    expect(panel()).not.toBe(null)
+    expect(document.activeElement).toBe(btn)
+    await key('Escape')
+    expect(panel()).toBe(null)
+  })
+  it('focus inside the menu is not pulled back into the panel', async () => {
+    await setup(); await openRow('a')
+    await click(tid('turn-menu'))
+    const first = qa('[role^="menuitem"]', menu())[0]
+    first.focus()
+    await flushPromises()
+    expect(document.activeElement).toBe(first)
+  })
+  it('Manage session opens the modal over the panel; the panel and URL stay', async () => {
+    const r = await setup(); await openRow('a')
+    const spy = vi.spyOn(r.ui, 'showModal').mockImplementation(() => {})
+    await click(tid('turn-menu'))
+    await click(tid('portfolio-menu-item-manage'))
+    expect(spy).toHaveBeenCalledWith('manage-session', expect.objectContaining({ fromPortfolio: true }))
+    expect(panel()).not.toBe(null)
+    expect(r.router.currentRoute.value.query.panel).toBe('a')
+  })
+  it('Edit session leaves the page; Back returns to the panel', async () => {
+    const r = await setup(); await openRow('a')
+    r.router.addRoute({ path: '/settings/session/:id/:section?', name: 'settings-session', component: stub })
+    await click(tid('turn-menu'))
+    await click(tid('portfolio-menu-item-edit'))
+    await flushPromises()
+    expect(r.router.currentRoute.value.name).toBe('settings-session')
+    expect(panel()).toBe(null)
+    await r.router.push('/portfolio?panel=a'); await settle()
+    expect(panel()).not.toBe(null)
+  })
+  it('Stop terminates in place: the panel stays, the stopped note shows, a toast confirms', async () => {
+    const r = await setup(); await openRow('a')
+    api.post.mockImplementation(async (url) => { if (url.endsWith('/terminate')) r.sStore.updateSession('a', { state: 'terminated', is_processing: false }); return {} })
+    await click(tid('turn-menu'))
+    await click(tid('portfolio-menu-item-stop'))
+    await vi.waitFor(() => expect(tid('turn-stopped')).not.toBe(null))
+    expect(panel()).not.toBe(null)
+    expect(document.body.textContent).toContain('Stopped a')
+  })
+
+  describe('permission mode', () => {
+    it('the chip shows the current mode and follows live changes', async () => {
+      const r = await setup([]); await openRow('a')
+      expect(tid('turn-mode').textContent).toContain('Manual')
+      r.sStore.updateSession('a', { current_permission_mode: 'plan' }); await flushPromises()
+      expect(tid('turn-mode').textContent).toContain('Plan')
+    })
+    it('the chip opens the picker (six modes, current checked); choosing posts the mode, toasts, panel stays', async () => {
+      const r = await setup({ sessions: [sess('a', { current_permission_mode: 'acceptEdits', last_completion_at: iso((T0 + 450) * 1000) }), sess('b')] }); await openRow('a')
+      await click(tid('turn-mode'))
+      expect(menu().classList.contains('pf-menu-over')).toBe(true)
+      const radios = qa('[role="menuitemradio"]', menu())
+      expect(radios).toHaveLength(6)
+      expect(radios.filter((e) => e.getAttribute('aria-checked') === 'true').map((e) => e.getAttribute('data-key'))).toEqual(['mode:acceptEdits'])
+      await click(tid('portfolio-menu-item-mode:plan'))
+      expect(api.post).toHaveBeenCalledWith('/api/sessions/a/permission-mode', { mode: 'plan' })
+      expect(r.sStore.getSession('a').current_permission_mode).toBe('plan')
+      expect(document.body.textContent).toContain('Plan permission mode')
+      expect(panel()).not.toBe(null)
+      expect(document.activeElement).toBe(tid('turn-mode'))
+    })
+    it('the menu item opens the same picker anchored to the menu button; a rejected mode toasts and keeps the old one', async () => {
+      const r = await setup(); await openRow('a')
+      api.post.mockRejectedValueOnce(Object.assign(new Error('boom'), { data: { detail: 'Mode not supported' } }))
+      errorSpy.mockClear()
+      await click(tid('turn-menu'))
+      await click(tid('portfolio-menu-item-permission-mode'))
+      expect(qa('[role="menuitemradio"]', menu())).toHaveLength(6)
+      await click(tid('portfolio-menu-item-mode:auto'))
+      expect(document.body.textContent).toContain('Could not set the permission mode of a: Mode not supported')
+      expect(r.sStore.getSession('a').current_permission_mode).toBeUndefined()
+      errorSpy.mockClear()
+    })
+    it('a starting session cannot change mode (chip disabled)', async () => {
+      await setup({ sessions: [sess('a', { state: 'starting' }), sess('b')] })
+      await click(row('a')); await vi.waitFor(() => expect(panel()).not.toBe(null))
+      expect(tid('turn-mode').disabled).toBe(true)
+    })
+    it('does not touch the reply bar or an answerable prompt', async () => {
+      await setup(); await openRow('a')
+      const before = !!tid('turn-reply')
+      await click(tid('turn-mode')); await key('Escape')
+      expect(!!tid('turn-reply')).toBe(before)
+    })
   })
 })

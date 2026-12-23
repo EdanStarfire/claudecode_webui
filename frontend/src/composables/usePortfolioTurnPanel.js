@@ -53,7 +53,8 @@ export function createPortfolioTurnPanel({
   const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value || answerBlockShown() }))
   /** The bar shows only on the latest turn that is not waiting on the owner (a waiting turn owns the answer block). */
   // (a prompt kept on screen with its notice, e.g. "Answered elsewhere", also owns the slot: the answer block and the bar never render together)
-  const answerBlockShown = () => shownPrompts.value.length > 0
+  // a prompt we answered ourselves stays visible as "Answer sent" (issue 2484) but no longer owns the slot: the bar is usable again
+  const answerBlockShown = () => shownPrompts.value.some((p) => answers[p.requestId]?.phase !== 'answered')
   const replyVisible = computed(() => !!turn.value && isLatest.value && !waiting.value && !answerBlockShown())
   const replyExpanded = computed(() => state.replyOpen && replyVisible.value && reply.value.enabled)
   const canMarkRead = computed(() => !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
@@ -221,7 +222,7 @@ export function createPortfolioTurnPanel({
   }
   /** Per-prompt draft (note text, question selections) kept in the controller so it survives re-renders and errors. */
   function draftFor(requestId) {
-    if (!answerDrafts[requestId]) answerDrafts[requestId] = { note: '', selections: {}, otherTexts: {} }
+    if (!answerDrafts[requestId]) answerDrafts[requestId] = { note: '', selections: {}, otherTexts: {}, notes: {} }
     return answerDrafts[requestId]
   }
   const pollingOf = () => pollingStore || usePollingStore()
@@ -232,7 +233,8 @@ export function createPortfolioTurnPanel({
   const shownPrompts = computed(() => {
     const live = livePrompts()
     const ids = new Set(live.map((p) => p.requestId))
-    const extra = isLatest.value ? Object.values(remembered).filter((p) => !ids.has(p.requestId)) : []
+    // an answered one is dropped once a new live prompt appears (issue 2484)
+    const extra = isLatest.value ? Object.values(remembered).filter((p) => !ids.has(p.requestId) && !(live.length && answers[p.requestId]?.phase === 'answered')) : []
     return [...live, ...extra]
   })
   /** The first prompt still open (API order, oldest first): the only one that can be answered. */
@@ -277,7 +279,12 @@ export function createPortfolioTurnPanel({
         answers[rid] = { phase: 'answered', error: null }
         delete answerDrafts[rid]
         await refetchLatest()
-        if (state.sessionId === id && state.open && !activePrompt() && !livePrompts().some((p) => p.kind === 'relay')) finishAnswered(id)
+        if (state.sessionId === id && state.open) {
+          if (!activePrompt() && !livePrompts().some((p) => p.kind === 'relay')) {
+            remember(prompt) // the last prompt stays on screen as "Answer sent" (issue 2484); earlier ones vanish as before
+            finishAnswered(id)
+          }
+        }
         return 'ok'
       }
       if (sessionStopped()) {
@@ -304,11 +311,10 @@ export function createPortfolioTurnPanel({
       locks.delete(rid)
     }
   }
-  /** Nothing left to answer: optimistic row patch (the stream corrects it), mark read, close. */
+  /** Nothing left to answer: optimistic row patch (the stream corrects it), mark read; the panel stays open (issue 2484). */
   function finishAnswered(id) {
     sessionStore.updateSession(id, { state: 'active', is_processing: true })
     sessionStore.markRead(id).catch(() => {})  // the server no-ops a session without a completion
-    close()
   }
 
   // ---- reply / steer (#2461 PR-B) ---------------------------------------------------------------------
@@ -318,7 +324,7 @@ export function createPortfolioTurnPanel({
   function collapseReply() { state.replyOpen = false }
   /**
    * Send the draft through the existing message endpoint (busy = queued by the backend, nothing new). One send at a
-   * time. Success: clear the draft, optimistic row update, mark read, close (spec 13.3). Failure: inline error, draft
+   * time. Success: clear the draft, optimistic row update, mark read, collapse the bar, panel stays open (issue 2484). Failure: inline error, draft
    * kept, panel stays open. A 409 means the session is not active.
    */
   async function sendReply() {
@@ -345,7 +351,7 @@ export function createPortfolioTurnPanel({
     if (session.value?.state === 'active') sessionStore.updateSession(id, { is_processing: true })
     Promise.resolve(sessionStore.markRead(id)).catch((e) => toasts?.push({ kind: 'danger', text: `Could not mark read ${name}: ${e?.data?.detail || e?.message || e}` }))
     toasts?.push({ kind: 'success', text: queued ? `Queued for ${name}` : `Sent to ${name}` })
-    close()
+    state.replyOpen = false
     return true
   }
 

@@ -372,12 +372,12 @@ async function submitQuestionAnswers() {
   try {
     const sessionId = sessionStore.currentSessionId
     const answers = questionHandlerRef.value.getAnswers()
-    const updatedInput = buildQuestionPayload(props.toolCall.input?.questions, answers).updated_input
+    const updatedInput = buildQuestionPayload(props.toolCall.input?.questions, answers, questionHandlerRef.value.getAnnotations?.()).updated_input
     if (sessionId) {
       // Issue #1774: the live tool_call broadcast never carries `updated_input` (only the
       // historical/reload replay path does), so persist answers here directly — otherwise
       // the next live tool_call event's `.input` overwrite leaves them unrecoverable until reload.
-      messageStore.updateToolCall(sessionId, props.toolCall.id, { input: updatedInput, answers })
+      messageStore.updateToolCall(sessionId, props.toolCall.id, { input: updatedInput, answers, annotations: updatedInput.annotations || null })
       messageStore.handlePermissionResponse(sessionId, {
         request_id: props.toolCall.permissionRequestId,
         decision: 'allow',

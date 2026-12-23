@@ -4,10 +4,10 @@ import { mount } from '@vue/test-utils'
 import { useFocusTrap } from '../useFocusTrap'
 
 const Host = defineComponent({
-  props: { opener: Object },
+  props: { opener: Object, paused: Boolean },
   setup(props) {
     const box = ref(null)
-    useFocusTrap({ container: box, opener: () => props.opener, fallback: '#fallback', inertRoot: () => document.getElementById('page'), initialFocus: () => box.value.querySelector('.first') })
+    useFocusTrap({ container: box, opener: () => props.opener, fallback: '#fallback', paused: () => props.paused, inertRoot: () => document.getElementById('page'), initialFocus: () => box.value.querySelector('.first') })
     return () => h('div', { ref: box, tabindex: -1 }, [h('button', { class: 'first' }, 'a'), h('button', { class: 'last' }, 'b')])
   },
 })
@@ -35,6 +35,21 @@ describe('useFocusTrap', () => {
     expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(false)
     expect(document.activeElement).toBe(opener)
   })
+  it('paused() suspends the Tab loop and the focus pull-back (issue #2486)', async () => {
+    document.body.innerHTML = '<div id="page"><button id="outside">x</button></div><div id="mount"></div>'
+    const w = mount(Host, { props: { paused: true }, attachTo: document.getElementById('mount') })
+    await nextTick()
+    const last = w.element.querySelector('.last')
+    last.focus()
+    const ev = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    const out = document.createElement('button')
+    document.body.appendChild(out)
+    out.focus()
+    expect(document.activeElement).toBe(out)
+    w.unmount()
+  })
   it('falls back when the opener is gone', async () => {
     document.body.innerHTML = '<div id="page"><button id="fallback">f</button></div><div id="mount"></div>'
     const gone = document.createElement('button')
@@ -42,5 +57,26 @@ describe('useFocusTrap', () => {
     await nextTick()
     w.unmount()
     expect(document.activeElement).toBe(document.getElementById('fallback'))
+  })
+})
+
+describe('useFocusTrap keep (#2485)', () => {
+  it('leaves focus inside the teleported menu or a Bootstrap modal alone (focusin and Tab)', async () => {
+    document.body.innerHTML = '<div id="page"><button id="o">o</button></div><div id="mount"></div><div class="pf-menu"><button id="mi">m</button></div><div class="modal show"><input id="mf"></div>'
+    const w = mount(Host, { attachTo: document.getElementById('mount') })
+    await nextTick()
+    for (const id of ['mi', 'mf']) {
+      const el = document.getElementById(id)
+      el.focus()
+      el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+      expect(document.activeElement).toBe(el)
+      const ev = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+      el.dispatchEvent(ev)
+      expect(ev.defaultPrevented).toBe(false)
+    }
+    document.getElementById('o').focus()
+    document.getElementById('o').dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(w.element.contains(document.activeElement)).toBe(true)
+    w.unmount()
   })
 })

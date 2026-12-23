@@ -15,7 +15,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +44,8 @@ from .template_manager import TemplateManager
 session_logger = get_logger('session_manager', category='SESSION_MANAGER')
 # Keep standard logger for errors
 logger = logging.getLogger(__name__)
+
+VIEWED_WITHOUT_TURN_LOG_EVERY = 100  # issue #2488: INFO once per N body-less /viewed calls
 
 
 # Default model for new sessions
@@ -140,6 +142,14 @@ class SessionInfo:
     last_completion_at: datetime | None = None  # Set when a result message is stored
     last_viewed_at: datetime | None = None      # Set when session poll endpoint hit AND completion > viewed
 
+    # Issue #2488: turn-number read state. finished_turn_count = ResultMessages stored;
+    # read_up_to = highest finished turn the owner has seen (0 <= read_up_to <= count).
+    # None = not migrated yet: the ABSENCE of the key in state.json is the migration marker.
+    # The timestamps above are dual-written for rollback parity (see read-state helpers below).
+    finished_turn_count: int | None = None
+    read_up_to: int | None = None
+    last_counted_result_id: str | None = None  # record id of the last counted result (dedupe)
+
     # Per-session token for secrets resolve endpoint (issue #827)
     # Generated at start_session(), cleared at terminate_session()
     secret_fetch_token: str | None = None
@@ -197,12 +207,14 @@ class SessionInfo:
             "error_api_error_status": self.error_api_error_status,
             "error_list": self.error_list,
             "expertise_score": self.expertise_score,
+            "finished_turn_count": self.finished_turn_count,
             "initial_model": self.initial_model,
             "initial_permission_mode": self.initial_permission_mode,
             "is_ephemeral": self.is_ephemeral,
             "is_overseer": self.is_overseer,
             "is_processing": self.is_processing,
             "last_activity_at": self.last_activity_at.isoformat() if self.last_activity_at else None,
+            "last_counted_result_id": self.last_counted_result_id,
             "last_completion_at": self.last_completion_at.isoformat() if self.last_completion_at else None,
             "last_viewed_at": self.last_viewed_at.isoformat() if self.last_viewed_at else None,
             "last_timestamp_injection_date": self.last_timestamp_injection_date,
@@ -219,6 +231,7 @@ class SessionInfo:
             "project_id": self.project_id,
             "queue_config": self.queue_config,
             "queue_paused": self.queue_paused,
+            "read_up_to": self.read_up_to,
             "relay_summary": self.relay_summary,
             "restart_required": list(self.restart_required),
             "role": self.role,
@@ -229,9 +242,32 @@ class SessionInfo:
             "slug": self.slug,
             "state": self.state.value,
             "template_id": self.template_id,
+            "unread": is_unread(self.finished_turn_count, self.read_up_to),  # derived, never persisted
             "updated_at": self.updated_at.isoformat(),
             "working_directory": self.working_directory,
         }
+
+    def init_read_state(self) -> None:
+        """Issue #2488: one-time all-read cutover for a session without turn counters.
+
+        Counts one finished turn when a completion exists (history is not scanned) and marks it
+        read; the timestamps are aligned so an old build reading only them sees the same state.
+        """
+        count = 1 if self.last_completion_at else 0
+        self.finished_turn_count = count
+        self.read_up_to = count
+        if self.last_completion_at:
+            self.last_viewed_at = self.last_completion_at
+
+    def clamp_read_state(self) -> bool:
+        """Enforce 0 <= read_up_to <= finished_turn_count. Returns True when something changed."""
+        if self.finished_turn_count is None:
+            return False
+        count = max(0, int(self.finished_turn_count))
+        read = count if self.read_up_to is None else min(max(0, int(self.read_up_to)), count)
+        changed = (count, read) != (self.finished_turn_count, self.read_up_to)
+        self.finished_turn_count, self.read_up_to = count, read
+        return changed
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SessionInfo":
@@ -282,6 +318,13 @@ class SessionInfo:
         data.setdefault("last_activity_at", None)
         data.setdefault("last_completion_at", None)
         data.setdefault("last_viewed_at", None)
+        # Issue #2488: leave the counters None when absent; absence is the migration marker.
+        for _k in ("finished_turn_count", "read_up_to"):
+            if isinstance(data.get(_k), bool) or not isinstance(data.get(_k), int | type(None)):
+                data[_k] = None
+        data.setdefault("finished_turn_count", None)
+        data.setdefault("read_up_to", None)
+        data.setdefault("last_counted_result_id", None)
         data.setdefault("secret_fetch_token", None)
         data.setdefault("secret_placeholders", None)
         data.setdefault("config", {})
@@ -309,13 +352,21 @@ class SessionInfo:
             "template_id", "config", "last_activity_at", "last_completion_at",
             "last_viewed_at", "secret_fetch_token", "secret_placeholders",
             "links", "last_timestamp_injection_date", "message_schema_version",
-            "message_migration_status",
+            "message_migration_status", "finished_turn_count", "read_up_to",
+            "last_counted_result_id",
         }
         for k in list(data.keys()):
             if k not in known:
                 data.pop(k)
 
         return cls(**data)
+
+
+def is_unread(finished_turn_count: int | None, read_up_to: int | None) -> bool:
+    """Issue #2488: the single unread rule (counter vs read-up-to, no clocks)."""
+    if finished_turn_count is None or read_up_to is None:
+        return False
+    return finished_turn_count > read_up_to
 
 
 def _migrate_session_to_config_dict(raw: dict) -> tuple[dict, bool]:
@@ -392,6 +443,9 @@ class SessionManager:
         self.sessions_dir = self.data_dir / "sessions"
         self._active_sessions: dict[str, SessionInfo] = {}
         self._session_locks: dict[str, asyncio.Lock] = {}
+        # Issue #2488: old-tab /viewed calls without a turn number (in-memory, for retirement)
+        self.viewed_without_turn_total = 0
+        self._viewed_without_turn_by_session: dict[str, int] = {}
         self._state_change_callbacks: list[Callable] = []
         # Issue #2159: metadata-only updates (name, model, permission_mode,
         # allowed_tools, order, unread tracking, the generic update_session(), etc.)
@@ -522,6 +576,14 @@ class SessionManager:
                                             f"Derived last_completion_at for session "
                                             f"{session_info.session_id}: {derived}"
                                         )
+
+                            # Issue #2488: one-time all-read cutover to turn counters, AFTER the
+                            # self-heal so a healed completion counts. Marker = the integer key.
+                            if session_info.finished_turn_count is None:
+                                session_info.init_read_state()
+                                state_changed = True
+                            elif session_info.clamp_read_state():
+                                state_changed = True
 
                             _boot_state = transition(session_info.state, LifecycleEvent.BOOT_NORMALIZED)
                             if _boot_state != session_info.state:
@@ -673,6 +735,8 @@ class SessionManager:
             # Issue #2084 (stage 3-B, §7): every session created from this stage
             # forward writes exclusively canonical MessageRecord shapes.
             message_schema_version=CURRENT_MESSAGE_SCHEMA_VERSION,
+            finished_turn_count=0,  # issue #2488: new sessions start migrated at 0/0
+            read_up_to=0,
         )
 
         try:
@@ -1175,6 +1239,7 @@ class SessionManager:
             state = session.to_dict()
             state.pop("restart_required", None)  # issue #2333: runtime-only, never persisted
             state.pop("relay_summary", None)  # issue #2103: runtime-only, never persisted
+            state.pop("unread", None)  # issue #2488: derived from the counters
             write_alphabetized_json(state_file, state)
 
         except Exception as e:
@@ -1626,16 +1691,35 @@ class SessionManager:
                 logger.error(f"Failed to update latest message for session {session_id}: {e}")
                 return False
 
-    async def mark_completion(self, session_id: str, timestamp: datetime) -> bool:
-        """Set last_completion_at when a ResultMessage is stored (issue #1513)."""
+    async def mark_completion(
+        self, session_id: str, timestamp: datetime, result_id: str | None = None
+    ) -> bool:
+        """Count one finished turn when a ResultMessage is stored (issues #1513, #2488).
+
+        *result_id* is the stored record's message id: a repeat of the last counted id is a
+        no-op. Without an id every call counts (legacy callers).
+        """
         async with self._get_session_lock(session_id):
             try:
                 session = self._active_sessions.get(session_id)
                 if not session:
                     return False
-                if session.last_completion_at and session.last_completion_at >= timestamp:
+                if result_id and result_id == session.last_counted_result_id:
                     return True
-                session.last_completion_at = timestamp
+                session.finished_turn_count = (session.finished_turn_count or 0) + 1
+                if session.read_up_to is None:
+                    session.read_up_to = session.finished_turn_count - 1
+                session.last_counted_result_id = result_id
+                # Strictly newer than everything the legacy predicate (completion > viewed)
+                # compares it with, so an old build still sees this real result as unread even
+                # when its timestamp is equal to, older than, or skewed behind the last read.
+                floor = max(
+                    (t for t in (session.last_completion_at, session.last_viewed_at) if t),
+                    default=None,
+                )
+                session.last_completion_at = (
+                    timestamp if floor is None or timestamp > floor else floor + timedelta(microseconds=1)
+                )
                 session.updated_at = datetime.now(UTC)
                 await self._persist_session_state(session_id)
                 await self._notify_metadata_change_callbacks(session_id)
@@ -1645,63 +1729,83 @@ class SessionManager:
                 logger.error(f"Failed to mark completion for session {session_id}: {e}")
                 return False
 
-    async def mark_viewed(self, session_id: str) -> bool:
-        """Set last_viewed_at when the session poll endpoint is hit (issue #1513).
+    async def _commit_read_change(self, session: SessionInfo, session_id: str, what: str) -> None:
+        session.clamp_read_state()
+        session.updated_at = datetime.now(UTC)
+        await self._persist_session_state(session_id)
+        await self._notify_metadata_change_callbacks(session_id)
+        session_logger.debug(f"Marked {what} for session {session_id}")
 
-        Only writes when last_completion_at > last_viewed_at to avoid unnecessary
-        disk writes and broadcasts on every poll tick.
+    async def mark_viewed(self, session_id: str, turn: int | None = None) -> bool:
+        """Record that the owner saw finished turns up to *turn* (issues #1513, #2472, #2488).
+
+        ``read_up_to = max(read_up_to, min(turn, count))``; only a no-op repeat writes nothing.
+        ``last_viewed_at`` is written exactly as before (now(), only when the completion is
+        newer than the last view), so old tabs and a rolled-back build see the same state. Without *turn* (an old tab) everything finished is read; counted and logged.
         """
         async with self._get_session_lock(session_id):
             try:
                 session = self._active_sessions.get(session_id)
                 if not session:
                     return False
-                if session.last_completion_at is None:
+                if turn is None:
+                    n = self.viewed_without_turn_total = self.viewed_without_turn_total + 1
+                    per = self._viewed_without_turn_by_session
+                    per[session_id] = per.get(session_id, 0) + 1
+                    if per[session_id] % VIEWED_WITHOUT_TURN_LOG_EVERY == 1:
+                        session_logger.info(
+                            f"viewed without turn for session {session_id} "
+                            f"(calls this session={per[session_id]}, total={n})"
+                        )
+                count = session.finished_turn_count or 0
+                target = count if turn is None else min(turn, count)
+                current = session.read_up_to or 0
+                # Today's rule, unchanged: a catch-up writes last_viewed_at = now() when the
+                # completion is newer than the last view (also covers interrupted/error turns
+                # that end without a ResultMessage for the turn-panel boundary).
+                completion = session.last_completion_at
+                legacy_write = (
+                    target == count
+                    and completion is not None
+                    and (session.last_viewed_at is None or session.last_viewed_at < completion)
+                )
+                if target <= current and not legacy_write:
                     return True
-                if session.last_viewed_at and session.last_viewed_at >= session.last_completion_at:
-                    return True
-                session.last_viewed_at = datetime.now(UTC)
-                session.updated_at = datetime.now(UTC)
-                await self._persist_session_state(session_id)
-                await self._notify_metadata_change_callbacks(session_id)
-                session_logger.debug(f"Marked viewed for session {session_id}")
+                session.read_up_to = max(current, target)
+                if legacy_write:
+                    session.last_viewed_at = datetime.now(UTC)
+                await self._commit_read_change(session, session_id, "viewed")
                 return True
             except Exception as e:
                 logger.error(f"Failed to mark viewed for session {session_id}: {e}")
                 return False
 
     async def mark_unread(self, session_id: str) -> bool:
-        """Clear last_viewed_at to restore the unread indicator (issue #1597).
+        """Restore the unread indicator (issues #1597, #2488).
 
-        Returns False if the session is missing or has no completion yet
-        (no-op guard: there's nothing to mark unread without a completion).
+        Returns False if the session is missing or has no finished turn yet. The newest
+        finished turn becomes unread; the legacy ``last_viewed_at`` is cleared.
         """
         async with self._get_session_lock(session_id):
             try:
                 session = self._active_sessions.get(session_id)
                 if not session:
                     return False
-                if session.last_completion_at is None:
+                count = session.finished_turn_count or 0
+                if session.last_completion_at is None or count == 0:
                     return False
+                session.read_up_to = max(0, count - 1)
                 session.last_viewed_at = None
-                session.updated_at = datetime.now(UTC)
-                await self._persist_session_state(session_id)
-                await self._notify_metadata_change_callbacks(session_id)
-                session_logger.debug(f"Marked unread for session {session_id}")
+                await self._commit_read_change(session, session_id, "unread")
                 return True
             except Exception as e:
                 logger.error(f"Failed to mark unread for session {session_id}: {e}")
                 return False
 
     async def mark_read(self, session_id: str) -> bool:
-        """Clear the unread indicator by aligning last_viewed_at with last_completion_at (issue #1646).
+        """Mark every finished turn read (issues #1646, #2488). Idempotent.
 
-        Symmetric inverse of mark_unread(): instead of clearing the timestamp, set it to the
-        completion timestamp so the unread predicate (last_completion_at > last_viewed_at)
-        evaluates false. Idempotent — repeated calls produce the same state.
-
-        Returns False if the session is missing or has no completion yet
-        (no-op guard: there's nothing to mark read without a completion).
+        Returns False if the session is missing or has no finished turn yet.
         """
         async with self._get_session_lock(session_id):
             try:
@@ -1710,11 +1814,9 @@ class SessionManager:
                     return False
                 if session.last_completion_at is None:
                     return False
+                session.read_up_to = session.finished_turn_count or 0
                 session.last_viewed_at = session.last_completion_at
-                session.updated_at = datetime.now(UTC)
-                await self._persist_session_state(session_id)
-                await self._notify_metadata_change_callbacks(session_id)
-                session_logger.debug(f"Marked read for session {session_id}")
+                await self._commit_read_change(session, session_id, "read")
                 return True
             except Exception as e:
                 logger.error(f"Failed to mark read for session {session_id}: {e}")

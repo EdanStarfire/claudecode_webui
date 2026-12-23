@@ -172,6 +172,15 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-send-answer')).toBeDisabled();
       await shot(page, theme, vp.name, '04-question');
 
+      // issue #2483: note collapsed -> expanded with text; a note turns the option click into choose + Send answer
+      await expect(page.getByTestId('turn-note')).toHaveCount(0);
+      await page.getByTestId('turn-note-toggle').click();
+      await page.getByTestId('turn-note').fill('Blue/green, but keep the old endpoint for now');
+      await page.getByTestId('turn-option').nth(1).click();
+      await expect(page.getByTestId('turn-send-answer')).toBeEnabled();
+      expect(posts).toHaveLength(0);
+      await shot(page, theme, vp.name, '04b-question-note');
+
       // multi prompt
       await openPanel(page, 'ans-multi');
       await expect(page.getByTestId('turn-prompt-pos').first()).toContainText('1 of 2');
@@ -213,6 +222,16 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-deny')).toBeEnabled();
       await shot(page, theme, vp.name, '09-error-inline');
 
+      // #2484: a successful answer leaves the panel open showing the prompt as answered
+      reset();
+      await openPanel(page, 'ans-perm');
+      settle('ans-perm');
+      await page.getByTestId('turn-allow-once').click();
+      await expect(answerEl(page)).toContainText('Answer sent');
+      await expect(page.getByTestId('turn-allow-once')).toHaveCount(0);
+      await expect(panel(page)).toBeVisible();
+      await shot(page, theme, vp.name, '10-answered-stays-open');
+
       await context.close();
     });
   }
@@ -222,11 +241,14 @@ test('payloads and post-answer behaviour', async ({ browser }) => {
   test.setTimeout(120_000);
   const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
 
-  // Allow once: exact body, then the row shows processing and the panel closes
+  // Allow once: exact body, then the row shows processing and the panel stays open showing the answer (#2484)
   await openPanel(page, 'ans-perm');
   settle('ans-perm');
   await page.getByTestId('turn-allow-once').click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(panel(page)).toBeVisible();
+  await expect(page.getByTestId('turn-allow-once')).toHaveCount(0);
+  await expect(page.getByTestId('turn-prompt-heading')).toBeFocused();
   expect(posts).toEqual([{ url: `/api/sessions/${ids['ans-perm']}/permission/p1`, body: { decision: 'allow', apply_suggestions: false } }]);
   await expect(row(page, 'ans-perm')).toHaveAttribute('data-status', 'processing');
 
@@ -236,7 +258,8 @@ test('payloads and post-answer behaviour', async ({ browser }) => {
   const listed = await page.locator('[data-testid=turn-grant] li').allTextContents();
   settle('ans-sugg');
   await page.getByTestId('turn-allow-session').click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(panel(page)).toBeVisible();
   expect(posts[0].body.apply_suggestions).toBe(true);
   expect(posts[0].body.selected_suggestions).toEqual(SUGG);
   expect(listed).toEqual(['Allow Bash(migrate.sh:*)', 'Allow Read', 'Add directory /srv/app']);
@@ -247,7 +270,8 @@ test('payloads and post-answer behaviour', async ({ browser }) => {
   await page.getByTestId('turn-deny-note').fill('  not now  ');
   settle('ans-big');
   await page.getByTestId('turn-deny').click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(panel(page)).toBeVisible();
   expect(posts[0].body).toEqual({ decision: 'deny', apply_suggestions: false, clarification_message: 'not now' });
   await context.close();
 });
@@ -259,7 +283,8 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await openPanel(page, 'ans-q');
   settle('ans-q');
   await page.getByTestId('turn-option').nth(1).click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-question-answer')).toContainText('Answer sent');
+  await expect(panel(page)).toBeVisible();
   expect(posts).toEqual([{ url: `/api/sessions/${ids['ans-q']}/permission/q1`, body: { decision: 'allow', updated_input: { questions: QS, answers: { [QS[0].question]: 'Blue/green switch' } } } }]);
 
   // double click: one request only
@@ -268,7 +293,8 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   settle('ans-perm');
   const allow = page.getByTestId('turn-allow-once');
   await allow.dblclick();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(panel(page)).toBeVisible();
   expect(posts).toHaveLength(1);
 
   // multi prompt: answering the first leaves the panel open on the second
@@ -282,7 +308,8 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await expect(panel(page)).toBeVisible();
   settle('ans-multi');
   await page.getByTestId('turn-allow-once').click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(panel(page)).toBeVisible();
   expect(posts.map((p) => p.url.split('/').pop())).toEqual(['p1', 'p2']);
 
   // 409 is not an error either
@@ -291,6 +318,20 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await openPanel(page, 'ans-big');
   await page.getByTestId('turn-deny').click();
   await expect(page.getByTestId('turn-answer-status')).toContainText('Answered elsewhere or no longer pending');
+  await context.close();
+});
+
+test('issue #2483: a note rides along as annotations; whitespace-only keeps one-click', async ({ browser }) => {
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  await openPanel(page, 'ans-q');
+  await page.getByTestId('turn-note-toggle').click();
+  await page.getByTestId('turn-note').fill('but keep the old endpoint');
+  await page.getByTestId('turn-option').nth(1).click();
+  expect(posts).toHaveLength(0);
+  await page.getByTestId('turn-send-answer').click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0].body).toEqual({ decision: 'allow', updated_input: { questions: QS,
+    answers: { [QS[0].question]: 'Blue/green switch' }, annotations: { [QS[0].question]: { notes: 'but keep the old endpoint' } } } });
   await context.close();
 });
 

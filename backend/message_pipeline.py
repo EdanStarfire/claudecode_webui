@@ -423,7 +423,9 @@ class MessagePipeline:
                             _completion_ts = datetime.fromtimestamp(_ts, tz=UTC)
                         else:
                             _completion_ts = datetime.now(UTC)
-                        await self.session_manager.mark_completion(session_id, _completion_ts)
+                        await self.session_manager.mark_completion(
+                            session_id, _completion_ts, result_id=parsed_message.record_id
+                        )
                     except Exception:
                         logger.exception(f"Failed to mark completion for session {session_id}")
 

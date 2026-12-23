@@ -186,11 +186,14 @@ describe('permission answers', () => {
     expect(tid('turn-deny').disabled).toBe(true)
     release({}); await flushPromises()
   })
-  it('after a successful single answer the row shows processing, the session is marked read and the panel closes', async () => {
+  it('after a successful single answer the row shows processing, the session is marked read and the panel stays open showing Answered (#2484)', async () => {
     const r = await openWaiting([perm()])
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
-    await vi.waitFor(() => expect(panel()).toBe(null))
+    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    expect(panel()).not.toBe(null)
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(document.activeElement).toBe(tid('turn-prompt-heading'))
     const s = r.sStore.getSession('a')
     expect(s.is_processing).toBe(true)
     expect(s.state).toBe('active')
@@ -255,8 +258,19 @@ describe('permission answers', () => {
   })
 })
 
+describe('after the last answer (#2484)', () => {
+  it('the answered prompt stays, the turn finishes live and the reply bar is usable (follow-up)', async () => {
+    await openWaiting([perm()])
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    await vi.waitFor(() => expect(tid('turn-reply-bar')).not.toBe(null))
+    expect(tid('turn-reply').textContent).not.toContain('Answer the waiting request first') // harness has no live connection, so the bar itself stays disabled here
+  })
+})
+
 describe('multiple prompts', () => {
-  it('shows all in order, only the first is answerable; the next takes over and the panel closes after the last', async () => {
+  it('shows all in order, only the first is answerable; the next takes over and the panel stays open after the last', async () => {
     const r = await openWaiting([perm({ request_id: 'p1', input: { command: 'first' } }), perm({ request_id: 'p2', input: { command: 'second' } })])
     const blocks = qa('[data-testid="turn-prompt"]')
     expect(blocks).toHaveLength(2)
@@ -273,7 +287,9 @@ describe('multiple prompts', () => {
     expect(document.activeElement).toBe(tid('turn-prompt-heading'))
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
-    await vi.waitFor(() => expect(panel()).toBe(null))
+    await vi.waitFor(() => expect(permPosts()).toHaveLength(2))
+    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    expect(panel()).not.toBe(null)
     expect(permPosts().map(([u]) => u)).toEqual(['/api/sessions/a/permission/p1', '/api/sessions/a/permission/p2'])
     expect(r.sStore.getSession('a').is_processing).toBe(true)
   })
@@ -326,6 +342,54 @@ describe('questions', () => {
     await type(tid('turn-own-words'), 'zed')
     await click(tid('turn-send-answer'))
     expect(permPosts()[0][1].updated_input).toEqual({ questions: MQ, answers: { Pick: 'X, Z, zed' } })
+  })
+  it('issue #2483: a note is collapsed until opened; a note on a single-select turns the click into choose + Send answer', async () => {
+    await openWaiting([ask()])
+    expect(tid('turn-note')).toBe(null)
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), '  but keep the old endpoint  ')
+    expect(tid('turn-note').getAttribute('maxlength')).toBe('1000')
+    await click(qa('[data-testid="turn-option"]')[1])
+    expect(permPosts()).toHaveLength(0)
+    await click(tid('turn-send-answer'))
+    expect(permPosts()).toEqual([['/api/sessions/a/permission/q1', { decision: 'allow', updated_input: {
+      questions: QS, answers: { 'Which strategy?': 'Blue/green' }, annotations: { 'Which strategy?': { notes: 'but keep the old endpoint' } } } }]])
+  })
+  it('issue #2483: an empty or whitespace note keeps the one-click answer and sends no annotations', async () => {
+    await openWaiting([ask()])
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), '   ')
+    await click(qa('[data-testid="turn-option"]')[0])
+    expect(permPosts()[0][1].updated_input).toEqual({ questions: QS, answers: { 'Which strategy?': 'Canary' } })
+  })
+  it('issue #2483: notes work with multi-select and Other, each tied to its own question', async () => {
+    const MQ = [
+      { question: 'Pick', header: 'P', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
+      { question: 'Why', header: 'W', multiSelect: false, options: [{ label: 'A' }] },
+    ]
+    await openWaiting([ask(MQ)])
+    const toggles = qa('[data-testid="turn-note-toggle"]')
+    await click(toggles[1])
+    await type(tid('turn-note'), 'second only')
+    await click(qa('[data-testid="turn-option"]')[0])
+    await type(qa('[data-testid="turn-own-words"]')[1], 'mine')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()[0][1].updated_input).toEqual({
+      questions: MQ, answers: { Pick: 'X', Why: 'mine' }, annotations: { Why: { notes: 'second only' } } })
+  })
+  it('issue #2483: a failed send keeps the note; a successful one clears the draft', async () => {
+    api.post.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }))
+    await openWaiting([ask()])
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), 'keep me')
+    await click(qa('[data-testid="turn-option"]')[0])
+    await click(tid('turn-send-answer'))
+    await vi.waitFor(() => expect(tid('turn-question-answer').getAttribute('data-phase')).toBe('error'))
+    expect(tid('turn-note').value).toBe('keep me')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()).toHaveLength(2)
+    expect(permPosts()[1][1].updated_input.annotations).toEqual({ 'Which strategy?': { notes: 'keep me' } })
+    await vi.waitFor(() => expect(tid('turn-note')).toBe(null))
   })
   it('a question whose input is not available is not answerable here', async () => {
     await openWaiting([ask(QS, { input: null, input_truncated: true })])

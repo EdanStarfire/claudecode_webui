@@ -33,6 +33,8 @@ const props = defineProps({
   label: { type: String, required: true },
   getItems: { type: Function, required: true },
   onSelect: { type: Function, required: true },
+  // 'panel' (issue #2485): the menu renders above the turn panel and its Esc layer outranks the panel's
+  layer: { type: String, default: '' },
 })
 const actions = usePortfolioActionsInject()
 const btn = ref(null)
@@ -40,7 +42,7 @@ const isOpen = computed(() => actions.menus?.current.value?.id === props.menuId)
 
 function openMenu() {
   if (!btn.value) return
-  actions.menus.open({ id: props.menuId, anchorEl: btn.value, label: props.label, getItems: props.getItems, onSelect: props.onSelect })
+  actions.menus.open({ id: props.menuId, anchorEl: btn.value, label: props.label, layer: props.layer || undefined, getItems: props.getItems, onSelect: props.onSelect })
 }
 function onKey(e) {
   if (e.key === 'ArrowDown' && !isOpen.value) { e.preventDefault(); openMenu() }
@@ -71,4 +73,11 @@ defineExpose({ openMenu })
 .pf-grid .pf-menu-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: -2px; }
 .pf-grid .pf-menu-btn-on { background: var(--pf-accent-soft); }
 @media (hover: none) { .pf-grid .pf-menu-btn { opacity: 1; } }
+/* the turn panel header (issue #2485): same icon-button size as its neighbours, quiet at rest */
+.pf-tp-tools .pf-menu-btn {
+  min-width: 34px; min-height: 34px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-muted); cursor: pointer;
+}
+.pf-tp-tools .pf-menu-btn:hover, .pf-tp-tools .pf-menu-btn:focus-visible, .pf-tp-tools .pf-menu-btn-on { color: var(--pf-text); background: var(--pf-accent-soft); }
+.pf-tp-tools .pf-menu-btn svg { width: 16px; height: 16px; overflow: visible; }
 </style>
