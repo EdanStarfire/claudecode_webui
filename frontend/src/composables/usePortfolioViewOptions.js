@@ -1,15 +1,16 @@
 import { computed, inject, onBeforeUnmount, provide, ref } from 'vue'
 import { PHONE_QUERY, parseStoredWidth } from '@/utils/portfolioColumns'
 import { DEFAULT_GROUPING, GROUPINGS, GROUPING_KEYS, isHierarchical } from '@/utils/portfolioGrouping'
-import { DEFAULT_SORT, SORT_KEYS } from '@/utils/portfolioSort'
+import { DEFAULT_SORT, DEFAULT_SORT_DIR, SORT_DIRS, SORT_KEYS } from '@/utils/portfolioSort'
 
-// Issue #2440 (Portfolio P7): grouping, sort and density. Owned by the Portfolio (nothing here touches
+// Issue #2440 (Portfolio P7): grouping, sort (+ direction, #2506) and density. Owned by the Portfolio (nothing here touches
 // the overview's `agentSort*`), per browser (module-level refs, plain-string localStorage keys). A
 // missing, invalid or unreadable value silently falls back to the default; blocked storage never throws.
 export const PORTFOLIO_VIEW_OPTIONS = Symbol('portfolio-view-options')
 export const STORAGE_KEYS = Object.freeze({
   grouping: 'webui-portfolio-group',
   sort: 'webui-portfolio-sort',
+  sortDir: 'webui-portfolio-sort-dir',
   density: 'webui-portfolio-density',
 })
 const DENSITIES = ['normal', 'compact']
@@ -18,8 +19,8 @@ export const NAME_W_KEYS = Object.freeze({
   desktop: 'webui-portfolio-name-w-desktop',
   phone: 'webui-portfolio-name-w-phone',
 })
-const ALLOWED = { grouping: GROUPING_KEYS, sort: SORT_KEYS, density: DENSITIES }
-const DEFAULTS = { grouping: DEFAULT_GROUPING, sort: DEFAULT_SORT, density: 'normal' }
+const ALLOWED = { grouping: GROUPING_KEYS, sort: SORT_KEYS, sortDir: SORT_DIRS, density: DENSITIES }
+const DEFAULTS = { grouping: DEFAULT_GROUPING, sort: DEFAULT_SORT, sortDir: DEFAULT_SORT_DIR, density: 'normal' }
 
 function read(name) {
   try {
@@ -45,9 +46,10 @@ const nameWPhone = ref(readWidth('phone'))
 
 const grouping = ref(read('grouping'))
 const sort = ref(read('sort'))
+const sortDir = ref(read('sortDir'))
 const density = ref(read('density'))
 
-const state = { grouping, sort, density }
+const state = { grouping, sort, sortDir, density }
 function set(name, value) {
   if (!ALLOWED[name].includes(value)) return false
   state[name].value = value
@@ -87,11 +89,13 @@ function useNameWidth() {
 }
 
 const options = {
-  grouping, sort, density, useNameWidth,
+  grouping, sort, sortDir, density, useNameWidth,
+  sortReversed: computed(() => sortDir.value === 'reverse'),
   groupingLabel: computed(() => GROUPING_SUMMARY[grouping.value]),
   hierarchical: computed(() => isHierarchical(grouping.value)),
   setGrouping: (v) => set('grouping', v),
   setSort: (v) => set('sort', v),
+  setSortDir: (v) => set('sortDir', v),
   setDensity: (v) => set('density', v),
 }
 
@@ -104,9 +108,9 @@ export function __resetPortfolioViewOptions() {
 
 // Shipped defaults and no-op setters: a standalone PortfolioRows mount (and older tests) work unchanged.
 const FALLBACK = Object.freeze({
-  grouping: ref(DEFAULTS.grouping), sort: ref(DEFAULTS.sort), density: ref(DEFAULTS.density),
+  grouping: ref(DEFAULTS.grouping), sort: ref(DEFAULTS.sort), sortDir: ref(DEFAULTS.sortDir), sortReversed: computed(() => false), density: ref(DEFAULTS.density),
   groupingLabel: computed(() => GROUPING_SUMMARY[DEFAULTS.grouping]), hierarchical: computed(() => true),
-  setGrouping: () => false, setSort: () => false, setDensity: () => false,
+  setGrouping: () => false, setSort: () => false, setSortDir: () => false, setDensity: () => false,
   useNameWidth,
 })
 
