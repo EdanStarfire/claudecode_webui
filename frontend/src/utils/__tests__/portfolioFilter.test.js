@@ -6,6 +6,7 @@ import {
 } from '@/utils/portfolioFilter'
 import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
 import { sessionsInScope, countSessions } from '@/utils/portfolioScope'
+import { customGroupOptions, sessionCustomGroupKey } from '@/utils/portfolioGrouping'
 
 // Issue #2439 (Portfolio P6): count definitions, filter predicate, filtered row model.
 const NOW = 1_000_000_000_000
@@ -233,5 +234,58 @@ describe('performance sanity at 1000 sessions', () => {
     console.info(`[perf #2439] countStatuses(1000) median ${counts.toFixed(3)} ms; filtered buildPortfolioRows(1000) median ${build.toFixed(3)} ms`)
     expect(counts).toBeLessThan(25)
     expect(build).toBeLessThan(100)
+  })
+})
+
+// Issue #2507: custom-group filter (per project group ids, like the overview; AND with status and search).
+describe('custom-group filter', () => {
+  const projects = [
+    { project_id: 'p1', name: 'Alpha', session_ids: ['a', 'b', 'c'], kanban_groups: [{ group_id: 'g1', name: 'Doing' }, { group_id: 'g2', name: 'Done' }], kanban_group_assignments: { a: 'g1', b: 'g2', c: 'gone' } },
+    { project_id: 'p2', name: 'Beta', session_ids: ['d', 'e'], kanban_groups: [{ group_id: 'h1', name: 'Doing' }], kanban_group_assignments: { d: 'h1' } },
+    { project_id: 'p3', name: 'Gamma', session_ids: ['f'] },
+  ]
+  const sessions = [S('a'), S('b', { state: 'paused' }), S('c', { state: 'paused' }), S('d'), S('e'), S('f'), S('x')]
+  const byId = new Map(projects.map((p) => [p.project_id, p]))
+  const keyOf = (s, g) => sessionCustomGroupKey(byId.get(g?.id), s?.session_id)
+  const shown = (customGroups, extra = {}) => {
+    const filter = makeSessionFilter({ nowMs: NOW, customGroups: new Set(customGroups), customGroupKeyOf: keyOf, ...extra })
+    return buildPortfolioRows({ projects, sessions, scope: 'all', collapsed: new Set(), compare: cmp, filter }).shownIds.sort()
+  }
+
+  it('is inactive without a selection', () => {
+    expect(makeSessionFilter({ nowMs: NOW, customGroups: new Set(), customGroupKeyOf: keyOf })).toBeNull()
+    expect(makeSessionFilter({ nowMs: NOW, customGroups: null })).toBeNull()
+  })
+  it('one group, several groups, several projects (ids are per project, same names do not collide)', () => {
+    expect(shown(['cg:p1:g1'])).toEqual(['a'])
+    expect(shown(['cg:p1:g1', 'cg:p1:g2'])).toEqual(['a', 'b'])
+    expect(shown(['cg:p1:g1', 'cg:p2:h1'])).toEqual(['a', 'd'])
+    expect(shown(['cg:p2:h1'])).toEqual(['d'])
+  })
+  it('Unassigned is per project and covers a deleted group id; projects without groups and project-less sessions never match', () => {
+    expect(shown(['cg:p1:unassigned'])).toEqual(['c'])
+    expect(shown(['cg:p2:unassigned'])).toEqual(['e'])
+    expect(shown(['cg:p1:unassigned', 'cg:p2:unassigned'])).toEqual(['c', 'e'])
+    expect(shown(['cg:p3:unassigned'])).toEqual(['f'])
+    expect(shown(['cg:p1:g1', 'cg:p1:unassigned', 'cg:p2:h1', 'cg:p2:unassigned'])).not.toContain('x')
+  })
+  it('ANDs with status and search', () => {
+    expect(shown(['cg:p1:g1', 'cg:p1:g2', 'cg:p1:unassigned'], { status: 'paused' })).toEqual(['b', 'c'])
+    expect(shown(['cg:p1:g1', 'cg:p1:g2', 'cg:p1:unassigned'], { query: 'c' })).toEqual(['c'])
+    expect(shown(['cg:p2:h1'], { status: 'paused' })).toEqual([])
+  })
+  it('customGroupOptions: per project groups plus Unassigned, qualified only when several projects have groups', () => {
+    const all = customGroupOptions(projects, 'all')
+    expect(all.map((o) => o.key)).toEqual(['cg:p1:g1', 'cg:p1:g2', 'cg:p1:unassigned', 'cg:p2:h1', 'cg:p2:unassigned'])
+    expect(all.map((o) => o.label)).toEqual(['Alpha › Doing', 'Alpha › Done', 'Alpha › Unassigned', 'Beta › Doing', 'Beta › Unassigned'])
+    expect(customGroupOptions(projects, 'p1').map((o) => o.label)).toEqual(['Doing', 'Done', 'Unassigned'])
+    expect(customGroupOptions(projects, 'p3')).toEqual([])
+    expect(customGroupOptions([], 'all')).toEqual([])
+  })
+  it('the summary names the selected groups (two by name, more by count)', () => {
+    expect(scopeSummaryParts({ groupLabels: [] }).groups).toBeNull()
+    expect(scopeSummaryParts({ groupLabels: ['A'] })).toMatchObject({ groups: 'Group: A', flat: true })
+    expect(scopeSummaryParts({ groupLabels: ['A', 'B'] }).groups).toBe('Group: A, B')
+    expect(scopeSummaryParts({ groupLabels: ['A', 'B', 'C'] })).toMatchObject({ groups: '3 groups', groupsFull: 'A, B, C' })
   })
 })

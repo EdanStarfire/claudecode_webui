@@ -61,14 +61,19 @@ export const statusFilterLabel = (key) => STATUS_FILTERS.find((f) => f.key === k
 /**
  * Predicate for the row model, or null when no filter / search is active.
  * Search: trimmed, case-insensitive substring (never a regex) on session name, role and the group's
- * display name; the synthetic "No project" group is not matched by name. Status AND query.
+ * display name; the synthetic "No project" group is not matched by name. Status AND query AND custom groups
+ * (`customGroups`: Set of `cg:` keys; `customGroupKeyOf(session, project)` gives a session's key, null = none, so
+ * sessions without a project never match an active group filter).
  * @returns {null | ((session: object, group: {id: string, name: string}) => boolean)}
  */
-export function makeSessionFilter({ status = null, query = '', nowMs, isUnread = () => false }) {
+export function makeSessionFilter({ status = null, query = '', nowMs, isUnread = () => false, customGroups = null, customGroupKeyOf = () => null }) {
   const q = String(query ?? '').trim().toLowerCase()
-  if (!status && !q) return null
+  const cg = customGroups && customGroups.size ? customGroups : null
+  if (!status && !q && !cg) return null
   const groupLower = new Map()
   return (session, group) => {
+    // Issue #2507: custom group (any selected (project, group) pair), AND with status and search.
+    if (cg && !cg.has(customGroupKeyOf(session, group))) return false
     if (status && !matchesStatus({ session, key: status, unread: !!isUnread(session?.session_id), nowMs })) return false
     if (!q) return true
     if (String(session?.name ?? '').toLowerCase().includes(q)) return true
@@ -90,15 +95,17 @@ export function truncateQuery(query) {
 
 /**
  * Parts of the scope summary line. `flat` is the "flat while filtering" note.
- * @returns {{grouping: string, search: string|null, searchFull: string|null, status: string|null, flat: boolean}}
+ * @returns {{grouping: string, groups: string|null, groupsFull: string|null, search: string|null, searchFull: string|null, status: string|null, flat: boolean}}
  */
-export function scopeSummaryParts({ groupingLabel = 'by project', query = '', status = null }) {
+export function scopeSummaryParts({ groupingLabel = 'by project', query = '', status = null, groupLabels = [] }) {
   const q = String(query ?? '').trim()
   return {
+    groups: groupLabels.length === 0 ? null : groupLabels.length <= 2 ? `Group: ${groupLabels.join(', ')}` : `${groupLabels.length} groups`,
+    groupsFull: groupLabels.length ? groupLabels.join(', ') : null,
     grouping: groupingLabel,
     search: q ? truncateQuery(q) : null,
     searchFull: q || null,
     status: status ? statusFilterLabel(status) : null,
-    flat: !!(q || status),
+    flat: !!(q || status || groupLabels.length),
   }
 }

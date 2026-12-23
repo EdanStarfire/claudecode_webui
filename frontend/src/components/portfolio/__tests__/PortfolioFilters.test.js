@@ -263,3 +263,91 @@ describe('options panel', () => {
     expect(STATUS_FILTERS).toHaveLength(7)
   })
 })
+
+// Issue #2507: custom-group filter in the options panel (groups per project; AND with search and status).
+describe('custom-group filter', () => {
+  const grouped = async (withGroups = true) => {
+    const r = await setup()
+    if (withGroups) {
+      const store = useProjectStore(r.pinia)
+      store.projects = new Map([
+        ['p1', { ...P('p1', 'Alpha', ['alice', 'bob', 'carol']), kanban_groups: [{ group_id: 'g1', name: 'Doing' }], kanban_group_assignments: { alice: 'g1', carol: 'gone' } }],
+        ['p2', { ...P('p2', 'Beta', ['dave']), kanban_groups: [{ group_id: 'h1', name: 'Doing' }], kanban_group_assignments: { dave: 'h1' } }],
+      ])
+      await flushPromises()
+    }
+    await openPanel(r)
+    return r
+  }
+  const key = (r, k) => r.getByTestId(`portfolio-group-${k}`)
+  const sessionIds = (r) => [...r.container.querySelectorAll('[data-pf-row][data-session-id]')].map((el) => el.getAttribute('data-session-id')).sort()
+
+  it('is hidden when no project in scope has groups', async () => {
+    const r = await grouped(false)
+    expect(r.queryByTestId('portfolio-options-groups')).toBeNull()
+  })
+
+  it('lists per-project groups plus Unassigned as pressed toggles; several selected filter the list', async () => {
+    const r = await grouped()
+    expect(r.getByTestId('portfolio-options-groups')).toBeTruthy()
+    expect(key(r, 'cg:p1:g1').textContent).toContain('Alpha › Doing')
+    expect(key(r, 'cg:p2:h1').textContent).toContain('Beta › Doing')
+    expect(key(r, 'cg:p1:unassigned').getAttribute('aria-pressed')).toBe('false')
+    await fireEvent.click(key(r, 'cg:p1:g1'))
+    expect(key(r, 'cg:p1:g1').getAttribute('aria-pressed')).toBe('true')
+    expect(sessionIds(r)).toEqual(['alice'])
+    await fireEvent.click(key(r, 'cg:p2:h1'))
+    expect(sessionIds(r)).toEqual(['alice', 'dave'])
+    await fireEvent.click(key(r, 'cg:p1:unassigned'))
+    expect(sessionIds(r)).toEqual(['alice', 'bob', 'carol', 'dave'])
+    expect(r.getByTestId('portfolio-options-panel')).toBeTruthy()
+    expect(r.getByTestId('portfolio-search-matches').textContent).toBe('4 sessions match')
+    // the badge on the ☰ button counts the selected groups (visible with the panel closed, also on phones)
+    expect(r.getByTestId('portfolio-options-badge').textContent).toBe('3')
+    expect(r.getByTestId('portfolio-options-button').getAttribute('aria-label')).toBe('Options, 3 custom groups selected')
+    await fireEvent.click(r.getByTestId('portfolio-groups-clear'))
+    expect(r.queryByTestId('portfolio-options-badge')).toBeNull()
+    expect(r.getByTestId('portfolio-options-button').getAttribute('aria-label')).toBe('Options')
+  })
+
+  it('combines with search and status; the summary names the groups; Clear all and the summary Clear reset it', async () => {
+    const r = await grouped()
+    await fireEvent.click(key(r, 'cg:p1:unassigned'))
+    expect(sessionIds(r)).toEqual(['bob', 'carol'])
+    await fireEvent.click(r.getByTestId('portfolio-status-paused'))
+    await search(r, 'car')
+    expect(sessionIds(r)).toEqual(['carol'])
+    expect(r.getByTestId('portfolio-scope-summary').textContent).toContain('Group: Alpha › Unassigned')
+    expect(r.getByTestId('portfolio-scope-summary').textContent).toContain('flat while filtering')
+    await fireEvent.click(r.getByTestId('portfolio-clear-all'))
+    await flushPromises()
+    expect(key(r, 'cg:p1:unassigned').getAttribute('aria-pressed')).toBe('false')
+    expect(r.getByTestId('portfolio-groups-clear').disabled).toBe(true)
+    expect(rowIds(r)).toContain('g:p1')
+  })
+
+  it('shows the empty state with Clear when the groups match nothing; Clear groups only resets the groups', async () => {
+    const r = await grouped()
+    await fireEvent.click(key(r, 'cg:p2:h1'))
+    await fireEvent.click(r.getByTestId('portfolio-status-paused'))
+    expect(r.getByTestId('portfolio-empty').textContent).toContain('No sessions match')
+    expect(r.getByTestId('portfolio-search-matches').textContent).toBe('No sessions match')
+    await fireEvent.click(r.getByTestId('portfolio-groups-clear'))
+    expect(count(r, 'paused').getAttribute('aria-pressed')).toBe('true')
+    expect(r.queryByTestId('portfolio-empty')).toBeNull()
+    await fireEvent.click(key(r, 'cg:p2:h1'))
+    await fireEvent.click(r.getByTestId('portfolio-empty-clear'))
+    expect(key(r, 'cg:p2:h1').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('a project scope offers only its own groups, unqualified, and ignores a selection the scope no longer offers', async () => {
+    const r = await grouped()
+    await fireEvent.click(key(r, 'cg:p2:h1'))
+    await r.router.push('/portfolio?project=p1')
+    await flushPromises()
+    expect(r.queryByTestId('portfolio-group-cg:p2:h1')).toBeNull()
+    expect(key(r, 'cg:p1:g1').textContent.trim()).toBe('Doing')
+    expect(sessionIds(r)).toEqual(['alice', 'bob', 'carol']) // stale key ignored, not zeroing the list
+    expect(r.getByTestId('portfolio-groups-clear').disabled).toBe(true)
+  })
+})

@@ -4,20 +4,21 @@
       ref="btn"
       type="button"
       class="pf-options-btn"
-      aria-label="Options"
+      :aria-label="groupCount ? `Options, ${groupCount} custom ${groupCount === 1 ? 'group' : 'groups'} selected` : 'Options'"
       aria-haspopup="true"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="panelId"
       data-testid="portfolio-options-button"
       @click="open = !open"
-    >&#9776;</button>
+    >&#9776;<span v-if="groupCount" class="pf-options-badge" aria-hidden="true" data-testid="portfolio-options-badge">{{ groupCount }}</span></button>
     <PortfolioOptionsPanel v-if="open" :id="panelId" :counts="counts" :style="maxHeight ? { maxHeight } : null" />
   </span>
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PortfolioOptionsPanel from './PortfolioOptionsPanel.vue'
+import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 import { providePortfolioPanel } from '@/composables/usePortfolioPanel'
 import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
@@ -25,6 +26,9 @@ import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEs
 // too) and the button close it; Tab never closes it and nothing is trapped. Esc goes through the page's
 // Esc layer registry (an open menu or project list closes first; Esc with the panel closed is untouched).
 defineProps({ counts: { type: Object, default: () => ({}) } })
+// Issue #2507: a badge with the number of selected custom groups keeps an active group filter visible with the panel closed (phones hide the summary line).
+const filters = usePortfolioFiltersInject()
+const groupCount = computed(() => filters.groups.value.size)
 let seq = 0
 const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2, 7)}`
 const open = ref(false)
@@ -67,6 +71,7 @@ onBeforeUnmount(detach)
 
 <style scoped>
 .pf-options-btn {
+  position: relative;
   min-width: 32px;
   min-height: 32px;
   padding: 0 8px;
@@ -77,6 +82,22 @@ onBeforeUnmount(detach)
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
+}
+.pf-options-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--pf-accent-btn);
+  color: var(--pf-on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
 }
 .pf-options-btn[aria-expanded='true'] { background: var(--pf-accent-soft, var(--pf-panel)); }
 .pf-options-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }

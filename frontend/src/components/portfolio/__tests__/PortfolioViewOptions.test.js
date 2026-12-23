@@ -80,11 +80,12 @@ describe('View section', () => {
     expect(localStorage.getItem('webui-portfolio-group')).toBe('status')
     expect(r.getByTestId('portfolio-scope-summary').textContent).toContain('by status')
   })
-  it('sits after Status and before Key', async () => {
+  it('sits after Status (and the #2507 Custom group section) and before Key', async () => {
     const r = await setup()
     await openPanel(r)
     const order = [...r.getByTestId('portfolio-options-panel').querySelectorAll('section')].map((s) => s.getAttribute('data-testid'))
-    expect(order.indexOf('portfolio-options-view')).toBe(order.indexOf('portfolio-options-status') + 1)
+    expect(order.indexOf('portfolio-options-groups')).toBe(order.indexOf('portfolio-options-status') + 1)
+    expect(order.indexOf('portfolio-options-view')).toBe(order.indexOf('portfolio-options-groups') + 1)
     expect(order.indexOf('portfolio-options-view')).toBeLessThan(order.indexOf('portfolio-options-key'))
   })
 })

@@ -51,10 +51,21 @@ test.beforeAll(async () => {
   ids.alpha = await createProject(api, 'Alpha Project');
   ids.beta = await createProject(api, 'Beta Project');
   ids.lead = await createSession(api, ids.alpha, 'lead-planner');
-  for (const n of ['kid-paused', 'kid-error', 'kid-running', 'solo-unread', 'solo-quiet', 'solo-stopped']) {
-    await createSession(api, ids.alpha, n);
+  for (const [n, key] of [['kid-paused', 'kidPaused'], ['kid-error', 'kidError'], ['kid-running', ''], ['solo-unread', ''], ['solo-quiet', ''], ['solo-stopped', '']]) {
+    const id = await createSession(api, ids.alpha, n);
+    if (key) ids[key] = id;
   }
-  await createSession(api, ids.beta, 'beta-idle');
+  ids.betaIdle = await createSession(api, ids.beta, 'beta-idle');
+  // Issue #2507: custom groups (Alpha: Doing, Done; Beta: Doing), the rest stays Unassigned
+  const mkGroup = async (project: string, name: string) => (await (await api.post(`/api/projects/${project}/kanban-groups`, { data: { name } })).json()).project.kanban_groups.at(-1).group_id;
+  const assign = async (project: string, session: string, group: string) => { await api.put(`/api/projects/${project}/sessions/${session}/kanban-group`, { data: { group_id: group } }); };
+  const doing = (ids.doing = await mkGroup(ids.alpha, 'Doing'));
+  const done = await mkGroup(ids.alpha, 'Done');
+  const betaDoing = (ids.betaDoing = await mkGroup(ids.beta, 'Doing'));
+  await assign(ids.alpha, ids.lead, doing);
+  await assign(ids.alpha, ids.kidPaused, doing);
+  await assign(ids.alpha, ids.kidError, done);
+  await assign(ids.beta, ids.betaIdle, betaDoing);
 });
 
 async function open(browser: Browser, theme: Theme, viewport: { width: number; height: number }, hash = '/portfolio', ready = 'Paused on you, 1') {
@@ -117,6 +128,54 @@ test.describe('Portfolio filters (#2439)', () => {
     await context.close();
   });
 
+  test('Custom group filter (#2507): per-project groups + Unassigned, several at once, AND with status and search, Clear', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP);
+    await openPanel(page);
+    const g = (k: string) => page.getByTestId(`portfolio-group-cg:${k}`);
+    await expect(page.getByTestId('portfolio-options-groups')).toBeVisible();
+    await expect(g(`${ids.alpha}:unassigned`)).toContainText('Alpha Project › Unassigned');
+    await expect(g(`${ids.beta}:unassigned`)).toContainText('Beta Project › Unassigned');
+    await g(`${ids.alpha}:${ids.doing}`).click();
+    await expect(sessionRows(page)).toHaveCount(2); // lead-planner, kid-paused
+    await expect(page.getByTestId('portfolio-scope-summary')).toContainText('Group: Alpha Project › Doing');
+    await expect(page.getByTestId('portfolio-scope-summary')).toContainText('flat while filtering');
+    await g(`${ids.beta}:${ids.betaDoing}`).click();
+    await expect(sessionRows(page)).toHaveCount(3);
+    await expect(row(page, 'beta-idle')).toBeVisible();
+    await count(page, 'paused').click();
+    await expect(sessionRows(page)).toHaveCount(1);
+    await expect(row(page, 'kid-paused')).toBeVisible();
+    await count(page, 'paused').click(); // an outside click closes the panel
+    await openPanel(page);
+    await page.getByTestId('portfolio-search-input').fill('lead');
+    await expect(sessionRows(page)).toHaveCount(1);
+    await page.getByTestId('portfolio-search-input').fill('');
+    await g(`${ids.alpha}:unassigned`).click();
+    await expect(page.getByTestId('portfolio-scope-summary')).toContainText('3 groups');
+    await expect(sessionRows(page)).toHaveCount(7); // Alpha Doing 2 + Alpha Unassigned 4 + Beta Doing 1
+    await page.getByTestId('portfolio-groups-clear').click();
+    await expect(sessionRows(page)).toHaveCount(9);
+    await expect(page.getByTestId('portfolio-groups-clear')).toBeDisabled();
+    await context.close();
+  });
+
+  test('Custom group filter (#2507): empty state with Clear; a project scope offers its own unqualified groups', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP);
+    await openPanel(page);
+    await page.getByTestId(`portfolio-group-cg:${ids.beta}:${ids.betaDoing}`).click();
+    await count(page, 'paused').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('portfolio-empty')).toContainText('No sessions match');
+    await page.getByTestId('portfolio-empty-clear').click();
+    await expect(sessionRows(page)).toHaveCount(9);
+    await context.close();
+    const b = await open(browser, 'light', DESKTOP, `/portfolio?project=${ids.beta}`, 'Paused on you, 0');
+    await openPanel(b.page);
+    await expect(b.page.locator('[data-testid^="portfolio-group-cg:"]')).toHaveCount(2);
+    await expect(b.page.locator('[data-testid^="portfolio-group-cg:"]').first()).toHaveText('Doing');
+    await b.context.close();
+  });
+
   test('search by name, role and project; empty state with Clear; Clear restores', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
     await openPanel(page);
@@ -162,6 +221,26 @@ test.describe('Portfolio filters (#2439)', () => {
     await context.close();
   });
 
+  test('Custom group filter (#2507) at 360 px: badge, summary line with Clear stay visible with the panel closed, no h-scroll', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', PHONE_360);
+    await expect(page.getByTestId('portfolio-options-badge')).toHaveCount(0);
+    await openPanel(page);
+    await page.getByTestId(`portfolio-group-cg:${ids.alpha}:${ids.doing}`).click();
+    await page.getByTestId(`portfolio-group-cg:${ids.beta}:${ids.betaDoing}`).click();
+    await page.getByTestId('portfolio-options-button').click();
+    await expect(page.getByTestId('portfolio-options-panel')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-options-badge')).toHaveText('2');
+    await expect(page.getByTestId('portfolio-scope-summary')).toBeVisible();
+    await expect(page.getByTestId('portfolio-scope-summary')).toContainText('Group: Beta Project › Doing, Alpha Project › Doing');
+    expect(await noHScroll(page)).toBe(true);
+    await expect(sessionRows(page)).toHaveCount(3);
+    await page.getByTestId('portfolio-summary-clear').click();
+    await expect(sessionRows(page)).toHaveCount(9);
+    await expect(page.getByTestId('portfolio-options-badge')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-scope-summary')).toBeHidden();
+    await context.close();
+  });
+
   test('360 px: counts wrap above the time controls, no page scroll, panel is full width', async ({ browser }) => {
     const { context, page } = await open(browser, 'sensitive-dark', PHONE_360);
     expect(await noHScroll(page)).toBe(true);
@@ -198,15 +277,15 @@ async function frame(page: Page, theme: Theme, label: string, frames: Frame[], c
   frames.push({ label, buf: await page.screenshot({ clip: { x: 0, y: 0, width: vp.width, height: Math.min(clipH, vp.height) } }) });
 }
 
-async function sheet(browser: Browser, theme: Theme, vpName: string, frames: Frame[], cols: number, cellW: number) {
+async function sheet(browser: Browser, theme: Theme, vpName: string, frames: Frame[], cols: number, cellW: number, tag = '2439') {
   const ctx = await browser.newContext({ viewport: { width: cols * (cellW + 16) + 16, height: 600 } });
   const p = await ctx.newPage();
   const cells = frames
     .map((f) => `<figure><figcaption>${f.label}</figcaption><img src="data:image/png;base64,${f.buf.toString('base64')}" width="${cellW}"></figure>`)
     .join('');
-  await p.setContent(`<body style="margin:0;padding:16px;background:#888;font:600 14px sans-serif;color:#fff"><div style="font-size:18px;margin-bottom:8px">#2439 ${theme} @ ${vpName}px</div><div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:16px">${cells}</div></body>`);
+  await p.setContent(`<body style="margin:0;padding:16px;background:#888;font:600 14px sans-serif;color:#fff"><div style="font-size:18px;margin-bottom:8px">#${tag} ${theme} @ ${vpName}px</div><div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:16px">${cells}</div></body>`);
   mkdirSync(SHOTS_DIR!, { recursive: true });
-  await p.screenshot({ path: path.join(SHOTS_DIR!, `sheet__${theme}__${vpName}.png`), fullPage: true });
+  await p.screenshot({ path: path.join(SHOTS_DIR!, tag === '2439' ? `sheet__${theme}__${vpName}.png` : `sheet-${tag}__${theme}__${vpName}.png`), fullPage: true });
   await ctx.close();
 }
 
@@ -261,6 +340,42 @@ test.describe('Portfolio filters evidence (#2439)', () => {
         await z.context.close();
 
         await sheet(browser, theme, vp.name, frames, phone ? 6 : 3, phone ? vp.size.width : 640);
+      }
+    }
+  });
+});
+
+test.describe('Portfolio custom-group filter evidence (#2507)', () => {
+  test('contact sheets: 4 themes x 1440 / 390 / 360', async ({ browser }) => {
+    test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR to capture');
+    test.setTimeout(600_000);
+    const alphaDoing = `portfolio-group-cg:${ids.alpha}:${ids.doing}`;
+    for (const theme of THEMES) {
+      for (const vp of VIEWPORTS) {
+        const phone = vp.size.width < 768;
+        const clipH = phone ? vp.size.height : 520;
+        const frames: Frame[] = [];
+        const { context, page } = await open(browser, theme, vp.size);
+        await openPanel(page);
+        const panel = page.getByTestId('portfolio-options-panel');
+        const scrollToGroups = () => panel.evaluate((el) => { el.scrollTop = el.querySelector('[data-testid=portfolio-options-groups]')!.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 4; });
+        await scrollToGroups();
+        await frame(page, theme, 'panel: Custom group section', frames, clipH + 160, 'Custom group');
+        await page.getByTestId(alphaDoing).click();
+        await page.getByTestId(`portfolio-group-cg:${ids.beta}:${ids.betaDoing}`).click();
+        await expect(sessionRows(page)).toHaveCount(3);
+        await scrollToGroups();
+        await frame(page, theme, 'panel: two groups selected', frames, clipH + 160, 'Clear groups');
+        await page.getByTestId('portfolio-options-button').click();
+        await expect(page.getByTestId('portfolio-options-panel')).toHaveCount(0);
+        await frame(page, theme, 'active filter: flat list', frames, clipH, phone ? 'Paused on you' : /Group: /);
+        await count(page, 'error').click();
+        await expect(page.getByTestId('portfolio-empty')).toContainText('No sessions match');
+        await frame(page, theme, 'empty state + Clear', frames, clipH, 'Clear');
+        await page.getByTestId('portfolio-empty-clear').click();
+        await expect(sessionRows(page)).toHaveCount(9);
+        await context.close();
+        await sheet(browser, theme, vp.name, frames, phone ? 4 : 2, phone ? vp.size.width : 640, '2507');
       }
     }
   });
