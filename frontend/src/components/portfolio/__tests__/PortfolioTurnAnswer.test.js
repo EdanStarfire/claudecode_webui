@@ -186,11 +186,14 @@ describe('permission answers', () => {
     expect(tid('turn-deny').disabled).toBe(true)
     release({}); await flushPromises()
   })
-  it('after a successful single answer the row shows processing, the session is marked read and the panel closes', async () => {
+  it('after a successful single answer the row shows processing, the session is marked read and the panel stays open showing Answered (#2484)', async () => {
     const r = await openWaiting([perm()])
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
-    await vi.waitFor(() => expect(panel()).toBe(null))
+    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    expect(panel()).not.toBe(null)
+    expect(tid('turn-allow-once')).toBe(null)
+    expect(document.activeElement).toBe(tid('turn-prompt-heading'))
     const s = r.sStore.getSession('a')
     expect(s.is_processing).toBe(true)
     expect(s.state).toBe('active')
@@ -255,8 +258,19 @@ describe('permission answers', () => {
   })
 })
 
+describe('after the last answer (#2484)', () => {
+  it('the answered prompt stays, the turn finishes live and the reply bar is usable (follow-up)', async () => {
+    await openWaiting([perm()])
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    await vi.waitFor(() => expect(tid('turn-reply-bar')).not.toBe(null))
+    expect(tid('turn-reply').textContent).not.toContain('Answer the waiting request first') // harness has no live connection, so the bar itself stays disabled here
+  })
+})
+
 describe('multiple prompts', () => {
-  it('shows all in order, only the first is answerable; the next takes over and the panel closes after the last', async () => {
+  it('shows all in order, only the first is answerable; the next takes over and the panel stays open after the last', async () => {
     const r = await openWaiting([perm({ request_id: 'p1', input: { command: 'first' } }), perm({ request_id: 'p2', input: { command: 'second' } })])
     const blocks = qa('[data-testid="turn-prompt"]')
     expect(blocks).toHaveLength(2)
@@ -273,7 +287,9 @@ describe('multiple prompts', () => {
     expect(document.activeElement).toBe(tid('turn-prompt-heading'))
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
-    await vi.waitFor(() => expect(panel()).toBe(null))
+    await vi.waitFor(() => expect(permPosts()).toHaveLength(2))
+    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    expect(panel()).not.toBe(null)
     expect(permPosts().map(([u]) => u)).toEqual(['/api/sessions/a/permission/p1', '/api/sessions/a/permission/p2'])
     expect(r.sStore.getSession('a').is_processing).toBe(true)
   })

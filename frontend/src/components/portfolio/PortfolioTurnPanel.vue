@@ -125,6 +125,7 @@ import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { useFocusTrap } from '@/composables/useFocusTrap'
+import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
@@ -195,6 +196,18 @@ watch(activeId, (id, prev) => {
     if (panelEl.value?.contains(document.activeElement) || document.activeElement === document.body) promptEls.value?.[idx]?.focusHeading?.()
   })
 })
+// after the last prompt is answered the panel stays open: focus moves to that (now answered) prompt block, never lost to the page
+const answeredCount = computed(() => prompts.value.filter((p) => ctl.answers[p.requestId]?.phase === 'answered').length)
+watch(answeredCount, (n, prev) => {
+  if (n <= prev) return
+  nextTick(() => {
+    if (activeId.value) return
+    if (!(panelEl.value?.contains(document.activeElement) || document.activeElement === document.body)) return
+    const last = promptEls.value?.[prompts.value.length - 1]
+    if (last) last.focusHeading?.()
+    else panelEl.value?.focus?.()
+  })
+})
 const liveText = computed(() => {
   if (!showTurn.value) return ''
   const t = turn.value
@@ -242,8 +255,13 @@ function onKey(e) {
 }
 watch(() => ctl.state.number, () => nextTick(() => { if (bodyEl.value) bodyEl.value.scrollTop = 0 }))
 
+// Issue #2486: the full-view resource viewer (teleported to body, z-index 9999) sits above the panel: Esc
+// closes it first, and the panel's focus trap steps aside while it is open.
+usePortfolioEscLayer({ id: 'resourceViewer', priority: ESC_PRIORITY.resourceViewer, isOpen: () => resourceStore.fullViewOpen, close: () => resourceStore.closeFullView() })
+
 const rowSelector = ctl.fallbackRow()
 useFocusTrap({
+  paused: () => resourceStore.fullViewOpen,
   container: panelEl,
   opener: () => ctl.getOpener(),
   fallback: () => rowSelector,
