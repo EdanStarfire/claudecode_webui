@@ -4,6 +4,7 @@
       <PortfolioStatusDot :status="visual" :unread="unread" />
       <h2 :id="titleId" class="pf-tp-name" data-testid="turn-name">{{ name }}</h2>
       <span v-if="project" class="pf-tp-proj pf-hide-sm">in {{ project }}</span>
+      <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newTurn ? 'A newer turn is available' : '' }}</span>
       <div class="pf-tp-tools" role="group" aria-label="Turn actions">
         <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
@@ -27,14 +28,14 @@
         <button type="button" class="pf-ib" data-testid="turn-close" aria-label="Close turn panel" title="Close (Esc)" @click="$emit('close')">×</button>
       </div>
     </div>
-    <div v-if="turn || modeLabel" class="pf-tp-meta" data-testid="turn-meta">
+    <div v-if="turn || modeLabel" class="pf-tp-meta" :class="{ 'pf-has-new': !!newTurn }" data-testid="turn-meta">
       <template v-if="turn">
         <b>{{ statusText }}</b>
         <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
         <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}</span>
-        <span class="pf-sep">Started by {{ by }}</span>
-        <span v-if="at" class="pf-sep">{{ at }}</span>
-        <span v-if="dur" class="pf-sep">{{ dur }}</span>
+        <span class="pf-sep pf-lowprio">Started by {{ by }}</span>
+        <span v-if="at" class="pf-sep pf-lowprio">{{ at }}</span>
+        <span v-if="dur" class="pf-sep pf-lowprio">{{ dur }}</span>
         <span v-if="project" class="pf-sep pf-show-sm">in {{ project }}</span>
       </template>
       <button
@@ -50,6 +51,15 @@
         :disabled="!!modeBlocked"
         @click="$emit('mode-picker', modeBtn)"
       >Mode: <b>{{ modeLabel }}</b> <span aria-hidden="true">▾</span></button>
+      <button
+        v-if="newTurn"
+        type="button"
+        class="pf-newturn"
+        data-testid="turn-new"
+        :aria-label="`New turn ${newTurn} arrived${newCount > 1 ? ` (${newCount} new)` : ''}, show`"
+        :title="`Show new turn ${newTurn}`"
+        @click="$emit('show-new')"
+      ><span class="pf-nt-label">New turn </span><b>{{ newTurn }}</b><span v-if="newCount > 1" class="pf-nt-count" data-testid="turn-new-count">{{ newCount }}</span><span aria-hidden="true">▸</span></button>
     </div>
     <h3 :id="headlineId" class="pf-tp-title" data-testid="turn-headline">{{ headline }}</h3>
   </header>
@@ -79,8 +89,11 @@ const props = defineProps({
   menu: { type: Object, default: null },
   modeLabel: { type: String, default: '' },
   modeBlocked: { type: String, default: '' },
+  // issue #2514: newest turn that arrived while reading (null = none) and how many turns that is ahead of the shown one
+  newTurn: { type: Number, default: null },
+  newCount: { type: Number, default: 0 },
 })
-defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker'])
+defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new'])
 const modeBtn = ref(null)
 
 const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
@@ -100,6 +113,10 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pf-newturn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border: 1px solid var(--pf-accent); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.pf-newturn:hover { background: var(--pf-card); }
+.pf-nt-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--pf-accent); color: var(--pf-card); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pf-tp-tools { margin-left: auto; display: flex; gap: 4px; flex: none; align-items: center; }
 .pf-vsep { width: 1px; height: 22px; background: var(--pf-line); margin: 0 2px; }
 .pf-ib { min-width: 34px; min-height: 34px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 16px; line-height: 1; padding: 0 8px; cursor: pointer; }
@@ -125,10 +142,12 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
   .pf-hide-sm { display: none; }
   .pf-show-sm { display: inline; }
   .pf-tp-meta { margin-left: 0; }
+  /* issue #2514: on a phone the new-turn control replaces the lower-priority meta items so the header keeps its height */
+  .pf-has-new .pf-lowprio { display: none; }
 }
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
   .pf-ib { min-width: 44px; min-height: 44px; }
-  .pf-modechip, .pf-btn, .pf-btn.pf-sm { min-height: 44px; }
+  .pf-modechip, .pf-btn, .pf-btn.pf-sm, .pf-newturn { min-height: 44px; }
 }
 </style>
