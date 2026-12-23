@@ -63,7 +63,10 @@ async def test_mark_completion_ignores_equal_or_older_timestamp(tmp_path):
     await mgr.mark_completion(sid, T0)
     assert await mgr.mark_completion(sid, T0)
     assert await mgr.mark_completion(sid, T0 - timedelta(hours=1))
-    assert mgr._active_sessions[sid].last_completion_at == T0
+    # #2488: a real result is no longer swallowed; the timestamp stays strictly increasing
+    info = mgr._active_sessions[sid]
+    assert info.finished_turn_count == 3
+    assert info.last_completion_at == T0 + timedelta(microseconds=2)
 
 
 @pytest.mark.asyncio
@@ -142,14 +145,18 @@ async def test_load_self_heals_completion_from_jsonl(tmp_path):
     state_file = tmp_path / "sessions" / sid / "state.json"
     data = json.loads(state_file.read_text())
     assert data["last_completion_at"] is None
+    for key in ("finished_turn_count", "read_up_to", "last_counted_result_id"):
+        data.pop(key, None)  # #2488: a state.json written by the old build
+    state_file.write_text(json.dumps(data))
     (tmp_path / "sessions" / sid / "messages.jsonl").write_text(
         json.dumps({"type": "result", "timestamp": T0.isoformat()}) + "\n"
     )
     mgr2 = await _reload(tmp_path)
     info = mgr2._active_sessions[sid]
     assert info.last_completion_at == T0
-    assert info.last_viewed_at is None  # healed sessions read as unread today
-    assert _unread(info)
+    assert info.last_viewed_at == T0  # #2488: the all-read cutover (was unread before)
+    assert not _unread(info)
+    assert (info.finished_turn_count, info.read_up_to) == (1, 1)
     assert _disk(tmp_path, sid)["last_completion_at"] == T0.isoformat()
 
 
@@ -180,7 +187,7 @@ async def _coord_session(coord) -> str:
 
 
 @pytest.mark.asyncio
-async def test_restart_clears_timestamps_today(coordinator, monkeypatch):
+async def test_restart_keeps_read_state(coordinator, monkeypatch):
     sid = await _coord_session(coordinator)
     sm = coordinator.session_manager
     await sm._update_session_state(sid, SessionState.ACTIVE)
@@ -188,8 +195,9 @@ async def test_restart_clears_timestamps_today(coordinator, monkeypatch):
     await sm.mark_read(sid)
     monkeypatch.setattr(coordinator._session_launcher, "start_session", AsyncMock(return_value=True))
     assert await coordinator.restart_session(sid)
-    info = sm._active_sessions[sid]
-    assert info.last_completion_at is None and info.last_viewed_at is None
+    info = sm._active_sessions[sid]  # #2488: restart no longer clears anything
+    assert info.last_completion_at == T0 and info.last_viewed_at == T0
+    assert (info.finished_turn_count, info.read_up_to) == (1, 1)
 
 
 @pytest.mark.asyncio
@@ -202,3 +210,4 @@ async def test_reset_clears_timestamps(coordinator, monkeypatch):
     assert await coordinator.reset_session(sid)
     info = sm._active_sessions[sid]
     assert info.last_completion_at is None and info.last_viewed_at is None
+    assert (info.finished_turn_count, info.read_up_to, info.last_counted_result_id) == (0, 0, None)

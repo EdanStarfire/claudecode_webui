@@ -1300,6 +1300,25 @@ No message content is ever logged (`turns: session=.. view=.. n=.. bytes=.. ms=.
 content-free analyzer for real data: `uv run python -m backend.analytics.turns_dryrun --data-dir <dir> [--session ID] [--pages N]`
 (or `--messages FILE`). Slow budget test: `backend/tests/test_history_turns_load.py` (group `history_load`).
 
+## Turn-number read state (issue #2488, PR-A backend)
+
+Unread is a counter comparison, not a clock comparison: `SessionInfo.finished_turn_count` (ResultMessages stored, counted by
+`SessionManager.mark_completion(..., result_id=<record message_id>)`; a repeat of `last_counted_result_id` is a no-op) versus
+`read_up_to` (`0 <= read_up_to <= count`, enforced by `clamp_read_state` at load and after every write). `to_dict` adds the derived
+`unread` (`is_unread(count, read_up_to)`; popped before persist). It is **not** the turns-API numbering (#2459).
+
+- **Migration**: the integer `finished_turn_count` key in `state.json` is the marker. A session without it is initialised once in
+  `_load_existing_sessions`, AFTER the #1513 self-heal: count = 1 if `last_completion_at` else 0, `read_up_to = count`,
+  `last_viewed_at = last_completion_at` (hard all-read cutover; no history scan). New sessions start 0/0. A restored archive without the key migrates the same way.
+- **Operations** (under the per-session lock): `mark_viewed(id, turn)` raises `read_up_to` to `min(turn, count)`; body-less (old tab) reads everything
+  and increments `viewed_without_turn_total` (INFO log once per 100 calls per session). `mark_read` = all read, `mark_unread` = `read_up_to = count - 1`.
+  Restart leaves everything unchanged; reset clears counters and timestamps.
+- **Rollback parity**: `last_completion_at` / `last_viewed_at` are dual-written so the legacy predicate gives the same answer: a counted result always gets a
+  completion timestamp strictly newer than the last completion and last view (clock skew cannot hide it); a catch-up view sets `last_viewed_at = max(now, completion)`.
+  An old build drops the counters when it persists a session, so a later re-upgrade re-runs the all-read cutover (sessions that completed under the old build become read).
+- **Dry run** (read-only, counts only): `uv run python -m backend.session_read_state_dryrun --data-dir DIR` reports how many sessions the cutover would initialise
+  and how many unread ones flip to read. Run it on real data before deploying.
+
 ## Verifying Configuration
 
 The injected env dict is logged at debug level by `claude_sdk.py` when `--debug-sdk` is enabled.

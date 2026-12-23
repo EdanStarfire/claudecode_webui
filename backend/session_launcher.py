@@ -1727,15 +1727,7 @@ class SessionLauncher:
             if self._watchdog is not None:
                 self._watchdog.reset_session(session_id)
 
-            # Issue #1513: Reset unread state — a restart is a new context.
-            try:
-                await self.session_manager.update_session(
-                    session_id,
-                    last_completion_at=None,
-                    last_viewed_at=None,
-                )
-            except Exception:
-                logger.exception(f"Failed to clear unread timestamps for session {session_id}")
+            # Issue #2488: restart keeps the read state (counters and timestamps) unchanged.
 
             # Start session again (will automatically resume using claude_code_session_id)
             success = await self.start_session(session_id, permission_callback, _lifecycle_action="restart")
@@ -1849,9 +1841,12 @@ class SessionLauncher:
                     session_id,
                     last_completion_at=None,
                     last_viewed_at=None,
+                    finished_turn_count=0,  # issue #2488
+                    read_up_to=0,
+                    last_counted_result_id=None,
                 )
             except Exception:
-                logger.exception(f"Failed to clear unread timestamps for session {session_id}")
+                logger.exception(f"Failed to clear unread state for session {session_id}")
 
             # Issue #858: Clear event so stale set() signals don't skip the next wait.
             if session_id in self._tool_call_events:
