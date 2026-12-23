@@ -376,9 +376,12 @@ function generateTicks(entry, fromMs, toMs) {
 
 /**
  * Adaptive axis ticks for the visible range (+ one step of margin). `showLabel` is false when the
- * label box would overlap the "Now" label box; with now outside the track nothing is dropped.
+ * label box would overlap the "Now" label box, would leave the cell on the right, or would start left of
+ * `visibleFromPx` (the first track pixel not covered by the sticky Session column; issue #2505: a phone scrolls the
+ * track under it and a label starting there would read cut, e.g. "Dec 21" as "21"). With now outside the track
+ * nothing is dropped for Now.
  */
-export function axisTicks(scale, nowMs, { range = null } = {}) {
+export function axisTicks(scale, nowMs, { range = null, visibleFromPx = 0, visibleToPx = scale.widthPx } = {}) {
   const entry = selectTick(scale.pxPerMs)
   const from = range ? range.fromMs : scale.originMs
   const to = range ? range.toMs : scale.t(scale.widthPx)
@@ -393,7 +396,7 @@ export function axisTicks(scale, nowMs, { range = null } = {}) {
     // The one step of margin only makes sure a label that starts left of the cell still shows; ticks
     // wholly outside the cell are not returned.
     if (x > scale.widthPx || x + 3 + w < 0) continue
-    out.push({ t: t.t, x, strong: t.strong, label: t.label, showLabel: !overlapsNow && x + 3 + w <= scale.widthPx, step: entry.id })
+    out.push({ t: t.t, x, strong: t.strong, label: t.label, showLabel: !overlapsNow && x + 3 + w <= Math.min(scale.widthPx, visibleToPx) && x + 3 >= visibleFromPx, step: entry.id })
   }
   return out
 }
