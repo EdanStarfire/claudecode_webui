@@ -265,3 +265,61 @@ describe('idle green (#2463)', () => {
     expect(dE(tok(t, 'st-idle'), tok(t, 'st-stopped'))).toBeGreaterThanOrEqual(25)
   })
 })
+
+// Issue #2487 (P14, AC8): the complete re-measure. Every status color and the unread ring edge against every
+// surface a marker, ring, hatch or dot can sit on: page, card, panel, the row hover and the selected row.
+describe('status shapes on every row surface (#2487)', () => {
+  const rowSrc = readFileSync(path.join(dir, '../../components/portfolio/PortfolioSessionRow.vue'), 'utf8')
+  const SELECTED_EXPR = rowSrc.match(/\[data-selected='true'\] \{ --pf-row-bg: (color-mix\([^;]*\)); \}/)?.[1]
+  const surfaces = (t) => ({
+    bg: tok(t, 'bg'), card: tok(t, 'card'), panel: tok(t, 'panel'), hover: tok(t, 'accent-soft'), selected: resolve(t, SELECTED_EXPR),
+  })
+  const SHAPES = [...STATUSES.map((s) => `st-${s}`), 'st-unread-edge']
+  // The sub-3:1 pairs (WCAG 1.4.11 non-text contrast), measured 2026-12-23. The hover cases (light paused 2.69, the unread
+  // fills) were accepted in #2448; the selected-row cases and light unread hover are new in this re-measure and are reported
+  // to the owner (no token change here). The state is never carried by color alone: the unread ring edge is >= 3:1 on every
+  // surface (asserted below), paused has its hatch shape and the row text says "paused". Floors are the measured ratio to
+  // 0.01 (0.005 tolerance); a token change that makes one worse fails here.
+  const ACCEPTED = {
+    'light/st-paused/hover': 2.69,
+    'light/st-paused/selected': 2.22,
+    'light/st-unread/hover': 2.74,
+    'light/st-unread/selected': 2.26,
+    'sensitive-light/st-paused/selected': 2.44,
+    'sensitive-light/st-unread/bg': 2.62,
+    'sensitive-light/st-unread/card': 2.62,
+    'sensitive-light/st-unread/panel': 2.45,
+    'sensitive-light/st-unread/hover': 2.09,
+    'sensitive-light/st-unread/selected': 1.7,
+  }
+  const rows = []
+  for (const t of THEMES) {
+    for (const [sName, bg] of Object.entries(surfaces(t))) {
+      for (const sh of SHAPES) rows.push({ t, sh, sName, r: ratio(tok(t, sh), bg) })
+    }
+  }
+
+  it('the unread ring edge, which carries the unread state where its fill is an exception, is >= 3:1 on every surface', () => {
+    for (const x of rows.filter((y) => y.sh === 'st-unread-edge')) expect(x.r, `${x.t}/${x.sName}`).toBeGreaterThanOrEqual(3)
+  })
+
+  it('prints the full table (evidence; never fails)', () => {
+    const lines = ['theme | shape | ' + Object.keys(surfaces('light')).join(' | ')]
+    for (const t of THEMES) for (const sh of SHAPES) {
+      lines.push(`${t} | ${sh} | ` + Object.keys(surfaces(t)).map((s) => rows.find((x) => x.t === t && x.sh === sh && x.sName === s).r.toFixed(2)).join(' | '))
+    }
+    if (process.env.PORTFOLIO_CONTRAST_TABLE) process.stdout.write(lines.join('\n') + '\n')
+    expect(rows).toHaveLength(THEMES.length * 5 * SHAPES.length)
+  })
+
+  it('every pair is >= 3:1 unless it is a recorded accepted exception, and exceptions never get worse', () => {
+    const bad = rows.filter((x) => x.r < 3 && !(`${x.t}/${x.sh}/${x.sName}` in ACCEPTED))
+    expect(bad.map((x) => `${x.t}/${x.sh}/${x.sName} ${x.r.toFixed(2)}`)).toEqual([])
+    for (const [k, floor] of Object.entries(ACCEPTED)) {
+      const [t, sh, s] = k.split('/')
+      const x = rows.find((y) => y.t === t && y.sh === sh && y.sName === s)
+      expect(x.r, k).toBeGreaterThanOrEqual(floor - 0.005)
+      expect(x.r, `${k} is no longer an exception: remove it from ACCEPTED`).toBeLessThan(3)
+    }
+  })
+})

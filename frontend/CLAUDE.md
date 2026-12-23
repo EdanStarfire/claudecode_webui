@@ -562,6 +562,23 @@ Extra run (A desktop, `PERF_LONG=1`, 10 min of status-transition batches through
 
 **Verdict: GO for PR-2b (row windowing).** The cost tracks the row DOM: 16-20 nodes per row (linear), style recalc is 7-11x script time in every run (drag: 607 ms style vs 79 ms script on A desktop, 2635 vs 232 ms on B phone), only ~18 rows ever draw stints (the IntersectionObserver cull works), heap is linear (~55 KiB/row) and stable (no growth). 500 rows already miss the desktop drag budget and the phone budgets on a quiet host; 2000 rows are unusable on a phone. Windowing keeps the DOM at roughly the viewport (tens of rows) and so attacks the dominant term; heap and JS are not the problem. PR-2b must re-run this harness before / after and record the numbers here. Nothing was adjusted after measuring; PR-2b's own acceptance can still tune the phone budget with a justification.
 
+## Portfolio visual QA, contrast and degraded states (issue #2487, P14 PR-5)
+
+- **Matrix** (`tests/e2e/portfolio-visual-matrix.spec.ts`): 4 themes x 1440 / 768 / 390 / 360 x normal / compact for five surfaces (rows + track + markers,
+  selection bar, row menu + options panel, confirmation bar, turn panel); every cell asserts no horizontal page scroll, no page error and (rows) the 34 / 26 px
+  row height. `E2E_SHOTS_DIR` writes one contact sheet per surface and density (`<surface>__<density>__main|768.png`, helpers in `helpers/contactSheet.ts`).
+  A reduced-motion test (`reducedMotion: 'reduce'`) asserts that no CSS animation runs inside the Portfolio view in any theme. The legacy `AgentChip` status
+  square (`layout/`, retired with the overview in P15) pulses regardless of the setting; it is recorded as a test annotation, not fixed here.
+- **Contrast** (`portfolioTheme.test.js`, "status shapes on every row surface"): every status color and the unread ring edge against bg, card, panel, row hover and the
+  selected row. All pairs are >= 3:1 except the recorded `ACCEPTED` list with the measured numbers (light paused hover 2.69 / selected 2.22, light unread hover 2.74 /
+  selected 2.26, sensitive-light paused selected 2.44, sensitive-light unread 2.62 on bg and card, 2.45 panel, 2.09 hover, 1.70 selected); the test fails when a
+  value gets worse or an exception stops being one. The unread ring edge is >= 3:1 on every surface. Text contrast stays in `portfolio-rows` / `portfolio-shell` e2e (`contrast.ts`).
+- **Degraded states** (`portfolio-degraded.spec.ts`): no projects, no sessions in scope, no match, 503 / 413 / network failure (notice, Retry), partial data (sessions
+  with no stints entry, every `history.coverage` value), history rebuild running, old Backend (no `history`, `history_rebuild`, `limits`), a failing turns API (error state
+  with Retry) or a missing one (404 reads as "session gone": the panel closes), and the old/new mismatch (sessions without `finished_turn_count` / `read_up_to` are never unread).
+- **Axis labels** (`axisTicks`): bold labels are estimated at 7.8 px per character (regular 6.4) so a bold tick label can no longer end under the "Now" label
+  depending on the time of day (the flaky `Now label never overlaps a tick label` e2e); `portfolioTimeline.test.js` sweeps a whole day.
+
 ## Portfolio history rebuild indicator (issue #2437, Part B)
 
 The backend rebuilds missing processing history in the background (A7 contract: per session `history {coverage, covered_from, reason?}`, top level `history_rebuild {state: idle|running, sessions_total, sessions_done, sessions_unrebuildable, generation}` on `GET /api/portfolio/stints`; `GET /api/portfolio/history-rebuild` returns `{history_rebuild}`). Absent or malformed fields degrade to idle / `unknown` (old backend), so nothing shows.

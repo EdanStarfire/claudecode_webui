@@ -309,7 +309,11 @@ const MONTH_NAME = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 const pad2 = (n) => String(n).padStart(2, '0')
 export const TICK_MIN_GAP_PX = 78
 export const NOW_LABEL_WIDTH_PX = 28
-const LABEL_CHAR_PX = 6.4
+// Per-character width estimates for the 11 px axis labels (measured: weight 500 ~6.3-7.1, weight 700 up to ~7.7 px).
+// The bold estimate used to be the regular one, so a bold "Wed 23" (46 px) was judged 38 px wide and could
+// end under the Now label depending on the time of day (issue #2487).
+export const LABEL_CHAR_PX = 6.4
+export const LABEL_CHAR_PX_STRONG = 7.8
 
 const utcDay = (d) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS)
 const dayLabel = (d) => `${WEEKDAY[d.getDay()]} ${d.getDate()}`
@@ -384,7 +388,7 @@ export function axisTicks(scale, nowMs, { range = null } = {}) {
   const out = []
   for (const t of generateTicks(entry, from - step, to + step)) {
     const x = scale.x(t.t)
-    const w = t.label.length * LABEL_CHAR_PX
+    const w = t.label.length * (t.strong ? LABEL_CHAR_PX_STRONG : LABEL_CHAR_PX)
     const overlapsNow = nowInside && x + 3 < nowX + NOW_LABEL_WIDTH_PX / 2 + 6 && x + 3 + w > nowX - NOW_LABEL_WIDTH_PX / 2 - 6
     // The one step of margin only makes sure a label that starts left of the cell still shows; ticks
     // wholly outside the cell are not returned.

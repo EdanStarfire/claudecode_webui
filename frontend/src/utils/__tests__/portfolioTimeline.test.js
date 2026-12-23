@@ -221,12 +221,34 @@ describe('axisTicks (adaptive ladder, issue #2438)', () => {
       const ticks = axisTicks(scale, now)
       const nowX = scale.x(now)
       for (const t of ticks) {
-        const overlap = t.x + 3 < nowX + 20 && t.x + 3 + t.label.length * 6.4 > nowX - 20
+        const overlap = t.x + 3 < nowX + 20 && t.x + 3 + t.label.length * (t.strong ? 7.8 : 6.4) > nowX - 20
         expect(t.showLabel).toBe(!overlap)
       }
       expect(ticks.some((t) => !t.showLabel)).toBe(true)
       const away = axisTicks(viewScale(NOW - 30 * DAY_MS, 14 * DAY_MS), NOW)
       expect(away.every((t) => t.showLabel)).toBe(true)
+    })
+  })
+
+  it('a shown label never reaches the real Now box at any time of day (bold labels are ~7.7 px per character, issue #2487)', () => {
+    // Measured widths (Chromium, system-ui 11 px): bold 7.0-7.7 px per character, regular 6.3-7.1, "Now" bold 27 px.
+    const REAL_BOLD = 7.7
+    const REAL_REGULAR = 6.4
+    const NOW_HALF = 13.5
+    withTZ('UTC', () => {
+      for (const [spanDays, trackPx] of [[14, 1000], [7, 1000], [14, 374], [3, 600], [42, 600], [1, 1000]]) {
+        for (let min = 0; min < 24 * 60; min += 7) {
+          const now = Date.UTC(2026, 11, 20, 0, 0) + min * 60000
+          const scale = viewScale(now, spanDays * DAY_MS, trackPx)
+          const nowX = scale.x(now)
+          for (const t of axisTicks(scale, now)) {
+            if (!t.showLabel) continue
+            const right = t.x + 3 + t.label.length * (t.strong ? REAL_BOLD : REAL_REGULAR)
+            const apart = right <= nowX - NOW_HALF - 4 || t.x + 3 >= nowX + NOW_HALF + 4
+            expect(apart, `span ${spanDays} d, ${trackPx} px, minute ${min}, label ${t.label}`).toBe(true)
+          }
+        }
+      }
     })
   })
 })
