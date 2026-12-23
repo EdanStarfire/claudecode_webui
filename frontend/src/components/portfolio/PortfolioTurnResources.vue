@@ -10,6 +10,7 @@
           <span class="pf-file">{{ r.original_name }}</span>
           <span class="pf-btns">
             <button v-if="kind(r).preview" type="button" class="pf-btn" :aria-expanded="isOpen(r) ? 'true' : 'false'" :aria-controls="`pf-pv-${r.resource_id}`" data-testid="turn-res-preview" @click="toggle(r)">{{ isOpen(r) ? 'Hide preview' : 'Preview' }}</button>
+            <button v-if="kind(r).preview" type="button" class="pf-btn" :aria-label="`Expand ${r.title || r.original_name} (full view)`" data-testid="turn-res-expand" @click="expand(r, $event)">Expand</button>
             <a class="pf-btn" :href="downloadUrl(r)" download :aria-label="`Download ${r.original_name || r.title}`" data-testid="turn-res-download">Download</a>
             <button type="button" class="pf-btn" :aria-label="`Add ${r.original_name || r.title} to chat`" data-testid="turn-res-add" @click="$emit('add', r)">Add to chat</button>
           </span>
@@ -31,7 +32,7 @@
 </template>
 
 <script setup>
-import { reactive } from 'vue'
+import { nextTick, onBeforeUnmount, reactive, watch } from 'vue'
 import MarkdownView from '@/components/common/MarkdownView.vue'
 import { useResourceStore } from '@/stores/resource'
 import { parseCsv, resourceKind } from '@/utils/portfolioTurns'
@@ -49,6 +50,22 @@ const state = (r) => texts[r.resource_id] || {}
 const csv = (r) => parseCsv(state(r).text)
 const viewUrl = (r) => resourceStore.getResourceUrl(props.sessionId, r.resource_id)
 const downloadUrl = (r) => resourceStore.getDownloadUrl(props.sessionId, r.resource_id)
+
+// Issue #2486: Expand opens the app's existing full-view resource viewer (ResourceFullView, mounted app-wide
+// and teleported to body) pinned to exactly this turn resource, so the version shown here (new / vN) is the
+// one expanded. Focus returns to the Expand button when the viewer closes (Esc layer: usePortfolioTurnPanel).
+let expandOpener = null
+function expand(r, e) {
+  expandOpener = e?.currentTarget || null
+  resourceStore.openFullViewForResource(props.sessionId, r)
+}
+watch(() => resourceStore.fullViewOpen, (isOpen) => {
+  if (isOpen || !expandOpener) return
+  const el = expandOpener
+  expandOpener = null
+  nextTick(() => { if (el.isConnected) el.focus({ preventScroll: true }) })
+})
+onBeforeUnmount(() => { if (expandOpener && resourceStore.fullViewOpen) resourceStore.closeFullView() })
 
 async function toggle(r) {
   const id = r.resource_id

@@ -544,6 +544,10 @@ A docked reply bar at the bottom of the turn panel (`PortfolioTurnReply.vue`, pu
 - **Esc**: registry layer `turnReply` (priority 110, above `turnPanel` 100) is open only while the composer is expanded: Esc collapses it, the next Esc closes the panel.
 - **Tests**: `utils/__tests__/portfolioReply.test.js`, reply cases in `usePortfolioTurnPanel.test.js`, `PortfolioTurnReply.test.js`, e2e `tests/e2e/portfolio-turn-reply.spec.ts` (real mock-SDK sessions: real 200 and real 409; `E2E_SHOTS_DIR` writes frames).
 
+### Resource full view from the turn panel (issue #2486)
+
+`PortfolioTurnResources.vue` shows an **Expand** button (`turn-res-expand`, `aria-label` "Expand <title> (full view)", 32 px) on every resource whose `resourceKind(r).preview` is set (image, markdown, CSV, text / code); other types keep Download only. It calls `resourceStore.openFullViewForResource(sessionId, resource)`, which opens the ONE existing `ResourceFullView` (mounted app-wide inside `RightSidebar`; the aside is only `v-show`n, the viewer teleports to `body` at z-index 9999, above the panel 1040 and toasts 1045) **pinned to that exact turn resource** (`fullViewPinnedResource`), so the expanded version is the one shown (`new` / `vN`), independent of the gallery list (not loaded on `/portfolio`); no gallery stepping, no "newer version" banner. Esc: registry layer `resourceViewer` (priority 120, registered by `PortfolioTurnPanel`) closes the viewer, the next Esc closes the panel. `useFocusTrap({paused})`: while the viewer is open the panel's Tab loop and focus pull-back are suspended (the viewer is outside the inert `.pf-view` subtree). Focus returns to the Expand button when the viewer closes; panel state and URL are untouched. Tests: `PortfolioTurnPanel.test.js` (Expand case), `useFocusTrap.test.js`.
+
 ## Viewed / unread signal (issue #2472)
 
 Being subscribed to a session's poll stream is NOT viewing it: `POST /api/poll` never writes `last_viewed_at`.
