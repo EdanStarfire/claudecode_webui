@@ -39,6 +39,9 @@
     <p v-if="expanded && state.kind === 'queue'" id="pf-reply-hint" class="pf-note" data-testid="turn-reply-hint">
       {{ hint }}
     </p>
+    <p v-if="pending" class="pf-pend" role="status" data-testid="turn-reply-pending" :data-queued="pending.queued ? 'true' : 'false'">
+      <span class="pf-pend-dot" aria-hidden="true" />{{ pendingText }}
+    </p>
     <p v-if="error" id="pf-reply-err" class="pf-err" role="alert" data-testid="turn-reply-error">{{ error }}</p>
   </div>
 </template>
@@ -58,6 +61,7 @@ const props = defineProps({
   draft: { type: String, default: '' },
   sending: { type: Boolean, default: false },
   error: { type: String, default: '' },
+  pending: { type: Object, default: null },
 })
 const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'open-session'])
 
@@ -65,6 +69,14 @@ const barEl = ref(null)
 const taEl = ref(null)
 const placeholder = computed(() => `Reply or steer ${props.name || 'session'}`)
 const mode = computed(() => (!props.state.enabled ? 'disabled' : props.expanded ? 'expanded' : 'collapsed'))
+// issue 2510: a sent message waits for the turn it starts (the controller moves the view there, or drops the wait after ~30 s)
+const pendingText = computed(() => {
+  const p = props.pending
+  if (!p) return ''
+  const many = p.count > 1
+  if (p.queued) return many ? `${p.count} messages queued: this panel moves to the first turn when the session starts it` : 'Message queued: this panel moves to the new turn when the session starts it'
+  return many ? `${p.count} messages sent, waiting for the session to start the turn` : 'Message sent, waiting for the session to start the turn'
+})
 const hint = 'Queued, not sent now: it does not interrupt the session and is delivered after its current work.'
 const describedBy = computed(() => [props.state.kind === 'queue' ? 'pf-reply-hint' : null, props.error ? 'pf-reply-err' : null].filter(Boolean).join(' ') || null)
 
@@ -98,6 +110,10 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-send { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--pf-accent-btn); border-radius: 6px; background: var(--pf-accent-btn); color: var(--pf-on-accent); font-size: 13px; cursor: pointer; }
 .pf-send:disabled { opacity: 0.55; cursor: default; }
 .pf-x { flex: none; width: 36px; min-height: 36px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 18px; line-height: 1; cursor: pointer; }
+.pf-pend { flex: 1 1 100%; margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--pf-text); }
+.pf-pend-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pf-accent); }
+@media (prefers-reduced-motion: no-preference) { .pf-pend-dot { animation: pf-pend-pulse 1.4s ease-in-out infinite; } }
+@keyframes pf-pend-pulse { 50% { opacity: 0.35; } }
 .pf-note, .pf-err { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
 .pf-note { color: var(--pf-muted); }
 .pf-err { padding: 5px 8px; border: 1px solid var(--pf-st-error); border-radius: 6px; background: color-mix(in srgb, var(--pf-st-error) 10%, var(--pf-card)); color: var(--pf-text); }

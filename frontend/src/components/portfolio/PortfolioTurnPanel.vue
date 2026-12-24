@@ -104,6 +104,7 @@
           :draft="ctl.draft.value"
           :sending="ctl.state.replySending"
           :error="ctl.state.replyError"
+          :pending="ctl.state.pending"
           @expand="ctl.expandReply()"
           @collapse="ctl.collapseReply()"
           @update:draft="ctl.setDraft"

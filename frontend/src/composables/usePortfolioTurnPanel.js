@@ -2,7 +2,7 @@ import { computed, getCurrentInstance, onBeforeUnmount, reactive, watch } from '
 import { usePollingStore } from '@/stores/polling'
 import { ESC_PRIORITY } from './usePortfolioEsc'
 import { displayStatus } from '@/utils/portfolioStatus'
-import { openQuery, parseTurnQuery, promptModels, sinceList, stepTarget } from '@/utils/portfolioTurns'
+import { findStartedTurn, openQuery, parseTurnQuery, promptModels, sinceList, stepTarget } from '@/utils/portfolioTurns'
 import { outcomeOf } from '@/utils/portfolioAnswer'
 import { replyState } from '@/utils/portfolioReply'
 
@@ -14,6 +14,8 @@ import { replyState } from '@/utils/portfolioReply'
 export const REFRESH_DEBOUNCE_MS = 800
 export const REFRESH_MIN_GAP_MS = 2000
 export const STEP_COALESCE_MS = 150
+export const PENDING_TIMEOUT_MS = 30000
+export const PENDING_POLL_MS = 2000
 export const DISPLAYED_SOURCE = 'portfolio-turn-panel'
 const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 
@@ -24,7 +26,7 @@ export function createPortfolioTurnPanel({
 }) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
-    replyOpen: false, replySending: false, replyError: '',
+    replyOpen: false, replySending: false, replyError: '', pending: null,
   })
   // issue #2461 (P12): per request id, what became of the owner's answer in this panel:
   // sending | answered | gone (404/409, "answered elsewhere or no longer pending") | stopped | error
@@ -43,6 +45,8 @@ export function createPortfolioTurnPanel({
   let rerun = false
   let lastRun = 0
   let openToken = 0
+  let pendingTimer = null
+  let pendingDeadline = null
 
   const entry = computed(() => (state.sessionId ? turnsStore.entryOf(state.sessionId) : null))
   const turn = computed(() => entry.value?.turns.get(state.number) ?? null)
@@ -135,7 +139,7 @@ export function createPortfolioTurnPanel({
     const wasOpen = state.open
     Object.assign(state, {
       open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false,
-      replyOpen: false, replySending: false, replyError: '',
+      replyOpen: false, replySending: false, replyError: '', pending: null,
       lookedAt: sessionStore.readThroughMs(sessionId), name: sessionStore.getSession(sessionId)?.name || sessionId,
     })
     if (!unregisterSource) unregisterSource = sessionStore.registerDisplayedSource(DISPLAYED_SOURCE, displayedId)
@@ -152,7 +156,7 @@ export function createPortfolioTurnPanel({
     openToken++
     unregisterSource?.()
     unregisterSource = null
-    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, replyOpen: false, replySending: false, replyError: '' })
+    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, replyOpen: false, replySending: false, replyError: '', pending: null })
     for (const k of Object.keys(drafts)) delete drafts[k]
   }
   /** Close from the panel (Esc, ×, backdrop): history.back when the panel pushed its own entry, else drop the params. */
@@ -179,6 +183,8 @@ export function createPortfolioTurnPanel({
   function go(number) {
     const e = entry.value
     if (!state.open || !e || !Number.isFinite(number) || number < 1 || number > e.latest || number === state.number) return
+    // issue 2510: the owner stepping to a turn older than the one they sent from abandons the follow (the notice applies)
+    if (state.pending && number < state.pending.sentOn) clearPending()
     state.number = number
     if (state.notice && number === e.latest) state.notice = null
     syncUrl()
@@ -335,6 +341,8 @@ export function createPortfolioTurnPanel({
     const rs = reply.value // re-evaluated against the live session at click time
     if (!rs.enabled || !replyVisible.value) { state.replyError = rs.text || rs.reason || 'This session cannot take a reply right now'; return false }
     if (!sendMessage) { state.replyError = 'Sending is not available here'; return false }
+    const base = entry.value?.latest ?? 0 // latest turn known at send time (issue 2510)
+    const sentOn = state.number
     state.replySending = true
     state.replyError = ''
     let res
@@ -352,11 +360,43 @@ export function createPortfolioTurnPanel({
     Promise.resolve(sessionStore.markRead(id)).catch((e) => toasts?.push({ kind: 'danger', text: `Could not mark read ${name}: ${e?.data?.detail || e?.message || e}` }))
     toasts?.push({ kind: 'success', text: queued ? `Queued for ${name}` : `Sent to ${name}` })
     state.replyOpen = false
+    startPending({ base, sentOn, queued })
     return true
   }
 
+  // ---- follow the owner's own turn (issue 2510) -----------------------------------------------------
+  // After a successful send the panel waits (bounded) for the turn the message starts and moves to it. Matching is by
+  // turn number + trigger (findStartedTurn): the first `user` turn above the latest known at send time; comm, schedule
+  // and queue turns, continued turns and idle-started activity never match. A second send while waiting only raises the
+  // count: the view follows the first started turn once and then clears (it never chases later turns).
+  function clearPending() {
+    clearTimeout(pendingTimer)
+    clearTimeout(pendingDeadline)
+    pendingTimer = null
+    pendingDeadline = null
+    if (state.pending) state.pending = null
+  }
+  function startPending({ base, sentOn, queued }) {
+    if (state.pending) { state.pending = { ...state.pending, count: state.pending.count + 1, queued: state.pending.queued || queued }; return }
+    state.pending = { base, sentOn, queued, count: 1 }
+    const tick = () => { if (!state.pending) return; scheduleRefresh(); pendingTimer = setTimeout(tick, PENDING_POLL_MS) }
+    pendingTimer = setTimeout(tick, PENDING_POLL_MS)
+    pendingDeadline = setTimeout(() => { clearPending(); scheduleRefresh() }, PENDING_TIMEOUT_MS)
+  }
+  /** Called with a fresh entry: follow the matching turn when the owner is still where they sent from, else drop the wait. */
+  function resolvePending(e, reset) {
+    const p = state.pending
+    if (!p) return
+    if (reset || sessionStopped()) { clearPending(); return }
+    const match = findStartedTurn(e, p.base)
+    if (match === null) return
+    const eligible = state.number >= p.sentOn && state.number < match
+    clearPending()
+    if (eligible) go(match)
+  }
+
   // ---- live refresh ----------------------------------------------------------------------------------
-  function clearTimers() { clearTimeout(stepTimer); clearTimeout(refreshTimer); inflight = false; rerun = false }
+  function clearTimers() { clearTimeout(stepTimer); clearTimeout(refreshTimer); clearPending(); inflight = false; rerun = false }
   function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
     if (!state.open || !entry.value || entry.value.status !== 'ready') return
     state.stale = true
@@ -382,6 +422,7 @@ export function createPortfolioTurnPanel({
     if (!e) return
     if (e.status === 'gone') { goneClose(); return }
     if (state.number > e.latest || r.reset) { state.number = e.latest; syncUrl() }
+    resolvePending(e, r.reset)
     if (r.newLatest && state.number !== e.latest) state.notice = e.latest
     else if (state.number === e.latest) state.notice = null
     const viewed = e.turns.get(state.number)

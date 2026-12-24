@@ -180,3 +180,43 @@ describe('reply bar', () => {
     expect(tid('turn-reply')).toBe(null)
   })
 })
+
+describe('pending indication and follow (issue #2510)', () => {
+  const sendText = async (text) => { await click(bar()); await type(text); await click(tid('turn-reply-send')) }
+  it('an idle send shows "waiting for the session to start the turn" on the bar; no pending without a send', async () => {
+    await setup(); await openRow('a')
+    expect(tid('turn-reply-pending')).toBe(null)
+    await sendText('go')
+    expect(tid('turn-reply-pending').textContent).toContain('Message sent, waiting for the session to start the turn')
+    expect(tid('turn-reply-pending').getAttribute('role')).toBe('status')
+    expect(tid('turn-reply-pending').getAttribute('data-queued')).toBe('false')
+  })
+  it('a send to a busy session is labelled queued', async () => {
+    await setup({ sessions: [sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
+    await sendText('later')
+    expect(tid('turn-reply-pending').textContent).toContain('queued')
+    expect(tid('turn-reply-pending').getAttribute('data-queued')).toBe('true')
+  })
+  it('a failed send shows no pending indication', async () => {
+    await setup(); await openRow('a')
+    api.post.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 500, data: { detail: 'boom' } }))
+    await sendText('nope')
+    expect(tid('turn-reply-pending')).toBe(null)
+    expect(tid('turn-reply-error')).not.toBe(null)
+  })
+  it('moves to the new user turn when it appears and clears the indication', async () => {
+    await setup(); await openRow('a')
+    await sendText('go')
+    latest = 5; turns[5] = turn(5, { status: 'running', ended_at: null, final_message: null, headline: { text: 'Headline 5', rule: 'short_message' } })
+    await vi.waitFor(() => expect(tid('turn-meta').textContent).toContain('Turn 5 of 5'), { timeout: 8000 })
+    expect(tid('turn-reply-pending')).toBe(null)
+    expect(tid('turn-new')).toBe(null)
+  }, 12000)
+  it('an unrelated (comm) turn shows the notice and does not move', async () => {
+    await setup(); await openRow('a')
+    await sendText('go')
+    latest = 5; turns[5] = turn(5, { trigger: 'comm' })
+    await vi.waitFor(() => expect(tid('turn-new')).not.toBe(null), { timeout: 8000 })
+    expect(tid('turn-meta').textContent).toContain('Turn 4 of 5')
+  }, 12000)
+})

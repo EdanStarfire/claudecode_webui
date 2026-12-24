@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { getApi, createProject, createSession, startSession, deleteAllProjects } from '../helpers/api';
 import { THEMES, applyThemeOnLoad, currentTheme, type Theme } from './helpers/contrast';
-import { SCENARIOS, serveTurns } from './helpers/turnsFixture';
+import { SCENARIOS, serveTurns, turn, type Scenario } from './helpers/turnsFixture';
 
 /**
  * Issue #2461 (Portfolio P12, PR-B): the docked reply / steer bar of the turn panel.
@@ -225,3 +225,119 @@ test('success reaches the real backend, marks read and updates the row; Esc laye
   await expect.poll(async () => JSON.stringify(await (await api.get(`/api/sessions/${ids['idle-one']}/messages?limit=50`)).json())).toContain('hello from the panel');
   await context.close();
 });
+
+// ---- Issue #2510: follow to the turn the owner's message started --------------------------------------------------
+// A private copy of the fixture scenario grows by one turn on demand (served instead of the shared one); the message POST is real.
+function liveTurns(page: Page, role: string) {
+  const base = SCENARIOS['docs-rewrite'];
+  const sc: Scenario = { latest: base.latest, turns: { ...base.turns }, readThroughTurn: base.readThroughTurn };
+  const grow = (trigger: 'user' | 'comm' | 'schedule' | 'queue', status = 'running') => {
+    const n = sc.latest + 1;
+    sc.turns[n] = turn(n, { trigger, status, ended_at: null, duration_s: null, ended_by: null, started_at: Math.floor(Date.now() / 1000),
+      headline: { text: status === 'running' ? 'Running: just started' : `Finished turn ${n}`, rule: 'fallback' }, final_message: null });
+    sc.latest = n;
+    return n;
+  };
+  const ready = page.route('**/api/sessions/*/turns*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.split('/')[3] !== ids[role]) return route.fallback();
+    await route.fulfill({ json: serveTurns(sc, url.searchParams) });
+  });
+  return { sc, grow, ready };
+}
+const meta = (p: Page) => p.getByTestId('turn-meta');
+const pending = (p: Page) => p.getByTestId('turn-reply-pending');
+async function sendFromBar(page: Page, text: string) {
+  await bar(page).click();
+  await input(page).fill(text);
+  await page.keyboard.press('Control+Enter');
+}
+
+test('idle send: pending, then the panel moves to the new running turn in place', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  const live = liveTurns(page, 'idle-one'); await live.ready;
+  await openPanel(page, 'idle-one');
+  await expect(meta(page)).toContainText('Turn 7 of 7');
+  await sendFromBar(page, 'steer: also run the linter');
+  await expect(pending(page)).toContainText('Message sent, waiting for the session to start the turn');
+  await expect(meta(page)).toContainText('Turn 7 of 7');
+  live.grow('user');
+  await expect(meta(page)).toContainText('Turn 8 of 8', { timeout: 15_000 });
+  await expect(meta(page)).toContainText('Processing');
+  await expect(pending(page)).toHaveCount(0);
+  await expect(page.getByTestId('turn-new')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`panel=${ids['idle-one']}$`)); // latest: no ?turn=
+  await expect(panel(page)).toBeVisible();
+  await context.close();
+});
+
+test('the owner steps away: no move, the notice is used', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  const live = liveTurns(page, 'idle-one'); await live.ready;
+  await openPanel(page, 'idle-one');
+  await sendFromBar(page, 'one more thing');
+  await expect(pending(page)).toBeVisible();
+  await page.getByTestId('turn-older').click();
+  await expect(meta(page)).toContainText('Turn 6 of 7');
+  live.grow('user');
+  await expect(page.getByTestId('turn-new')).toBeVisible({ timeout: 15_000 });
+  await expect(meta(page)).toContainText('Turn 6 of 8');
+  await page.waitForTimeout(2500);
+  await expect(meta(page)).toContainText('Turn 6 of 8');
+  await context.close();
+});
+
+test('an unrelated new turn (comm / schedule) never moves the view', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  const live = liveTurns(page, 'idle-one'); await live.ready;
+  await openPanel(page, 'idle-one');
+  await sendFromBar(page, 'please continue');
+  live.grow('comm');
+  await expect(page.getByTestId('turn-new')).toBeVisible({ timeout: 15_000 });
+  await expect(meta(page)).toContainText('Turn 7 of 8');
+  // the reply dock exists only on the latest turn, so the wait is invisible here but still armed
+  live.grow('user');
+  await expect(meta(page)).toContainText('Turn 9 of 9', { timeout: 15_000 });
+  await context.close();
+});
+
+test('no turn within 30 s: the wait ends without a stale pending state', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  const live = liveTurns(page, 'idle-one'); await live.ready;
+  await openPanel(page, 'idle-one');
+  await sendFromBar(page, 'anyone there?');
+  await expect(pending(page)).toBeVisible();
+  await expect(pending(page)).toHaveCount(0, { timeout: 40_000 });
+  await expect(meta(page)).toContainText('Turn 7 of 7');
+  live.grow('comm');
+  await expect(page.getByTestId('turn-new')).toBeVisible({ timeout: 15_000 });
+  await context.close();
+});
+
+for (const theme of THEME_SET) {
+  for (const vp of VP_SET) {
+    test(`follow states: ${theme} ${vp.name}`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const { context, page } = await open(browser, theme, vp.size);
+      const idle = liveTurns(page, 'idle-one'); await idle.ready;
+      await openPanel(page, 'idle-one');
+      await sendFromBar(page, 'steer: also run the linter');
+      await expect(pending(page)).toBeVisible();
+      await shot(page, theme, vp.name, '10-pending-sent');
+      idle.grow('user');
+      await expect(meta(page)).toContainText('Turn 8 of 8', { timeout: 15_000 });
+      await page.waitForTimeout(300);
+      await shot(page, theme, vp.name, '11-followed-turn');
+      await closePanel(page);
+      await openPanel(page, 'busy-one');
+      await sendFromBar(page, 'queued: keep the diff small');
+      await expect(pending(page)).toContainText('queued');
+      await shot(page, theme, vp.name, '12-pending-queued');
+      await context.close();
+    });
+  }
+}
