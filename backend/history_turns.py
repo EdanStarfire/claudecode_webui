@@ -18,6 +18,7 @@ costs O(its bytes): the outcome and final message come from a BACKWARD scan from
 from __future__ import annotations
 
 import json
+import mimetypes
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -448,6 +449,82 @@ def count_leading_segments(reader: Any, region_end: int, cancel: Any = None) -> 
 # ---------------------------------------------------------------- assembly
 
 
+_ATTACH_SEPARATOR = "\n\n---\nAttached files (use Read tool to access, or embed via markdown URL):\n"
+_ATTACH_LINE_RE = re.compile(r"^- (.+?) \([\d.,]+ [KMG]?B\): .+$")
+MAX_ATTACHMENTS_LISTED = 20
+
+
+def _attachments(meta: dict, content: str) -> tuple[list[dict], int, str]:
+    """``(items, total, text_without_block)``: structured ``metadata.attachments`` first, else the
+    appended "Attached files" block of ``content`` (older records); the block never stays in the text."""
+    main, block = content, None
+    idx = content.find(_ATTACH_SEPARATOR)
+    if idx != -1:
+        main, block = content[:idx], content[idx + len(_ATTACH_SEPARATOR):]
+    names: list[tuple[str, Any]] = []
+    structured = meta.get("attachments")
+    if isinstance(structured, list) and structured:
+        for a in structured:
+            if isinstance(a, dict) and isinstance(a.get("filename"), str) and a["filename"]:
+                names.append((a["filename"], a.get("resource_id")))
+    elif block:
+        for line in block.split("\n"):
+            m = _ATTACH_LINE_RE.match(line)
+            if m:
+                names.append((m.group(1).strip(), None))
+    items = []
+    for name, rid in names[:MAX_ATTACHMENTS_LISTED]:
+        mime = mimetypes.guess_type(name)[0]
+        items.append({
+            "name": one_line(name, DETAIL_MAX_CHARS),
+            "type": mime,
+            "is_image": bool(mime and mime.startswith("image/")),
+            "resource_id": rid if isinstance(rid, str) else None,
+        })
+    return items, len(names), main
+
+
+def _starting_message(opening: dict, source: str, detail: str | None) -> dict | None:
+    """The turn's opening user record (already read for the trigger; no extra scan): capped markdown
+    source plus the details the panel needs to label it. Additive (issue #2511)."""
+    if not opening:
+        return None
+    meta = opening.get("metadata")
+    meta = meta if isinstance(meta, dict) else {}
+    raw = opening.get("content")
+    content = raw if isinstance(raw, str) else ""
+    comm = meta.get("comm") if isinstance(meta.get("comm"), dict) else None
+    relay = meta.get("relay_inbound") if isinstance(meta.get("relay_inbound"), dict) else None
+    queue = meta.get("queue") if isinstance(meta.get("queue"), dict) else {}
+    text = content
+    if comm is not None and isinstance(comm.get("content"), str):
+        text = comm["content"]  # the sender's own text, not the delivered wrapper
+    attachments, attach_total, text = _attachments(meta, text)
+    shown, truncated = cap_text(text, FINAL_MESSAGE_MAX_CHARS)
+    out: dict[str, Any] = {
+        "text": shown, "truncated": truncated, "total_chars": len(text),
+        "message_id": opening.get("message_id"), "timestamp": opening.get("timestamp"),
+        "source": source, "source_detail": detail,
+        "sender": None, "comm_type": None, "comm_summary": None,
+        "schedule_name": detail if source == "schedule" else None,
+        "queued": bool(queue) and source in ("queue", "schedule"),
+        "slack": None,
+        "attachments": attachments, "attachments_count": attach_total,
+    }
+    if comm is not None:
+        name = comm.get("from_display_name") or comm.get("from_name")
+        out["sender"] = {"name": one_line(name, DETAIL_MAX_CHARS) or None, "minion_id": comm.get("from_minion_id")
+                         if isinstance(comm.get("from_minion_id"), str) else None}
+        ctype = comm.get("comm_type")
+        out["comm_type"] = ctype if isinstance(ctype, str) else None
+        summary = comm.get("summary")
+        out["comm_summary"] = one_line(summary, 300) or None if isinstance(summary, str) else None
+    if relay is not None:
+        mode = relay.get("mode") or relay.get("kind")
+        out["slack"] = {"kind": mode if mode in _RELAY_KINDS else "instruction"}
+    return out
+
+
 def _final_message(rec: dict | None) -> dict | None:
     if rec is None:
         return None
@@ -539,6 +616,7 @@ def read_turn(
         "segments": forward.segments,
         "unprompted_segments": max(0, forward.segments - 1),
         "trigger_detail": detail,
+        "starting_message": _starting_message(opening, source, detail),
         "final_message": _final_message(tail.final),
         "pending_prompts": tail.pending if is_latest else [],
         "tool_calls": forward.calls,
