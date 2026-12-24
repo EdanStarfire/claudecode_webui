@@ -120,11 +120,15 @@ describe('reply bar', () => {
     expect(input()).toBe(null)
     expect(document.activeElement).toBe(bar())
   })
-  it('busy session shows Queue', async () => {
+  it('busy session shows "Send now" and "Send when idle" with the one-sentence help (#2521)', async () => {
     await setup({ sessions: [sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
     await click(bar())
-    expect(tid('turn-reply-send').textContent.trim()).toBe('Queue')
+    expect(tid('turn-reply-send').textContent.trim()).toBe('Send now')
+    expect(tid('turn-reply-later').textContent.trim()).toBe('Send when idle')
+    expect(tid('turn-reply-later').getAttribute('title')).toContain('Ctrl/Cmd+Alt+Enter')
     expect(tid('turn-reply-hint').textContent).toContain('does not interrupt')
+    expect(tid('turn-reply-hint').textContent).toContain('Send now')
+    expect(input().getAttribute('aria-describedby')).toContain('pf-reply-hint')
   })
   it('409 shows "Session is not active" and keeps the draft, panel and composer', async () => {
     await setup(); await openRow('a')
@@ -145,8 +149,8 @@ describe('reply bar', () => {
     expect(posts('/messages')).toHaveLength(2)
     expect(panel()).not.toBe(null)
   })
-  it('stopped session: disabled bar with the explanation and Open session (no auto-start)', async () => {
-    const r = await setup({ sessions: [sess('a', { state: 'terminated', last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
+  it('errored session: disabled bar with the explanation and Open session (no auto-start)', async () => {
+    const r = await setup({ sessions: [sess('a', { state: 'error', last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
     expect(bar().disabled).toBe(true)
     expect(bar().textContent).toContain('a is stopped')
     await click(tid('turn-reply-open'))
@@ -191,10 +195,10 @@ describe('pending indication and follow (issue #2510)', () => {
     expect(tid('turn-reply-pending').getAttribute('role')).toBe('status')
     expect(tid('turn-reply-pending').getAttribute('data-queued')).toBe('false')
   })
-  it('a send to a busy session is labelled queued', async () => {
+  it('a send to a busy session is labelled sent now', async () => {
     await setup({ sessions: [sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
     await sendText('later')
-    expect(tid('turn-reply-pending').textContent).toContain('queued')
+    expect(tid('turn-reply-pending').textContent).toContain('sent now')
     expect(tid('turn-reply-pending').getAttribute('data-queued')).toBe('true')
   })
   it('a failed send shows no pending indication', async () => {
@@ -219,4 +223,80 @@ describe('pending indication and follow (issue #2510)', () => {
     await vi.waitFor(() => expect(tid('turn-new')).not.toBe(null), { timeout: 8000 })
     expect(tid('turn-meta').textContent).toContain('Turn 4 of 5')
   }, 12000)
+})
+
+// ---- Issue #2521: "Send when idle" -------------------------------------------------------------------------------
+describe('Send when idle (issue #2521)', () => {
+  const busy = (extra = {}) => sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000), ...extra })
+  const later = () => tid('turn-reply-later')
+  const queueMock = (items = [], pending = items.length) => api.get.mockImplementation(async (url) => (String(url).includes('/queue') ? { items, total: items.length, pending_count: pending, has_more: false } : { stopped_session_ids: [], processing_session_ids: [] }))
+  const ask = async (text) => { await click(bar()); await type(text) }
+
+  it('queues through queue-message with reset_session false (never /messages), clears the draft, keeps the panel and the chip appears', async () => {
+    await setup({ sessions: [busy()] }); await openRow('a')
+    api.post.mockImplementation(async (url) => (String(url).endsWith('/queue-message') ? { queue_id: 'q1', position: 1, item: { queue_id: 'q1', status: 'pending', content: 'x' } } : {}))
+    await ask('run the tests after')
+    queueMock([{ queue_id: 'q1', status: 'pending', content: 'run the tests after' }])
+    await click(later())
+    expect(posts('/queue-message')).toEqual([['/api/sessions/a/queue-message', { content: 'run the tests after', reset_session: false }]])
+    expect(posts('/messages')).toHaveLength(0)
+    expect(panel()).not.toBe(null)
+    expect(input()).toBe(null)
+    expect(document.activeElement).toBe(bar())
+    expect(tid('turn-reply-pending')).toBe(null) // #2510: no follow wait for a delayed message
+    await vi.waitFor(() => expect(tid('turn-reply-queued')?.textContent.trim()).toBe('1 queued'))
+    await click(bar()); expect(input().value).toBe('')
+  })
+  it('Ctrl+Enter stays immediate, Ctrl+Alt+Enter queues', async () => {
+    await setup({ sessions: [busy()] }); await openRow('a')
+    await ask('steer'); await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); await flushPromises()
+    expect(posts('/messages')).toHaveLength(1); expect(posts('/queue-message')).toHaveLength(0)
+    await ask('later'); await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true, altKey: true }); await flushPromises()
+    expect(posts('/queue-message')).toHaveLength(1); expect(posts('/messages')).toHaveLength(1)
+  })
+  it('failure keeps the draft and shows the error inline', async () => {
+    const spy = errorSpy
+    await setup({ sessions: [busy()] }); await openRow('a')
+    api.post.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 400, data: { detail: 'Queue full' } }))
+    await ask('keep this'); await click(later())
+    expect(tid('turn-reply-error').textContent).toContain('Queue full')
+    expect(input().value).toBe('keep this')
+    expect(tid('turn-reply-queued')).toBe(null)
+    spy.mockClear() // the queue store logs the failed enqueue
+  })
+  it('stopped session: only "Send when idle" (primary), Ctrl+Enter queues, nothing is started from here', async () => {
+    await setup({ sessions: [sess('a', { state: 'terminated', last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
+    expect(bar().disabled).toBe(false)
+    expect(bar().textContent).toContain('Queue a message for a (stopped)')
+    await click(bar())
+    expect(tid('turn-reply-send')).toBe(null)
+    expect(later().textContent.trim()).toBe('Send when idle')
+    expect(tid('turn-reply-hint').textContent).toContain('starts the session')
+    await type('hi'); await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); await flushPromises()
+    expect(posts('/queue-message')).toHaveLength(1)
+    expect(posts('/start')).toHaveLength(0); expect(posts('/messages')).toHaveLength(0)
+  })
+  it('idle session keeps the single Send (no delayed action, no help line)', async () => {
+    await setup(); await openRow('a'); await click(bar())
+    expect(later()).toBe(null); expect(tid('turn-reply-hint')).toBe(null)
+  })
+  it('the "N queued" chip links to the session with the Queue panel expanded; paused queue is labelled', async () => {
+    queueMock([{ queue_id: 'q1', status: 'pending', content: 'a' }, { queue_id: 'q2', status: 'pending', content: 'b' }])
+    const r = await setup({ sessions: [busy()] })
+    await openRow('a')
+    await vi.waitFor(() => expect(tid('turn-reply-queued')?.textContent.trim()).toBe('2 queued'))
+    expect(tid('turn-reply-queued').getAttribute('aria-label')).toContain("Queue panel")
+    r.ui.rightSidebarPanels.queue.expanded = false
+    await click(tid('turn-reply-queued'))
+    expect(r.router.currentRoute.value.name).toBe('session')
+    expect(r.ui.rightSidebarPanels.queue.expanded).toBe(true)
+  })
+  it('a paused queue shows "(paused)" on the chip', async () => {
+    queueMock([{ queue_id: 'q1', status: 'pending', content: 'a' }])
+    const { useQueueStore } = await import('@/stores/queue')
+    const r = await setup({ sessions: [busy()] })
+    useQueueStore(r.pinia).updatePauseState('a', true)
+    await openRow('a')
+    await vi.waitFor(() => expect(tid('turn-reply-queued')?.textContent.trim()).toBe('1 queued (paused)'))
+  })
 })

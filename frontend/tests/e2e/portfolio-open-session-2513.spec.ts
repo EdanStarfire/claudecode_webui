@@ -84,12 +84,20 @@ test('Back returns to the panel on the same turn with one history step', async (
 test('the entry points share one label that fits at 360 px', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
   const page = await context.newPage();
+  // #2521: a never-started session now offers "Send when idle" instead of the link; an errored one still shows the link
+  await page.route('**/api/sessions', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const body = await res.json();
+    body.sessions = body.sessions.map((x: any) => (x.session_id === h.sessionId ? { ...x, state: 'error', is_processing: false } : x));
+    await route.fulfill({ response: res, json: body });
+  });
   await openPanel(page);
   const label = 'Open session at the start of this turn';
   await expect(page.getByTestId('turn-open-session')).toHaveAttribute('aria-label', label);
   await expect(page.getByTestId('turn-open-session')).toHaveAttribute('title', label);
   await page.waitForTimeout(400); // slide-in
-  const reply = page.getByTestId('turn-reply-open'); // the session is stopped (error): the reply bar offers the link
+  const reply = page.getByTestId('turn-reply-open'); // the session is in error: the reply bar offers the link
   await expect(reply).toHaveText(label);
   const fits = await reply.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1; });
   expect(fits).toBe(true);
