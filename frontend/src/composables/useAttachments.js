@@ -7,7 +7,7 @@ import { buildResourceAttachment, newAttachmentId } from '@/utils/resourceAttach
 // Issue #2532: the ONE implementation of message attachments, shared by the session message box (InputArea.vue) and the
 // Portfolio turn panel's reply bar. The per-session list lives in the session store's attachment slot
 // (`sessionStore.getAttachments` / `setAttachments`, memory only), so both surfaces see the same chips for a session.
-// Files are validated when added, uploaded (POST /api/sessions/{id}/files) when the message is sent, and the message
+// Files are validated (size only: any file type is accepted, issue #2536) when added, uploaded (POST /api/sessions/{id}/files) when the message is sent, and the message
 // text + structured `attachments` metadata are built here, so both surfaces send byte-identical payloads.
 
 /** Maximum file size: 5MB (the backend enforces the same limit in backend/file_upload.py). */

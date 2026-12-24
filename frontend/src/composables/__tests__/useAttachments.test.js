@@ -21,6 +21,19 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); delete globalThis.fetch })
 
 describe('validation', () => {
+  it('any file type is a normal chip: only the size is checked (issue #2536)', () => {
+    att.addFiles('s1', [file('a.zip', 'application/zip'), file('b.exe', 'application/x-msdownload'), file('Makefile', ''), file('x.weird', '')])
+    const items = att.list('s1')
+    expect(items).toHaveLength(4)
+    expect(items.every((a) => a.error === null && a.preview === null)).toBe(true)
+    expect(att.validCount('s1')).toBe(4)
+  })
+  it('any file type is uploaded, and the server message is shown verbatim on a failure', async () => {
+    globalThis.fetch = vi.fn(async (_u, { body }) => ok(body.get('file').name))
+    att.addFiles('s1', [file('a.zip', 'application/zip'), file('Makefile', '')])
+    expect((await att.prepare('s1', 'hi')).ok).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
   it('an oversize file becomes an error chip (same message as the session box) and does not count as sendable', () => {
     att.addFiles('s1', [file('big.png', 'image/png', MAX_FILE_SIZE + 1), file('ok.txt')])
     const [big, small] = att.list('s1')
@@ -87,11 +100,11 @@ describe('upload', () => {
     expect(r.metadata.attachments[0]).toMatchObject({ filename: 'a.txt', resource_id: 'r-a.txt' })
   })
   it('a failed upload keeps the chip with the server message, sends nothing; remove it and the rest is sendable (T4)', async () => {
-    globalThis.fetch = vi.fn(async (_u, { body }) => (body.get('file').name === 'bad.exe' ? { ok: false, status: 400, json: async () => ({ detail: 'File type not allowed' }) } : ok('good.txt')))
+    globalThis.fetch = vi.fn(async (_u, { body }) => (body.get('file').name === 'bad.exe' ? { ok: false, status: 400, json: async () => ({ detail: 'File size (6.0MB) exceeds maximum allowed size (5MB).' }) } : ok('good.txt')))
     att.addFiles('s1', [file('bad.exe'), file('good.txt')])
     expect((await att.prepare('s1', 'hi')).ok).toBe(false)
     const [bad, good] = att.list('s1')
-    expect(bad.error).toBe('File type not allowed')
+    expect(bad.error).toBe('File size (6.0MB) exceeds maximum allowed size (5MB).')
     expect(good.uploaded).toBe(true)
     att.remove('s1', 0)
     const r = await att.prepare('s1', 'hi')

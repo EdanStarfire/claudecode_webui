@@ -1,12 +1,16 @@
 """
 File Upload Management for Claude Code WebUI
 
-Handles file validation, storage, and management for message attachments.
+Handles size validation, storage, and management for message attachments.
+There is deliberately no file type gate (issue #2536): any file type is accepted,
+the MIME type is derived server-side from the file name, and safe serving is
+enforced where stored bytes are returned (backend/http_range.py).
 Files are stored in session-specific directories and paths are passed to Claude
 for reading via the Read tool.
 """
 
 import logging
+import mimetypes
 import os
 import re
 import uuid
@@ -25,26 +29,7 @@ logger = logging.getLogger(__name__)
 MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
 MAX_FILE_SIZE_MB = 5
 
-# Allowed file extensions (text, code, images, logs, config)
-ALLOWED_EXTENSIONS = {
-    # Text files
-    '.txt', '.log', '.md', '.rst', '.csv', '.tsv',
-    # Code files
-    '.py', '.js', '.ts', '.jsx', '.tsx', '.vue', '.html', '.css', '.scss', '.sass',
-    '.java', '.c', '.cpp', '.h', '.hpp', '.cs', '.go', '.rs', '.rb', '.php',
-    '.swift', '.kt', '.scala', '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd',
-    # Config files
-    '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.env', '.properties',
-    '.xml', '.plist',
-    # Image files
-    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico',
-    # Video files
-    '.webm', '.mp4',
-    # Data files
-    '.sql', '.graphql',
-}
-
-# MIME type mapping for common extensions
+# Curated MIME types (take precedence over the stdlib table)
 MIME_TYPES = {
     # Text
     '.txt': 'text/plain',
@@ -68,10 +53,33 @@ MIME_TYPES = {
     '.gif': 'image/gif',
     '.webp': 'image/webp',
     '.svg': 'image/svg+xml',
+    '.bmp': 'image/bmp',
+    '.ico': 'image/x-icon',
+    '.tiff': 'image/tiff',
+    '.tif': 'image/tiff',
     # Videos
     '.webm': 'video/webm',
     '.mp4': 'video/mp4',
 }
+
+# Fresh instance: built-in table only (the global `mimetypes` module also reads
+# host files such as /etc/mime.types, which would make results host dependent).
+_MIME_DB = mimetypes.MimeTypes()
+
+
+def guess_mime_type(filename: str) -> str:
+    """Derive a MIME type from the file name only (never from client input).
+
+    Curated map first, then the stdlib built-in table, else application/octet-stream.
+    Case-insensitive; extension-less names yield application/octet-stream.
+    """
+    ext = os.path.splitext(filename)[1].lower()
+    if not ext:
+        return 'application/octet-stream'
+    if ext in MIME_TYPES:
+        return MIME_TYPES[ext]
+    guessed, _ = _MIME_DB.guess_type(f"x{ext}", strict=True)
+    return guessed or 'application/octet-stream'
 
 
 @dataclass
@@ -169,25 +177,7 @@ class FileUploadManager:
 
     def _get_mime_type(self, filename: str) -> str:
         """Get MIME type for a file based on extension"""
-        ext = os.path.splitext(filename)[1].lower()
-        return MIME_TYPES.get(ext, 'application/octet-stream')
-
-    def _validate_file_extension(self, filename: str) -> None:
-        """
-        Validate that file has an allowed extension.
-
-        Args:
-            filename: Name of the file to validate
-
-        Raises:
-            FileUploadError: If extension is not allowed
-        """
-        ext = os.path.splitext(filename)[1].lower()
-        if ext and ext not in ALLOWED_EXTENSIONS:
-            raise FileUploadError(
-                f"File type '{ext}' is not supported. Allowed types: text, code, images, config files.",
-                'UNSUPPORTED_FILE_TYPE'
-            )
+        return guess_mime_type(filename)
 
     def _validate_file_size(self, size_bytes: int) -> None:
         """
@@ -211,7 +201,6 @@ class FileUploadManager:
         session_id: str,
         filename: str,
         file_data: bytes | BinaryIO,
-        content_type: str | None = None
     ) -> UploadedFileInfo:
         """
         Upload a file for a session.
@@ -220,7 +209,6 @@ class FileUploadManager:
             session_id: ID of the session to upload to
             filename: Original filename
             file_data: File content as bytes or file-like object
-            content_type: Optional MIME type (auto-detected if not provided)
 
         Returns:
             UploadedFileInfo with metadata about the stored file
@@ -240,9 +228,6 @@ class FileUploadManager:
         # Sanitize filename
         safe_filename = self._sanitize_filename(filename)
 
-        # Validate extension
-        self._validate_file_extension(safe_filename)
-
         # Generate unique file ID
         file_id = str(uuid.uuid4())[:8]
 
@@ -257,6 +242,7 @@ class FileUploadManager:
         stored_path = attachments_dir / stored_name
         try:
             stored_path.write_bytes(file_bytes)
+            os.chmod(stored_path, 0o644)  # never executable, whatever the type
         except Exception as e:
             logger.error(f"Failed to write file {stored_name}: {e}")
             raise FileUploadError(
@@ -264,8 +250,8 @@ class FileUploadManager:
                 'STORAGE_ERROR'
             ) from e
 
-        # Determine MIME type
-        mime_type = content_type or self._get_mime_type(safe_filename)
+        # Determine MIME type (server-derived; the client's content type is ignored)
+        mime_type = guess_mime_type(safe_filename)
 
         # Create file info
         file_info = UploadedFileInfo(

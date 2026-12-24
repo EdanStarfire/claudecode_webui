@@ -2,7 +2,8 @@
 
 import pytest
 
-from backend.mcp.resource_mcp_tools import MIME_TYPES, VIDEO_EXTENSIONS, ResourceMCPTools
+from backend.file_upload import guess_mime_type
+from backend.mcp.resource_mcp_tools import VIDEO_EXTENSIONS, ResourceMCPTools
 
 
 async def _get_tools_by_name(server_config):
@@ -29,8 +30,8 @@ def test_video_extensions_constant():
 
 
 def test_video_mime_types():
-    assert MIME_TYPES['.webm'] == 'video/webm'
-    assert MIME_TYPES['.mp4'] == 'video/mp4'
+    assert guess_mime_type('a.webm') == 'video/webm'
+    assert guess_mime_type('a.mp4') == 'video/mp4'
 
 
 # ---- _detect_video_format ----
@@ -158,14 +159,33 @@ async def test_register_oversized_video_rejected(tmp_path, tools):
 
 
 @pytest.mark.asyncio
-async def test_register_mov_rejected(tmp_path, tools):
-    mov_file = tmp_path / "video.mov"
-    mov_file.write_bytes(VALID_MP4_BYTES)
+@pytest.mark.parametrize("name,mime,fmt", [
+    ("video.mov", "video/quicktime", "mov"),
+    ("a.zip", "application/zip", "zip"),
+    ("a.exe", None, "exe"),
+    ("Makefile", "application/octet-stream", "file"),
+])
+async def test_register_any_file_type_accepted_2536(tmp_path, tools, storage, name, mime, fmt):
+    f = tmp_path / name
+    f.write_bytes(b"PK\x03\x04 not really" if name.endswith("zip") else b"payload bytes")
 
-    result = await tools._handle_register_resource("sess1", {"file_path": str(mov_file), "title": "Movie"})
+    result = await tools._handle_register_resource("sess1", {"file_path": str(f), "title": "T"})
+
+    assert not result.get("is_error")
+    meta = storage.appended_resources[0]
+    assert meta["format"] == fmt
+    assert meta["is_image"] is False and meta["is_video"] is False
+    assert meta["mime_type"] == (mime or guess_mime_type(name))
+
+
+@pytest.mark.asyncio
+async def test_register_png_with_non_image_bytes_still_errors_2536(tmp_path, tools):
+    f = tmp_path / "fake.png"
+    f.write_bytes(b"not an image at all")
+
+    result = await tools._handle_register_resource("sess1", {"file_path": str(f), "title": "T"})
 
     assert result["is_error"]
-    assert "Unsupported file extension" in result["content"][0]["text"]
 
 
 # ---- _handle_get_resource newest-match (issue #1680) ----

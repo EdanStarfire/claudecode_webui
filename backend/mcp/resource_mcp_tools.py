@@ -26,6 +26,7 @@ except ImportError:
     ToolAnnotations = None
 
 from backend.docker_utils import translate_docker_tmp_path
+from backend.file_upload import guess_mime_type
 
 if TYPE_CHECKING:
     from backend.session_coordinator import SessionCoordinator
@@ -72,64 +73,11 @@ class GetResourceInput(TypedDict):
 # Constants
 MAX_RESOURCE_SIZE_BYTES = 10 * 1024 * 1024  # 10MB limit per resource
 
-# Supported file extensions (matching file_upload.py)
-SUPPORTED_EXTENSIONS = {
-    # Text files
-    '.txt', '.log', '.md', '.rst', '.csv', '.tsv',
-    # Code files
-    '.py', '.js', '.ts', '.jsx', '.tsx', '.vue', '.html', '.css', '.scss', '.sass',
-    '.java', '.c', '.cpp', '.h', '.hpp', '.cs', '.go', '.rs', '.rb', '.php',
-    '.swift', '.kt', '.scala', '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd',
-    # Config files
-    '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.env', '.properties',
-    '.xml', '.plist',
-    # Image files
-    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.tiff', '.tif',
-    # Video files
-    '.webm', '.mp4',
-    # Data files
-    '.sql', '.graphql',
-}
-
 # Image extensions for format detection
 IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.tiff', '.tif'}
 
 # Video extensions for format detection
 VIDEO_EXTENSIONS = {'.webm', '.mp4'}
-
-# MIME type mapping
-MIME_TYPES = {
-    # Text
-    '.txt': 'text/plain',
-    '.log': 'text/plain',
-    '.md': 'text/markdown',
-    '.csv': 'text/csv',
-    # Code
-    '.py': 'text/x-python',
-    '.js': 'text/javascript',
-    '.ts': 'text/typescript',
-    '.html': 'text/html',
-    '.css': 'text/css',
-    '.json': 'application/json',
-    '.yaml': 'text/yaml',
-    '.yml': 'text/yaml',
-    '.xml': 'application/xml',
-    # Images
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.gif': 'image/gif',
-    '.webp': 'image/webp',
-    '.svg': 'image/svg+xml',
-    '.bmp': 'image/bmp',
-    '.ico': 'image/x-icon',
-    '.tiff': 'image/tiff',
-    '.tif': 'image/tiff',
-    # Videos
-    '.webm': 'video/webm',
-    '.mp4': 'video/mp4',
-}
-
 
 class ResourceMCPTools:
     """
@@ -220,7 +168,7 @@ Examples:
   register_resource(file_path="/var/log/app.log", title="Application Log")
   register_resource(file_path="/tmp/report.md", title="Report")  # re-register to version it
 
-Supported types: Text, Code, Config, Images, Videos (webm, mp4), Data files
+Any file type is accepted (max 10MB). Images and videos (webm, mp4) get inline previews.
 Maximum size: 10MB per resource""",
             RegisterResourceInput,
             annotations=_WRITE,
@@ -367,19 +315,7 @@ Provide exactly one of resource_id or filename.""",
                     "is_error": True
                 }
 
-            # Check file extension
             ext = file_path.suffix.lower()
-            if ext and ext not in SUPPORTED_EXTENSIONS:
-                return {
-                    "content": [{
-                        "type": "text",
-                        "text": (
-                            f"Error: Unsupported file extension '{ext}'. "
-                            f"Supported types: text, code, config, images, data files."
-                        )
-                    }],
-                    "is_error": True
-                }
 
             # Check file size
             file_size = file_path.stat().st_size
@@ -405,7 +341,7 @@ Provide exactly one of resource_id or filename.""",
             # Determine if this is an image or video
             is_image = ext in IMAGE_EXTENSIONS
             is_video = ext in VIDEO_EXTENSIONS
-            mime_type = MIME_TYPES.get(ext, 'application/octet-stream')
+            mime_type = guess_mime_type(file_path.name)
 
             # Read file
             file_bytes = file_path.read_bytes()
@@ -436,7 +372,7 @@ Provide exactly one of resource_id or filename.""",
                     }
             else:
                 # Use extension as format for non-images and non-videos
-                resource_format = ext.lstrip('.')
+                resource_format = ext.lstrip('.') or 'file'
 
             # Get storage manager for this session
             storage_manager = await self._get_storage_manager(session_id)
