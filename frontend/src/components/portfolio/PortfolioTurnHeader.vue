@@ -137,13 +137,13 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
 .pf-show-sm { display: none; }
+/* issues #2514 / #2525: at every width the new-turn control replaces the lower-priority meta items (who / time / duration), so it never wraps under the mode chip and the header keeps its height */
+.pf-has-new .pf-lowprio { display: none; }
 @media (max-width: 599.98px) {
   .pf-tp-head { padding: 8px 10px 6px; }
   .pf-hide-sm { display: none; }
   .pf-show-sm { display: inline; }
   .pf-tp-meta { margin-left: 0; }
-  /* issue #2514: on a phone the new-turn control replaces the lower-priority meta items so the header keeps its height */
-  .pf-has-new .pf-lowprio { display: none; }
 }
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
