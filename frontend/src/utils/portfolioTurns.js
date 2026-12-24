@@ -296,3 +296,22 @@ export function parseCsv(text, maxRows = 200) {
   if ((cell || row.length) && rows.length < maxRows) { row.push(cell); rows.push(row) }
   return rows
 }
+
+/**
+ * Issue #2510: the turn the owner's panel message started = the first turn NUMBERED above the latest turn known at send
+ * time whose trigger is `user`. Comm / schedule / queue turns and anything numbered at or below `base` (continued turns,
+ * idle-started activity, which stay inside an existing turn) never match. `after` skips turns an earlier match consumed.
+ * @returns {number|null}
+ */
+export function findStartedTurn(entry, base, after = 0) {
+  if (!entry) return null
+  const floor = Math.max(base || 0, after || 0)
+  let best = null
+  for (const [n, t] of entry.headlines) {
+    if (n > floor && t?.trigger === 'user' && (best === null || n < best)) best = n
+  }
+  for (const [n, t] of entry.turns) {
+    if (n > floor && t?.trigger === 'user' && (best === null || n < best)) best = n
+  }
+  return best
+}

@@ -6,14 +6,14 @@ const apiGet = vi.fn()
 vi.mock('@/utils/api', async (orig) => ({ ...(await orig()), apiGet: (...a) => apiGet(...a) }))
 import { useSessionStore } from '@/stores/session'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
-import { createPortfolioTurnPanel, DISPLAYED_SOURCE, REFRESH_DEBOUNCE_MS, STEP_COALESCE_MS } from '../usePortfolioTurnPanel'
+import { createPortfolioTurnPanel, DISPLAYED_SOURCE, PENDING_POLL_MS, PENDING_TIMEOUT_MS, REFRESH_DEBOUNCE_MS, STEP_COALESCE_MS, REFRESH_MIN_GAP_MS } from '../usePortfolioTurnPanel'
 import { createPortfolioEsc } from '../usePortfolioEsc'
 
 const T = (n, extra = {}) => ({ number: n, message_id: `m${n}`, status: 'done', started_at: n * 10, ended_at: n * 10 + 5, headline: { text: `t${n}` }, ...extra })
-let latest, statusOf
+let latest, statusOf, triggers
 function serve() {
   apiGet.mockImplementation(async (url, { params }) => {
-    const mk = (n) => T(n, { status: n === latest ? statusOf : 'done' })
+    const mk = (n) => T(n, { status: n === latest ? statusOf : 'done', trigger: triggers[n] || 'user' })
     const base = { history_id: 'h', total_turns: latest, latest_turn: latest, has_more_before: false, next_before: null }
     if (params.view === 'headlines') return { ...base, turns: Array.from({ length: latest }, (_, i) => mk(latest - i)) }
     const n = (params.before ?? latest + 1) - 1
@@ -37,7 +37,7 @@ function make() {
   panel = scope.run(() => createPortfolioTurnPanel({ router, route, sessionStore: sessions, turnsStore: usePortfolioTurnsStore(), esc, toasts }))
 }
 beforeEach(() => {
-  setActivePinia(createPinia()); apiGet.mockReset(); latest = 5; statusOf = 'done'; serve()
+  setActivePinia(createPinia()); apiGet.mockReset(); latest = 5; statusOf = 'done'; triggers = {}; serve()
   sessions = useSessionStore()
   sessions.sessions.set('s1', sess())
   make()
@@ -290,5 +290,112 @@ describe('reply / steer (issue #2461 PR-B)', () => {
     statusOf = 'waiting_on_you'; sessions.sessions.set('s1', sess({ state: 'paused' })); await openIt()
     expect(panel.replyVisible.value).toBe(false)
     expect(panel.reply.value.reason).toBe('waiting')
+  })
+})
+
+describe('follow the owner turn after a send (issue #2510)', () => {
+  let send
+  const build = () => {
+    scope.stop(); esc.dispose()
+    esc = createPortfolioEsc({ isDialogOpen: () => false })
+    send = vi.fn(async () => ({ ok: true, status: 200, error: null }))
+    scope = effectScope()
+    panel = scope.run(() => createPortfolioTurnPanel({ router, route, sessionStore: sessions, turnsStore: usePortfolioTurnsStore(), esc, toasts, sendMessage: (...a) => send(...a) }))
+  }
+  const sendOne = async (text = 'go') => { panel.setDraft(text); await panel.sendReply() }
+  const advance = (ms) => vi.advanceTimersByTimeAsync(ms)
+  const openLive = async () => { panel.open('s1'); await advance(10) }
+  const newTurn = async (n, extra = {}) => { latest = n; sessions.sessions.set('s1', sess({ ...extra, last_completion_at: `2026-01-01T00:0${n}:00Z` })); await advance(REFRESH_DEBOUNCE_MS + REFRESH_MIN_GAP_MS + 100) }
+  beforeEach(() => { vi.useFakeTimers(); build(); sessions.markRead = vi.fn(async () => {}) })
+
+  it('T1 idle send: pending, then moves to the new user turn (URL drops ?turn=, notice stays empty)', async () => {
+    await openLive(); await sendOne()
+    expect(panel.state.pending).toMatchObject({ base: 5, sentOn: 5, queued: false, count: 1 })
+    await newTurn(6)
+    expect(panel.state).toMatchObject({ number: 6, notice: null, pending: null })
+    await advance(STEP_COALESCE_MS + 50)
+    expect(route.query.turn).toBeUndefined()
+    expect(router.push).toHaveBeenCalledTimes(1) // only the panel open: the move is a replace-style step, no reopen
+  })
+  it('T2 busy send is labelled queued and follows when the queued message starts its turn', async () => {
+    sessions.sessions.set('s1', sess({ is_processing: true }))
+    await openLive(); await sendOne()
+    expect(panel.state.pending.queued).toBe(true)
+    await advance(PENDING_POLL_MS * 3)
+    expect(panel.state.number).toBe(5)
+    await newTurn(6)
+    expect(panel.state).toMatchObject({ number: 6, pending: null })
+  })
+  it('the wait polls the turns API, so a turn that appears without a session change is found', async () => {
+    await openLive(); await sendOne()
+    latest = 6
+    await advance(PENDING_POLL_MS + REFRESH_DEBOUNCE_MS + 2100)
+    expect(panel.state.number).toBe(6)
+  })
+  it('T3 stepping to an older turn cancels the follow; the notice appears', async () => {
+    await openLive(); await sendOne()
+    panel.go(3); await advance(STEP_COALESCE_MS + 50)
+    expect(panel.state.pending).toBe(null)
+    await newTurn(6)
+    expect(panel.state).toMatchObject({ number: 3, notice: 6 })
+  })
+  it('T3b closing the panel drops the wait', async () => {
+    await openLive(); await sendOne(); panel.close()
+    expect(panel.state.pending).toBe(null)
+    await advance(PENDING_TIMEOUT_MS + 5000)
+    expect(apiGet.mock.calls.length).toBeLessThan(40)
+  })
+  it('T4 / AC5 unrelated comm, schedule and queue turns never move the view', async () => {
+    await openLive()
+    triggers[6] = 'comm'; await newTurn(6, {})
+    expect(panel.state).toMatchObject({ number: 5, notice: 6 })
+    triggers[7] = 'schedule'; await newTurn(7)
+    expect(panel.state).toMatchObject({ number: 5, notice: 7 })
+    triggers[8] = 'queue'; await newTurn(8)
+    expect(panel.state).toMatchObject({ number: 5, notice: 8 })
+  })
+  it('a comm turn in between is skipped: the owner turn after it is followed', async () => {
+    await openLive(); await sendOne()
+    triggers[6] = 'comm'; await newTurn(6)
+    expect(panel.state).toMatchObject({ number: 5, pending: expect.anything() })
+    await newTurn(7)
+    expect(panel.state).toMatchObject({ number: 7, notice: null, pending: null })
+  })
+  it('a user turn is not matched when numbered at or below the send baseline (continued / idle-started)', async () => {
+    await openLive(); await sendOne()
+    statusOf = 'continued'
+    sessions.sessions.set('s1', sess({ last_completion_at: '2026-01-01T00:09:00Z' })); await advance(REFRESH_DEBOUNCE_MS + 50)
+    expect(panel.state).toMatchObject({ number: 5 })
+    expect(panel.state.pending).not.toBe(null)
+  })
+  it('T5 a failed send leaves no pending state and keeps the draft', async () => {
+    send.mockResolvedValue({ ok: false, status: 500, error: 'boom' })
+    await openLive(); await sendOne('keep')
+    expect(panel.state.pending).toBe(null)
+    expect(panel.draft.value).toBe('keep')
+    await advance(PENDING_TIMEOUT_MS + 1000)
+    expect(panel.state.number).toBe(5)
+  })
+  it('T5b no turn within 30 s: pending is dropped, nothing moved; a later new turn uses the notice', async () => {
+    await openLive(); await sendOne()
+    await advance(PENDING_TIMEOUT_MS + 100)
+    expect(panel.state.pending).toBe(null)
+    await newTurn(6)
+    expect(panel.state).toMatchObject({ number: 5, notice: 6 })
+  })
+  it('a session that stops before the turn starts drops the wait', async () => {
+    await openLive(); await sendOne()
+    sessions.sessions.set('s1', sess({ state: 'terminated' })); await advance(REFRESH_DEBOUNCE_MS + 50)
+    expect(panel.state.pending).toBe(null)
+  })
+  it('T6 two sends: follows the first started turn once and does not chase the second', async () => {
+    await openLive(); await sendOne('a')
+    await sendOne('b')
+    expect(panel.state.pending.count).toBe(2)
+    await newTurn(6)
+    expect(panel.state).toMatchObject({ number: 6, pending: null })
+    panel.go(4); await advance(STEP_COALESCE_MS + 50) // the owner reads elsewhere
+    await newTurn(7)
+    expect(panel.state).toMatchObject({ number: 4, notice: 7 })
   })
 })
