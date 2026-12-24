@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="pf-tp-root" data-testid="turn-panel-root">
+    <div class="pf-tp-root" :class="{ 'pf-tp-resizing': pw.resizing.value }" :style="pw.panelStyle.value" data-testid="turn-panel-root">
       <div class="pf-tp-scrim" data-testid="turn-scrim" @pointerdown.self="scrimDown = true" @click.self="onScrimClick" />
       <section
         ref="panelEl"
@@ -123,6 +123,7 @@
           @open-queue="ctl.openQueue()"
           @open-session="ctl.openSession()"
         />
+        <PortfolioTurnResizer />
       </section>
     </div>
   </Teleport>
@@ -153,6 +154,8 @@ import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
 import PortfolioTurnReply from './PortfolioTurnReply.vue'
+import PortfolioTurnResizer from './PortfolioTurnResizer.vue'
+import { usePortfolioPanelWidth } from '@/composables/usePortfolioPanelWidth'
 
 // Issue #2460 (Portfolio P11): the read-only turn panel (fly-in). A pure view over the controller
 // (usePortfolioTurnPanel, via the actions provider) and the turns store. Dialog semantics, focus trap,
@@ -164,6 +167,7 @@ const sessionStore = useSessionStore()
 const projectStore = useProjectStore()
 const resourceStore = useResourceStore()
 const { now } = usePortfolioNow()
+const pw = usePortfolioPanelWidth() // issue 2535: the shared, persisted width (`--pf-panel-w`)
 
 const uid = Math.random().toString(36).slice(2, 8)
 const titleId = `pf-tp-name-${uid}`
@@ -303,9 +307,10 @@ useFocusTrap({
 
 <style scoped>
 .pf-tp-root { position: fixed; inset: 0; z-index: 1040; /* above the app header (100), below Bootstrap modals (1055) */  color: var(--pf-text); font-size: 14px; line-height: 1.45; }
+.pf-tp-resizing { user-select: none; cursor: col-resize; }
 .pf-tp-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--pf-text) 45%, transparent); }
 .pf-tp-panel {
-  position: absolute; top: 0; right: 0; bottom: 0; width: min(760px, 100vw); z-index: 1;
+  position: absolute; top: 0; right: 0; bottom: 0; width: var(--pf-panel-w, min(760px, 100vw)); z-index: 1;
   display: flex; flex-direction: column; background: var(--pf-card); border-left: 1px solid var(--pf-line);
   box-shadow: -8px 0 30px color-mix(in srgb, var(--pf-text) 30%, transparent); outline: 0;
   animation: pf-tp-in 160ms ease-out;
