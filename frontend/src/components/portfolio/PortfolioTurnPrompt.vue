@@ -15,7 +15,7 @@
       </div>
     </template>
     <p v-else-if="prompt.text" class="pf-qt">{{ prompt.text }}</p>
-    <slot name="answer"><p class="pf-ro">Read-only here: answer from the session (header button “Open session at this turn”).</p></slot>
+    <slot name="answer"><p class="pf-ro">Read-only here: answer from the session (header button “Open session at the start of this turn”).</p></slot>
   </section>
 </template>
 

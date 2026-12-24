@@ -22,13 +22,14 @@
         </div>
       </div>
     </template>
-    <p v-if="showOpen" class="pf-ans-open"><button type="button" class="pf-btn pf-link" data-testid="turn-answer-open" @click="$emit('open-session')">Open session at this turn</button></p>
+    <p v-if="showOpen" class="pf-ans-open"><button type="button" class="pf-btn pf-link" data-testid="turn-answer-open" @click="$emit('open-session')">{{ OPEN_SESSION_LABEL }}</button></p>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue'
 import { buildAllowPayload, buildDenyPayload } from '@/utils/permissionAnswer'
+import { OPEN_SESSION_LABEL } from '@/utils/portfolioTurns'
 import { answerNotice, answerState, canAllow, sessionGrant } from '@/utils/portfolioAnswer'
 
 // Issue #2461 (P12): answer a permission prompt from the turn panel. Click-only, no default focus, no Enter-to-allow.

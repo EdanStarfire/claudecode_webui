@@ -1007,6 +1007,8 @@ const linkedMessageId = computed(() => {
 
 let handledLink = null
 let linkSeq = 0
+const LINK_SETTLE_ROUNDS = 8
+const LINK_SETTLE_TOLERANCE_PX = 16 // a start-aligned row sits below the list padding (8 px)
 
 function clearLinkedMessageParam() {
   if (!router || !route || route.query?.[MESSAGE_LINK_PARAM] === undefined || linkedMessageId.value == null) return
@@ -1021,6 +1023,29 @@ function rowOfLinkedMessage(id) {
 function linkNotFound(sessionId) {
   historyBackfill.showNotice(sessionId, "Couldn't find that message in the history")
   clearLinkedMessageParam()
+}
+
+// Issue #2513: the rows above a landing target are measured AFTER the landing (long messages are far taller than
+// the estimate). The virtualizer compensates with a write past the still short spacer, the browser clamps it to
+// the bottom and the sticky-to-bottom rule then keeps the list there: a deep link to the latest turn of a cold
+// load ended at the bottom. Re-aim (an instant correction, still inside the jump so sticky stays off) until the row
+// holds its place at the top, or the list cannot scroll that far; a user input ends it.
+async function settleLinkedLanding(index, seq, startedAt) {
+  let good = 0
+  let corrected = false
+  for (let round = 0; round < LINK_SETTLE_ROUNDS && good < 2; round++) {
+    for (let frame = 0; frame < 4; frame++) await nextFrame()
+    const area = messagesArea.value
+    if (!area || seq !== linkSeq || lastUserScrollAt > startedAt) return
+    const row = area.querySelector(`.virtual-item-row[data-index="${index}"]`)
+    const offset = row ? row.getBoundingClientRect().top - area.getBoundingClientRect().top : null
+    const atEnd = area.scrollTop + area.clientHeight >= area.scrollHeight - 1
+    if (row && (Math.abs(offset) <= LINK_SETTLE_TOLERANCE_PX || (atEnd && offset > 0))) { good++; continue }
+    good = 0
+    corrected = true
+    await scrollToItemIndexTrusted(index, { align: 'start', behavior: 'auto', motion: 'none' })
+  }
+  if (corrected && seq === linkSeq) pulseLandedRow(index) // the first pulse ran against a layout that has moved since
 }
 
 async function landOnLinkedMessage(id) {
@@ -1052,7 +1077,9 @@ async function landOnLinkedMessage(id) {
       if (index == null) { linkNotFound(sessionId); return }
     }
     if (!jumping) { beginTurnJump(true); jumping = true }
+    const startedAt = performance.now()
     await scrollToItemIndexTrusted(index, { align: 'start', behavior: 'auto' }) // pulses the landed row (a merged run pulses as one)
+    await settleLinkedLanding(index, seq, startedAt)
   } finally {
     if (jumping) endTurnJump()
   }
