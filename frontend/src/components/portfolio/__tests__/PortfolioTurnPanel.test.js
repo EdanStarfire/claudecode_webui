@@ -303,6 +303,57 @@ describe('states', () => {
   })
 })
 
+describe('question block (#2511)', () => {
+  const sm = (text, extra = {}) => ({ text, truncated: false, total_chars: text.length, message_id: 'x', timestamp: T0 + 10, source: 'user', source_detail: null, sender: null, comm_type: null, comm_summary: null, schedule_name: null, queued: false, slack: null, attachments: [], attachments_count: 0, ...extra })
+  const wait = async () => { await new Promise((res) => setTimeout(res, 200)); await flushPromises() }
+  it('stepping across trigger types updates label and text each time, with no stale content', async () => {
+    turns[1] = turn(1, { starting_message: sm('prompt one') })
+    turns[2] = turn(2, { trigger: 'comm', starting_message: sm('from dev text', { source: 'comm', source_detail: 'Dev', sender: { name: 'Dev' }, comm_type: 'task' }) })
+    turns[3] = turn(3, { trigger: 'schedule', starting_message: sm('nightly run', { source: 'schedule', source_detail: 'Nightly', schedule_name: 'Nightly' }) })
+    turns[4] = turn(4, { trigger: 'queue', starting_message: sm('queued prompt', { source: 'queue', queued: true }) })
+    await setup(); await openRow('a')
+    expect(tid('turn-start-label').textContent).toBe('Queued')
+    expect(tid('turn-start-body').textContent).toContain('queued prompt')
+    await click(tid('turn-older')); await wait()
+    expect(tid('turn-start-label').textContent).toBe('Scheduled: Nightly')
+    expect(tid('turn-start-body').textContent).not.toContain('queued prompt')
+    await click(tid('turn-older')); await wait()
+    expect(tid('turn-start-label').textContent).toBe('From Dev')
+    expect(tid('turn-start-meta').textContent).toContain('task')
+    await click(tid('turn-older')); await wait()
+    expect(tid('turn-start-label').textContent).toBe('You')
+    expect(tid('turn-start-body').textContent).toContain('prompt one')
+    expect(qa('[data-testid="turn-start"]')).toHaveLength(1)
+  })
+  it('precedes the response in reading order, takes no focus and keeps stepping keys working', async () => {
+    turns[4] = turn(4, { starting_message: sm('the question') })
+    await setup(); await openRow('a')
+    const start = tid('turn-start'); const msg = tid('turn-message')
+    expect(start.getAttribute('aria-label')).toBe('Question, You')
+    expect(start.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(qa('button, a, [tabindex]', start)).toHaveLength(0)
+    await key('ArrowLeft', panel()); await wait()
+    expect(tid('turn-meta').textContent).toContain('Turn 3 of 4')
+  })
+  it('every status shows it; a continued turn keeps its note; a waiting turn keeps the prompt after the block', async () => {
+    turns[3] = turn(3, { status: 'continued', continued_in: 4, ended_by: 'next_turn', ended_at: null, starting_message: sm('began this') })
+    turns[4] = turn(4, { status: 'waiting_on_you', ended_at: null, starting_message: sm('please migrate'),
+      pending_prompts: [{ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }] })
+    await setup(); await openRow('a')
+    expect(tid('turn-start-body').textContent).toContain('please migrate')
+    expect(tid('turn-start').compareDocumentPosition(tid('turn-prompt')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await click(tid('turn-older')); await wait()
+    expect(tid('turn-start-body').textContent).toContain('began this')
+    expect(tid('turn-notes').textContent).toContain('Continued in turn 4')
+  })
+  it('without starting_message (older Backend, or no record) the block is absent and nothing fails', async () => {
+    turns[4] = turn(4, { starting_message: null })
+    await setup(); await openRow('a')
+    expect(tid('turn-start')).toBe(null)
+    expect(tid('turn-message')).not.toBe(null)
+  })
+})
+
 describe('no text and stopped while open', () => {
   it('a running turn without text says so with the mockup copy', async () => {
     turns[4] = turn(4, { status: 'running', ended_at: null, duration_s: null, final_message: null })

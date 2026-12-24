@@ -293,6 +293,76 @@ async def test_trigger_per_source_from_stored_metadata(tmp_path):
                    4: ("queue", None), 5: ("comm", "relay:monitor")}
 
 
+# ------------------------------------------------------------------ starting message (issue #2511)
+
+
+ATTACH_SEP = "\n\n---\nAttached files (use Read tool to access, or embed via markdown URL):\n"
+
+
+@pytest.mark.asyncio
+async def test_starting_message_per_trigger_type(tmp_path):
+    c = Clock()
+    comm_meta = {"comm": {"from_display_name": "Dev", "from_minion_id": "m1", "comm_type": "task",
+                          "summary": "Fix it", "content": "Please fix **bug**"}}
+    specs = [
+        ("plain prompt", {}),
+        ("**Task from Minion #Dev:** Fix it\n\nPlease fix **bug**\n\n---\nAlways send...", comm_meta),
+        ("run nightly", {"schedule_id": "s", "schedule_name": "Nightly"}),
+        ("queued text", {"queue": {"queue_id": "q"}}),
+        ("\U0001F4E5 Slack instruction from the owner\n\nbody", {"relay_inbound": {"kind": "instruction"}}),
+    ]
+    records = []
+    for i, (text, meta) in enumerate(specs, 1):
+        records += [user(i, c, text, **meta), assistant(i, c, "ok"), result(i, c)]
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, limit=10)
+    got = {t["number"]: t["starting_message"] for t in page["turns"]}
+    assert got[1]["text"] == "plain prompt" and got[1]["source"] == "user" and got[1]["sender"] is None
+    assert got[1]["message_id"] == "u1" and got[1]["timestamp"] > T0
+    assert got[1]["truncated"] is False and got[1]["total_chars"] == len("plain prompt")
+    assert got[1]["attachments"] == [] and got[1]["attachments_count"] == 0
+    assert got[2]["source"] == "comm" and got[2]["text"] == "Please fix **bug**"
+    assert got[2]["sender"] == {"name": "Dev", "minion_id": "m1"}
+    assert got[2]["comm_type"] == "task" and got[2]["comm_summary"] == "Fix it"
+    assert got[3]["source"] == "schedule" and got[3]["schedule_name"] == "Nightly"
+    assert got[4]["source"] == "queue" and got[4]["queued"] is True
+    assert got[5]["slack"] == {"kind": "instruction"} and got[5]["text"].startswith("\U0001F4E5 Slack")
+
+
+@pytest.mark.asyncio
+async def test_starting_message_cap_attachments_and_empty_text(tmp_path):
+    c = Clock()
+    long_text = "x" * 70_000
+    block = ATTACH_SEP + "- shot.png (12.0 KB): /p/shot.png\n  Resource ID: abc\n- notes.txt (1.0 KB): /p/notes.txt"
+    structured = [{"filename": "a.pdf", "stored_path": "/secret/a.pdf", "resource_id": "rid1"}]
+    records = [
+        user(1, c, long_text), assistant(1, c), result(1, c),
+        user(2, c, "look" + block), assistant(2, c), result(2, c),
+        user(3, c, "", attachments=structured), assistant(3, c), result(3, c),
+    ]
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, limit=10)
+    got = {t["number"]: t["starting_message"] for t in page["turns"]}
+    assert got[1]["truncated"] is True and got[1]["total_chars"] == 70_000 and len(got[1]["text"]) <= 64_000
+    assert got[2]["text"] == "look" and got[2]["attachments_count"] == 2
+    assert [a["name"] for a in got[2]["attachments"]] == ["shot.png", "notes.txt"]
+    assert got[2]["attachments"][0]["is_image"] is True and got[2]["attachments"][1]["type"] == "text/plain"
+    assert got[3]["attachments_count"] == 1 and got[3]["attachments"][0]["resource_id"] == "rid1"
+    assert "stored_path" not in str(got[3]) and "/secret" not in str(got[3])
+
+
+@pytest.mark.asyncio
+async def test_starting_message_headlines_unchanged_and_leading_records_ignored(tmp_path):
+    c = Clock()
+    records = [assistant("l1", c), result("l1", c)] + simple_turn(1, c, "done")
+    coordinator, _ = await build(tmp_path, records)
+    page = await turns(coordinator, view="headlines")
+    assert "starting_message" not in page["turns"][0]
+    full = (await turns(coordinator))["turns"][0]
+    assert full["starting_message"]["message_id"] == "u1"
+    assert full["starting_message"]["text"] == "prompt 1"
+
+
 # ------------------------------------------------------------------ tool calls
 
 

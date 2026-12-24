@@ -66,6 +66,7 @@
                   <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
                 </div>
               </div>
+              <PortfolioTurnStart :turn="turn" />
               <PortfolioTurnPrompt
                 v-for="(p, pi) in prompts" :key="p.requestId || pi" ref="promptEls" :prompt="p" :position="pi" :total="prompts.length"
                 :answering="p.kind === 'question' && isAnswerable(p)"
@@ -133,6 +134,7 @@ import { buildResourceAttachment } from '@/utils/resourceAttachment'
 import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
+import PortfolioTurnStart from './PortfolioTurnStart.vue'
 import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
 import PortfolioTurnAnswer from './PortfolioTurnAnswer.vue'
 import PortfolioTurnQuestion from './PortfolioTurnQuestion.vue'

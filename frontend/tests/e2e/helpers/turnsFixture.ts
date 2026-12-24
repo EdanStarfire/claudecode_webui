@@ -62,6 +62,23 @@ export const ROLLOUT_QUESTIONS = [{ question: 'Which rollout strategy should I p
 
 const calls = (names: string[]) => names.map((n, i) => ({ tool_use_id: `tu${i}`, name: n.split(' ')[0], summary: n, status: 'completed', is_error: false }));
 
+/** Issue #2511: the opening user record of a turn, as `view=full` returns it. */
+export function startMsg(text: string, over: Turn = {}): Turn {
+  return {
+    text, truncated: false, total_chars: text.length, message_id: `msg-${text.length}`, timestamp: NOW() - 3600,
+    source: 'user', source_detail: null, sender: null, comm_type: null, comm_summary: null, schedule_name: null, queued: false,
+    slack: null, attachments: [], attachments_count: 0, ...over,
+  };
+}
+export const SLACK_WRAPPED = '\u{1F4E5} Slack instruction from the owner\n\n[OWNER INSTRUCTION id=a1b2c3d4e5f6 from Slack self-DM]\nCheck the failing nightly job and tell me what broke. **Be brief.**\n[END OWNER INSTRUCTION id=a1b2c3d4e5f6]\n\n---\nSlack thread: channel=D0123456789 thread_ts=1766400000.000100. Answer with the relay `reply` tool.';
+export const LONG_PROMPT = 'Please rework the install and quickstart pages of the docs.\n\n- Merge the pip and docker install pages into one page with tabs.\n- Keep every existing anchor working, add redirects where a page moves.\n- Rewrite the quickstart so a new user reaches a running session in five minutes.\n- Update screenshots only where the UI changed.\n\nWhen done, run `mkdocs build --strict` and tell me what you could not verify.';
+function defaultStart(n: number, trigger: string, detail: string | null): Turn {
+  if (trigger === 'schedule') return startMsg(`Run the ${detail ?? 'scheduled'} job and write the report.`, { source: 'schedule', source_detail: detail, schedule_name: detail, queued: true });
+  if (trigger === 'queue') return startMsg(`Queued: continue with step ${n}.`, { source: 'queue', queued: true });
+  if (trigger === 'comm') return startMsg(`Please review step ${n}.`, { source: 'comm', source_detail: detail, sender: { name: detail, minion_id: null }, comm_type: 'task' });
+  return startMsg(`Please do step ${n} and keep the changes small.`);
+}
+
 export function turn(n: number, over: Turn = {}): Turn {
   const started = NOW() - (20 - n) * 3600;
   const text = over.final_message === null ? null : (over.final_message ?? { text: `Finished turn ${n}: all steps done.`, truncated: false, total_chars: 30 });
@@ -69,7 +86,8 @@ export function turn(n: number, over: Turn = {}): Turn {
     number: n, message_id: `msg-${n}`, cursor: `b:${n * 100}`, started_at: started, ended_at: started + 300, duration_s: 300, paused_s: 0,
     status: 'done', trigger: 'user', trigger_detail: null, ended_by: 'result', continued_in: null, segments: 1, unprompted_segments: 0,
     headline: { text: `Finished turn ${n}: all steps done.`, rule: 'short_message' }, final_message: text, pending_prompts: [],
-    tool_calls: [], tool_calls_total: 0, tool_calls_truncated: false, links: [], resource_calls: 0, resources: [], ...over,
+    tool_calls: [], tool_calls_total: 0, tool_calls_truncated: false, links: [], resource_calls: 0, resources: [],
+    starting_message: defaultStart(n, over.trigger ?? 'user', over.trigger_detail ?? null), ...over,
   };
 }
 const msg = (text: string) => ({ text, truncated: false, total_chars: text.length });
@@ -105,7 +123,7 @@ const base = (n: number, prefix: string) => list(n, (i) => turn(i, { headline: {
 export const SCENARIOS: Record<string, Scenario> = {
   'docs-rewrite': (() => {
     const t = base(7, 'Docs');
-    t[7] = turn(7, { headline: { text: 'Docs rewrite: install and quickstart pages are done', rule: 'heading' }, final_message: msg(LONG_MD), duration_s: 1560,
+    t[7] = turn(7, { starting_message: startMsg(LONG_PROMPT), headline: { text: 'Docs rewrite: install and quickstart pages are done', rule: 'heading' }, final_message: msg(LONG_MD), duration_s: 1560,
       tool_calls: calls(['Read docs/install/pip.md', 'Read docs/install/docker.md', 'Edit docs/install/index.md (+212 −640)', 'Bash uv run mkdocs build --strict']), tool_calls_total: 4,
       resources: [res('r1', 'Install guide', 'install-guide.md', 'text/markdown', 'new'), res('r4', 'Redirect map', 'redirects.yml', 'text/yaml', 'v2')] });
     return { latest: 7, turns: t, readThroughTurn: 6 };
@@ -126,7 +144,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   })(),
   'deploy-bot': (() => {
     const t = base(6, 'Deploy');
-    t[6] = turn(6, { status: 'waiting_on_you', ended_at: null, duration_s: null, started_at: NOW() - 240, ended_by: null,
+    t[6] = turn(6, { starting_message: startMsg(LONG_PROMPT), status: 'waiting_on_you', ended_at: null, duration_s: null, started_at: NOW() - 240, ended_by: null,
       headline: { text: 'Wants to run Bash: cd /srv/app && \\', rule: 'permission' }, final_message: msg("The release branch is cut and the changelog is collected. The last backup is 6 hours old, so I want a fresh one before touching the schema. I'll wait for your OK."),
       pending_prompts: [{ kind: 'permission', request_id: 'p1', tool_use_id: 'tu1', tool: 'Bash', input: { command: PERM_CMD }, suggestions: [], message: null, decision_reason: 'The production migration must run before the service restart. It takes a database backup first, so it is reversible.', answerable: true }],
       tool_calls: calls(['Read scripts/migrate.sh', 'Bash git status --short']), tool_calls_total: 2 });
@@ -147,7 +165,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   })(),
   'research-scout': (() => {
     const t = base(3, 'Research');
-    t[3] = turn(3, { status: 'interrupted', ended_by: 'interrupt', headline: { text: 'Interrupted by you before it finished', rule: 'fallback' },
+    t[3] = turn(3, { trigger: 'comm', trigger_detail: 'Planner', status: 'interrupted', ended_by: 'interrupt', headline: { text: 'Interrupted by you before it finished', rule: 'fallback' },
       final_message: msg("Searching for recent CRDT benchmark papers. The first two hits are from 2023, so I'm fetching the 2026 benchmark page next to see whether it has numbers for text editing, not just for"),
       tool_calls: calls(['WebSearch crdt text editors benchmark 2026', 'WebFetch https://example.org/crdt-bench']), tool_calls_total: 2 });
     return { latest: 3, turns: t, readThroughTurn: 2 };
@@ -170,7 +188,14 @@ export const SCENARIOS: Record<string, Scenario> = {
       final_message: msg('Schema v2 is ready: UUID keys, audit columns and soft-delete flags on **sessions** and **projects**.\n\n- 6 tables, 1 migration\n- Rollback script included'), tool_calls: calls(['Read db/schema.sql', 'Edit db/migrations/0042_uuid_keys.sql (+88 −40)']), tool_calls_total: 2 });
     return { latest: 4, turns: t, readThroughTurn: 1 };
   })(),
-  'link-checker': { latest: 3, turns: base(3, 'Links'), readThroughTurn: 3 },
+  'link-checker': (() => {
+    const t = base(3, 'Links');
+    t[1] = turn(1, { headline: t[1].headline, final_message: t[1].final_message, starting_message: startMsg('Check the links in the attached files.', { attachments: [{ name: 'links.csv', type: 'text/csv', is_image: false, resource_id: null }, { name: 'screenshot.png', type: 'image/png', is_image: true, resource_id: null }], attachments_count: 2 }) });
+    t[2] = turn(2, { trigger: 'queue', headline: t[2].headline, final_message: t[2].final_message });
+    t[3] = turn(3, { trigger: 'comm', trigger_detail: 'relay:instruction', headline: t[3].headline, final_message: t[3].final_message,
+      starting_message: startMsg(SLACK_WRAPPED, { source: 'comm', source_detail: 'relay:instruction', slack: { kind: 'instruction' } }) });
+    return { latest: 3, turns: t, readThroughTurn: 3 };
+  })(),
   'many-turns': (() => {
     const t = list(200, (i) => turn(i, { started_at: NOW() - (200 - i) * 1800, ended_at: NOW() - (200 - i) * 1800 + 200, headline: { text: `Turn ${i}: processed batch ${i} of the backlog`, rule: 'short_message' }, final_message: msg(`Processed batch ${i}`) }));
     t[200] = turn(200, { headline: { text: 'Backlog drained', rule: 'heading' }, final_message: msg(LONG_MD + '\n\n' + NIGHT_MD), resources: [...nightlyRes(), ...nightlyRes().map((r, i) => ({ ...r, resource_id: `x${i}` })), ...nightlyRes().map((r, i) => ({ ...r, resource_id: `y${i}` }))],
