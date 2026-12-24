@@ -315,3 +315,33 @@ export function findStartedTurn(entry, base, after = 0) {
   }
   return best
 }
+
+const SLACK_LABELS = { instruction: 'Slack', monitor: 'Slack monitor', digest: 'Slack digest', unread: 'Slack unread' }
+
+/**
+ * Source label of a turn's starting message (issue #2511): "You", "From <agent>", "Scheduled: <name>", "Queued", "Slack".
+ * Reads `starting_message` and falls back to the turn's `trigger` / `trigger_detail` (older records degrade to a generic label).
+ */
+export function startLabel(turn) {
+  const sm = turn?.starting_message
+  if (sm?.slack) return SLACK_LABELS[sm.slack.kind] || 'Slack'
+  const source = sm?.source || turn?.trigger
+  const detail = (typeof sm?.source_detail === 'string' && sm.source_detail) || (typeof turn?.trigger_detail === 'string' && turn.trigger_detail) || ''
+  switch (source) {
+    case 'comm': return detail.startsWith('relay:') ? 'Slack' : `From ${sm?.sender?.name || detail || 'agent'}`
+    case 'schedule': return detail ? `Scheduled: ${detail}` : 'Scheduled'
+    case 'queue': return 'Queued'
+    default: return 'You'
+  }
+}
+
+/** Display text of a starting message: a Slack instruction wrapper is unwrapped by `parseInstruction`; empty text falls back to the comm summary. */
+export function startText(sm, parseInstruction) {
+  if (!sm) return { text: '', received: null, plain: false }
+  const raw = typeof sm.text === 'string' ? sm.text : ''
+  if (sm.slack) {
+    const parsed = sm.slack.kind === 'instruction' && !sm.truncated ? parseInstruction(raw) : null
+    return { text: parsed ? parsed.text : raw, received: parsed ? raw : null, plain: true }
+  }
+  return { text: raw.trim() ? raw : (sm.comm_summary || ''), received: null, plain: false }
+}
