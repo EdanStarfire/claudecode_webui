@@ -483,6 +483,28 @@ class TestQueueStampIssue2459:
             coord.send_message.assert_called_once_with("s1", "hello", inject_timestamp=True)
 
     @pytest.mark.asyncio
+    async def test_issue_2532_queued_attachments_reach_the_user_record_stamp(self):
+        """A queued reply's structured attachments are stamped onto the delivered user record (whitelisted keys only)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            sdir = Path(tmp)
+            info = _make_session_info(state=SessionState.ACTIVE, is_processing=False)
+            coord = _make_coordinator(info, sdir)
+            info.queue_config = {"min_wait_seconds": 0, "min_idle_seconds": 0}
+            coord.stamp_next_user_message = MagicMock()
+            coord.send_message = AsyncMock(return_value=True)
+            proc = QueueProcessor(coord)
+            att = {"filename": "a.png", "resource_id": "r1", "size": 3, "type": "image/png", "stored_path": "/x/a.png", "evil": {"k": 1}}
+            await coord.queue_manager.enqueue(
+                "s1", sdir, "hello", reset_session=False, metadata={"attachments": [att, "junk"], "other": 1}
+            )
+            proc.ensure_running("s1")
+            await asyncio.sleep(1.5)
+            proc.stop("s1")
+            (sid, stamp), _ = coord.stamp_next_user_message.call_args
+            assert sid == "s1" and set(stamp) == {"queue", "attachments"}
+            assert stamp["attachments"] == [{k: v for k, v in att.items() if k != "evil"}]
+
+    @pytest.mark.asyncio
     async def test_coordinator_merges_and_consumes_stamp(self):
         from backend.session_coordinator import SessionCoordinator
 

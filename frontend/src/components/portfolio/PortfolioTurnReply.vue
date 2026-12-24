@@ -17,10 +17,14 @@
       @click="$emit('expand')"
     >
       <span aria-hidden="true">✎</span>
-      <span v-if="hasDraft" class="pf-draft" data-testid="turn-reply-draft">Draft</span>
-      <span class="pf-txt">{{ hasDraft ? draftPreview : placeholder }}</span>
+      <span v-if="hasDraft || nAtt" class="pf-draft" data-testid="turn-reply-draft">Draft</span>
+      <span v-if="nAtt" class="pf-draft pf-draft-att" data-testid="turn-reply-att-count"><span aria-hidden="true">📎</span> {{ nAtt }}<span class="pf-sr"> attached</span></span>
+      <span class="pf-txt">{{ hasDraft ? draftPreview : nAtt ? `${nAtt} attached` : placeholder }}</span>
     </button>
-    <form v-else id="pf-reply-form" class="pf-row" :class="{ 'pf-two': state.delayed }" data-testid="turn-reply-form" :aria-busy="sending ? 'true' : null" @submit.prevent="submit">
+    <template v-else>
+    <PortfolioReplyAttachments v-if="attachments.items.length" :items="attachments.items" :busy="sending || attachments.uploading" @remove="(i) => $emit('remove-attachment', i)" />
+    <p class="pf-sr" role="status" aria-live="polite" data-testid="turn-attachment-status">{{ attachStatus }}</p>
+    <form id="pf-reply-form" class="pf-row" :class="{ 'pf-two': state.delayed }" data-testid="turn-reply-form" :aria-busy="sending ? 'true' : null" @submit.prevent="submit">
       <label class="pf-sr" for="pf-reply-ta">{{ placeholder }}</label>
       <textarea
         id="pf-reply-ta"
@@ -34,20 +38,24 @@
         data-testid="turn-reply-input"
         @input="onInput"
         @keydown="onKeydown"
+        @paste="onPaste"
       />
-      <button v-if="state.immediate" type="submit" class="pf-send" :disabled="sending || !draft.trim()" data-testid="turn-reply-send">{{ sending ? 'Sending…' : state.label }}</button>
+      <input ref="fileEl" type="file" multiple hidden tabindex="-1" aria-hidden="true" data-testid="turn-attach-input" @change="onPick" />
+      <button type="button" class="pf-attach" :disabled="sending || attachments.uploading" aria-label="Attach files" title="Attach files" data-testid="turn-attach" @click="fileEl?.click()">📎</button>
+      <button v-if="state.immediate" type="submit" class="pf-send" :disabled="sending || !canSend" data-testid="turn-reply-send">{{ sendLabel }}</button>
       <button
         v-if="state.delayed"
         type="button"
         :class="state.immediate ? 'pf-later' : 'pf-send'"
-        :disabled="sending || !draft.trim()"
+        :disabled="sending || !canSend"
         :title="`${state.delayedLabel} (${laterKeys})`"
         :aria-keyshortcuts="laterShortcuts"
         data-testid="turn-reply-later"
         @click="submitLater"
-      >{{ sending && !state.immediate ? 'Queueing…' : state.delayedLabel }}</button>
+      >{{ attachments.uploading ? 'Uploading…' : sending && !state.immediate ? 'Queueing…' : state.delayedLabel }}</button>
       <button type="button" class="pf-x" aria-label="Collapse reply box" title="Collapse (Esc)" data-testid="turn-reply-collapse" @click="$emit('collapse')">×</button>
     </form>
+    </template>
     <button
       v-if="queued && queued.count > 0"
       type="button"
@@ -70,6 +78,8 @@
 
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
+import PortfolioReplyAttachments from './PortfolioReplyAttachments.vue'
+import { clipboardFiles } from '@/composables/useAttachments'
 import { isQueueChord, isSendChord } from '@/utils/portfolioReply'
 import { OPEN_SESSION_LABEL } from '@/utils/portfolioTurns'
 
@@ -86,10 +96,27 @@ const props = defineProps({
   error: { type: String, default: '' },
   pending: { type: Object, default: null },
   queued: { type: Object, default: null }, // issue 2521: {count, paused} pending items of the session's queue
+  // issue 2532: the session's attachments (the list the session message box shows too): {items, valid, failed, uploading}
+  attachments: { type: Object, default: () => ({ items: [], valid: 0, failed: 0, uploading: false }) },
 })
-const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-later', 'open-queue', 'open-session'])
+const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-later', 'attach', 'remove-attachment', 'open-queue', 'open-session'])
 
 const barEl = ref(null)
+const fileEl = ref(null)
+// issue 2532: a message may be attachments only; nothing sends while an upload is in flight or when every attachment failed and there is no text
+const nAtt = computed(() => props.attachments.items.length)
+const canSend = computed(() => (!!props.draft.trim() || props.attachments.valid > 0) && !props.attachments.uploading)
+const sendLabel = computed(() => (props.attachments.uploading ? 'Uploading…' : props.sending ? 'Sending…' : props.state.label))
+const attachStatus = computed(() => {
+  const n = props.attachments.failed
+  return n ? `${n} attachment${n === 1 ? '' : 's'} failed. Remove ${n === 1 ? 'it' : 'them'} to send the rest.` : ''
+})
+function onPick(e) { const files = Array.from(e.target.files || []); e.target.value = ''; if (files.length) emit('attach', files) }
+// text paste stays text; clipboard images / files become chips and the text is left untouched (AC8)
+function onPaste(e) {
+  const files = clipboardFiles(e, { files: true })
+  if (files.length) { e.preventDefault(); emit('attach', files) }
+}
 const taEl = ref(null)
 const placeholder = computed(() => (props.state.kind === 'later' ? `Queue a message for ${props.name || 'session'} (stopped)` : `Reply or steer ${props.name || 'session'}`))
 // issue #2520: a draft (shared with the session's message box) shows on the collapsed bar
@@ -128,11 +155,11 @@ function onKeydown(e) {
   if (isQueueChord(e)) { e.preventDefault(); if (props.state.delayed) submitLater() } else if (isSendChord(e)) { e.preventDefault(); submit() }
 }
 function submit() {
-  if (props.sending || !props.draft.trim()) return
+  if (props.sending || !canSend.value) return
   if (props.state.immediate) emit('send')
   else if (props.state.delayed) emit('send-later')
 }
-function submitLater() { if (!props.sending && props.draft.trim() && props.state.delayed) emit('send-later') }
+function submitLater() { if (!props.sending && canSend.value && props.state.delayed) emit('send-later') }
 
 watch(() => props.expanded, async (now, was) => {
   await nextTick()
@@ -164,6 +191,10 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-two .pf-x { margin-left: auto; }
 .pf-queued { flex: none; min-height: 36px; padding: 0 10px; border: 1px solid var(--pf-line); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; cursor: pointer; }
 .pf-queued:hover { border-color: var(--pf-accent); }
+.pf-draft-att { color: var(--pf-text); border-color: var(--pf-line); }
+.pf-attach { flex: none; width: 36px; min-height: 36px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 16px; line-height: 1; cursor: pointer; }
+.pf-attach:hover:not(:disabled) { background: var(--pf-accent-soft); }
+.pf-attach:disabled { opacity: 0.55; cursor: default; }
 .pf-x { flex: none; width: 36px; min-height: 36px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 18px; line-height: 1; cursor: pointer; }
 .pf-pend { flex: 1 1 100%; margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--pf-text); }
 .pf-pend-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pf-accent); }
@@ -175,9 +206,16 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-err::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 599.98px) { .pf-dock { padding: 6px 10px; } }
+/* issue 2532: with the attach button the single-action row no longer fits 360 px: the textarea takes its own line, the actions share the next (as with two actions) */
+@media (max-width: 599.98px) {
+  .pf-row { flex-wrap: wrap; }
+  .pf-row textarea { flex: 1 1 100%; }
+  .pf-row .pf-send { flex: 1 1 0; min-width: 0; }
+  .pf-row .pf-x { margin-left: auto; }
+}
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
   .pf-bar, .pf-open, .pf-send, .pf-later, .pf-queued, .pf-row textarea { min-height: 44px; }
-  .pf-x { width: 44px; min-height: 44px; }
+  .pf-x, .pf-attach { width: 44px; min-height: 44px; }
 }
 </style>

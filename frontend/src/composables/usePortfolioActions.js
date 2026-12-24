@@ -16,6 +16,7 @@ import { PHONE_QUERY } from '@/utils/portfolioColumns'
 import { INERT_TURN_PANEL, createPortfolioTurnPanel } from './usePortfolioTurnPanel'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 import { usePollingStore } from '@/stores/polling'
+import { createAttachments } from './useAttachments'
 
 // Portfolio actions (issue #2441, P8): the controllers (menu, toasts, confirm bar, fleet) and thin
 // action functions over the existing stores, provided once by PortfolioView so P9 (selection) reuses
@@ -43,15 +44,16 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const turnPanel = createPortfolioTurnPanel({
     router, route, sessionStore, turnsStore: usePortfolioTurnsStore(), esc, toasts: toast,
     isLoaded: () => uiStore.appDataStatus === 'loaded',
-    sendMessage: (id, text) => pollingStore.sendMessageTo(id, text),
+    sendMessage: (id, text, metadata) => pollingStore.sendMessageTo(id, text, metadata),
     isPhone: () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !!window.matchMedia(PHONE_QUERY).matches,
     // issue 2521: "Send when idle" = the session queue; reset_session is always false (a reply never resets the session)
-    enqueueMessage: async (id, text) => {
-      try { await queueStore.enqueueMessage(id, text, false); return { ok: true, status: 200, error: null } } catch (err) {
+    enqueueMessage: async (id, text, metadata) => {
+      try { await queueStore.enqueueMessage(id, text, false, metadata || null); return { ok: true, status: 200, error: null } } catch (err) {
         return { ok: false, status: err?.status || 0, error: err?.data?.detail || err?.message || 'Failed to queue message' }
       }
     },
     queueStore,
+    attachments: createAttachments({ sessionStore }), // issue 2532: the same attachment list as the session message box
     openQueuePanel: () => uiStore.setPanelExpanded('queue', true),
     replyEnv: () => ({ connected: pollingStore.uiState === 'connected', backendBlocking: pollingStore.uiBackendStatus === 'unreachable' }),
   })
