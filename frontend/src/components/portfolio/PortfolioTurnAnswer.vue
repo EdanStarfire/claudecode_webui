@@ -17,11 +17,15 @@
       <div class="pf-slot">
         <label :for="noteId">Or tell {{ name }} what to do instead / why you are denying</label>
         <div class="pf-slotrow">
-          <textarea :id="noteId" v-model="draft.note" rows="2" maxlength="2000" :disabled="busy" placeholder="Optional: what to do instead, or why" data-testid="turn-deny-note" />
+          <textarea :id="noteId" v-model="note" rows="2" maxlength="2000" :disabled="busy" placeholder="Optional: what to do instead, or why" data-testid="turn-deny-note" />
           <button type="button" class="pf-btn pf-danger" data-testid="turn-deny" :disabled="busy" @click="deny">Deny</button>
         </div>
       </div>
     </template>
+    <div v-if="keptText.length" class="pf-kept" data-testid="turn-kept-draft">
+      <p class="pf-kept-h">Your unsent text (read-only, you can copy it):</p>
+      <p v-for="(t, i) in keptText" :key="i" class="pf-kept-t">{{ t }}</p>
+    </div>
     <p v-if="showOpen" class="pf-ans-open"><button type="button" class="pf-btn pf-link" data-testid="turn-answer-open" @click="$emit('open-session')">{{ OPEN_SESSION_LABEL }}</button></p>
   </div>
 </template>
@@ -45,7 +49,12 @@ const props = defineProps({
 defineEmits(['open-session'])
 
 const rid = computed(() => props.prompt.requestId)
-const draft = computed(() => props.ctl.draftFor(rid.value || '_'))
+// issue #2520: the note is the shared permission draft (also shown by the session's prompt); every keystroke writes the store
+const note = computed({
+  get: () => props.ctl.permissionDraft(rid.value).note,
+  set: (v) => props.ctl.setPermissionDraft(rid.value, { ...props.ctl.permissionDraft(rid.value), note: v }),
+})
+const keptText = computed(() => props.ctl.keptDraft(rid.value) || [])
 const entry = computed(() => props.ctl.answers[rid.value] || null)
 const phase = computed(() => entry.value?.phase || null)
 const st = computed(() => answerState(props.prompt, { sessionState: props.sessionState, turnStatus: props.turnStatus }))
@@ -64,7 +73,7 @@ const noteId = computed(() => `pf-note-${rid.value}`)
 const allowOnce = () => props.ctl.answer(props.prompt, buildAllowPayload())
 // the payload is the one `sessionGrant` listed above, never rebuilt from the raw suggestions here
 const allowSession = () => { if (grant.value.faithful) props.ctl.answer(props.prompt, grant.value.payload) }
-const deny = () => props.ctl.answer(props.prompt, buildDenyPayload(draft.value.note.trim() || null))
+const deny = () => props.ctl.answer(props.prompt, buildDenyPayload(note.value.trim() || null))
 </script>
 
 <style scoped>
@@ -90,4 +99,7 @@ const deny = () => props.ctl.answer(props.prompt, buildDenyPayload(draft.value.n
 .pf-danger { border-color: var(--pf-st-error); flex: none; }
 .pf-link { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
 .pf-ans-open { margin: 8px 0 0; }
+.pf-kept { margin: 8px 0 0; padding: 7px 10px; border: 1px dashed var(--pf-line); border-radius: 6px; font-size: 12.5px; }
+.pf-kept-h { margin: 0 0 4px; color: var(--pf-muted); }
+.pf-kept-t { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 </style>

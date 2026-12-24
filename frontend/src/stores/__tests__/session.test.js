@@ -58,6 +58,22 @@ describe('session store', () => {
     expect(store.sessions.has('sess-2')).toBe(true)
   })
 
+  it('drafts: a deleted session and one missing from the fetched list lose their drafts, others keep theirs (#2520 AC6, T6)', async () => {
+    const { useSessionStore } = await import('@/stores/session')
+    const { useDraftStore } = await import('@/stores/drafts')
+    const store = useSessionStore()
+    const drafts = useDraftStore()
+    store.setInput('sess-1', 'keep'); store.setInput('sess-2', 'gone'); store.setInput('sess-3', 'deleted')
+    drafts.setPermission('sess-2', 'r', { note: 'x' })
+    apiMock.get.mockResolvedValue({ sessions: [makeSession({ session_id: 'sess-1' }), makeSession({ session_id: 'sess-3' })] })
+    await store.fetchSessions()
+    expect(store.getInput('sess-1')).toBe('keep')
+    expect(store.getInput('sess-2')).toBe('')
+    expect(drafts.hasRequest('sess-2', 'r')).toBe(false)
+    await store.removeSessionsFromStores(['sess-3'])
+    expect(store.getInput('sess-3')).toBe('')
+  })
+
   it('createSession posts and adds session to map', async () => {
     const { useSessionStore } = await import('@/stores/session')
     const store = useSessionStore()

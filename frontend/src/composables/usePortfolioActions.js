@@ -12,6 +12,7 @@ import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
 import { createPortfolioFleet } from './usePortfolioFleet'
 import { moveAvailability, moveTargetItems } from '@/utils/portfolioSelection'
 import { createPortfolioBatch, pool } from './usePortfolioBatch'
+import { PHONE_QUERY } from '@/utils/portfolioColumns'
 import { INERT_TURN_PANEL, createPortfolioTurnPanel } from './usePortfolioTurnPanel'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 import { usePollingStore } from '@/stores/polling'
@@ -43,6 +44,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     router, route, sessionStore, turnsStore: usePortfolioTurnsStore(), esc, toasts: toast,
     isLoaded: () => uiStore.appDataStatus === 'loaded',
     sendMessage: (id, text) => pollingStore.sendMessageTo(id, text),
+    isPhone: () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !!window.matchMedia(PHONE_QUERY).matches,
     replyEnv: () => ({ connected: pollingStore.uiState === 'connected', backendBlocking: pollingStore.uiBackendStatus === 'unreachable' }),
   })
 

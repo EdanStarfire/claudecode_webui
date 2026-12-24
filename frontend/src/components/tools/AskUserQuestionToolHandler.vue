@@ -170,10 +170,11 @@
                 <input
                   type="text"
                   class="form-control form-control-sm"
-                  v-model="otherTexts[qIndex]"
+                  :value="otherTexts[qIndex] || ''"
+                  :maxlength="MAX_OTHER_CHARS"
                   placeholder="Enter your custom answer..."
                   :disabled="disabled"
-                  @input="updateOtherText(qIndex)"
+                  @input="updateOtherText(qIndex, $event.target.value)"
                 >
               </div>
             </div>
@@ -200,8 +201,9 @@
                 :maxlength="NOTE_MAX"
                 placeholder="Qualify your choice"
                 data-testid="question-note"
-                v-model="notes[qIndex]"
+                :value="notes[qIndex] || ''"
                 :disabled="disabled"
+                @input="updateNote(qIndex, $event.target.value)"
               />
               <div class="note-count small text-muted text-end">{{ (notes[qIndex] || '').length }}/{{ NOTE_MAX }}</div>
             </template>
@@ -220,7 +222,10 @@
 <script setup>
 import { ref, computed, watch, toRef } from 'vue'
 import { useToolStatus } from '@/composables/useToolStatus'
-import { buildQuestionAnnotations, buildQuestionAnswer, NOTE_MAX } from '@/utils/permissionAnswer'
+import { buildQuestionAnnotations, buildQuestionAnswer, NOTE_MAX, OTHER } from '@/utils/permissionAnswer'
+import { MAX_OTHER_CHARS, emptyQuestionDraft, normalizeQuestionDraft } from '@/utils/drafts'
+import { useDraftStore } from '@/stores/drafts'
+import { useSessionStore } from '@/stores/session'
 
 const props = defineProps({
   toolCall: {
@@ -326,13 +331,29 @@ function getOrphanedOtherText(question) {
   return optionLabels.includes(cached) ? '' : cached
 }
 
-// Store selected answers per question
-// For single-select: string value
-// For multi-select: array of string values
-const selections = ref({})
+// Issue #2520: the in-progress answer is the canonical question draft {selections, otherTexts, notes} (keyed by question
+// index) of the shared draft store, so it survives unmounting and is the same one the Portfolio turn panel shows.
+// selections[i]: label (single) | label[] (multi) | OTHER ("Other" chosen, text in otherTexts[i]). Without a session or request
+// id (standalone use) it falls back to a component-local draft.
+const sessionStore = useSessionStore()
+const drafts = useDraftStore()
+const localDraft = ref(emptyQuestionDraft())
+const draftSid = computed(() => sessionStore.currentSessionId)
+const draftRid = computed(() => props.toolCall.permissionRequestId)
+const bound = computed(() => !!(draftSid.value && draftRid.value))
+const draft = computed(() => (bound.value ? drafts.question(draftSid.value, draftRid.value) : localDraft.value))
+const selections = computed(() => draft.value.selections)
+const otherTexts = computed(() => draft.value.otherTexts)
+const notes = computed(() => draft.value.notes)
+function edit(fn) {
+  const d = draft.value
+  const next = { selections: { ...d.selections }, otherTexts: { ...d.otherTexts }, notes: { ...d.notes } }
+  fn(next)
+  if (bound.value) drafts.setQuestion(draftSid.value, draftRid.value, next)
+  else localDraft.value = normalizeQuestionDraft(next) || emptyQuestionDraft()
+}
 
-// Per-question notes (#2483) and which note fields are expanded
-const notes = ref({})
+// Which note fields are expanded (a note with text always is)
 const openNotes = ref({})
 const noteOpen = (qIndex) => !!openNotes.value[qIndex] || !!(notes.value[qIndex] || '').trim()
 
@@ -341,21 +362,6 @@ const noteFor = (question) => {
   const n = (props.toolCall.annotations || props.toolCall.input?.annotations)?.[question]?.notes
   return typeof n === 'string' ? n.trim() : ''
 }
-
-// Store "Other" text inputs
-const otherTexts = ref({})
-
-// Initialize selections when questions change
-watch(questions, (newQuestions) => {
-  newQuestions.forEach((q, index) => {
-    if (!(index in selections.value)) {
-      selections.value[index] = q.multiSelect ? [] : null
-    }
-    if (!(index in otherTexts.value)) {
-      otherTexts.value[index] = ''
-    }
-  })
-}, { immediate: true })
 
 // Check if an option is selected
 function isSelected(qIndex, label) {
@@ -370,58 +376,52 @@ function isSelected(qIndex, label) {
 function hasOtherSelected(qIndex) {
   const selection = selections.value[qIndex]
   if (Array.isArray(selection)) {
-    return selection.includes('__OTHER__')
+    return selection.includes(OTHER)
   }
-  return selection === '__OTHER__'
+  return selection === OTHER
 }
 
 // Single-select: select an option
 function selectOption(qIndex, label) {
-  selections.value[qIndex] = label
+  edit((d) => { d.selections[qIndex] = label })
   emitAnswers()
 }
 
 // Single-select: select "Other"
 function selectOther(qIndex) {
-  selections.value[qIndex] = '__OTHER__'
+  edit((d) => { d.selections[qIndex] = OTHER })
   emitAnswers()
 }
 
 // Multi-select: toggle an option
 function toggleOption(qIndex, label) {
-  const selection = selections.value[qIndex]
-  if (!Array.isArray(selection)) {
-    selections.value[qIndex] = [label]
-  } else {
-    const index = selection.indexOf(label)
-    if (index === -1) {
-      selection.push(label)
-    } else {
-      selection.splice(index, 1)
-    }
-  }
-  emitAnswers()
+  toggleMulti(qIndex, label)
 }
 
 // Multi-select: toggle "Other"
 function toggleOther(qIndex) {
-  const selection = selections.value[qIndex]
-  if (!Array.isArray(selection)) {
-    selections.value[qIndex] = ['__OTHER__']
-  } else {
-    const index = selection.indexOf('__OTHER__')
-    if (index === -1) {
-      selection.push('__OTHER__')
-    } else {
-      selection.splice(index, 1)
-    }
-  }
+  toggleMulti(qIndex, OTHER)
+}
+
+function toggleMulti(qIndex, label) {
+  edit((d) => {
+    const cur = Array.isArray(d.selections[qIndex]) ? [...d.selections[qIndex]] : []
+    const at = cur.indexOf(label)
+    if (at === -1) cur.push(label)
+    else cur.splice(at, 1)
+    d.selections[qIndex] = cur
+  })
   emitAnswers()
 }
 
 // Update "Other" text
-function updateOtherText(qIndex) {
+function updateOtherText(qIndex, text) {
+  edit((d) => { d.otherTexts[qIndex] = text })
   emitAnswers()
+}
+
+function updateNote(qIndex, text) {
+  edit((d) => { d.notes[qIndex] = text })
 }
 
 // Build and emit answers object
@@ -441,7 +441,7 @@ const allQuestionsAnswered = computed(() => {
         return false
       }
       // If "Other" is selected, check that text is provided
-      if (selection.includes('__OTHER__') && !otherTexts.value[index]) {
+      if (selection.includes(OTHER) && !otherTexts.value[index]) {
         return false
       }
     } else {
@@ -449,7 +449,7 @@ const allQuestionsAnswered = computed(() => {
         return false
       }
       // If "Other" is selected, check that text is provided
-      if (selection === '__OTHER__' && !otherTexts.value[index]) {
+      if (selection === OTHER && !otherTexts.value[index]) {
         return false
       }
     }

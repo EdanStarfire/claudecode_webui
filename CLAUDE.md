@@ -1469,7 +1469,7 @@ For detailed store documentation, see [frontend/CLAUDE.md](./frontend/CLAUDE.md#
 **State**:
 - `sessions` (Map): All sessions by ID
 - `currentSessionId` (ref): Currently selected session
-- `inputCache` (Map): Preserved unsent text per session
+- Unsent message text per session lives in the shared in-memory draft store (`stores/drafts.js`, issue #2520; see frontend/CLAUDE.md)
 - `initData` (Map): Session initialization config
 - `deletingSessions` (Set): Track deletions in progress
 

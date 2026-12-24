@@ -268,15 +268,50 @@ describe('reply / steer (issue #2461 PR-B)', () => {
     expect(await panel.sendReply()).toBe(false)
     expect(send).not.toHaveBeenCalled()
   })
-  it('drafts are per session and cleared when the panel closes; expand needs an enabled bar', async () => {
+  it('drafts are per session and survive close, session switch and Esc (#2520 AC3, T2, T6); expand needs an enabled bar', async () => {
     sessions.sessions.set('s2', sess({ session_id: 's2', name: 'Two' }))
     await openIt(); panel.setDraft('one'); panel.expandReply()
     expect(panel.state.replyOpen).toBe(true)
     panel.open('s2'); await flush()
-    expect(panel.draft.value).toBe('')
+    expect(panel.draft.value).toBe('') // no leakage
     expect(panel.state.replyOpen).toBe(false)
+    panel.setDraft('two')
     panel.close()
     expect(panel.draft.value).toBe('')
+    panel.open('s1'); await flush()
+    expect(panel.draft.value).toBe('one')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(panel.state.open).toBe(false)
+    panel.open('s2'); await flush()
+    expect(panel.draft.value).toBe('two')
+  })
+  it('the draft is the session view\'s message text (T1, both ways); sending from the panel clears it', async () => {
+    await openIt()
+    sessions.setInput('s1', 'typed in the session')
+    expect(panel.draft.value).toBe('typed in the session')
+    panel.setDraft('edited in the panel')
+    expect(sessions.getInput('s1')).toBe('edited in the panel')
+    await panel.sendReply()
+    expect(sessions.getInput('s1')).toBe('')
+  })
+  it('a failed send keeps the shared text (AC4)', async () => {
+    send.mockResolvedValueOnce({ ok: false, status: 500, error: 'x' })
+    await openIt(); panel.setDraft('keep'); await panel.sendReply()
+    expect(sessions.getInput('s1')).toBe('keep')
+  })
+  it('AC10: on a phone the reply bar opens expanded only when a draft exists', async () => {
+    scope.stop(); esc.dispose(); esc = createPortfolioEsc({ isDialogOpen: () => false }); scope = effectScope()
+    let phone = true
+    panel = scope.run(() => createPortfolioTurnPanel({
+      router, route, sessionStore: sessions, turnsStore: usePortfolioTurnsStore(), esc, toasts, sendMessage: (...a) => send(...a), replyEnv: () => env, isPhone: () => phone,
+    }))
+    await openIt(); expect(panel.replyExpanded.value).toBe(false)
+    panel.setDraft('draft'); panel.close()
+    panel.open('s1'); await flush()
+    expect(panel.replyExpanded.value).toBe(true)
+    panel.close(); phone = false
+    panel.open('s1'); await flush()
+    expect(panel.replyExpanded.value).toBe(false)
   })
   it('Esc collapses an expanded composer first, then closes the panel', async () => {
     await openIt(); panel.expandReply()

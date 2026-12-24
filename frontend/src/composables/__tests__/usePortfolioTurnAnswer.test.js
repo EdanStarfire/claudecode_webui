@@ -82,10 +82,38 @@ describe('answer() guards', () => {
     expect(await panel.answer(undefined, {})).toBe('blocked')
   })
   it('drafts persist per request id until it is answered', async () => {
-    panel.draftFor('a').note = 'keep'
-    expect(panel.draftFor('a').note).toBe('keep')
+    panel.setPermissionDraft('a', { note: 'keep' })
+    expect(panel.permissionDraft('a').note).toBe('keep')
     pending = [perm('b')]
     await panel.answer(model('a'), { decision: 'deny' })
-    expect(panel.draftFor('a').note).toBe('')
+    expect(panel.permissionDraft('a').note).toBe('')
+  })
+  it('a failed send keeps the draft (AC4)', async () => {
+    sender.answerPermission.mockResolvedValueOnce({ ok: false, status: 500, error: 'boom' })
+    panel.setPermissionDraft('a', { note: 'keep' })
+    await panel.answer(model('a'), { decision: 'deny' })
+    expect(panel.permissionDraft('a').note).toBe('keep')
+  })
+  it('a prompt that is no longer live drops its draft but keeps the text visible read-only (answered elsewhere)', async () => {
+    panel.setPermissionDraft('b', { note: 'copy me' })
+    expect(await panel.answer(model('b'), { decision: 'allow' })).toBe('blocked') // b is not the active prompt: live recheck
+    expect(panel.permissionDraft('b').note).toBe('')
+    expect(panel.keptDraft('b')).toEqual(['copy me'])
+  })
+  it('drafts survive closing the panel and reopening (AC3)', async () => {
+    panel.setPermissionDraft('a', { note: 'keep' })
+    panel.setQuestionDraft('q1', { selections: { 0: 'A' }, otherTexts: {}, notes: {} })
+    panel.close(); await flush()
+    panel.open('s1'); await flush()
+    expect(panel.permissionDraft('a').note).toBe('keep')
+    expect(panel.questionDraft('q1').selections[0]).toBe('A')
+  })
+  it('a fresh refresh prunes drafts of requests that are no longer pending (AC5)', async () => {
+    panel.setPermissionDraft('a', { note: 'keep' })
+    panel.setPermissionDraft('zz', { note: 'old' })
+    await panel.answer(model('b'), { decision: 'allow' }) // blocked -> refetchLatest -> fresh turn
+    await flush()
+    expect(panel.permissionDraft('a').note).toBe('keep')
+    expect(panel.permissionDraft('zz').note).toBe('')
   })
 })
