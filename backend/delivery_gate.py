@@ -66,6 +66,23 @@ class DeliveryResult:
     error: str | None = None
 
 
+_ATTACHMENT_KEYS = ("filename", "resource_id", "size", "type", "stored_path")
+_MAX_QUEUED_ATTACHMENTS = 50
+
+
+def _queued_attachments(metadata: dict | None) -> list[dict]:
+    """Issue #2532: the whitelisted ``attachments`` of a queue item's metadata (same shape the session
+    view sends with a direct message: filename, resource_id, size, type, stored_path). Anything else is dropped."""
+    raw = metadata.get("attachments") if isinstance(metadata, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:_MAX_QUEUED_ATTACHMENTS]:
+        if isinstance(item, dict):
+            out.append({k: item[k] for k in _ATTACHMENT_KEYS if isinstance(item.get(k), str | int | float | type(None))})
+    return out
+
+
 class DeliveryGate:
     """Single entry point for delivering a Comm to a minion's SDK session.
 
@@ -981,8 +998,14 @@ class DeliveryGate:
             f"Sending queued message to session {session_id}: {comm.content[:80]}..."
         )
         stamp = comm.metadata.get("queue_stamp") if comm.metadata else None
+        user_stamp: dict = {}
         if stamp:  # issue #2459: provenance for the stored user record (forward-only)
-            self._coordinator.stamp_next_user_message(session_id, {"queue": stamp})
+            user_stamp["queue"] = stamp
+        attachments = _queued_attachments(comm.metadata)
+        if attachments:  # issue #2532: structured attachments of a queued reply ("Send when idle")
+            user_stamp["attachments"] = attachments
+        if user_stamp:
+            self._coordinator.stamp_next_user_message(session_id, user_stamp)
         send_result = await self._coordinator.send_message(
             session_id, comm.content, inject_timestamp=inject_timestamp
         )

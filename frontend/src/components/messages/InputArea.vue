@@ -192,12 +192,12 @@
 import { ref, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { usePollingStore } from '@/stores/polling'
-import { buildResourceAttachment } from '@/utils/resourceAttachment'
+import { useSessionAttachments, clipboardFiles } from '@/composables/useAttachments'
 import { useResourceStore } from '@/stores/resource'
 import { useUIStore } from '@/stores/ui'
 import { useSessionState } from '@/composables/useSessionState'
 import { useHydrationStage } from '@/composables/useHydrationStage'
-import { api, getAuthToken, triggerReauth } from '@/utils/api'
+import { api } from '@/utils/api'
 import { HYDRATION_STAGE_LABELS } from '@/utils/hydrationStage'
 import AttachmentList from './AttachmentList.vue'
 import SlashCommandDropdown from './SlashCommandDropdown.vue'
@@ -270,16 +270,12 @@ function focusInput() {
 defineExpose({ focusInput })
 const windowWidth = ref(window.innerWidth)
 
-// File upload state — per-session, keyed by injected viewSessionId.
-const attachments = computed({
-  get: () => sessionStore.getAttachments(viewSessionId.value),
-  set: (value) => { sessionStore.setAttachments(viewSessionId.value, value) }
-})
+// File upload state — per-session, keyed by injected viewSessionId. The shared attachment logic (list slot, validation, upload,
+// message building) lives in composables/useAttachments.js and is also used by the Portfolio turn panel's reply bar (issue #2532).
+const {
+  attachments, isUploading, addFiles, remove: removeAttachment, clear: clearAttachments, addResource: addResourceToList, prepare: prepareAttachments,
+} = useSessionAttachments(viewSessionId, { sessionStore, resourceStore })
 const isDragging = ref(false)
-const isUploading = ref(false)
-
-// Maximum file size: 5MB
-const MAX_FILE_SIZE = 5 * 1024 * 1024
 
 // Slash command dropdown state
 const showSlashDropdown = ref(false)
@@ -603,156 +599,10 @@ function handleDrop(event) {
  * Handle paste event for clipboard images
  */
 function handlePaste(event) {
-  const items = event.clipboardData?.items
-  if (!items) return
-
-  const imageFiles = []
-  for (const item of items) {
-    if (item.type.startsWith('image/')) {
-      const file = item.getAsFile()
-      if (file) {
-        // Generate a name for clipboard images
-        const ext = item.type.split('/')[1] || 'png'
-        const name = `clipboard-${Date.now()}.${ext}`
-        // Create a new file with the generated name
-        const namedFile = new File([file], name, { type: file.type })
-        imageFiles.push(namedFile)
-      }
-    }
-  }
-
+  const imageFiles = clipboardFiles(event)
   if (imageFiles.length > 0) {
     event.preventDefault()
     addFiles(imageFiles)
-  }
-}
-
-/**
- * Add files to attachments list with validation
- */
-function addFiles(files) {
-  const newAttachments = []
-  for (const file of files) {
-    // Check file size
-    if (file.size > MAX_FILE_SIZE) {
-      // Add with error state
-      newAttachments.push({
-        id: generateId(),
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        file: file,
-        error: `File too large (max ${MAX_FILE_SIZE / (1024 * 1024)}MB)`
-      })
-      continue
-    }
-
-    // Create preview for images
-    let preview = null
-    if (file.type.startsWith('image/')) {
-      preview = URL.createObjectURL(file)
-    }
-
-    newAttachments.push({
-      id: generateId(),
-      name: file.name,
-      size: file.size,
-      type: file.type,
-      file: file,
-      preview: preview,
-      uploading: false,
-      progress: 0,
-      uploaded: false,
-      uploadedInfo: null,
-      error: null
-    })
-  }
-  if (newAttachments.length > 0) {
-    attachments.value = [...attachments.value, ...newAttachments]
-  }
-}
-
-/**
- * Remove attachment at index
- */
-function removeAttachment(index) {
-  const attachment = attachments.value[index]
-  // Revoke object URL if it was created
-  if (attachment.preview) {
-    URL.revokeObjectURL(attachment.preview)
-  }
-  attachments.value = attachments.value.filter((_, i) => i !== index)
-}
-
-/**
- * Generate unique ID for attachment
- */
-function generateId() {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
-}
-
-/**
- * Upload a single file to the backend
- */
-async function uploadFile(attachment) {
-  const sessionId = viewSessionId.value
-  if (!sessionId) return null
-
-  attachment.uploading = true
-  attachment.progress = 0
-  attachment.error = null
-
-  try {
-    const formData = new FormData()
-    formData.append('file', attachment.file)
-
-    const headers = {}
-    const token = getAuthToken()
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`
-    }
-
-    const response = await fetch(`/api/sessions/${sessionId}/files`, {
-      method: 'POST',
-      headers,
-      body: formData
-    })
-
-    if (response.status === 401) triggerReauth(401)
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-      throw new Error(errorData.detail || `Upload failed: ${response.status}`)
-    }
-
-    const result = await response.json()
-    attachment.uploaded = true
-    attachment.uploadedInfo = result.file
-    attachment.progress = 100
-    return result.file
-  } catch (error) {
-    attachment.error = error.message
-    return null
-  } finally {
-    attachment.uploading = false
-  }
-}
-
-/**
- * Upload all pending files
- */
-async function uploadAllFiles() {
-  const pendingFiles = attachments.value.filter(a => !a.uploaded && !a.error)
-  if (pendingFiles.length === 0) return true
-
-  isUploading.value = true
-
-  try {
-    const results = await Promise.all(pendingFiles.map(uploadFile))
-    // Check if any uploads failed
-    return results.every(r => r !== null)
-  } finally {
-    isUploading.value = false
   }
 }
 
@@ -771,58 +621,15 @@ async function sendMessage() {
 
   if (!hasText && !hasAttachments) return
 
-  // Upload any pending files first
-  if (hasAttachments) {
-    const uploadSuccess = await uploadAllFiles()
-    if (!uploadSuccess) {
-      // Some uploads failed - don't send the message
-      return
-    }
+  // Upload any pending files, then build the message text + structured metadata (shared with the turn panel)
+  const prepared = await prepareAttachments(inputText.value)
+  if (!prepared.ok) {
+    // Some uploads failed - don't send the message
+    return
   }
-
-  // Build message with file references
-  let messageContent = inputText.value
-
-  // Get successfully uploaded files
-  const uploadedFiles = attachments.value
-    .filter(a => a.uploaded && a.uploadedInfo)
-    .map(a => a.uploadedInfo)
-
-  if (uploadedFiles.length > 0) {
-    // Append file paths to message for Claude to read
-    // Issue #774: Include resource metadata (ID + markdown URL) when available
-    const fileSection = uploadedFiles.map(f => {
-      const sizeKB = (f.size_bytes / 1024).toFixed(1)
-      let line = `- ${f.original_name} (${sizeKB} KB): ${f.stored_path}`
-      if (f.resource_id) {
-        line += `\n  Resource ID: ${f.resource_id}`
-      }
-      if (f.markdown) {
-        line += `\n  Markdown: \`${f.markdown}\``
-      }
-      return line
-    }).join('\n')
-
-    if (messageContent.trim()) {
-      messageContent = `${messageContent}\n\n---\nAttached files (use Read tool to access, or embed via markdown URL):\n${fileSection}`
-    } else {
-      messageContent = `Please analyze these attached files:\n\n---\nAttached files (use Read tool to access, or embed via markdown URL):\n${fileSection}`
-    }
-  }
-
-  // Build structured attachment metadata for new messages
-  const successfulAttachments = attachments.value.filter(a => a.uploaded && a.uploadedInfo)
-  const attachmentsMeta = successfulAttachments.map(a => ({
-    filename: a.name,
-    resource_id: a.uploadedInfo.resource_id ?? null,
-    size: a.size,
-    type: a.type,
-    stored_path: a.uploadedInfo.stored_path ?? null
-  }))
 
   // Send via REST with optional metadata
-  const sendMetadata = attachmentsMeta.length > 0 ? { attachments: attachmentsMeta } : undefined
-  const result = await wsStore.sendMessage(messageContent, sendMetadata)
+  const result = await wsStore.sendMessage(prepared.content, prepared.metadata)
 
   if (!result?.success) {
     // Issue #1746 (stage: permissions) follow-up: a rejected send must not silently discard
@@ -843,19 +650,6 @@ async function sendMessage() {
 }
 
 /**
- * Clear all attachments
- */
-function clearAttachments() {
-  // Revoke all object URLs
-  for (const attachment of attachments.value) {
-    if (attachment.preview) {
-      URL.revokeObjectURL(attachment.preview)
-    }
-  }
-  attachments.value = []
-}
-
-/**
  * Add a resource from the gallery as an attachment (already uploaded)
  * Resources are already stored on the backend, so we just reference them
  */
@@ -864,24 +658,14 @@ function addResourceAsAttachment(resource) {
     console.warn('Invalid resource for attachment:', resource)
     return
   }
-
-  const sessionId = viewSessionId.value
-  if (!sessionId) {
+  if (!viewSessionId.value) {
     console.warn('No current session for resource attachment')
     return
   }
-
-  // Check if already attached (by resource_id)
-  const existingIndex = attachments.value.findIndex(
-    a => a.resourceId === resource.resource_id
-  )
-  if (existingIndex >= 0) {
+  if (addResourceToList(resource) === 'duplicate') {
     console.log('Resource already attached:', resource.resource_id)
     return
   }
-
-  attachments.value = [...attachments.value, buildResourceAttachment(resource, sessionId, resourceStore)]
-
   console.log('Added resource as attachment:', resource.resource_id)
 }
 

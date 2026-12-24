@@ -15,6 +15,10 @@
         data-testid="turn-panel"
         :data-state="viewState"
         @keydown="onKey"
+        @dragenter="onDragOver"
+        @dragover="onDragOver"
+        @dragleave="onDragLeave"
+        @drop="onDrop"
       >
         <PortfolioTurnHeader
           :name="name"
@@ -97,6 +101,7 @@
             </div>
           </template>
         </div>
+        <p v-if="dropActive" class="pf-tp-drop" data-testid="turn-drop" aria-hidden="true">Drop files to attach to the reply</p>
         <PortfolioTurnReply
           v-if="showTurn && ctl.replyVisible.value"
           :name="name"
@@ -107,11 +112,14 @@
           :error="ctl.state.replyError"
           :pending="ctl.state.pending"
           :queued="ctl.queued.value"
+          :attachments="ctl.attachmentState.value"
           @expand="ctl.expandReply()"
           @collapse="ctl.collapseReply()"
           @update:draft="ctl.setDraft"
           @send="ctl.sendReply()"
           @send-later="ctl.sendReply('later')"
+          @attach="ctl.attachFiles"
+          @remove-attachment="ctl.removeAttachment"
           @open-queue="ctl.openQueue()"
           @open-session="ctl.openSession()"
         />
@@ -133,7 +141,6 @@ import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEs
 import { displayStatus } from '@/utils/portfolioStatus'
 import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
-import { buildResourceAttachment } from '@/utils/resourceAttachment'
 import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
@@ -238,13 +245,27 @@ const loadOlder = () => turnsStore.loadOlderHeadlines(ctl.state.sessionId)
 function addToChat(r) {
   const sid = ctl.state.sessionId
   const label = r.original_name || r.title || 'resource'
-  const have = sessionStore.getAttachments(sid)
-  if (have.some((a) => a.resourceId === r.resource_id)) {
+  // issue 2532 (AC7): the same per-session list the reply bar and the session's message box show
+  const res = ctl.attachResource(r)
+  if (res === 'duplicate') {
     actions.toasts?.push({ kind: 'info', text: `${label} is already attached to ${name.value}` })
     return
   }
-  sessionStore.setAttachments(sid, [...have, buildResourceAttachment(r, sid, resourceStore)])
-  actions.toasts?.push({ kind: 'success', text: `Added ${label} to ${name.value}. It is in the message box when you open the session.` })
+  if (res !== 'added') return
+  const where = showTurn.value && ctl.replyVisible.value && ctl.reply.value.enabled ? 'It is attached to the reply box and the session\'s message box.' : 'It is in the message box when you open the session.'
+  actions.toasts?.push({ kind: 'success', text: `Added ${label} to ${name.value}. ${where}` })
+}
+
+// issue 2532 (AC1): files dropped anywhere on the panel attach to the reply (only while the reply bar can take them)
+const dropActive = ref(false)
+const canDrop = (e) => showTurn.value && ctl.replyVisible.value && ctl.reply.value.enabled && Array.from(e.dataTransfer?.types || []).includes('Files')
+function onDragOver(e) { if (!canDrop(e)) return; e.preventDefault(); dropActive.value = true }
+function onDragLeave(e) { if (!panelEl.value?.contains(e.relatedTarget)) dropActive.value = false }
+function onDrop(e) {
+  dropActive.value = false
+  if (!canDrop(e)) return
+  e.preventDefault()
+  ctl.attachFiles(Array.from(e.dataTransfer.files || []))
 }
 
 // issue #2514: the header control disappears when activated; keep focus inside the panel
@@ -312,4 +333,5 @@ useFocusTrap({
 @media (prefers-reduced-motion: no-preference) { .pf-skel { animation: pf-sk 1.4s linear infinite; } @keyframes pf-sk { to { background-position: -200% 0; } } }
 :focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 @media (max-width: 599.98px) { .pf-tp-body { padding: 8px 10px 14px; } }
+.pf-tp-drop { position: absolute; inset: 0; z-index: 5; margin: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; border: 2px dashed var(--pf-accent); background: color-mix(in srgb, var(--pf-card) 82%, transparent); color: var(--pf-accent); font-weight: 600; }
 </style>

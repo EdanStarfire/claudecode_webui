@@ -20,16 +20,19 @@ export const PENDING_POLL_MS = 2000
 export const DISPLAYED_SOURCE = 'portfolio-turn-panel'
 const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 
-// `sendMessage(sessionId, text)` -> {ok, status, error} (polling.sendMessageTo); `replyEnv()` -> {connected, backendBlocking} (#2461).
+// `sendMessage(sessionId, text, metadata)` -> {ok, status, error} (polling.sendMessageTo); `replyEnv()` -> {connected, backendBlocking} (#2461).
 // Issue #2520: reply text and answer drafts live in the shared draft store (stores/drafts.js, also read by the session view), so
 // they survive closing the panel, stepping turns and switching session; `isPhone()` opens the reply bar expanded when a draft exists.
-// Issue #2521: `enqueueMessage(sessionId, text)` -> {ok, status, error} (the session queue, "Send when idle"); `queueStore` supplies
+// Issue #2532: `attachments` is the shared attachment API (composables/useAttachments.js `createAttachments`): the reply bar and the session
+// message box read and write the same per-session list, a message may be attachments only, and `sendMessage` / `enqueueMessage` receive
+// the built content + `{attachments}` metadata. Without it (older mounts) the bar stays text only.
+// Issue #2521: `enqueueMessage(sessionId, text, metadata)` -> {ok, status, error} (the session queue, "Send when idle"); `queueStore` supplies
 // the pending count / pause state / refetch for the "N queued" indicator; `openQueuePanel()` expands the session view's Queue panel.
 export function createPortfolioTurnPanel({
   router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true,
   pollingStore = null, sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
   enqueueMessage = null, queueStore = null, openQueuePanel = null,
-  draftStore = null, isPhone = () => false,
+  draftStore = null, isPhone = () => false, attachments = null,
 }) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
@@ -146,7 +149,7 @@ export function createPortfolioTurnPanel({
     const wasOpen = state.open
     Object.assign(state, {
       open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false,
-      replyOpen: !!isPhone() && drafts.hasMessage(sessionId), replySending: false, replyError: '', pending: null,
+      replyOpen: !!isPhone() && (drafts.hasMessage(sessionId) || (attachments?.list(sessionId).length ?? 0) > 0), replySending: false, replyError: '', pending: null,
       lookedAt: sessionStore.readThroughMs(sessionId), name: sessionStore.getSession(sessionId)?.name || sessionId,
     })
     if (!unregisterSource) unregisterSource = sessionStore.registerDisplayedSource(DISPLAYED_SOURCE, displayedId)
@@ -351,6 +354,25 @@ export function createPortfolioTurnPanel({
   // ---- reply / steer (#2461 PR-B) ---------------------------------------------------------------------
   const draft = computed(() => drafts.message(state.sessionId))
   function setDraft(text) { if (state.sessionId) { drafts.setMessage(state.sessionId, text); state.replyError = '' } }
+  // ---- attachments (issue 2532): the same per-session list the session message box shows ----------------
+  const attachmentItems = computed(() => (attachments && state.sessionId ? attachments.list(state.sessionId) : []))
+  const attachmentState = computed(() => ({
+    items: attachmentItems.value,
+    valid: attachmentItems.value.filter((a) => !a.error).length,
+    failed: attachmentItems.value.filter((a) => !!a.error).length,
+    uploading: !!state.sessionId && !!attachments?.isUploading(state.sessionId),
+  }))
+  /** Add picked / dropped / pasted files; expands the bar so the owner sees them. */
+  function attachFiles(files) {
+    const id = state.sessionId
+    if (!attachments || !id || state.replySending || !reply.value.enabled || !replyVisible.value) return 0 // never while a send is uploading: the success clear would drop a late chip
+    const n = attachments.addFiles(id, files)
+    if (n > 0) { state.replyOpen = true; state.replyError = '' }
+    return n
+  }
+  function removeAttachment(index) { if (attachments && state.sessionId && !state.replySending && !attachmentState.value.uploading) attachments.remove(state.sessionId, index) }
+  /** "Add to chat" of the resources block: 'added' | 'duplicate' | 'invalid' */
+  const attachResource = (resource) => (attachments && state.sessionId ? attachments.addResource(state.sessionId, resource) : 'invalid')
   function expandReply() { if (reply.value.enabled && replyVisible.value) state.replyOpen = true }
   function collapseReply() { state.replyOpen = false }
   // issue 2521: the session's pending queue items (any producer), shown as "N queued" in the bar; refetched on open and whenever the
@@ -371,7 +393,9 @@ export function createPortfolioTurnPanel({
     const id = state.sessionId
     if (!id || state.replySending) return false
     const text = drafts.message(id).trim()
-    if (!text) return false
+    const nAtt = attachments ? attachments.validCount(id) : 0
+    if (!text && !nAtt) return false // a message may be attachments only (issue 2532)
+    if (attachments?.isUploading(id)) return false
     const rs = reply.value // re-evaluated against the live session at click time
     if (!rs.enabled || !replyVisible.value) { state.replyError = rs.text || rs.reason || 'This session cannot take a reply right now'; return false }
     const later = mode === 'later'
@@ -383,14 +407,28 @@ export function createPortfolioTurnPanel({
     state.replySending = true
     state.replyError = ''
     let res
-    try { res = await send(id, text) } catch (e) { res = { ok: false, status: 0, error: e?.message || (later ? 'Failed to queue message' : 'Failed to send message') } }
+    try {
+      let content = text
+      let metadata
+      if (nAtt) {
+        // upload the pending files, then build the same text + metadata the session view sends; a failed upload keeps text and chips
+        const prep = await attachments.prepare(id, text)
+        if (!prep.ok) {
+          if (state.sessionId === id) { state.replySending = false; state.replyError = prep.error }
+          return false
+        }
+        content = prep.content
+        metadata = prep.metadata
+      }
+      res = metadata ? await send(id, content, metadata) : await send(id, content) // text-only calls keep the two-argument shape
+    } catch (e) { res = { ok: false, status: 0, error: e?.message || (later ? 'Failed to queue message' : 'Failed to send message') } }
+    if (res?.ok) { drafts.setMessage(id, ''); attachments?.clear(id) } // only a delivered message clears the draft and its attachments (AC4)
     if (state.sessionId !== id) { return false }
     state.replySending = false
     if (!res?.ok) {
       state.replyError = res?.status === 409 ? 'Session is not active' : res?.status === 404 && later ? 'Session not found' : `Could not ${later ? 'queue' : 'send'}: ${res?.error || 'unknown error'}`
       return false
     }
-    drafts.setMessage(id, '')
     const name = state.name || id
     state.replyOpen = false
     if (later) {
@@ -540,7 +578,7 @@ export function createPortfolioTurnPanel({
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
     open, close, step, go, showNew, retry, markRead, openSession, openQueue: () => openSession({ queue: true }),
     answers, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
-    reply, replyVisible, replyExpanded, draft, setDraft, expandReply, collapseReply, sendReply, queued,
+    reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued,
     getOpener: () => opener,
     /** Selector of the row the panel returns focus to when the opener is gone. */
     fallbackRow: () => (state.sessionId ? `[data-pf-row][data-session-id="${CSS.escape(state.sessionId)}"]` : null),
