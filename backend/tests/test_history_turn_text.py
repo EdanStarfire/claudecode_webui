@@ -74,3 +74,38 @@ def test_tool_summary_is_one_clean_line_and_capped():
     assert "\n" not in out and "\x00" not in out and len(out) <= 160
 
 
+
+
+def _perm_headline(tool, tool_input):
+    prompt = {"kind": "permission", "tool": tool, "input": tool_input}
+    return compute_headline("waiting_on_you", [prompt], None, None)
+
+
+@pytest.mark.parametrize(
+    ("tool", "tool_input", "text"),
+    [
+        ("Bash", {"command": "cd /srv/app && \\\n  make build", "description": "Build the app"},
+         "Wants to run Bash: Build the app"),
+        ("Bash", {"command": "rm -rf build"}, "Wants to run Bash: rm -rf build"),
+        ("Bash", {"command": "cd /srv/app && \\\n  make build"}, "Wants to run Bash: make build"),
+        ("Bash", {"command": "cd /srv/app\nmake build"}, "Wants to run Bash: make build"),
+        ("Bash", {"command": "# clean up\n\nrm -rf build"}, "Wants to run Bash: rm -rf build"),
+        ("Bash", {"command": "# only a comment"}, "Wants to run Bash: # only a comment"),
+        ("Bash", {"command": "  ", "description": "  "}, "Wants to run Bash"),
+        ("Edit", {"file_path": "/a/b.py", "description": "ignored"},
+         "Wants to run Edit: /a/b.py"),
+        ("WebFetch", {"url": "https://x.test"}, "Wants to run WebFetch: https://x.test"),
+    ],
+)
+def test_permission_headline_input(tool, tool_input, text):
+    result = _perm_headline(tool, tool_input)
+    assert result == {"text": text, "rule": "permission"}
+
+
+def test_permission_headline_matches_tool_summary_and_caps():
+    data = {"command": "cd /x && \\\n ls -la", "description": "d " * 200}
+    summary = tool_summary("Bash", data)
+    assert summary.endswith("…") and len(summary) <= 160
+    text = _perm_headline("Bash", data)["text"]
+    assert text.endswith("…") and len(text) <= 200
+    assert tool_summary("Bash", {"command": "cd /x && \\\n ls -la"}) == "ls -la"
