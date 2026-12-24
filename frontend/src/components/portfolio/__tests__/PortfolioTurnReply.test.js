@@ -120,6 +120,27 @@ describe('reply bar', () => {
     expect(input()).toBe(null)
     expect(document.activeElement).toBe(bar())
   })
+  it('#2520: the draft is the session message text, shows a Draft badge on the collapsed bar and survives Esc / another session (T1, T2, T6)', async () => {
+    const r = await setup(); await openRow('a')
+    await click(bar()); await type('first thought')
+    expect(r.sStore.getInput('a')).toBe('first thought')
+    await click(tid('turn-reply-collapse'))
+    expect(tid('turn-reply-draft').textContent).toBe('Draft')
+    expect(bar().textContent).toContain('first thought')
+    await key('Escape') // closes the panel
+    expect(panel()).toBe(null)
+    expect(r.sStore.getInput('a')).toBe('first thought')
+    r.sStore.setInput('a', 'edited in the session')
+    await openRow('b')
+    expect(tid('turn-reply-draft')).toBe(null) // no leakage into b
+    await key('Escape')
+    await openRow('a')
+    expect(bar().textContent).toContain('edited in the session')
+    await click(bar())
+    expect(input().value).toBe('edited in the session')
+    await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); await flushPromises()
+    expect(r.sStore.getInput('a')).toBe('') // sent: cleared everywhere
+  })
   it('busy session shows "Send now" and "Send when idle" with the one-sentence help (#2521)', async () => {
     await setup({ sessions: [sess('a', { is_processing: true, last_completion_at: iso((T0 + 450) * 1000) })] }); await openRow('a')
     await click(bar())

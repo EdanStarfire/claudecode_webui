@@ -181,6 +181,7 @@
               rows="1"
               placeholder="e.g., 'Try using a different approach...'"
               aria-label="Permission guidance message"
+              :maxlength="MAX_NOTE_CHARS"
               :disabled="isSubmittingPermission"
               @input="autoResizeGuidance"
             ></textarea>
@@ -209,6 +210,8 @@
 import { ref, computed, toRef, watch, nextTick } from 'vue'
 import { useMessageStore } from '@/stores/message'
 import { useSessionStore } from '@/stores/session'
+import { useDraftStore } from '@/stores/drafts'
+import { MAX_NOTE_CHARS } from '@/utils/drafts'
 import { usePollingStore } from '@/stores/polling'
 import { useToolStatus } from '@/composables/useToolStatus'
 import AskUserQuestionToolHandler from '@/components/tools/AskUserQuestionToolHandler.vue'
@@ -230,8 +233,18 @@ const { effectiveStatus, isOrphaned, orphanedInfo } = useToolStatus(toRef(props,
 // Local state
 const isSubmittingPermission = ref(false)
 const permissionAction = ref(null)
-const guidanceMessage = ref('')
-const showGuidance = ref(false)
+// Issue #2520: the guidance message and the checked suggestions are the shared permission draft of this request (the Portfolio
+// turn panel's Deny note is the same text); they survive unmounting and are consumed when the request is answered or resolved.
+const drafts = useDraftStore()
+const draftSid = computed(() => sessionStore.currentSessionId)
+const draftRid = computed(() => props.toolCall.permissionRequestId)
+const permDraft = computed(() => drafts.permission(draftSid.value, draftRid.value))
+const writeDraft = (patch) => drafts.setPermission(draftSid.value, draftRid.value, { ...permDraft.value, ...patch })
+const guidanceMessage = computed({
+  get: () => permDraft.value.note,
+  set: (v) => writeDraft({ note: v })
+})
+const showGuidance = ref(!!guidanceMessage.value)
 const guidanceTextarea = ref(null)
 const checkedItems = ref({})
 const editedSuggestions = ref({})
@@ -260,11 +273,19 @@ watch(() => props.toolCall.suggestions, (suggestions) => {
         checked[`${sgIdx}-0`] = true
       }
     })
+    // restore the owner's earlier choices (a stored key that no longer exists is ignored)
+    const stored = permDraft.value.checked
+    if (stored) for (const k of Object.keys(checked)) if (k in stored) checked[k] = !!stored[k]
     checkedItems.value = checked
     editedSuggestions.value = edited
     validationErrors.value = {}
   }
 }, { immediate: true })
+
+// every checkbox change is written to the draft (all-checked is the default and is stored as "untouched")
+watch(checkedItems, (items) => {
+  writeDraft({ checked: Object.values(items).every(Boolean) ? null : { ...items } })
+}, { deep: true })
 
 // Count total and checked items for button label
 const totalItemCount = computed(() => {

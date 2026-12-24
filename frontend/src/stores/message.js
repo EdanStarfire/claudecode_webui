@@ -3,6 +3,7 @@ import { ref, computed, readonly, watch, markRaw, toRaw, shallowRef, shallowReac
 import { api } from '../utils/api'
 import { useSessionStore } from './session'
 import { useTaskStore } from './task'
+import { useDraftStore } from './drafts'
 import { useBackgroundTasksStore } from './backgroundTasks'
 import { correlateHooks } from '../utils/hookCorrelation'
 import { isContinuation } from '../utils/compactionGroups'
@@ -2317,6 +2318,7 @@ export const useMessageStore = defineStore('message', () => {
    * Handle permission response (user decision)
    */
   function handlePermissionResponse(sessionId, permissionResponse) {
+    useDraftStore().dropRequest(sessionId, permissionResponse.request_id) // issue #2520: answered, the draft is consumed
     const toolUseId = permissionToToolMap.value.get(permissionResponse.request_id)
 
     if (toolUseId) {
@@ -2420,6 +2422,10 @@ export const useMessageStore = defineStore('message', () => {
         return
       }
 
+      // Issue #2520: a prompt that stops awaiting the owner (answered here or in another tab, interrupted) loses its draft
+      if (existing.status === 'permission_required' && frontendStatus !== 'permission_required' && existing.permissionRequestId) {
+        useDraftStore().dropRequest(sessionId, existing.permissionRequestId)
+      }
       existing.status = frontendStatus
 
       // Issue #1486: always accept the incoming input — the first event for a tool may arrive

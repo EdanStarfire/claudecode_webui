@@ -16,7 +16,9 @@
       data-testid="turn-reply-bar"
       @click="$emit('expand')"
     >
-      <span aria-hidden="true">✎</span><span class="pf-txt">{{ placeholder }}</span>
+      <span aria-hidden="true">✎</span>
+      <span v-if="hasDraft" class="pf-draft" data-testid="turn-reply-draft">Draft</span>
+      <span class="pf-txt">{{ hasDraft ? draftPreview : placeholder }}</span>
     </button>
     <form v-else id="pf-reply-form" class="pf-row" :class="{ 'pf-two': state.delayed }" data-testid="turn-reply-form" :aria-busy="sending ? 'true' : null" @submit.prevent="submit">
       <label class="pf-sr" for="pf-reply-ta">{{ placeholder }}</label>
@@ -90,6 +92,9 @@ const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-la
 const barEl = ref(null)
 const taEl = ref(null)
 const placeholder = computed(() => (props.state.kind === 'later' ? `Queue a message for ${props.name || 'session'} (stopped)` : `Reply or steer ${props.name || 'session'}`))
+// issue #2520: a draft (shared with the session's message box) shows on the collapsed bar
+const hasDraft = computed(() => !!props.draft.trim())
+const draftPreview = computed(() => props.draft.trim().split('\n')[0])
 const mode = computed(() => (!props.state.enabled ? 'disabled' : props.expanded ? 'expanded' : 'collapsed'))
 // issue 2510: a sent message waits for the turn it starts (the controller moves the view there, or drops the wait after ~30 s)
 const pendingText = computed(() => {
@@ -141,6 +146,7 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-bar { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; text-align: left; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-muted); font-size: 13px; cursor: pointer; }
 .pf-bar:hover:not(:disabled) { background: var(--pf-accent-soft); }
 .pf-bar:disabled { cursor: default; opacity: 1; }
+.pf-draft { flex: none; padding: 1px 6px; border: 1px solid var(--pf-accent); border-radius: 10px; color: var(--pf-accent); font-size: 11.5px; font-weight: 600; }
 .pf-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-bar:disabled .pf-txt { white-space: normal; }
 .pf-open { flex: 0 1 auto; max-width: 48%; line-height: 1.2; text-align: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-accent); font-size: 13px; cursor: pointer; }

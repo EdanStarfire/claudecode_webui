@@ -10,6 +10,7 @@ import { useEditHistoryStore } from './editHistory'
 import { useQueueStore } from './queue'
 import { useTaskStore } from './task'
 import { useBackgroundTasksStore } from './backgroundTasks'
+import { useDraftStore } from './drafts'
 import { useDiffStore } from './diff'
 import { useLinksStore } from './links'
 import { pushDebugEvent } from '../composables/useDebugBuffer'
@@ -42,8 +43,7 @@ export const useSessionStore = defineStore('session', () => {
   // Current selection
   const currentSessionId = ref(null)
 
-  // Input cache per session (preserve text when switching)
-  const inputCache = ref(new Map())
+  // Issue #2520: the per-session message text lives in the shared draft store (stores/drafts.js), also read by the turn panel
 
   // Attachment cache per session (preserve file attachments when switching)
   const attachmentCache = ref(new Map())
@@ -391,11 +391,11 @@ export const useSessionStore = defineStore('session', () => {
   )
 
   function getInput(sessionId) {
-    return inputCache.value.get(sessionId) || ''
+    return useDraftStore().message(sessionId)
   }
   function setInput(sessionId, value) {
     if (!sessionId) return
-    inputCache.value.set(sessionId, value)
+    useDraftStore().setMessage(sessionId, value)
   }
   function getAttachments(sessionId) {
     return attachmentCache.value.get(sessionId) || []
@@ -433,6 +433,7 @@ export const useSessionStore = defineStore('session', () => {
           sessions.value.delete(id)
         }
       }
+      useDraftStore().pruneSessions(returnedIds) // issue #2520: no drafts for sessions that no longer exist
 
       // Trigger reactivity
       sessions.value = new Map(sessions.value)
@@ -781,7 +782,7 @@ export const useSessionStore = defineStore('session', () => {
       sessions.value.delete(deletedId)
       localReadUpTo.value.delete(deletedId)
       reportedUpTo.delete(deletedId)
-      inputCache.value.delete(deletedId)
+      useDraftStore().removeSession(deletedId)
       attachmentCache.value.delete(deletedId)
       initData.value.delete(deletedId)
       archiveInitData.value.delete(deletedId)
@@ -1304,7 +1305,6 @@ export const useSessionStore = defineStore('session', () => {
     // State
     sessions,
     currentSessionId,
-    inputCache,
     attachmentCache,
     initData,
     archiveInitData,

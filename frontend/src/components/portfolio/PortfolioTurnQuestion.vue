@@ -26,15 +26,19 @@
           <label :for="`${idBase}-note-${qi}`" class="pf-own">Note for the agent (optional)</label>
           <textarea
             :id="`${idBase}-note-${qi}`" rows="2" :maxlength="NOTE_MAX" placeholder="Qualify your choice" data-testid="turn-note"
-            :value="draft.notes[qi] || ''" @input="draft.notes[qi] = $event.target.value"
+            :value="draft.notes[qi] || ''" @input="setNote(qi, $event.target.value)"
           />
           <div class="pf-notecount" aria-hidden="true">{{ (draft.notes[qi] || '').length }}/{{ NOTE_MAX }}</div>
         </template>
       </fieldset>
       <div class="pf-slotrow">
-        <button type="button" class="pf-btn pf-primary" data-testid="turn-send-answer" :disabled="busy || !complete" @click="send">Send answer</button>
+        <button type="button" class="pf-btn pf-primary" data-testid="turn-send-answer" :disabled="busy || !complete" @click="send()">Send answer</button>
       </div>
     </template>
+    <div v-if="keptText.length" class="pf-kept" data-testid="turn-kept-draft">
+      <p class="pf-kept-h">Your unsent text (read-only, you can copy it):</p>
+      <p v-for="(t, i) in keptText" :key="i" class="pf-kept-t">{{ t }}</p>
+    </div>
   </div>
 </template>
 
@@ -56,11 +60,18 @@ const props = defineProps({
 
 const rid = computed(() => props.prompt.requestId)
 const idBase = computed(() => `pf-own-${rid.value}`)
-const draft = computed(() => {
-  const d = props.ctl.draftFor(rid.value || '_')
-  if (!d.notes) d.notes = {}
-  return d
-})
+// issue #2520: the canonical question draft {selections, otherTexts, notes} (keyed by question index) lives in the shared draft
+// store, which the session's AskUserQuestion card reads and writes too; every edit writes a fresh copy (no component-local state).
+const draft = computed(() => props.ctl.questionDraft(rid.value))
+const keptText = computed(() => props.ctl.keptDraft(rid.value) || [])
+function edit(fn) {
+  const d = draft.value
+  const next = { selections: { ...d.selections }, otherTexts: { ...d.otherTexts }, notes: { ...d.notes } }
+  fn(next)
+  props.ctl.setQuestionDraft(rid.value, next)
+  return next
+}
+const setNote = (qi, text) => edit((d) => { d.notes[qi] = text })
 const entry = computed(() => props.ctl.answers[rid.value] || null)
 const phase = computed(() => entry.value?.phase || null)
 const st = computed(() => answerState(props.prompt, { sessionState: props.sessionState, turnStatus: props.turnStatus }))
@@ -81,32 +92,33 @@ const isOn = (qi, label) => {
   return Array.isArray(s) ? s.includes(label) : s === label
 }
 function pick(qi, q, label) {
-  const sel = draft.value.selections
   if (q.multiSelect) {
-    const cur = Array.isArray(sel[qi]) ? [...sel[qi]] : []
-    const at = cur.indexOf(label)
-    if (at === -1) cur.push(label); else cur.splice(at, 1)
-    sel[qi] = cur
+    edit((d) => {
+      const cur = Array.isArray(d.selections[qi]) ? [...d.selections[qi]] : []
+      const at = cur.indexOf(label)
+      if (at === -1) cur.push(label); else cur.splice(at, 1)
+      d.selections[qi] = cur
+    })
     return
   }
-  sel[qi] = label
   // #2483: one-click send stays when no note was entered; a note turns this into choose, then "Send answer".
-  if (direct.value && !hasNote(qi)) {
-    draft.value.otherTexts[qi] = ''
-    send()
-  }
+  const oneClick = direct.value && !hasNote(qi)
+  const next = edit((d) => { d.selections[qi] = label; if (oneClick) d.otherTexts[qi] = '' })
+  if (oneClick) send(next)
 }
 function onOther(qi, q, text) {
-  const d = draft.value
-  d.otherTexts[qi] = text
-  const has = !!text.trim()
-  if (q.multiSelect) {
-    const cur = (Array.isArray(d.selections[qi]) ? d.selections[qi] : []).filter((s) => s !== OTHER)
-    d.selections[qi] = has ? [...cur, OTHER] : cur
-  } else if (has) d.selections[qi] = OTHER
-  else if (d.selections[qi] === OTHER) d.selections[qi] = null
+  edit((d) => {
+    d.otherTexts[qi] = text
+    const has = !!text.trim()
+    if (q.multiSelect) {
+      const cur = (Array.isArray(d.selections[qi]) ? d.selections[qi] : []).filter((s) => s !== OTHER)
+      d.selections[qi] = has ? [...cur, OTHER] : cur
+    } else if (has) d.selections[qi] = OTHER
+    else if (d.selections[qi] === OTHER) d.selections[qi] = null
+  })
 }
-const send = () => props.ctl.answer(props.prompt, questionBody(props.prompt, draft.value.selections, draft.value.otherTexts, draft.value.notes))
+// `d` is the draft just written (the store normalizes, so a click's own write is passed through rather than re-read)
+const send = (d = draft.value) => props.ctl.answer(props.prompt, questionBody(props.prompt, d.selections, d.otherTexts, d.notes))
 </script>
 
 <style scoped>
@@ -126,6 +138,9 @@ textarea { width: 100%; min-height: 44px; max-height: 120px; resize: vertical; p
 .pf-notetoggle { display: inline-block; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--pf-muted); font-size: 12.5px; text-decoration: underline; cursor: pointer; }
 .pf-notecount { text-align: right; font-size: 11.5px; color: var(--pf-muted); }
 .pf-slotrow { display: flex; gap: 12px; }
+.pf-kept { margin: 8px 0 0; padding: 7px 10px; border: 1px dashed var(--pf-line); border-radius: 6px; font-size: 12.5px; }
+.pf-kept-h { margin: 0 0 4px; color: var(--pf-muted); }
+.pf-kept-t { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .pf-btn { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
 .pf-btn:disabled { opacity: .5; cursor: not-allowed; }
 .pf-primary { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 600; }
