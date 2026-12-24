@@ -275,7 +275,7 @@ class LegionMCPTools:
             "\n\n**File Attachments (optional):**"
             "\nPass `attachments` as a list of absolute file paths to share files with the recipient. "
             "Files are copied into the recipient's session and registered for auto-approve Read. "
-            "Max 10MB per file. Supported extensions: text, code, config, image, and data files."
+            "Max 10MB per file. Any file type is accepted."
             "\n\n**Note:** At least one of `summary` or `content` must be provided.",
             SendCommInput,
             annotations=_WRITE,
@@ -802,11 +802,8 @@ class LegionMCPTools:
             import json as _json
             from pathlib import Path
 
-            from backend.mcp.resource_mcp_tools import (
-                MAX_RESOURCE_SIZE_BYTES,
-                MIME_TYPES,
-                SUPPORTED_EXTENSIONS,
-            )
+            from backend.file_upload import guess_mime_type
+            from backend.mcp.resource_mcp_tools import MAX_RESOURCE_SIZE_BYTES
 
             # Parse attachments - could be JSON string (from MCP tool) or list
             if isinstance(raw_attachments, str):
@@ -831,10 +828,6 @@ class LegionMCPTools:
                     return self._err(f"Error: Attachment file not found: {fpath_str}")
                 if not fpath.is_file():
                     return self._err(f"Error: Attachment path is not a file: {fpath_str}")
-                # Validate extension
-                ext = fpath.suffix.lower()
-                if ext not in SUPPORTED_EXTENSIONS:
-                    return self._err(f"Error: Unsupported file extension '{ext}' for attachment: {fpath.name}")
                 # Validate size
                 file_size = fpath.stat().st_size
                 if file_size > MAX_RESOURCE_SIZE_BYTES:
@@ -844,7 +837,7 @@ class LegionMCPTools:
 
                 # Read file content
                 file_bytes = fpath.read_bytes()
-                mime_type = MIME_TYPES.get(ext, "application/octet-stream")
+                mime_type = guess_mime_type(fpath.name)
 
                 meta = {
                     "name": fpath.name,

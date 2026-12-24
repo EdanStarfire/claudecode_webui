@@ -47,7 +47,6 @@ def build_router(webui) -> APIRouter:
                 session_id=session_id,
                 filename=file.filename,
                 file_data=file_content,
-                content_type=file.content_type
             )
         except FileUploadError as e:
             logger.warning(f"File upload validation failed: {e.message}")
@@ -229,10 +228,12 @@ def build_router(webui) -> APIRouter:
             raise HTTPException(status_code=404, detail="File not found")
 
         media_type, _ = mimetypes.guess_type(str(requested_path))
+        # filename= makes FileResponse an attachment; nosniff blocks type sniffing (#2536)
         return FileResponse(
             path=str(requested_path),
             media_type=media_type or "application/octet-stream",
             filename=requested_path.name,
+            headers={"X-Content-Type-Options": "nosniff"},
         )
 
     # Issue #1530: Agent-registered persistent links

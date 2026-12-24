@@ -4,8 +4,58 @@ Supports only a single range per request (the first range of a comma-separated
 list is used), matching Starlette's own FileResponse behavior.
 """
 
+from urllib.parse import quote
+
 from fastapi import Request
 from fastapi.responses import Response
+
+# Serving policy for stored bytes (issue #2536). Any file type can be uploaded, so
+# what a browser may do with the bytes is decided here, not at upload time.
+#  - passive types may be shown inline (they cannot run script as a document);
+#  - active types the UI deliberately renders (HTML/SVG/XHTML/XML) stay inline but
+#    in an opaque-origin sandbox (no allow-same-origin: no token/localStorage/API);
+#  - everything else is forced to a download.
+# Every response carries X-Content-Type-Options: nosniff.
+_PASSIVE_INLINE_TYPES = frozenset({
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp",
+    "image/x-icon", "image/vnd.microsoft.icon", "image/tiff",
+    "video/mp4", "video/webm",
+    "text/plain", "text/markdown", "text/csv", "text/yaml", "text/x-python",
+    "text/typescript", "text/css", "application/json", "application/pdf",
+})
+_ACTIVE_INLINE_TYPES = frozenset({
+    "text/html", "application/xhtml+xml", "image/svg+xml",
+    "application/xml", "text/xml",
+})
+_SANDBOX_CSP = "sandbox allow-scripts"
+
+
+def safe_serving_headers(media_type: str, disposition: str) -> tuple[str, dict[str, str]]:
+    """Return (effective_disposition, extra_headers) for serving stored bytes."""
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if disposition != "inline":
+        return disposition, headers
+    base = (media_type or "").split(";", 1)[0].strip().lower()
+    if base in _PASSIVE_INLINE_TYPES:
+        return "inline", headers
+    if base in _ACTIVE_INLINE_TYPES:
+        headers["Content-Security-Policy"] = _SANDBOX_CSP
+        return "inline", headers
+    return "attachment", headers
+
+
+def content_disposition(disposition: str, filename: str) -> str:
+    """Build a Content-Disposition value safe for any file name.
+
+    Strips CR/LF and escapes quotes (header injection); non-ASCII names get an ASCII
+    fallback plus an RFC 5987 `filename*=UTF-8''` parameter (Starlette encodes
+    headers as latin-1 and would otherwise raise).
+    """
+    clean = filename.replace("\r", "").replace("\n", "").replace('"', "'")
+    if clean.isascii():
+        return f'{disposition}; filename="{clean}"'
+    fallback = "".join(c if c.isascii() else "_" for c in clean)
+    return f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{quote(clean, safe='')}"
 
 
 def parse_range_header(range_header: str, file_size: int) -> tuple[int, int]:
@@ -67,12 +117,12 @@ def build_resource_response(
     file_size = len(content)
     range_header = request.headers.get("range")
     # Defense in depth: filename may originate from a client-supplied path segment
-    # (e.g. archive attachment/history routes). Strip CR/LF (header injection) and
-    # escape `"` so it can't break out of the quoted filename attribute.
-    safe_filename = filename.replace("\r", "").replace("\n", "").replace('"', "'")
+    # (e.g. archive attachment/history routes); see content_disposition().
+    disposition, security_headers = safe_serving_headers(media_type, disposition)
     base_headers = {
-        "Content-Disposition": f'{disposition}; filename="{safe_filename}"',
+        "Content-Disposition": content_disposition(disposition, filename),
         "Accept-Ranges": "bytes",
+        **security_headers,
     }
 
     if range_header is None:
@@ -85,7 +135,7 @@ def build_resource_response(
             content=b"",
             media_type=media_type,
             status_code=416,
-            headers={"Content-Range": f"bytes */{file_size}"},
+            headers={"Content-Range": f"bytes */{file_size}", **security_headers},
         )
 
     sliced = content[start : end + 1]

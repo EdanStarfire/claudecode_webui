@@ -629,6 +629,36 @@ async def test_issue_1730_send_comm_embeds_resolved_resource_id_per_attachment(t
 
 
 @pytest.mark.asyncio
+async def test_issue_2536_send_comm_accepts_any_attachment_type(tmp_path):
+    """The extension allowlist is gone: .zip and extension-less files are accepted."""
+    from backend.legion.mcp.legion_mcp_tools import LegionMCPTools
+
+    session_id = "sender-session-2536"
+    zip_file = tmp_path / "a.zip"
+    zip_file.write_bytes(b"PK\x03\x04data")
+    bare = tmp_path / "Makefile"
+    bare.write_text("all:\n")
+
+    mock_system = _make_send_comm_system_with_router(
+        session_id, tmp_path, resource_ids=["res-z", "res-m"]
+    )
+    result = await LegionMCPTools(mock_system)._handle_send_comm({
+        "_from_minion_id": session_id,
+        "to_minion_name": "TargetMinion",
+        "summary": "test",
+        "content": "body",
+        "comm_type": "report",
+        "attachments": [str(zip_file), str(bare)],
+    })
+
+    assert result["is_error"] is False
+    footer = _extract_sender_attachments_footer(result["content"][0]["text"])
+    assert [(f["name"], f["mime_type"]) for f in footer] == [
+        ("a.zip", "application/zip"), ("Makefile", "application/octet-stream"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_send_comm_summary_only_succeeds(tmp_path):
     """Issue #1912: summary alone (no content) satisfies the at-least-one requirement."""
     from backend.legion.mcp.legion_mcp_tools import LegionMCPTools
