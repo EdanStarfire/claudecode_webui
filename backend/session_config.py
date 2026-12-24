@@ -127,6 +127,8 @@ class SessionConfig(BaseModel):
 
     # Features
     history_distillation_enabled: bool = True
+    # Issue #2512: archive the session on clear, reset and delete (False = no archive kept)
+    archive_on_reset_delete: bool = True
     auto_memory_mode: str = "claude"  # "claude" | "session" | "disabled"
     auto_memory_directory: str | None = None  # Custom directory for auto-memory when mode is "claude" (issue #906)
     # Issue #2010: controls CLAUDE_CODE_ENABLE_TASKS + CLAUDE_CODE_ENABLE_TODO_TOOLS together
@@ -242,7 +244,8 @@ CONFIG_FIELDS: set[str] = {
     "docker_enabled", "docker_image", "docker_extra_mounts",
     "docker_home_directory", "docker_proxy_enabled", "docker_proxy_image",
     "assigned_secrets", "docker_proxy_allowlist_domains",
-    "history_distillation_enabled", "auto_memory_mode", "auto_memory_directory",
+    "history_distillation_enabled", "archive_on_reset_delete",
+    "auto_memory_mode", "auto_memory_directory",
     "task_tools_mode",
     "skill_creating_enabled", "enable_streaming_text",
     "inject_timestamps_enabled", "timestamp_injection_frequency", "timestamp_injection_timezone",

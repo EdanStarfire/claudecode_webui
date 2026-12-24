@@ -59,6 +59,7 @@ export const CONFIG_FIELDS_LIST = Object.freeze([
   'recording_enabled',
   // features area
   'history_distillation_enabled',
+  'archive_on_reset_delete',
   'auto_memory_mode',
   'auto_memory_directory',
   'task_tools_mode',
@@ -113,6 +114,7 @@ export const FIELD_DEFAULTS = Object.freeze({
   assigned_secrets: null,
   docker_proxy_allowlist_domains: null,
   history_distillation_enabled: true,
+  archive_on_reset_delete: true,
   auto_memory_mode: 'claude',
   auto_memory_directory: null,
   task_tools_mode: 'default',
@@ -201,6 +203,7 @@ const _FIELD_TO_AREA = Object.freeze({
   recording_enabled: 'isolation',
   // features
   history_distillation_enabled: 'features',
+  archive_on_reset_delete: 'features',
   auto_memory_mode: 'features',
   auto_memory_directory: 'features',
   task_tools_mode: 'features',

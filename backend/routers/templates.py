@@ -93,6 +93,7 @@ def build_router(webui) -> APIRouter:
             thinking_budget_tokens=request.thinking_budget_tokens,
             effort=request.effort,
             history_distillation_enabled=request.history_distillation_enabled,
+            archive_on_reset_delete=request.archive_on_reset_delete,
             auto_memory_mode=request.auto_memory_mode,
             auto_memory_directory=request.auto_memory_directory,
             task_tools_mode=request.task_tools_mode,

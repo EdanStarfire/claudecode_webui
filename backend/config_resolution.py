@@ -11,6 +11,7 @@ effect on the next restart (not live to running sessions).
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from .session_config import CONFIG_FIELDS, SessionConfig
@@ -19,6 +20,8 @@ from .template_manager import TemplateManager
 if TYPE_CHECKING:
     from .profile_manager import ProfileManager
     from .session_manager import SessionInfo
+
+logger = logging.getLogger(__name__)
 
 # 8 config areas — every field in CONFIG_FIELDS belongs to exactly one area.
 PROFILE_AREAS: dict[str, set[str]] = {
@@ -56,7 +59,8 @@ PROFILE_AREAS: dict[str, set[str]] = {
         "assigned_secrets", "recording_enabled",
     },
     "features": {
-        "history_distillation_enabled", "auto_memory_mode", "auto_memory_directory",
+        "history_distillation_enabled", "archive_on_reset_delete",
+        "auto_memory_mode", "auto_memory_directory",
         "task_tools_mode",
         "skill_creating_enabled", "enable_streaming_text",
         "max_subagent_spawn_depth", "extra_env",
@@ -174,6 +178,28 @@ async def resolve_effective_config(
     known = {k: v for k, v in config_data.items() if k in CONFIG_FIELDS}
     known["template_id"] = session_info.template_id
     return SessionConfig(**known)
+
+
+async def archive_on_reset_delete_enabled(
+    session_info: SessionInfo,
+    template_manager: TemplateManager,
+    profile_manager: ProfileManager | None = None,
+) -> bool:
+    """Live effective value of ``archive_on_reset_delete`` (issue #2512).
+
+    Evaluated at the moment of a clear / reset / delete, never from a start-time
+    snapshot. Fails open: if resolution raises, the session is archived (today's behavior).
+    """
+    try:
+        return (
+            await resolve_effective_config(session_info, template_manager, profile_manager)
+        ).archive_on_reset_delete is not False
+    except Exception:
+        logger.warning(
+            "archive_on_reset_delete resolution failed for session %s; archiving",
+            getattr(session_info, "session_id", "?"), exc_info=True,
+        )
+        return True
 
 
 async def resolve_template_config(

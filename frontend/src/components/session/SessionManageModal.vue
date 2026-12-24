@@ -62,6 +62,9 @@
             </div>
             <p class="text-muted">This will clear the current conversation and restart the session with a fresh context.</p>
             <p class="text-muted">Session settings and configuration will be preserved.</p>
+            <p v-if="archivingOff" class="text-danger" data-testid="no-archive-notice">
+              Archiving is turned off for this session: no archive will be kept, so the current conversation cannot be reviewed or restored afterwards.
+            </p>
           </div>
 
           <div v-else-if="confirmationView === 'erase-history'">
@@ -82,7 +85,13 @@
             <div class="alert alert-danger mb-3">
               <strong>⚠️ Warning: This action cannot be undone</strong>
             </div>
-            <p class="text-muted">This will permanently delete session <strong>{{ session?.name }}</strong> and all archive data.</p>
+            <p class="text-muted">This will permanently delete session <strong>{{ session?.name }}</strong><template v-if="!archivingOff"> and all archive data</template>.</p>
+            <p v-if="archivingOff" class="text-danger" data-testid="no-archive-notice">
+              Archiving is turned off for this session: no archive will be kept, so its conversation and artifacts cannot be reviewed or restored afterwards.
+            </p>
+            <p v-if="descendants.length > 0 && !isLoadingDescendants" class="text-muted small">
+              Each child session is archived according to its own archive setting.
+            </p>
 
             <!-- Cascading deletion warning for sessions with children -->
             <div v-if="isLoadingDescendants" class="text-center py-2">
@@ -362,15 +371,27 @@ const confirmationTitle = computed(() => {
   return 'Manage Session'
 })
 
+// Issue #2512: archive_on_reset_delete (effective value; default on). Template-linked sessions
+// carry a resolved effective_config; others use their own config.
+const archivingOff = computed(() => {
+  const id = session.value?.session_id
+  if (!id) return false
+  const eff = sessionStore.effectiveConfigBySession.get(id)
+  const own = (sessionStore.sessions.get(id) || session.value)?.config
+  return (eff ? eff.archive_on_reset_delete : own?.archive_on_reset_delete) === false
+})
+
 // Show reset confirmation
 function showResetConfirmation() {
   confirmationView.value = 'reset'
+  if (session.value?.session_id) sessionStore.fetchSessionDetails(session.value.session_id)
 }
 
 // Show delete confirmation with descendant check
 async function showDeleteConfirmation() {
   confirmationView.value = 'delete'
   descendants.value = []
+  if (session.value?.session_id) sessionStore.fetchSessionDetails(session.value.session_id)
 
   if (!session.value) return
 

@@ -85,6 +85,8 @@ class SessionUpdateRequest(BaseModel):
     effort: str | None = None  # "low", "medium", "high", "xhigh" (Opus 4.7)
     # History distillation toggle (issue #710, renamed #736)
     history_distillation_enabled: bool | None = None
+    # Archive on clear/reset/delete (issue #2512)
+    archive_on_reset_delete: bool | None = None
     # Auto-memory mode (issue #709)
     auto_memory_mode: str | None = None  # "claude" | "session" | "disabled"
     # Custom directory for auto-memory when mode is "claude" (issue #906)
@@ -341,6 +343,8 @@ class TemplateUpdateRequest(BaseModel):
     effort: str | None = None  # "low", "medium", "high", "xhigh" (Opus 4.7)
     # History distillation toggle (issue #710, renamed #736)
     history_distillation_enabled: bool | None = None
+    # Archive on clear/reset/delete (issue #2512)
+    archive_on_reset_delete: bool | None = None
     # Auto-memory mode (issue #709)
     auto_memory_mode: str | None = None  # "claude" | "session" | "disabled"
     # Custom directory for auto-memory when mode is "claude" (issue #906)
