@@ -99,8 +99,13 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
     const hl = new Map(base.headlines)
     const turns = new Map(base.turns)
     for (const t of page.turns || []) {
-      if (headlines) hl.set(t.number, t)
-      else {
+      if (headlines) {
+        hl.set(t.number, t)
+        // issue #2531: a cached non-final full turn that the fresher headline contradicts (e.g. running -> continued) is
+        // stale; drop it so every reader falls back to the headline, and loadTurn refetches it when viewed
+        const full = turns.get(t.number)
+        if (full && !FINAL.has(full.status) && (full.status !== t.status || (full.continued_in ?? null) !== (t.continued_in ?? null))) turns.delete(t.number)
+      } else {
         turns.set(t.number, t)
         hl.set(t.number, { ...(hl.get(t.number) || {}), number: t.number, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in })
       }

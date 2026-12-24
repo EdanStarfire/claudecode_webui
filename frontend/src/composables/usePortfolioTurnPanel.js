@@ -477,6 +477,8 @@ export function createPortfolioTurnPanel({
     const viewed = e.turns.get(state.number)
     // a turn that was running when cached and is no longer the latest has settled: refetch it once
     if (viewed && !FINAL.has(viewed.status) && state.number !== e.latest) ensureTurn(state.number, { force: true })
+    // issue #2531: the viewed turn's stale full entry was dropped by the refresh (it was continued): load it again
+    else if (!viewed && state.number !== e.latest && e.headlines.has(state.number)) ensureTurn(state.number, { force: true })
   }
   /** AC5: a fresh latest turn names the prompts still pending; drafts of any other request of this session are dropped. */
   function pruneDrafts(e) {
