@@ -209,7 +209,7 @@ export function createPortfolioTurnPanel({
       toasts?.push({ kind: 'danger', text: `Could not mark read ${state.name}: ${e?.data?.detail || e?.message || e}` })
     }
   }
-  /** "Open session at this turn": the existing ?msg=<message_id> deep link of the session route. */
+  /** "Open session at the start of this turn": the existing ?msg=<message_id> deep link of the session route. */
   function openSession() {
     const id = state.sessionId
     if (!id) return

@@ -229,7 +229,10 @@ export function promptModel(turn) {
   return promptModels(turn)[0] || null
 }
 
-/** The `?msg=` query of "Open session at this turn" (empty for a leading turn without a message id). */
+/** Label of every "open the session" entry point of the turn panel (header, waiting block, reply bar): the link lands on the turn's START message. */
+export const OPEN_SESSION_LABEL = 'Open session at the start of this turn'
+
+/** The `?msg=` query of "Open session at the start of this turn" (empty for a leading turn without a message id). */
 export const openQuery = (turn) => (turn?.message_id ? { msg: turn.message_id } : {})
 
 /** Sanitised numeric turn from a route query value; null when absent or not a positive integer. */

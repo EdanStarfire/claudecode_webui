@@ -9,7 +9,7 @@
         <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
         </button>
-        <button type="button" class="pf-ib" data-testid="turn-open-session" aria-label="Open session at this turn" title="Open session at this turn" @click="$emit('open-session')">
+        <button type="button" class="pf-ib" data-testid="turn-open-session" :aria-label="OPEN_SESSION_LABEL" :title="OPEN_SESSION_LABEL" @click="$emit('open-session')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
         </button>
         <PortfolioMenuButton
@@ -69,7 +69,7 @@
 import { computed, ref } from 'vue'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
-import { elapsedSeconds, formatClock, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
+import { OPEN_SESSION_LABEL, elapsedSeconds, formatClock, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
 
 // Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
 const props = defineProps({

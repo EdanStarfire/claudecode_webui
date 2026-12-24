@@ -234,7 +234,7 @@ describe('content', () => {
     await key('Escape')
     expect(panel()).toBe(null)
   })
-  it('Open session at this turn goes to the session route with ?msg=', async () => {
+  it('Open session at the start of this turn goes to the session route with ?msg=', async () => {
     const r = await setup(); await openRow('a')
     await click(tid('turn-open-session'))
     expect(r.router.currentRoute.value.name).toBe('session')
