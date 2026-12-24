@@ -450,3 +450,56 @@ for (const theme of THEME_SET) {
     });
   }
 }
+
+// Issue #2531: the notes of a turn that continued a running one are the same whether reached live or by a fresh open.
+for (const theme of THEME_SET) {
+  for (const vp of VP_SET) {
+    test(`continued-turn notes live equal fresh open: ${theme} ${vp.name}`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const { context, page } = await open(browser, theme, vp.size);
+      const sc = SCENARIOS['docs-rewrite'];
+      const startLatest = sc.latest;
+      const saved = sc.turns[startLatest];
+      const n = startLatest + 1;
+      try {
+        sc.turns[startLatest] = { ...saved, status: 'running', ended_at: null, ended_by: null, final_message: null };
+        await openPanel(page, 'docs-rewrite');
+        await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${startLatest} of ${startLatest}`);
+        // a new message continues the running turn: N becomes continued, N+1 is the latest with a follow-up run
+        sc.turns[startLatest] = { ...saved, status: 'continued', continued_in: n, ended_by: 'next_turn', ended_at: null };
+        sc.turns[n] = { ...saved, number: n, message_id: `${saved.message_id}-c`, status: 'running', ended_at: null, unprompted_segments: 1, headline: { text: 'Follow-up', rule: 'trigger_text' } };
+        sc.latest = n;
+        await page.evaluate((id) => {
+          const store = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia._s.get('session');
+          const s = store.sessions.get(id);
+          store.sessions.set(id, { ...s, is_processing: true, latest_message: 'y', finished_turn_count: (s.finished_turn_count || 0) + 1 });
+        }, ids['docs-rewrite']);
+        await page.getByTestId('turn-new').click({ timeout: 10_000 });
+        await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${n} of ${n}`);
+        const live = page.getByTestId('turn-notes');
+        await expect(live).toContainText(`Continued from turn ${startLatest}`);
+        await expect(live).toContainText(`turn ${startLatest} was continued into this turn`);
+        const norm = (x: string) => x.replace(/\s+/g, ' ').trim();
+        const liveText = norm(await live.textContent() || '');
+        await shot(page, theme, vp.name, '50-continued-live');
+        // previous turn: continued immediately
+        await page.getByTestId('turn-older').click();
+        await expect(page.getByTestId('turn-notes')).toContainText(`Continued in turn ${n}`);
+        await page.getByTestId('turn-newer').click();
+        await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${n} of ${n}`);
+        // fresh open of the same turn in a new page
+        const fresh = await open(browser, theme, vp.size);
+        await openPanel(fresh.page, 'docs-rewrite');
+        await expect(fresh.page.getByTestId('turn-notes')).toContainText('Continued from turn');
+        expect(norm(await fresh.page.getByTestId('turn-notes').textContent() || '')).toBe(liveText);
+        await shot(fresh.page, theme, vp.name, '51-continued-fresh');
+        await fresh.context.close();
+        await context.close();
+      } finally {
+        delete sc.turns[n];
+        sc.turns[startLatest] = saved;
+        sc.latest = startLatest;
+      }
+    });
+  }
+}

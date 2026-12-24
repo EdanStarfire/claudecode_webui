@@ -4,6 +4,7 @@ import { setActivePinia, createPinia } from 'pinia'
 const apiGet = vi.fn()
 vi.mock('@/utils/api', () => ({ apiGet: (...a) => apiGet(...a) }))
 import { usePortfolioTurnsStore, MAX_ENTRIES } from '../portfolioTurns'
+import { turnNotes } from '@/utils/portfolioTurns'
 
 const turn = (n, extra = {}) => ({ number: n, message_id: `m${n}`, status: 'done', started_at: n, ended_at: n + 1, headline: { text: `t${n}` }, ...extra })
 const page = (turns, extra = {}) => ({ history_id: 'h1', total_turns: 10, latest_turn: 10, has_more_before: false, next_before: null, turns, ...extra })
@@ -81,6 +82,31 @@ describe('portfolioTurns store', () => {
     const r = await store.refresh('s1')
     expect(r.newLatest).toBe(11)
     expect(r.entry.turns.has(4)).toBe(true)
+  })
+  it('issue #2531: refresh invalidates a cached non-final full turn the headlines now report as continued', async () => {
+    const running = (n) => turn(n, { status: 'running', ended_at: null })
+    apiGet.mockImplementation(async (u, { params }) => params.view === 'headlines'
+      ? page([running(10), turn(9)], { latest_turn: 10 })
+      : page([running(10)], { latest_turn: 10 }))
+    await store.open('s1')
+    expect(store.entryOf('s1').turns.get(10).status).toBe('running')
+    apiGet.mockImplementation(async (u, { params }) => params.view === 'headlines'
+      ? page([turn(11, { status: 'running' }), turn(10, { status: 'continued', continued_in: 11 }), turn(9)], { latest_turn: 11 })
+      : page([turn(11, { status: 'running', unprompted_segments: 1 })], { latest_turn: 11 }))
+    const r = await store.refresh('s1')
+    expect(r.newLatest).toBe(11)
+    const e = r.entry
+    // the stale full turn must not shadow the fresh headline: notes of 11 equal those of a fresh open
+    const lookup = (n) => e.turns.get(n) ?? e.headlines.get(n) ?? null
+    expect(lookup(10)).toMatchObject({ status: 'continued', continued_in: 11 })
+    const live = turnNotes(e.turns.get(11), lookup(10), lookup)
+    setActivePinia(createPinia())
+    const fresh = usePortfolioTurnsStore()
+    await fresh.open('s1')
+    const f = fresh.entryOf('s1')
+    const flookup = (n) => f.turns.get(n) ?? f.headlines.get(n) ?? null
+    expect(live).toEqual(turnNotes(f.turns.get(11), flookup(10), flookup))
+    expect(live.map((n) => n.key)).toEqual(['from', 'follow'])
   })
   it('retries 503 index_building then succeeds', async () => {
     vi.useFakeTimers()
