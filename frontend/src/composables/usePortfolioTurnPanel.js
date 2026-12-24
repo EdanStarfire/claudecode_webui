@@ -20,9 +20,12 @@ export const DISPLAYED_SOURCE = 'portfolio-turn-panel'
 const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 
 // `sendMessage(sessionId, text)` -> {ok, status, error} (polling.sendMessageTo); `replyEnv()` -> {connected, backendBlocking} (#2461).
+// Issue #2521: `enqueueMessage(sessionId, text)` -> {ok, status, error} (the session queue, "Send when idle"); `queueStore` supplies
+// the pending count / pause state / refetch for the "N queued" indicator; `openQueuePanel()` expands the session view's Queue panel.
 export function createPortfolioTurnPanel({
   router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true,
   pollingStore = null, sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
+  enqueueMessage = null, queueStore = null, openQueuePanel = null,
 }) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
@@ -210,10 +213,11 @@ export function createPortfolioTurnPanel({
     }
   }
   /** "Open session at the start of this turn": the existing ?msg=<message_id> deep link of the session route. */
-  function openSession() {
+  function openSession({ queue = false } = {}) {
     const id = state.sessionId
     if (!id) return
-    const query = openQuery(turn.value || entry.value?.headlines.get(state.number))
+    if (queue) openQueuePanel?.() // issue 2521: the Queue panel is expanded before the session view mounts
+    const query = queue ? {} : openQuery(turn.value || entry.value?.headlines.get(state.number))
     pushedEntry = false
     teardown()
     router.push({ name: 'session', params: { sessionId: id }, query })
@@ -328,39 +332,62 @@ export function createPortfolioTurnPanel({
   function setDraft(text) { if (state.sessionId) { drafts[state.sessionId] = text; state.replyError = '' } }
   function expandReply() { if (reply.value.enabled && replyVisible.value) state.replyOpen = true }
   function collapseReply() { state.replyOpen = false }
+  // issue 2521: the session's pending queue items (any producer), shown as "N queued" in the bar; refetched on open and whenever the
+  // session changes state / busy flag (delivery moves items out of pending), also after our own enqueue.
+  const queued = computed(() => {
+    const id = state.sessionId
+    if (!id || !queueStore) return { count: 0, paused: false }
+    return { count: queueStore.getPendingCount(id) || 0, paused: !!queueStore.isPaused(id) }
+  })
+  const refetchQueue = () => { if (queueStore && state.open && state.sessionId) Promise.resolve(queueStore.fetchQueue(state.sessionId)).catch(() => {}) }
+  watch(() => [state.open, state.sessionId, session.value?.state, session.value?.is_processing], refetchQueue, { immediate: true })
   /**
    * Send the draft through the existing message endpoint (busy = queued by the backend, nothing new). One send at a
    * time. Success: clear the draft, optimistic row update, mark read, collapse the bar, panel stays open (issue 2484). Failure: inline error, draft
    * kept, panel stays open. A 409 means the session is not active.
    */
-  async function sendReply() {
+  async function sendReply(mode = 'now') {
     const id = state.sessionId
     if (!id || state.replySending) return false
     const text = (drafts[id] ?? '').trim()
     if (!text) return false
     const rs = reply.value // re-evaluated against the live session at click time
     if (!rs.enabled || !replyVisible.value) { state.replyError = rs.text || rs.reason || 'This session cannot take a reply right now'; return false }
-    if (!sendMessage) { state.replyError = 'Sending is not available here'; return false }
+    const later = mode === 'later'
+    if (later ? !rs.delayed : !rs.immediate) { state.replyError = later ? 'Send when idle is not available for this session right now' : 'This session cannot take an immediate reply right now'; return false }
+    const send = later ? enqueueMessage : sendMessage
+    if (!send) { state.replyError = 'Sending is not available here'; return false }
     const base = entry.value?.latest ?? 0 // latest turn known at send time (issue 2510)
     const sentOn = state.number
     state.replySending = true
     state.replyError = ''
     let res
-    try { res = await sendMessage(id, text) } catch (e) { res = { ok: false, status: 0, error: e?.message || 'Failed to send message' } }
+    try { res = await send(id, text) } catch (e) { res = { ok: false, status: 0, error: e?.message || (later ? 'Failed to queue message' : 'Failed to send message') } }
     if (state.sessionId !== id) { return false }
     state.replySending = false
     if (!res?.ok) {
-      state.replyError = res?.status === 409 ? 'Session is not active' : `Could not send: ${res?.error || 'unknown error'}`
+      state.replyError = res?.status === 409 ? 'Session is not active' : res?.status === 404 && later ? 'Session not found' : `Could not ${later ? 'queue' : 'send'}: ${res?.error || 'unknown error'}`
       return false
     }
     delete drafts[id]
     const name = state.name || id
-    const queued = rs.kind === 'queue'
+    state.replyOpen = false
+    if (later) {
+      // issue 2521: a delayed message starts its turn whenever the queue delivers it (possibly much later), so there is NO 2510 follow
+      // wait (no pending state, no 30 s timer); the "N queued" indicator carries it until it is delivered.
+      refetchQueue()
+      const stopped = rs.kind === 'later'
+      const text = queueStore?.isPaused(id)
+        ? `Queued for ${name}, the queue is paused: it stays pending until the queue is resumed`
+        : stopped ? `Queued for ${name}, the session will be started to deliver it` : 'Queued, will be sent when the session is idle'
+      toasts?.push({ kind: 'success', text })
+      return true
+    }
+    const steered = rs.kind === 'queue'
     if (session.value?.state === 'active') sessionStore.updateSession(id, { is_processing: true })
     Promise.resolve(sessionStore.markRead(id)).catch((e) => toasts?.push({ kind: 'danger', text: `Could not mark read ${name}: ${e?.data?.detail || e?.message || e}` }))
-    toasts?.push({ kind: 'success', text: queued ? `Queued for ${name}` : `Sent to ${name}` })
-    state.replyOpen = false
-    startPending({ base, sentOn, queued })
+    toasts?.push({ kind: 'success', text: steered ? `Sent now to ${name}` : `Sent to ${name}` })
+    startPending({ base, sentOn, queued: steered })
     return true
   }
 
@@ -480,9 +507,9 @@ export function createPortfolioTurnPanel({
 
   return {
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
-    open, close, step, go, showNew, retry, markRead, openSession,
+    open, close, step, go, showNew, retry, markRead, openSession, openQueue: () => openSession({ queue: true }),
     answers, draftFor, answer, activePrompt, shownPrompts,
-    reply, replyVisible, replyExpanded, draft, setDraft, expandReply, collapseReply, sendReply,
+    reply, replyVisible, replyExpanded, draft, setDraft, expandReply, collapseReply, sendReply, queued,
     getOpener: () => opener,
     /** Selector of the row the panel returns focus to when the opener is gone. */
     fallbackRow: () => (state.sessionId ? `[data-pf-row][data-session-id="${CSS.escape(state.sessionId)}"]` : null),

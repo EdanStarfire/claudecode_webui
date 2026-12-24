@@ -221,11 +221,12 @@ describe('reply / steer (issue #2461 PR-B)', () => {
     expect(panel.draft.value).toBe('')
     expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Sent to One' })
   })
-  it('busy: Queue wording', async () => {
+  it('busy: "Send now" wording (immediate steer), with the delayed action next to it (#2521)', async () => {
     sessions.sessions.set('s1', sess({ is_processing: true })); await openIt()
-    expect(panel.reply.value.label).toBe('Queue')
+    expect(panel.reply.value).toMatchObject({ label: 'Send now', immediate: true, delayed: true })
     panel.setDraft('x'); await panel.sendReply()
-    expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Queued for One' })
+    expect(send).toHaveBeenCalledWith('s1', 'x')
+    expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Sent now to One' })
   })
   it('409 keeps the draft and the panel, shows "Session is not active"', async () => {
     send.mockResolvedValue({ ok: false, status: 409, error: 'Session is not active' })
@@ -261,7 +262,7 @@ describe('reply / steer (issue #2461 PR-B)', () => {
     await openIt()
     panel.setDraft('   '); expect(await panel.sendReply()).toBe(false)
     panel.setDraft('x')
-    sessions.updateSession('s1', { state: 'terminated' })
+    sessions.updateSession('s1', { state: 'error' })
     expect(await panel.sendReply()).toBe(false)
     expect(panel.state.replyError).toContain('stopped')
     sessions.updateSession('s1', { state: 'active' }); env.connected = false
@@ -290,6 +291,128 @@ describe('reply / steer (issue #2461 PR-B)', () => {
     statusOf = 'waiting_on_you'; sessions.sessions.set('s1', sess({ state: 'paused' })); await openIt()
     expect(panel.replyVisible.value).toBe(false)
     expect(panel.reply.value.reason).toBe('waiting')
+  })
+})
+
+describe('Send when idle (issue #2521)', () => {
+  let send, enqueue, qs, env
+  const build = () => {
+    scope.stop(); esc.dispose()
+    esc = createPortfolioEsc({ isDialogOpen: () => false })
+    send = vi.fn(async () => ({ ok: true, status: 200, error: null }))
+    enqueue = vi.fn(async () => ({ ok: true, status: 200, error: null }))
+    env = { connected: true, backendBlocking: false }
+    qs = reactive({ pending: 0, paused: false, getPendingCount: vi.fn(() => qs.pending), isPaused: vi.fn(() => qs.paused), fetchQueue: vi.fn(async () => []) })
+    scope = effectScope()
+    panel = scope.run(() => createPortfolioTurnPanel({
+      router, route, sessionStore: sessions, turnsStore: usePortfolioTurnsStore(), esc, toasts, sendMessage: (...a) => send(...a),
+      enqueueMessage: (...a) => enqueue(...a), queueStore: qs, openQueuePanel: vi.fn(), replyEnv: () => env,
+    }))
+  }
+  const openIt = async () => { panel.open('s1'); await flush() }
+  beforeEach(() => { build(); sessions.markRead = vi.fn(async () => {}); sessions.sessions.set('s1', sess({ is_processing: true })) })
+
+  it('queues through the queue seam only: no immediate send, draft cleared, composer collapsed, panel open, toast', async () => {
+    await openIt(); panel.setDraft('  after that, run the tests ')
+    expect(await panel.sendReply('later')).toBe(true)
+    expect(enqueue).toHaveBeenCalledWith('s1', 'after that, run the tests')
+    expect(send).not.toHaveBeenCalled()
+    expect(panel.draft.value).toBe('')
+    expect(panel.state.open).toBe(true)
+    expect(panel.state.replyOpen).toBe(false)
+    expect(toasts.push).toHaveBeenCalledWith({ kind: 'success', text: 'Queued, will be sent when the session is idle' })
+  })
+  it('#2510 decision: a queued message starts NO follow wait (no pending state, no timers, the view never moves)', async () => {
+    vi.useFakeTimers()
+    panel.open('s1'); await vi.advanceTimersByTimeAsync(10)
+    panel.setDraft('later'); await panel.sendReply('later')
+    expect(panel.state.pending).toBe(null)
+    apiGet.mockClear()
+    await vi.advanceTimersByTimeAsync(PENDING_TIMEOUT_MS + PENDING_POLL_MS)
+    expect(apiGet).not.toHaveBeenCalled() // no polling for a started turn
+    expect(panel.state.number).toBe(5)
+  })
+  it('an immediate send still follows (pending) and a later queue does not disturb it', async () => {
+    await openIt(); panel.setDraft('now'); await panel.sendReply('now')
+    expect(panel.state.pending).toMatchObject({ count: 1, queued: true })
+    panel.setDraft('later'); await panel.sendReply('later')
+    expect(panel.state.pending).toMatchObject({ count: 1 })
+  })
+  it('paused queue: the confirmation says it stays pending; stopped session: says it will be started', async () => {
+    await openIt(); qs.paused = true
+    panel.setDraft('a'); await panel.sendReply('later')
+    expect(toasts.push).toHaveBeenLastCalledWith({ kind: 'success', text: expect.stringContaining('stays pending until the queue is resumed') })
+    qs.paused = false
+    sessions.updateSession('s1', { state: 'terminated', is_processing: false })
+    panel.setDraft('b'); expect(await panel.sendReply('later')).toBe(true)
+    expect(toasts.push).toHaveBeenLastCalledWith({ kind: 'success', text: expect.stringContaining('will be started') })
+  })
+  it('failure keeps the draft and shows the error; 404 and a thrown enqueue too; nothing is cleared', async () => {
+    await openIt(); panel.setDraft('keep')
+    enqueue.mockResolvedValueOnce({ ok: false, status: 400, error: 'Queue full' })
+    expect(await panel.sendReply('later')).toBe(false)
+    expect(panel.state.replyError).toBe('Could not queue: Queue full')
+    expect(panel.draft.value).toBe('keep')
+    enqueue.mockResolvedValueOnce({ ok: false, status: 404, error: 'x' })
+    await panel.sendReply('later')
+    expect(panel.state.replyError).toBe('Session not found')
+    enqueue.mockRejectedValueOnce(new Error('net'))
+    await panel.sendReply('later')
+    expect(panel.state.replyError).toBe('Could not queue: net')
+    expect(panel.draft.value).toBe('keep')
+    expect(panel.state.replySending).toBe(false)
+    expect(toasts.push).not.toHaveBeenCalled()
+    expect(panel.state.pending).toBe(null)
+  })
+  it('stopped session: only the delayed action works; the immediate one refuses and keeps the draft', async () => {
+    sessions.sessions.set('s1', sess({ state: 'terminated' })); await openIt()
+    expect(panel.reply.value).toMatchObject({ kind: 'later', enabled: true, immediate: false, delayed: true })
+    panel.setDraft('x')
+    expect(await panel.sendReply('now')).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    expect(panel.draft.value).toBe('x')
+    expect(await panel.sendReply('later')).toBe(true)
+  })
+  it('idle sessions offer no delayed action; disabled states and a paused prompt block refuse it', async () => {
+    sessions.sessions.set('s1', sess()); await openIt(); panel.setDraft('x')
+    expect(await panel.sendReply('later')).toBe(false)
+    sessions.updateSession('s1', { state: 'error' })
+    expect(await panel.sendReply('later')).toBe(false)
+    env.connected = false; sessions.updateSession('s1', { state: 'active', is_processing: true })
+    expect(await panel.sendReply('later')).toBe(false)
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+  it('one action at a time (a send in flight blocks the queue action)', async () => {
+    let release
+    enqueue.mockImplementation(() => new Promise((r) => { release = r }))
+    await openIt(); panel.setDraft('a')
+    const p1 = panel.sendReply('later')
+    expect(await panel.sendReply('later')).toBe(false)
+    expect(await panel.sendReply('now')).toBe(false)
+    release({ ok: true, status: 200 }); await p1
+    expect(enqueue).toHaveBeenCalledTimes(1)
+  })
+  it('"N queued" follows the store; the queue is fetched on open, after a queue and when the session state changes', async () => {
+    await openIt()
+    expect(qs.fetchQueue).toHaveBeenCalledWith('s1')
+    expect(panel.queued.value).toEqual({ count: 0, paused: false })
+    qs.pending = 2; qs.paused = true
+    expect(panel.queued.value).toEqual({ count: 2, paused: true })
+    qs.fetchQueue.mockClear()
+    panel.setDraft('x'); await panel.sendReply('later')
+    expect(qs.fetchQueue).toHaveBeenCalledWith('s1')
+    qs.fetchQueue.mockClear()
+    sessions.updateSession('s1', { is_processing: false }); await flush()
+    expect(qs.fetchQueue).toHaveBeenCalledWith('s1')
+  })
+  it('openQueue expands the session Queue panel first, then opens the session without a message anchor', async () => {
+    const open = vi.fn()
+    scope.stop(); esc.dispose(); esc = createPortfolioEsc({ isDialogOpen: () => false }); scope = effectScope()
+    panel = scope.run(() => createPortfolioTurnPanel({ router, route, sessionStore: sessions, turnsStore: usePortfolioTurnsStore(), esc, toasts, queueStore: qs, openQueuePanel: open }))
+    await openIt(); panel.openQueue()
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(router.push).toHaveBeenLastCalledWith({ name: 'session', params: { sessionId: 's1' }, query: {} })
+    expect(panel.state.open).toBe(false)
   })
 })
 

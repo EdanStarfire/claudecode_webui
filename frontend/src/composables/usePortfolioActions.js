@@ -43,6 +43,14 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     router, route, sessionStore, turnsStore: usePortfolioTurnsStore(), esc, toasts: toast,
     isLoaded: () => uiStore.appDataStatus === 'loaded',
     sendMessage: (id, text) => pollingStore.sendMessageTo(id, text),
+    // issue 2521: "Send when idle" = the session queue; reset_session is always false (a reply never resets the session)
+    enqueueMessage: async (id, text) => {
+      try { await queueStore.enqueueMessage(id, text, false); return { ok: true, status: 200, error: null } } catch (err) {
+        return { ok: false, status: err?.status || 0, error: err?.data?.detail || err?.message || 'Failed to queue message' }
+      }
+    },
+    queueStore,
+    openQueuePanel: () => uiStore.setPanelExpanded('queue', true),
     replyEnv: () => ({ connected: pollingStore.uiState === 'connected', backendBlocking: pollingStore.uiBackendStatus === 'unreachable' }),
   })
 
