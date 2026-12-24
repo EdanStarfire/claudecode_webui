@@ -20,7 +20,7 @@
       <span v-if="hasDraft" class="pf-draft" data-testid="turn-reply-draft">Draft</span>
       <span class="pf-txt">{{ hasDraft ? draftPreview : placeholder }}</span>
     </button>
-    <form v-else id="pf-reply-form" class="pf-row" data-testid="turn-reply-form" :aria-busy="sending ? 'true' : null" @submit.prevent="submit">
+    <form v-else id="pf-reply-form" class="pf-row" :class="{ 'pf-two': state.delayed }" data-testid="turn-reply-form" :aria-busy="sending ? 'true' : null" @submit.prevent="submit">
       <label class="pf-sr" for="pf-reply-ta">{{ placeholder }}</label>
       <textarea
         id="pf-reply-ta"
@@ -30,15 +30,35 @@
         :placeholder="placeholder"
         :readonly="sending"
         :aria-describedby="describedBy"
-        aria-keyshortcuts="Control+Enter Meta+Enter"
+        :aria-keyshortcuts="shortcuts"
         data-testid="turn-reply-input"
         @input="onInput"
         @keydown="onKeydown"
       />
-      <button type="submit" class="pf-send" :disabled="sending || !draft.trim()" data-testid="turn-reply-send">{{ sending ? 'Sending…' : state.label }}</button>
+      <button v-if="state.immediate" type="submit" class="pf-send" :disabled="sending || !draft.trim()" data-testid="turn-reply-send">{{ sending ? 'Sending…' : state.label }}</button>
+      <button
+        v-if="state.delayed"
+        type="button"
+        :class="state.immediate ? 'pf-later' : 'pf-send'"
+        :disabled="sending || !draft.trim()"
+        :title="`${state.delayedLabel} (${laterKeys})`"
+        :aria-keyshortcuts="laterShortcuts"
+        data-testid="turn-reply-later"
+        @click="submitLater"
+      >{{ sending && !state.immediate ? 'Queueing…' : state.delayedLabel }}</button>
       <button type="button" class="pf-x" aria-label="Collapse reply box" title="Collapse (Esc)" data-testid="turn-reply-collapse" @click="$emit('collapse')">×</button>
     </form>
-    <p v-if="expanded && state.kind === 'queue'" id="pf-reply-hint" class="pf-note" data-testid="turn-reply-hint">
+    <button
+      v-if="queued && queued.count > 0"
+      type="button"
+      class="pf-queued"
+      :title="queuedTitle"
+      :aria-label="queuedTitle"
+      data-testid="turn-reply-queued"
+      :data-paused="queued.paused ? 'true' : 'false'"
+      @click="$emit('open-queue')"
+    >{{ queued.count }} queued{{ queued.paused ? ' (paused)' : '' }}</button>
+    <p v-if="expanded && hint" id="pf-reply-hint" class="pf-note" data-testid="turn-reply-hint">
       {{ hint }}
     </p>
     <p v-if="pending" class="pf-pend" role="status" data-testid="turn-reply-pending" :data-queued="pending.queued ? 'true' : 'false'">
@@ -50,7 +70,7 @@
 
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
-import { isSendChord } from '@/utils/portfolioReply'
+import { isQueueChord, isSendChord } from '@/utils/portfolioReply'
 import { OPEN_SESSION_LABEL } from '@/utils/portfolioTurns'
 
 // Issue #2461 (P12, PR-B): the docked reply bar. Collapsed it is one thin line; expanded it is one row (growing
@@ -65,12 +85,13 @@ const props = defineProps({
   sending: { type: Boolean, default: false },
   error: { type: String, default: '' },
   pending: { type: Object, default: null },
+  queued: { type: Object, default: null }, // issue 2521: {count, paused} pending items of the session's queue
 })
-const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'open-session'])
+const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-later', 'open-queue', 'open-session'])
 
 const barEl = ref(null)
 const taEl = ref(null)
-const placeholder = computed(() => `Reply or steer ${props.name || 'session'}`)
+const placeholder = computed(() => (props.state.kind === 'later' ? `Queue a message for ${props.name || 'session'} (stopped)` : `Reply or steer ${props.name || 'session'}`))
 // issue #2520: a draft (shared with the session's message box) shows on the collapsed bar
 const hasDraft = computed(() => !!props.draft.trim())
 const draftPreview = computed(() => props.draft.trim().split('\n')[0])
@@ -80,11 +101,20 @@ const pendingText = computed(() => {
   const p = props.pending
   if (!p) return ''
   const many = p.count > 1
-  if (p.queued) return many ? `${p.count} messages queued: this panel moves to the first turn when the session starts it` : 'Message queued: this panel moves to the new turn when the session starts it'
+  if (p.queued) return many ? `${p.count} messages sent now: this panel moves to the first turn when the session starts it` : 'Message sent now: this panel moves to the new turn when the session starts it'
   return many ? `${p.count} messages sent, waiting for the session to start the turn` : 'Message sent, waiting for the session to start the turn'
 })
-const hint = 'Queued, not sent now: it does not interrupt the session and is delivered after its current work.'
-const describedBy = computed(() => [props.state.kind === 'queue' ? 'pf-reply-hint' : null, props.error ? 'pf-reply-err' : null].filter(Boolean).join(' ') || null)
+// AC9 (issue 2521): one sentence that tells the two actions apart
+const hint = computed(() => {
+  if (props.state.kind === 'queue') return 'Send now reaches the running session immediately; Send when idle waits until its work is done and does not interrupt it.'
+  if (props.state.kind === 'later') return 'The session is stopped: Send when idle queues the message and starts the session to deliver it.'
+  return ''
+})
+const laterKeys = 'Ctrl/Cmd+Alt+Enter'
+const shortcuts = computed(() => (props.state.delayed ? 'Control+Enter Meta+Enter Control+Alt+Enter Meta+Alt+Enter' : 'Control+Enter Meta+Enter'))
+const laterShortcuts = 'Control+Alt+Enter Meta+Alt+Enter'
+const queuedTitle = computed(() => `${props.queued?.count} queued message${props.queued?.count === 1 ? '' : 's'}${props.queued?.paused ? ', queue paused' : ''}: open the session's Queue panel`)
+const describedBy = computed(() => [hint.value ? 'pf-reply-hint' : null, props.error ? 'pf-reply-err' : null].filter(Boolean).join(' ') || null)
 
 function autosize() {
   const el = taEl.value
@@ -93,8 +123,16 @@ function autosize() {
   el.style.height = `${Math.min(el.scrollHeight, 120)}px`
 }
 function onInput(e) { emit('update:draft', e.target.value); autosize() }
-function onKeydown(e) { if (isSendChord(e)) { e.preventDefault(); submit() } }
-function submit() { if (!props.sending && props.draft.trim()) emit('send') }
+// Ctrl/Cmd+Enter keeps its meaning (immediate); where there is no immediate action (stopped session) it queues. Ctrl/Cmd+Alt+Enter always queues.
+function onKeydown(e) {
+  if (isQueueChord(e)) { e.preventDefault(); if (props.state.delayed) submitLater() } else if (isSendChord(e)) { e.preventDefault(); submit() }
+}
+function submit() {
+  if (props.sending || !props.draft.trim()) return
+  if (props.state.immediate) emit('send')
+  else if (props.state.delayed) emit('send-later')
+}
+function submitLater() { if (!props.sending && props.draft.trim() && props.state.delayed) emit('send-later') }
 
 watch(() => props.expanded, async (now, was) => {
   await nextTick()
@@ -116,6 +154,16 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-row textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 120px; resize: none; overflow: auto; padding: 7px 8px; line-height: 20px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-bg); color: var(--pf-text); font: inherit; font-size: 14px; }
 .pf-send { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--pf-accent-btn); border-radius: 6px; background: var(--pf-accent-btn); color: var(--pf-on-accent); font-size: 13px; cursor: pointer; }
 .pf-send:disabled { opacity: 0.55; cursor: default; }
+.pf-later { flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--pf-accent); border-radius: 6px; background: var(--pf-card); color: var(--pf-accent); font-size: 13px; cursor: pointer; }
+.pf-later:hover:not(:disabled) { background: var(--pf-accent-soft); }
+.pf-later:disabled { opacity: 0.55; cursor: default; }
+/* two actions: the textarea takes its own line, the actions share the next one (fits 360 px with 44 px targets) */
+.pf-two { flex-wrap: wrap; }
+.pf-two textarea { flex: 1 1 100%; }
+.pf-two .pf-send, .pf-two .pf-later { flex: 1 1 0; min-width: 0; }
+.pf-two .pf-x { margin-left: auto; }
+.pf-queued { flex: none; min-height: 36px; padding: 0 10px; border: 1px solid var(--pf-line); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; cursor: pointer; }
+.pf-queued:hover { border-color: var(--pf-accent); }
 .pf-x { flex: none; width: 36px; min-height: 36px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 18px; line-height: 1; cursor: pointer; }
 .pf-pend { flex: 1 1 100%; margin: 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--pf-text); }
 .pf-pend-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pf-accent); }
@@ -129,7 +177,7 @@ watch(() => props.draft, () => nextTick(autosize))
 @media (max-width: 599.98px) { .pf-dock { padding: 6px 10px; } }
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
-  .pf-bar, .pf-open, .pf-send, .pf-row textarea { min-height: 44px; }
+  .pf-bar, .pf-open, .pf-send, .pf-later, .pf-queued, .pf-row textarea { min-height: 44px; }
   .pf-x { width: 44px; min-height: 44px; }
 }
 </style>

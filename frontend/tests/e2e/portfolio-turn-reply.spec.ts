@@ -29,6 +29,7 @@ const ROLES: Record<string, { fixture: string; start: boolean; override: Record<
   'busy-one': { fixture: 'multi_turn', start: true, override: { state: 'active', is_processing: true } },
   'paused-one': { fixture: 'tool_use', start: true, override: { state: 'paused', is_processing: false } },
   'stopped-one': { fixture: 'raw', start: false, override: { state: 'terminated', is_processing: false } },
+  'error-one': { fixture: 'tool_use', start: false, override: { state: 'error', is_processing: false } },
   'starting-one': { fixture: 'compaction_hooks', start: false, override: { state: 'starting', is_processing: false } },
   'conflict-one': { fixture: 'hook_messages', start: false, override: { state: 'active', is_processing: false } }, // really not started: real 409
 };
@@ -142,37 +143,136 @@ for (const theme of THEME_SET) {
       await shot(page, theme, vp.name, '05-error-draft-kept');
       await closePanel(page);
 
-      // busy: Queue wording
+      // busy (#2521): two labelled actions + the one-sentence help
       await openPanel(page, 'busy-one');
       await bar(page).click();
       await input(page).fill('Also keep the diff small.');
-      await expect(page.getByTestId('turn-reply-send')).toHaveText('Queue');
+      await expect(page.getByTestId('turn-reply-send')).toHaveText('Send now');
+      await expect(page.getByTestId('turn-reply-later')).toHaveText('Send when idle');
       await expect(page.getByTestId('turn-reply-hint')).toContainText('does not interrupt');
-      await shot(page, theme, vp.name, '06-busy-queue');
+      for (const id of ['turn-reply-send', 'turn-reply-later']) {
+        const box = await page.getByTestId(id).boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(34);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(vp.size.width);
+      }
+      await shot(page, theme, vp.name, '06-busy-two-actions');
+      // delayed action (queue API faked here so the frame is deterministic): confirmation toast + "1 queued" chip
+      await page.route('**/api/sessions/*/queue-message', (route) => route.fulfill({ json: { queue_id: 'q1', position: 1, item: { queue_id: 'q1', status: 'pending', content: 'Also keep the diff small.' } } }));
+      await page.route('**/api/sessions/*/queue?*', (route) => route.fulfill({ json: { items: [{ queue_id: 'q1', status: 'pending', content: 'Also keep the diff small.' }], total: 1, pending_count: 1, has_more: false } }));
+      await page.getByTestId('turn-reply-later').click();
+      await expect(page.getByTestId('turn-reply-queued')).toHaveText(/1 queued/);
+      await expect(page.getByText('Queued, will be sent when the session is idle')).toBeVisible();
+      await shot(page, theme, vp.name, '06b-queued-confirmation-chip');
+      await page.unroute('**/api/sessions/*/queue-message');
+      await page.unroute('**/api/sessions/*/queue?*');
+      await expect(page.getByText('Queued, will be sent when the session is idle')).toHaveCount(0, { timeout: 20_000 }); // keep the toast out of later frames
       await closePanel(page);
 
-      // paused (no prompt block on a done turn): accepted, queued
+      // paused (no prompt block on a done turn): both actions
       await openPanel(page, 'paused-one');
       await bar(page).click();
-      await expect(page.getByTestId('turn-reply-send')).toHaveText('Queue');
-      await shot(page, theme, vp.name, '07-paused-queue');
+      await expect(page.getByTestId('turn-reply-send')).toHaveText('Send now');
+      await expect(page.getByTestId('turn-reply-later')).toBeVisible();
+      await shot(page, theme, vp.name, '07-paused-two-actions');
       await closePanel(page);
 
-      // stopped / starting: disabled with an explanation
+      // stopped: only the delayed action (the queue auto-starts the session)
       await openPanel(page, 'stopped-one');
+      await expect(bar(page)).toBeEnabled();
+      await bar(page).click();
+      await expect(page.getByTestId('turn-reply-send')).toHaveCount(0);
+      await expect(page.getByTestId('turn-reply-later')).toHaveText('Send when idle');
+      await shot(page, theme, vp.name, '08-stopped-delayed-only');
+      await closePanel(page);
+
+      // error / starting: disabled with the reason
+      await openPanel(page, 'error-one');
       await expect(bar(page)).toBeDisabled();
       await expect(page.getByTestId('turn-reply-open')).toBeVisible();
-      await shot(page, theme, vp.name, '08-stopped');
+      await shot(page, theme, vp.name, '09-error-disabled');
       await closePanel(page);
       await openPanel(page, 'starting-one');
       await expect(bar(page)).toBeDisabled();
       await expect(page.getByTestId('turn-reply-open')).toHaveCount(0);
-      await shot(page, theme, vp.name, '09-starting');
+      await shot(page, theme, vp.name, '10-starting-disabled');
       await closePanel(page);
       await context.close();
     });
   }
 }
+
+const queuePosts = (page: Page) => {
+  const posted: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/queue-message$/.test(r.url())) posted.push(r.url().split('/')[5] + ' ' + r.postData()); });
+  return posted;
+};
+const queueItems = async (id: string) => (await (await (await getApi()).get(`/api/sessions/${id}/queue`)).json()).items as Array<{ content: string; status: string }>;
+
+// ---- Issue #2521: Send when idle ------------------------------------------------------------------------------
+test('T1 Send when idle creates a real queue item, nothing goes to /messages, chip shows "1 queued"', async ({ browser }) => {
+  test.setTimeout(120_000);
+  // pause the real queue first so the item stays visible and pending (delivery timing is not under test here)
+  await (await getApi()).put(`/api/sessions/${ids['busy-one']}/queue/pause`, { data: { paused: true } });
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  const sent = sentTo(page); const queued = queuePosts(page);
+  await openPanel(page, 'busy-one');
+  await bar(page).click();
+  await input(page).fill('after that, run the tests');
+  await page.getByTestId('turn-reply-later').click();
+  await expect(input(page)).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await expect.poll(() => queued.length).toBe(1);
+  expect(queued[0]).toBe(`${ids['busy-one']} {"content":"after that, run the tests","reset_session":false}`);
+  expect(sent).toHaveLength(0);
+  await expect.poll(async () => (await queueItems(ids['busy-one'])).some((i) => i.content.includes('after that, run the tests') && i.status === 'pending')).toBe(true);
+  await expect(page.getByTestId('turn-reply-queued')).toHaveText(/1 queued/);
+  await expect(page.getByTestId('turn-reply-pending')).toHaveCount(0);
+  // the chip opens the session view with the Queue panel
+  await page.getByTestId('turn-reply-queued').click();
+  await expect(page).toHaveURL(new RegExp(`/session/${ids['busy-one']}`));
+  // the queue stays paused: delivering the item would change the real session state under the display rewrite of later tests
+  await context.close();
+});
+
+// T2 on a session no other test touches (a real steer changes the real session state, which would override the display rewrite)
+test('T2 Send now is unchanged: it reaches /messages, never the queue', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
+  const sent = sentTo(page); const queued = queuePosts(page);
+  await openPanel(page, 'paused-one');
+  await bar(page).click();
+  await input(page).fill('steer right now');
+  await page.getByTestId('turn-reply-send').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toBe(`${ids['paused-one']} {"message":"steer right now"}`);
+  expect(queued).toHaveLength(0);
+  await context.close();
+});
+
+test('T5 a queue API failure shows inline and keeps the draft; T3 a stopped session queues through the same API', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[2].size);
+  const queued = queuePosts(page);
+  await openPanel(page, 'busy-one');
+  await page.route('**/api/sessions/*/queue-message', (route) => route.fulfill({ status: 400, json: { detail: 'Queue full' } }));
+  await bar(page).click();
+  await input(page).fill('will fail');
+  await page.getByTestId('turn-reply-later').click();
+  await expect(page.getByTestId('turn-reply-error')).toContainText('Queue full');
+  await expect(input(page)).toHaveValue('will fail');
+  await expect(panel(page)).toBeVisible();
+  await page.unroute('**/api/sessions/*/queue-message');
+  await closePanel(page);
+  // T3: a stopped session queues (the real queue then starts it per its own rules)
+  await openPanel(page, 'stopped-one');
+  await bar(page).click();
+  await input(page).fill('start and run this');
+  await page.getByTestId('turn-reply-later').click();
+  await expect(input(page)).toHaveCount(0);
+  await expect.poll(() => queued.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await queueItems(ids['stopped-one'])).some((i) => i.content.includes('start and run this'))).toBe(true);
+  await context.close();
+});
 
 test('success reaches the real backend, marks read and updates the row; Esc layering; no auto-send', async ({ browser }) => {
   test.setTimeout(120_000);
@@ -335,7 +435,7 @@ for (const theme of THEME_SET) {
       await closePanel(page);
       await openPanel(page, 'busy-one');
       await sendFromBar(page, 'queued: keep the diff small');
-      await expect(pending(page)).toContainText('queued');
+      await expect(pending(page)).toContainText('sent now');
       await shot(page, theme, vp.name, '12-pending-queued');
       await context.close();
     });

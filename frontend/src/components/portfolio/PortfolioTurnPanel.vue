@@ -106,10 +106,13 @@
           :sending="ctl.state.replySending"
           :error="ctl.state.replyError"
           :pending="ctl.state.pending"
+          :queued="ctl.queued.value"
           @expand="ctl.expandReply()"
           @collapse="ctl.collapseReply()"
           @update:draft="ctl.setDraft"
           @send="ctl.sendReply()"
+          @send-later="ctl.sendReply('later')"
+          @open-queue="ctl.openQueue()"
           @open-session="ctl.openSession()"
         />
       </section>
