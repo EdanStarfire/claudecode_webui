@@ -135,6 +135,7 @@ export const settingsIndex = [
 
   // Features section
   { section: 'edit-features', fieldKey: 'history_distillation_enabled', label: 'History Distillation' },
+  { section: 'edit-features', fieldKey: 'archive_on_reset_delete', label: 'Archive on clear, reset and delete' },
   { section: 'edit-features', fieldKey: 'auto_memory_mode',             label: 'Auto-Memory Mode' },
   { section: 'edit-features', fieldKey: 'auto_memory_directory',        label: 'Memory Directory' },
   { section: 'edit-features', fieldKey: 'task_tools_mode',              label: 'Task Tracking Tools' },

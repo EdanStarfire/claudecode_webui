@@ -210,6 +210,26 @@ LiteLLM catalog alias `catalog--model`. `session_launcher._vet_classifier_model`
 catalog alias (with a warning) on sessions not routed through LiteLLM, and for Docker sessions
 registers it as a `passthrough_models` entry so the proxy addon does not rewrite it.
 
+## Archive on clear, reset and delete (issue #2512)
+
+`archive_on_reset_delete` (bool, default `true`, `features` area, Profile -> Template -> Session cascade, S/T/P markers like
+`history_distillation_enabled`) controls whether a session is archived (`data/archives/minions/{id}/{ts}/`, incl. queue, attachments,
+Docker proxy-log snapshots and `disposal_metadata.json`) when it is cleared (`archive_and_clear_session`), reset or deleted. When false
+none of the three writes an archive; the operations themselves are unchanged. One INFO line per skip, no content
+(`Archiving skipped for session <id> on reset/clear|delete`).
+
+- **Gates** (one per path): `SessionLauncher._archive_session_for_reset` (reset + clear; returns False when skipped) and
+  `SessionCoordinator._archive_session_before_delete` (every delete: user, parent-initiated dispose, schedule/ephemeral cleanup, cascade children).
+  Both call `config_resolution.archive_on_reset_delete_enabled()`, evaluated **live** at the operation (no restart); a cascade delete resolves
+  each child's own effective value; resolution failure fails open (archives).
+- **Distillation (AC6)**: independent of the toggle. Reset/clear with archiving off and distillation on still distills, from a transient copy of
+  the live `messages.jsonl` (`.distill-source-<ts>.jsonl` in the session dir, taken before the clear, removed afterwards) into the live
+  `history/`. Delete with archiving off skips disposal distillation (it writes into the archive directory). Distillation off + archiving on: unchanged.
+- **Defaults/compat**: stored state/templates/profiles without the field load as on; old builds ignore the field and keep archiving. Existing archives are
+  untouched when the setting is turned off. Minion spawn does not copy the field (children resolve it live through their template).
+- **UI**: Features area toggle in the session/template/profile editors. The Manage Session reset/delete confirmations state that no archive will be
+  kept when the effective value is off. Archive / deleted-agents views are driven by archives on disk, so sessions without archives simply do not appear.
+
 ## Opt-in CLI Behavior Options (issue #2287)
 
 Cascade-only fields (Profile → Template → Session, `features` area; no global/`BackgroundCallsConfig`

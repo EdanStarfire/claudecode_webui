@@ -29,6 +29,7 @@ from shared.logging_config import get_logger
 from .archive_coordinator import ArchiveCoordinator
 from .claude_sdk import ClaudeSDK, ResultError
 from .config_manager import default_config_file
+from .config_resolution import archive_on_reset_delete_enabled
 from .coordinator_builder import build_core_managers, build_legion_system
 from .data_storage import DataStorageManager
 from .delivery_gate import DeliveryGate
@@ -1315,7 +1316,19 @@ class SessionCoordinator:
         """Step 1.7: archive any session in a project before deletion (Issue #236)."""
         if not (session_info and project and self.legion_system):
             return
+        if not await self._delete_archive_enabled(session_id, session_info, archive_reason):
+            return
         await self._try_archive_minion(session_id, session_info, archive_reason, descendants_count)
+
+    async def _delete_archive_enabled(
+        self, session_id: str, session_info: SessionInfo, archive_reason: str,
+    ) -> bool:
+        """Issue #2512: live effective archive_on_reset_delete, so each cascaded child follows
+        its own value. Off = no archive and no disposal distillation (it writes into the archive)."""
+        if await archive_on_reset_delete_enabled(session_info, self.template_manager, self.profile_manager):
+            return True
+        coord_logger.info(f"Archiving skipped for session {session_id} on delete (reason={archive_reason})")
+        return False
 
     async def _try_archive_minion(
         self, session_id: str, session_info: SessionInfo, archive_reason: str, descendants_count: int,

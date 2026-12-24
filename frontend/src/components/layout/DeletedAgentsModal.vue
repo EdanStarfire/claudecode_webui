@@ -23,6 +23,7 @@
 
           <div v-else-if="agents.length === 0" class="text-center py-4">
             <p class="text-muted mb-0">No archived agents found for this project.</p>
+            <p class="text-muted small mt-2 mb-0">Agents deleted while "Archive on clear, reset and delete" was off leave no archive.</p>
           </div>
 
           <div v-else>

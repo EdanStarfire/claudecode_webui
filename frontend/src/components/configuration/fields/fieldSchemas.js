@@ -438,6 +438,13 @@ export const FIELD_SCHEMAS = {
       description: 'Distills session history to markdown on archive.',
     },
     {
+      key: 'archive_on_reset_delete',
+      label: 'Archive on clear, reset and delete',
+      widget: 'toggle',
+      defaultValue: true,
+      description: 'When on, the session is archived before it is cleared, reset or deleted. When off, no archive is kept: the conversation and artifacts of this session cannot be reviewed or restored later.',
+    },
+    {
       key: 'auto_memory_mode',
       label: 'Auto-Memory Mode',
       widget: 'button-group',

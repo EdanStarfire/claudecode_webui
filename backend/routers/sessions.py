@@ -421,6 +421,9 @@ def build_router(webui) -> APIRouter:
         if request.history_distillation_enabled is not None:
             updates["history_distillation_enabled"] = request.history_distillation_enabled
 
+        if request.archive_on_reset_delete is not None:
+            updates["archive_on_reset_delete"] = request.archive_on_reset_delete
+
         if request.auto_memory_mode is not None:
             updates["auto_memory_mode"] = request.auto_memory_mode
 

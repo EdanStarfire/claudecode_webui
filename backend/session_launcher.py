@@ -40,8 +40,9 @@ from backend.template_variables import build_variables, resolve_path, resolve_pa
 from shared.logging_config import get_logger
 
 from . import docker_sidecar
+from .archive_io import run_archive_io
 from .claude_sdk import ClaudeSDK
-from .config_resolution import resolve_effective_config
+from .config_resolution import archive_on_reset_delete_enabled, resolve_effective_config
 from .data_storage import DataStorageManager
 from .distillation_trigger import schedule_history_distillation
 from .hooks.pretooluse_handler import InternalPermissionHandler
@@ -59,6 +60,7 @@ from .session_lifecycle import is_restartable
 from .session_manager import SessionState
 from .session_recorder import SessionRecorder
 from .settings_conflicts import LAYER_MANAGED, build_routing_pins, detect_routing_conflicts
+from .task_utils import task_done_log_exception
 
 if TYPE_CHECKING:
     from .models.messages import ToolCall
@@ -1883,11 +1885,25 @@ class SessionLauncher:
         attachments/, and proxy logs are captured but history/memory are left
         in place (decision #5).  Writes disposal_metadata.json with reason="reset".
 
-        Returns True on success, False on failure (logged, never raised).
+        Issue #2512: when the session's live effective ``archive_on_reset_delete`` is False
+        nothing is archived (no directory, no snapshot, no metadata); history distillation
+        still runs, from a transient copy of the live messages taken before they are cleared.
+
+        Returns True on success, False on failure or when archiving was skipped
+        (logged, never raised).
         """
         try:
             session_info = await self.session_manager.get_session_info(session_id)
             session_dir = self.session_manager.sessions_dir / session_id
+            if session_info is not None and not await archive_on_reset_delete_enabled(
+                session_info, self.template_manager, self.profile_manager
+            ):
+                coord_logger.info(
+                    f"Archiving skipped for session {session_id} on reset/clear "
+                    f"(archive_on_reset_delete is off)"
+                )
+                await self._distill_reset_without_archive(session_id, session_info, session_dir)
+                return False
             # Use microsecond-precision timestamp for cross-path consistency
             timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
             archive_dir = (
@@ -1987,6 +2003,47 @@ class SessionLauncher:
         except Exception as e:
             coord_logger.warning(f"Archive before reset failed for {session_id}: {e}")
             return False
+
+    async def _distill_reset_without_archive(
+        self, session_id: str, session_info, session_dir: Path,
+    ) -> None:
+        """Issue #2512 (AC6): reset-time distillation when archiving is off.
+
+        The archive path distills from the archived messages copy; without an archive the
+        live messages.jsonl is copied to a transient file first (the live file is truncated
+        right after), distilled into the live history/ and the copy removed. Never raises.
+        """
+        try:
+            eff = await resolve_effective_config(
+                session_info, self.template_manager, self.profile_manager
+            )
+            live_messages = session_dir / "messages.jsonl"
+            if not eff.history_distillation_enabled or not live_messages.exists():
+                return
+            timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
+            source = session_dir / f".distill-source-{timestamp}.jsonl"
+            await run_archive_io(shutil.copyfile, live_messages, source)
+            history_output = session_dir / "history" / f"{timestamp}.md"
+
+            async def _distill_and_cleanup():
+                # Deferred import: same late-binding as the archive path's factory above, so
+                # tests can patch backend.history_distiller.distill_session_history.
+                from backend.history_distiller import distill_session_history
+
+                try:
+                    await distill_session_history(
+                        source, history_output, session_id, datetime.now(UTC).isoformat()
+                    )
+                finally:
+                    source.unlink(missing_ok=True)
+
+            task = asyncio.create_task(_distill_and_cleanup())
+            task.add_done_callback(task_done_log_exception)
+            coord_logger.debug(f"Launched history distillation for session {session_id} (no archive)")
+        except Exception as e:
+            coord_logger.warning(
+                f"Failed to schedule history distillation for session {session_id}: {e}"
+            )
 
     async def _rotate_proxy_logs(self, session_id: str) -> None:
         """Empty proxy log files after archiving (issues #1244, #2303).
