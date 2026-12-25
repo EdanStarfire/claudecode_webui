@@ -277,6 +277,7 @@ async def test_row_pages_use_the_session_index_without_a_full_sort(tmp_path):
 
 
 @pytest.mark.slow
+@pytest.mark.timeout(300)  # seeding 1M rows + 3 requests exceed the global 30 s
 @pytest.mark.asyncio
 async def test_soak_one_million_rows_merged(tmp_path, capsys):
     db = AnalyticsDB(tmp_path / "s3.db")
