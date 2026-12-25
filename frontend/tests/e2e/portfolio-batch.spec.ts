@@ -155,18 +155,63 @@ async function frame(page: Page, theme: Theme, label: string, frames: Frame[], e
   frames.push({ label, buf: await page.screenshot({ clip: { x: 0, y: 0, width: vp.width, height: vp.height } }) });
 }
 
-async function sheet(browser: Browser, theme: Theme, vpName: string, frames: Frame[], cols: number, cellW: number) {
+async function sheet(browser: Browser, theme: Theme, vpName: string, frames: Frame[], cols: number, cellW: number, title = '#2458', prefix = 'sheet') {
   const ctx = await browser.newContext({ viewport: { width: cols * (cellW + 16) + 16, height: 600 } });
   const p = await ctx.newPage();
   const cells = frames
     .map((f) => `<figure><figcaption>${f.label}</figcaption><img src="data:image/png;base64,${f.buf.toString('base64')}" width="${cellW}"></figure>`)
     .join('');
-  await p.setContent(`<body style="margin:0;padding:16px;background:#888;font:600 14px sans-serif;color:#fff"><div style="font-size:18px;margin-bottom:8px">#2458 ${theme} @ ${vpName}px</div><div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:16px">${cells}</div></body>`);
+  await p.setContent(`<body style="margin:0;padding:16px;background:#888;font:600 14px sans-serif;color:#fff"><div style="font-size:18px;margin-bottom:8px">${title} ${theme} @ ${vpName}px</div><div style="display:grid;grid-template-columns:repeat(${cols},${cellW}px);gap:16px">${cells}</div></body>`);
   mkdirSync(SHOTS_DIR!, { recursive: true });
-  await p.screenshot({ path: path.join(SHOTS_DIR!, `sheet__${theme}__${vpName}.png`), fullPage: true });
+  await p.screenshot({ path: path.join(SHOTS_DIR!, `${prefix}__${theme}__${vpName}.png`), fullPage: true });
   await ctx.close();
 }
 
+
+// Issue #2540: the Reset confirmation states the sessions' effective archive_on_reset_delete (all / none / mix).
+test.describe('Portfolio batch Reset archiving text (#2540)', () => {
+  const themes: readonly Theme[] = SHOTS_DIR ? THEMES : ['light'];
+  const vps = SHOTS_DIR ? VIEWPORTS : [VIEWPORTS[0], VIEWPORTS[2]];
+  for (const theme of themes) {
+    for (const vp of vps) {
+      test(`confirmation reflects archiving: ${theme} ${vp.name}`, async ({ browser }) => {
+        test.setTimeout(240_000);
+        const s = await seed('batch-arch', 3, 0);
+        const [a, b, c] = s.act;
+        let off = new Set<string>();
+        const rewrite = async (p: Page) => {
+          await p.route('**/api/sessions', async (route) => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const res = await route.fetch();
+            const body = await res.json();
+            body.sessions = body.sessions.map((x: any) => (off.has(x.session_id)
+              ? { ...x, config: { ...x.config, archive_on_reset_delete: false }, ...(x.effective_config ? { effective_config: { ...x.effective_config, archive_on_reset_delete: false } } : {}) }
+              : x));
+            await route.fulfill({ response: res, json: body });
+          });
+        };
+        const frames: Frame[] = [];
+        const cases: Array<[string, string[], string | RegExp]> = [
+          ['all archive', [], 'the previous run is archived.'],
+          ['none archive', [a, b, c], 'no archive is kept.'],
+          ['mix (1 off)', [b], /2 of 3 will be archived; 1 cleared without an archive \(/],
+        ];
+        for (const [label, offIds, expected] of cases) {
+          off = new Set(offIds);
+          const { context, page } = await open(browser, theme, vp.size, `/portfolio?project=${s.projectId}`, { rewrite });
+          for (const id of s.act) await expect(sess(page, id)).toHaveAttribute('data-status', /idle|processing/, { timeout: 20_000 });
+          await pick(page, s.act);
+          await btn(page, 'reset').click();
+          await expect(confirmText(page)).toContainText(expected);
+          await frame(page, theme, `Reset confirm: ${label}`, frames, 'Each conversation is cleared and restarted');
+          await page.keyboard.press('Escape');
+          await context.close();
+        }
+        if (SHOTS_DIR) await sheet(browser, theme, vp.name, frames, 3, vp.size.width < 768 ? vp.size.width : 640, '#2540', 'sheet2540');
+      });
+    }
+  }
+});
 
 test.describe('Portfolio batch evidence (#2458 PR-B)', () => {
   test('contact sheets: 4 themes x 1440 / 390 / 360', async ({ browser }) => {
