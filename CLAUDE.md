@@ -1300,6 +1300,26 @@ Config `analytics.history_backfill` (default true); when false the service does 
 - **Limits**: archives and reset-truncated history are not covered (only what the live file holds); a changed file adds rows only for
   uncovered gaps (use `full` or rollback to rebuild from scratch); terminated is not derivable (only a boundary).
 
+## Stints resolution (issue #2546)
+
+`GET /api/portfolio/stints?resolution_ms=N` merges stints closer than N ms per session and type on the server (absent / 0 = exact, the
+former output byte for byte, 413 limits unchanged: D3). Contract and merged-stint shape: `.claude/API_REFERENCE.md` (Resolution).
+
+- **Streaming build** (`backend/analytics/stints_query.py`): `StintStreamBuilder` consumes a session's rows in `(timestamp, id)` order
+  (prior edge rows, window rows, next edge rows) with O(1) state; `build_session_stints` is its thin sort + feed + finish wrapper (same output
+  for every input; the history backfill `compose.py` still imports it). `ResolutionMerger` sits behind it (same rule as the client
+  `mergeStints`: strict gap, per type, open ends the chain). Window rows are read per session in keyset pages (`ROW_PAGE` = 5000,
+  `(timestamp, id) > (?, ?)`, `INDEXED BY idx_audit_session_type_ts`: the planner otherwise picks `idx_audit_event_type_ts`; the DESC index leaves
+  only a partial sort inside identical timestamps, an `IN (...)` keyset would sort the whole chunk per page), so memory is one page plus the
+  session's output. The early 413 checks run while streaming. `MAX_ROWS_MERGED` = 1,000,000 bounds a merged request (soak: 20 sessions x 50,000
+  rows).
+- **Client**: the loader derives `resolution_ms` from `timeView.scale.pxPerMs` (`utils/portfolioWindows.js::resolutionFor`: the largest ladder
+  step <= 1.5 px / pxPerMs). Invariant: never coarser than the client merge gap at that zoom (and so at any coarser one). Details in
+  `frontend/CLAUDE.md` (windowed loading).
+- **Tests**: `test_portfolio_stints_resolution_2546.py` (merger, builder vs the legacy list builder on random input, client-algorithm
+  equivalence, endpoint, caps, paging with ties), `test_portfolio_stints_perf.py` (S1 one session 90 d hourly, S2 40 sessions with tracemalloc
+  against a materialising baseline, EXPLAIN QUERY PLAN, slow soak S3; group `portfolio_stints_load`).
+
 ## Turns API (issue #2459, Portfolio P10)
 
 `GET /api/sessions/{id}/turns` (`backend/history_turns.py`, `history_turn_text.py`, `SessionQuery.get_session_turns`) serves one
@@ -2364,6 +2384,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 | `permission` | default | `backend/permission_*.py` |
 | `permission_order` | slow | `backend/permission_service.py`, `backend/permission_resolver.py` |
 | `portfolio` | default | `backend/analytics/**` |
+| `portfolio_stints_load` | slow | `backend/analytics/stints_query.py`, `backend/routers/portfolio.py` |
 | `relay` | default | `backend/relay/**`, `backend/mcp/relay_*.py` |
 | `scenario_driver` | slow | `backend/mock_sdk.py` |
 | `two_process_e2e` | slow, serial | `main.py`, `src/*.py`, `src/routers/**`, `backend/main.py`, `backend/routers/poll.py`, `shared/event_queue.py` |

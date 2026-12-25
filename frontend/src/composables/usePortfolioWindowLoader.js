@@ -1,5 +1,5 @@
 import { nextTick, onBeforeUnmount, watch } from 'vue'
-import { wantRange } from '@/utils/portfolioWindows'
+import { resolutionFor, wantRange } from '@/utils/portfolioWindows'
 
 // Issue #2438 (Portfolio P5): turns view changes into stint requests. The scope's first load (and a scope
 // change) runs immediately; view changes are debounced 250 ms trailing with a 600 ms max wait, so a long
@@ -19,9 +19,12 @@ export function usePortfolioWindowLoader({ timeView, stints, scope }) {
     timer = null
     firstPendingAt = null
   }
+  // Issue #2546: the resolution_ms ladder step for the current zoom (merge gap 1.5 px).
+  const currentRes = () => resolutionFor(timeView.scale.value.pxPerMs)
+
   function flush() {
     cancel()
-    stints.ensureRange(currentWant())
+    stints.ensureRange(currentWant(), currentRes())
   }
   function schedule() {
     const t = Date.now()
@@ -35,11 +38,13 @@ export function usePortfolioWindowLoader({ timeView, stints, scope }) {
     (s) => {
       cancel()
       timeView.repin()
-      stints.load({ projectId: s === 'all' ? null : s, want: currentWant(-Infinity) })
+      stints.load({ projectId: s === 'all' ? null : s, want: currentWant(-Infinity), res: currentRes() })
     },
     { immediate: true },
   )
   watch(() => [timeView.visibleRange.value.leftMs, timeView.visibleRange.value.rightMs], schedule)
+  // A new ladder step (zoom) refetches what the finer need no longer has; debounced like a pan.
+  watch(currentRes, schedule)
   watch(() => timeView.activeRange.value, (key) => { if (key) nextTick(flush) })
   onBeforeUnmount(cancel)
 

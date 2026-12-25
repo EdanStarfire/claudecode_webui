@@ -74,6 +74,16 @@ triggers = [
     "backend/tests/load/**",
 ]
 
+[groups.portfolio_stints_load]
+slow = true
+tests = [
+    "backend/tests/test_portfolio_stints_perf.py",
+]
+triggers = [
+    "backend/analytics/stints_query.py",
+    "backend/routers/portfolio.py",
+]
+
 [groups.two_process_e2e]
 slow = true
 # parallel = false: runs in a separate serial invocation (-n 0): real Frontend+Backend subprocesses with time-boxed in-flight polls; under a

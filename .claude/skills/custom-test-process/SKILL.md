@@ -157,6 +157,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 | `permission` | default | `backend/permission_*.py` |
 | `permission_order` | slow | `backend/permission_service.py`, `backend/permission_resolver.py` |
 | `portfolio` | default | `backend/analytics/**` |
+| `portfolio_stints_load` | slow | `backend/analytics/stints_query.py`, `backend/routers/portfolio.py` |
 | `relay` | default | `backend/relay/**`, `backend/mcp/relay_*.py` |
 | `scenario_driver` | slow | `backend/mock_sdk.py` |
 | `two_process_e2e` | slow, serial | `main.py`, `src/*.py`, `src/routers/**`, `backend/main.py`, `backend/routers/poll.py`, `shared/event_queue.py` |

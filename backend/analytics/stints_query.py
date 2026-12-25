@@ -22,7 +22,13 @@ if TYPE_CHECKING:
 MAX_WINDOW_SECONDS = 90 * 86400
 MAX_SESSIONS = 1000
 MAX_ROWS = 200_000
+# Rows read for a merged request (resolution_ms > 0): rows are streamed, never held, so the cap
+# only bounds time. Value from the #2546 benchmark (see the Portfolio perf tests).
+MAX_ROWS_MERGED = 1_000_000
 MAX_STINTS = 20_000
+MAX_RESOLUTION_MS = 86_400_000
+# Window rows per keyset page
+ROW_PAGE = 5000
 # Sessions per SQL statement (compound-select and parameter limits)
 _ID_CHUNK = 200
 
@@ -88,6 +94,24 @@ def parse_window(since: str | None, until: str | None) -> tuple[float, float]:
     return s, u
 
 
+def parse_resolution(raw: str | None) -> int:
+    """Validate ``resolution_ms`` (0 / absent = exact); raises ``StintsError`` (400)."""
+    if raw is None or not str(raw).strip():
+        return 0
+    text = str(raw).strip()
+    try:
+        value = int(text)
+    except ValueError:
+        value = -1
+    if not 0 <= value <= MAX_RESOLUTION_MS:
+        raise StintsError(
+            "invalid_resolution", 400,
+            f"'resolution_ms' must be an integer from 0 to {MAX_RESOLUTION_MS}",
+            param="resolution_ms",
+        )
+    return value
+
+
 def row_type(state: str | None, is_processing: bool) -> str | None:
     """Stint type of a lifecycle row, None when the row produces no stint."""
     if state == "active" and is_processing:
@@ -102,6 +126,14 @@ def row_type(state: str | None, is_processing: bool) -> str | None:
 def _is_processing(extra_json: str | None) -> bool:
     if not extra_json:
         return False
+    # Fast path for the writer's flat compact shape (most rows of a long history): a single
+    # object whose last key is is_processing. Quotes inside string values are escaped, so an
+    # unescaped suffix match is a real top-level key. Anything else is decoded.
+    if extra_json.count("{") == 1:
+        if extra_json.endswith('"is_processing":true}'):
+            return True
+        if extra_json.endswith('"is_processing":false}'):
+            return False
     try:
         data = json.loads(extra_json)
     except (ValueError, TypeError):
@@ -124,6 +156,92 @@ class LifecycleRow:
         )
 
 
+class StintStreamBuilder:
+    """Streaming equivalent of the stint build of one session (issue #2546).
+
+    Rows are fed in ``(timestamp, id)`` order (prior edge rows, window rows, next edge rows);
+    ``feed`` returns the stints that became final, ``finish`` the remainder. State is one
+    pending row plus the last stint (O(1) per session), so a session of any length streams
+    through without materialising its rows. Semantics are exactly those of the former list
+    builder: the later id wins at identical timestamps, touching same-type stints merge (D-C),
+    the last row's stint is open (live), inferred-closed or dropped, and the final stints are
+    clipped to ``(since, until)``.
+    """
+
+    def __init__(
+        self, since: float, until: float, live_type: str | None,
+        inferred_end: float | None, live_since: float | None = None,
+    ) -> None:
+        self._since = since
+        self._until = until
+        self._live_type = live_type
+        self._inferred_end = inferred_end
+        self._live_since = live_since
+        self._pending: LifecycleRow | None = None
+        self._last: dict[str, Any] | None = None  # newest stint, still open to the D-C merge
+
+    def _visible(self, seg: dict[str, Any]) -> bool:
+        return seg["start"] < self._until and (seg["end"] is None or seg["end"] > self._since)
+
+    def _add(self, seg: dict[str, Any], out: list[dict[str, Any]]) -> None:
+        prev = self._last
+        if prev and prev["type"] == seg["type"] and prev["end"] == seg["start"]:
+            prev["end"] = seg["end"]
+            if seg.get("end_inferred"):
+                prev["end_inferred"] = True
+            return
+        if prev is not None and self._visible(prev):
+            out.append(prev)
+        self._last = seg
+
+    def feed(self, row: LifecycleRow) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        pending = self._pending
+        if pending is not None and pending.timestamp == row.timestamp:
+            self._pending = row  # identical timestamps: the later id wins
+            return out
+        if pending is not None:
+            t = row_type(pending.state, pending.is_processing)
+            if t is not None:
+                self._add({"type": t, "start": pending.timestamp, "end": row.timestamp}, out)
+        self._pending = row
+        return out
+
+    def finish(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        last = self._pending
+        live_type = self._live_type
+        last_type = row_type(last.state, last.is_processing) if last else None
+        if last is not None and last_type is not None:
+            seg: dict[str, Any] = {"type": last_type, "start": last.timestamp}
+            keep = True
+            if live_type == last_type:
+                seg["end"] = None
+            else:
+                inferred = self._inferred_end
+                end = max(last.timestamp, inferred) if inferred is not None else last.timestamp
+                if end <= last.timestamp:
+                    keep = False
+                else:
+                    seg["end"] = end
+                    seg["end_inferred"] = True
+            if keep:
+                self._add(seg, out)
+        if self._last is not None and self._visible(self._last):
+            out.append(self._last)
+        last_ts = last.timestamp if last else 0.0
+        # Only when the last row is the session's true last (no later row beyond `until`)
+        if live_type is not None and live_type != last_type and last_ts <= self._until:
+            live_since = self._live_since
+            start = max(last_ts, live_since) if live_since is not None else last_ts
+            live = {"type": live_type, "start": start, "end": None}
+            if start > 0 and self._visible(live):  # never merged with the stint before it
+                out.append(live)
+        self._last = None
+        self._pending = None
+        return out
+
+
 def build_session_stints(
     rows: list[LifecycleRow],
     since: float,
@@ -139,55 +257,88 @@ def build_session_stints(
     close time used when the last row's stint is no longer live; ``live_since`` is when
     the live state began (the session's last update), used to open a live stint that has
     no lifecycle row yet (flip not flushed, or started before processing flips were audited).
+    Thin wrapper over ``StintStreamBuilder`` (sort, feed, finish).
     """
     if not rows and live_type is None:
         return []
-    ordered = sorted(rows, key=lambda r: (r.timestamp, r.id))
-    # Identical timestamps: the later id wins (the earlier one would be zero length)
-    rows_u: list[LifecycleRow] = []
-    for r in ordered:
-        if rows_u and rows_u[-1].timestamp == r.timestamp:
-            rows_u[-1] = r
-        else:
-            rows_u.append(r)
+    builder = StintStreamBuilder(since, until, live_type, inferred_end, live_since)
+    out: list[dict[str, Any]] = []
+    for r in sorted(rows, key=lambda r: (r.timestamp, r.id)):
+        out.extend(builder.feed(r))
+    out.extend(builder.finish())
+    return out
 
-    last_type = row_type(rows_u[-1].state, rows_u[-1].is_processing) if rows_u else None
-    segments: list[dict[str, Any]] = []
-    for i, r in enumerate(rows_u):
-        t = row_type(r.state, r.is_processing)
-        if t is None:
-            continue
-        seg: dict[str, Any] = {"type": t, "start": r.timestamp}
-        if i + 1 < len(rows_u):
-            seg["end"] = rows_u[i + 1].timestamp
-        elif live_type == t:
-            seg["end"] = None
-        else:
-            end = max(r.timestamp, inferred_end) if inferred_end is not None else r.timestamp
-            if end <= r.timestamp:
-                continue
-            seg["end"] = end
-            seg["end_inferred"] = True
-        # Merge with an immediately preceding stint of the same type (D-C)
-        prev = segments[-1] if segments else None
-        if prev and prev["type"] == t and prev["end"] == seg["start"]:
-            prev["end"] = seg["end"]
-            if seg.get("end_inferred"):
-                prev["end_inferred"] = True
-            continue
-        segments.append(seg)
 
-    last_ts = rows_u[-1].timestamp if rows_u else 0.0
-    # Only when the last row is the session's true last (no later row beyond `until`)
-    if live_type is not None and live_type != last_type and last_ts <= until:
-        start = max(last_ts, live_since) if live_since is not None else last_ts
-        if start > 0:
-            segments.append({"type": live_type, "start": start, "end": None})
+class ResolutionMerger:
+    """Merges stints closer than ``resolution_s`` per type (issue #2546).
 
-    return [
-        s for s in segments
-        if s["start"] < until and (s["end"] is None or s["end"] > since)
-    ]
+    Same rule as the client ``mergeStints``: ``next.start - cur.end < resolution_s`` (strict)
+    chains stints of one type; types are chained independently and an open stint ends a chain.
+    Only a stint that absorbed another becomes a hull ``{..., merged, count, total_s[,
+    open_start]}``; every other stint passes through unchanged (same dict). ``push`` takes the
+    stints of one session in start order; ``flush`` returns the output sorted by start.
+    """
+
+    def __init__(self, resolution_s: float) -> None:
+        self._res = resolution_s
+        self._cur: dict[str, dict[str, Any]] = {}
+        self._out: list[dict[str, Any]] = []
+
+    @staticmethod
+    def _hull(run: dict[str, Any]) -> dict[str, Any]:
+        if run["count"] == 1:
+            return run["first"]
+        first, last = run["first"], run["last"]
+        hull: dict[str, Any] = {"type": first["type"], "start": first["start"], "end": last["end"]}
+        if run["inferred"]:
+            hull["end_inferred"] = True
+        hull["merged"] = True
+        hull["count"] = run["count"]
+        hull["total_s"] = run["total"]
+        if last["end"] is None:
+            hull["open_start"] = last["start"]
+        return hull
+
+    def push(self, stint: dict[str, Any]) -> None:
+        t = stint["type"]
+        run = self._cur.get(t)
+        if self._res > 0 and run is not None:
+            prev_end = run["last"]["end"]
+            if prev_end is not None and stint["start"] - prev_end < self._res:
+                run["count"] += 1
+                if stint["end"] is not None:
+                    run["total"] += stint["end"] - stint["start"]
+                run["inferred"] = run["inferred"] or bool(stint.get("end_inferred"))
+                run["last"] = stint
+                return
+        if run is not None:
+            self._out.append(self._hull(run))
+        total = 0.0 if stint["end"] is None else stint["end"] - stint["start"]
+        self._cur[t] = {
+            "first": stint, "last": stint, "count": 1, "total": total,
+            "inferred": bool(stint.get("end_inferred")),
+        }
+
+    def flush(self) -> list[dict[str, Any]]:
+        for run in self._cur.values():
+            self._out.append(self._hull(run))
+        self._cur = {}
+        out, self._out = self._out, []
+        out.sort(key=lambda s: s["start"])
+        return out
+
+
+_PAGE_COLS = (
+    "SELECT id, session_id, timestamp, status, extra_json FROM audit_events "
+    "INDEXED BY idx_audit_session_type_ts "  # the planner may pick idx_audit_event_type_ts
+    "WHERE session_id=? AND event_type='lifecycle' AND timestamp >= ? AND timestamp <= ? "
+)
+_PAGE_SQL = _PAGE_COLS + "ORDER BY timestamp, id LIMIT ?"
+_PAGE_SQL_AFTER = _PAGE_COLS + "AND (timestamp, id) > (?, ?) ORDER BY timestamp, id LIMIT ?"
+
+
+def _row_key(r: LifecycleRow) -> tuple[float, int]:
+    return (r.timestamp, r.id)
 
 
 def _epoch(dt: datetime | None) -> float | None:
@@ -212,9 +363,11 @@ class StintsQueryService:
         self._backfill = backfill  # HistoryBackfillService | None (issue #2437)
 
     async def query(
-        self, since: float, until: float, project_id: str | None = None
+        self, since: float, until: float, project_id: str | None = None,
+        resolution_ms: int = 0,
     ) -> dict[str, Any]:
         server_time = time.time()
+        resolution_s = resolution_ms / 1000.0
         sessions = [
             s for s in list(self._sm._active_sessions.values())
             if project_id is None or s.project_id == project_id
@@ -223,23 +376,7 @@ class StintsQueryService:
         if len(sessions) > MAX_SESSIONS:
             raise _too_large("sessions", MAX_SESSIONS, len(sessions))
         ids = [s.session_id for s in sessions]
-
-        window: dict[str, list[LifecycleRow]] = {}
-        used = 0
-        for chunk in _chunks(ids, _ID_CHUNK * 2):
-            marks = ",".join("?" for _ in chunk)
-            limit = MAX_ROWS - used + 1
-            got = await self._db.execute_read(
-                "SELECT id, session_id, timestamp, status, extra_json FROM audit_events "
-                f"WHERE event_type='lifecycle' AND session_id IN ({marks}) "
-                "AND timestamp >= ? AND timestamp <= ? LIMIT ?",
-                [*chunk, since, until, limit],
-            )
-            used += len(got)
-            if used > MAX_ROWS:
-                raise _too_large("rows", MAX_ROWS, used)
-            for row in got:
-                window.setdefault(row["session_id"], []).append(LifecycleRow.from_db(row))
+        max_rows = MAX_ROWS_MERGED if resolution_ms > 0 else MAX_ROWS
 
         prior = await self._edge_rows(ids, since, before=True)
         after = await self._edge_rows(ids, until, before=False)
@@ -248,16 +385,39 @@ class StintsQueryService:
 
         out: list[dict[str, Any]] = []
         total_stints = 0
+        used = 0
         for s in sessions:
             sid = s.session_id
             state = s.state.value if hasattr(s.state, "value") else str(s.state)
             live_proc = bool(s.is_processing)
-            rows = [*prior.get(sid, []), *window.get(sid, []), *after.get(sid, [])]
             updated = _epoch(getattr(s, "updated_at", None))
             inferred = min(updated, server_time) if updated is not None else None
-            stints = build_session_stints(
-                rows, since, until, row_type(state, live_proc), inferred, updated
+            builder = StintStreamBuilder(
+                since, until, row_type(state, live_proc), inferred, updated
             )
+            merger = ResolutionMerger(resolution_s) if resolution_ms > 0 else None
+            stints: list[dict[str, Any]] = []
+
+            def take(done: list[dict[str, Any]], merger=merger, stints=stints) -> None:
+                if merger is None:
+                    stints.extend(done)
+                else:
+                    for item in done:
+                        merger.push(item)
+
+            for r in sorted(prior.get(sid, []), key=_row_key):
+                take(builder.feed(r))
+            async for page in self._window_pages(sid, since, until):
+                used += len(page)
+                if used > max_rows:
+                    raise _too_large("rows", max_rows, used)
+                for r in page:
+                    take(builder.feed(r))
+            for r in sorted(after.get(sid, []), key=_row_key):
+                take(builder.feed(r))
+            take(builder.finish())
+            if merger is not None:
+                stints = merger.flush()
             total_stints += len(stints)
             if total_stints > MAX_STINTS:
                 raise _too_large("stints", MAX_STINTS, total_stints)
@@ -280,9 +440,11 @@ class StintsQueryService:
             "server_time": server_time,
             "since": since,
             "until": until,
+            "resolution_ms": resolution_ms,
             "limits": {
                 "max_window_days": 90, "max_sessions": MAX_SESSIONS,
-                "max_rows": MAX_ROWS, "max_stints": MAX_STINTS,
+                "max_rows": MAX_ROWS, "max_rows_merged": MAX_ROWS_MERGED,
+                "max_stints": MAX_STINTS,
             },
             "sessions": out,
             "history_rebuild": (
@@ -290,6 +452,27 @@ class StintsQueryService:
                 else dict(IDLE_REBUILD)
             ),
         }
+
+    async def _window_pages(self, sid: str, since: float, until: float):
+        """Keyset-paged window rows of one session in ``(timestamp, id)`` order.
+
+        One page (``ROW_PAGE`` rows) is in memory at a time; awaiting between pages lets other
+        reads interleave on the shared read connection. The plan is a range scan of
+        ``idx_audit_session_type_ts`` (a partial sort only within identical timestamps).
+        """
+        after: tuple[float, int] | None = None
+        while True:
+            if after is None:
+                rows = await self._db.execute_read(_PAGE_SQL, [sid, since, until, ROW_PAGE])
+            else:
+                rows = await self._db.execute_read(
+                    _PAGE_SQL_AFTER, [sid, since, until, after[0], after[1], ROW_PAGE]
+                )
+            if rows:
+                yield [LifecycleRow.from_db(r) for r in rows]
+            if len(rows) < ROW_PAGE:
+                return
+            after = (float(rows[-1]["timestamp"]), int(rows[-1]["id"]))
 
     async def _coverage(self, ids: list[str]) -> dict[str, dict[str, Any]]:
         """Per-session ``history`` objects (issue #2437); ``{}`` (-> unknown) when unavailable."""

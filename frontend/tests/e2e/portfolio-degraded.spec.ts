@@ -184,7 +184,7 @@ test.describe('Portfolio degraded states (#2487)', () => {
   test('413 (too many sessions): a notice naming the fix, no retry loop, rows stay', async ({ browser }) => {
     const { context, page, errors, state } = await open(browser, 'light', DESKTOP, { stints: '413' });
     await rowsReady(page);
-    await expect(page.getByTestId('portfolio-stints-notice')).toContainText('Too many stints');
+    await expect(page.getByTestId('portfolio-stints-notice')).toContainText('Too many sessions in this scope');
     await expect(page.getByTestId('portfolio-stints-retry')).toHaveCount(0);
     const n = state.requests;
     await page.waitForTimeout(1500);

@@ -5,8 +5,9 @@ import { retryDelayMs } from '@/utils/retryAfter'
 import { DAY_MS, MIN_MS, applyTransition, computeOffsetMs, normalizeRebuild, normalizeSessionStints } from '@/utils/portfolioTimeline'
 import { formatRangeText } from '@/utils/portfolioView'
 import {
-  MAX_LOADED_STINTS, MAX_WINDOW_MS, MIN_BISECT_MS, addCovered, bisect, countStints, dropSlice, farthestSlice, floorOf,
-  invalidateFrom, mergeWindow, missing, normalizeIntervals, planRequests, subtractIntervals,
+  MAX_LOADED_STINTS, MAX_WINDOW_MS, MIN_BISECT_MS, addCovered, bisect, blockedFor, countStints, coverageFor, dropSlice,
+  farthestSlice, floorOf, invalidateFrom, mergeWindow, missing, normalizeCoverage, normalizeIntervals, planRequests,
+  subtractCoverage,
 } from '@/utils/portfolioWindows'
 
 // Issue #2436 (Portfolio P4) + #2438 (P5): stint history for the timeline track from GET
@@ -18,6 +19,12 @@ import {
 // load / scope change only (idle | loading | ready | unavailable | partial); extra windows report
 // through `loadingRanges`, `failedRanges`, `tooLargeRanges` and `notice` and never change `status`
 // (PortfolioRows scrolls to now on every status change).
+//
+// Resolution (issue #2546): every request carries `resolution_ms` (the loader's ladder step for the
+// current zoom, 0 = exact) and the server merges stints closer than that. `coverage` entries are
+// {from, to, res}; a window fetched at a finer-or-equal res serves any coarser need, a coarser one is a
+// gap again when the view zooms in (refetched through the same single-in-flight queue). Zooming out never
+// refetches. A response is always applied tagged with the res it was fetched at.
 export const FIRST_LOAD_DAYS = 17
 export const MAX_BISECT_REQUESTS = 6
 // Longer than the live-edge slack, so the invalidated tail is a real gap that gets refetched.
@@ -47,6 +54,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   const tooLargeRanges = ref([])
   const lastWant = shallowRef(null)
 
+  let needRes = 0 // resolution_ms the view needs now (ladder step)
   let seq = 0
   let lastProjectId = null
   let lastSyncMs = null
@@ -77,25 +85,26 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   function alignedNow() { return Date.now() + offsetMs.value }
   /** Start of the earliest known session minus a day: no request goes before it. */
   function floorMs() { return floorOf(byId.value.values()) }
-  const blocked = () => [...failedRanges.value, ...tooLargeRanges.value]
+  // Failed ranges block at any res; a too-large one only needs equal or finer (a coarser request may fit).
+  const blocked = (res = needRes) => [...failedRanges.value, ...blockedFor(tooLargeRanges.value, res)]
 
   function defaultWant() {
     const now = alignedNow()
     return { from: now - FIRST_LOAD_DAYS * DAY_MS, to: now }
   }
 
-  async function requestWindow(projectId, range) {
+  async function requestWindow(projectId, range, res = 0) {
     const tSend = Date.now()
     const nowMs = tSend + offsetMs.value
     const sinceS = Math.floor(range.from / 1000)
     const untilS = Math.ceil(Math.min(range.to, nowMs) / 1000)
-    const params = { since: sinceS, until: untilS }
+    const params = { since: sinceS, until: untilS, resolution_ms: res }
     if (projectId) params.project_id = projectId
     const rec = { touched: new Set() }
     activeRequests.add(rec)
     try {
-      const res = await apiGet('/api/portfolio/stints', { params })
-      return { res, rec, tSend, tRecv: Date.now(), sinceMs: sinceS * 1000, untilMs: untilS * 1000, protectFromMs: nowMs }
+      const response = await apiGet('/api/portfolio/stints', { params })
+      return { res: response, resolutionMs: res, rec, tSend, tRecv: Date.now(), sinceMs: sinceS * 1000, untilMs: untilS * 1000, protectFromMs: nowMs }
     } finally {
       activeRequests.delete(rec)
     }
@@ -104,12 +113,12 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   function applyResponse(r, adoptGeneration) {
     const incoming = new Map()
     for (const s of Array.isArray(r.res?.sessions) ? r.res.sessions : []) {
-      if (s?.session_id) incoming.set(s.session_id, normalizeSessionStints(s))
+      if (s?.session_id) incoming.set(s.session_id, normalizeSessionStints(s, r.resolutionMs))
     }
     byId.value = mergeWindow(byId.value, incoming, {
-      sinceMs: r.sinceMs, untilMs: r.untilMs, touched: r.rec.touched, protectFromMs: r.protectFromMs,
+      sinceMs: r.sinceMs, untilMs: r.untilMs, touched: r.rec.touched, protectFromMs: r.protectFromMs, res: r.resolutionMs,
     })
-    coverage.value = addCovered(coverage.value, { from: r.sinceMs, to: r.untilMs })
+    coverage.value = addCovered(coverage.value, { from: r.sinceMs, to: r.untilMs, res: r.resolutionMs })
     historyRebuild.value = normalizeRebuild(r.res?.history_rebuild)
     // Only the first load and a refresh (which refetch the wanted range after dropping all coverage) adopt
     // the generation; a lazily fetched window of a newer generation must not hide that the others are older.
@@ -127,19 +136,21 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
       const slice = farthestSlice(coverage.value, keep)
       if (!slice) return
       byId.value = dropSlice(byId.value, slice)
-      coverage.value = normalizeIntervals(coverage.value.flatMap((c) => subtractIntervals(c, [slice], 0)), 0)
+      coverage.value = subtractCoverage(coverage.value, slice)
     }
   }
 
   const rangeText = (r) => formatRangeText(r.from, r.to, { nowMs: alignedNow() })
   const same = (a, b) => a.from === b.from && a.to === b.to
 
-  function markTooLarge(range) {
-    tooLargeRanges.value = normalizeIntervals([...tooLargeRanges.value, range], 0)
+  function markTooLarge(range, res = needRes, limit = null) {
+    tooLargeRanges.value = normalizeCoverage([...tooLargeRanges.value, { ...range, res }], 0)
     notice.value = {
       kind: coverage.value.length ? 'info' : 'warn',
       retry: false,
-      text: `Too many stints for ${rangeText(range)}. Pick a project or use a shorter range.`,
+      text: limit === 'sessions'
+        ? 'Too many sessions in this scope (limit 1,000). Pick a project.'
+        : `Too many stints for ${rangeText(range)}, even merged. Pick a project or use a shorter range.`,
     }
   }
 
@@ -154,11 +165,11 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
 
   /** Fetch one range; a 413 bisects (newest half first) down to a day, at most 6 extra requests. */
   async function resolveRange(range, mine, ctx, silent) {
-    if (ctx.requests > MAX_BISECT_REQUESTS) { markTooLarge(range); return }
+    if (ctx.requests > MAX_BISECT_REQUESTS) { markTooLarge(range, ctx.res); return }
     ctx.requests++
     if (!silent) loadingRanges.value = [...loadingRanges.value, range]
     try {
-      const r = await requestWindow(lastProjectId, range)
+      const r = await requestWindow(lastProjectId, range, ctx.res)
       if (mine !== seq) return
       applyResponse(r, silent || status.value === 'loading')
     } catch (e) {
@@ -166,7 +177,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
       const info = errorInfo(e)
       if (info.status === 413) {
         const small = range.to - range.from < 2 * MIN_BISECT_MS
-        if (info.limit === 'sessions' || small) { markTooLarge(range); return }
+        if (info.limit === 'sessions' || small) { markTooLarge(range, ctx.res, info.limit); return }
         for (const half of bisect(range)) {
           if (mine !== seq) return
           await resolveRange(half, mine, ctx, silent)
@@ -197,10 +208,11 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
     // No request for time before the earliest known session existed.
     const want = { from: Math.max(wanted.from, floorMs()), to: wanted.to }
     if (want.to <= want.from) return null
-    const gaps = missing(want, coverage.value, blocked(), now)
+    const covered = coverageFor(coverage.value, needRes)
+    const gaps = missing(want, covered, blocked(), now)
     if (!gaps.length) return null
     const pieces = planRequests(gaps, {
-      coverage: coverage.value, blocked: blocked(), direction: panDirection,
+      coverage: covered, blocked: blocked(), direction: panDirection,
       minMs: Math.max(now - MAX_WINDOW_MS, floorMs()), maxMs: now, centerMs: (want.from + want.to) / 2,
     })
     return pieces[0] ?? null
@@ -226,7 +238,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
           if (mine !== seq) return
           const piece = nextPiece()
           if (!piece) break
-          const ctx = { requests: 0, silentFailed: false }
+          const ctx = { requests: 0, silentFailed: false, res: needRes }
           await resolveRange(piece, mine, ctx, drainSilent && status.value !== 'loading')
           if (mine !== seq) return
           settleStatus()
@@ -247,8 +259,9 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
    * First load / scope change: everything of the previous scope is dropped before the first request.
    * @param {{projectId?: string|null, want?: {from:number,to:number}|null}} o
    */
-  async function load({ projectId = null, want = null } = {}) {
+  async function load({ projectId = null, want = null, res = 0 } = {}) {
     seq++
+    needRes = res
     cancelRetryWaits()
     lastProjectId = projectId
     byId.value = new Map()
@@ -264,8 +277,9 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   }
 
   /** The view moved: fill what its wanted range is missing (no status change). */
-  function ensureRange(want) {
+  function ensureRange(want, res = needRes) {
     if (!want) return Promise.resolve()
+    needRes = res
     const prev = lastWant.value
     if (prev) panDirection = want.from > prev.from + 1000 ? 'newer' : 'older'
     lastWant.value = want
@@ -276,7 +290,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   /** Retry failed ranges (the view's wanted range is replanned); a first load that failed reloads. */
   function retry() {
     failedRanges.value = []
-    if (status.value === 'unavailable') return load({ projectId: lastProjectId, want: lastWant.value })
+    if (status.value === 'unavailable') return load({ projectId: lastProjectId, want: lastWant.value, res: needRes })
     notice.value = null
     return drain()
   }
@@ -284,7 +298,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   /** Visibility regain, poll reconnect: events since the last sync may be missed. Silent refetch. */
   function reconcile() {
     if (status.value === 'idle') return Promise.resolve()
-    if (status.value === 'unavailable') return load({ projectId: lastProjectId, want: lastWant.value })
+    if (status.value === 'unavailable') return load({ projectId: lastProjectId, want: lastWant.value, res: needRes })
     if (status.value === 'loading') return drain()
     coverage.value = invalidateFrom(coverage.value, (lastSyncMs ?? 0) - RECONCILE_MARGIN_MS)
     return drain(true)
@@ -352,6 +366,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
     failedRanges.value = []
     tooLargeRanges.value = []
     lastWant.value = null
+    needRes = 0
     notice.value = null
     offsetMs.value = 0
     historyRebuild.value = normalizeRebuild(null)
