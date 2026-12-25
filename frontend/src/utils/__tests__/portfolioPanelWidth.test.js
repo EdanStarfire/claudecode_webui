@@ -46,3 +46,13 @@ describe('parseStoredFraction', () => {
     expect(Math.round(toFraction(641, 1920) * 1920)).toBe(641)
   })
 })
+
+describe('reserve (issue #2538, split view)', () => {
+  it('caps the maximum so the timeline keeps its room, never below the minimum', () => {
+    expect(panelWidthBounds(1400, 640)).toEqual({ min: 467, max: 760, def: 760 })
+    expect(panelWidthBounds(1100, 640)).toEqual({ min: 420, max: 460, def: 460 })
+    expect(panelWidthBounds(1920, 640).max).toBe(1280)
+    expect(panelWidthBounds(1000, 640).max).toBe(420)
+    expect(clampPanelWidth(5000, 1400, 640)).toBe(760)
+  })
+})

@@ -136,7 +136,7 @@ describe('misc', () => {
   })
 })
 
-import { formatClock, safeHttpUrl, resourceKind, parseCsv } from '../portfolioTurns'
+import { headerShowsHeadline, formatClock, safeHttpUrl, resourceKind, parseCsv } from '../portfolioTurns'
 describe('format helpers', () => {
   it('formatClock same day vs other day', () => {
     const now = new Date(2026, 11, 22, 15, 0).getTime()
@@ -154,5 +154,18 @@ describe('format helpers', () => {
     expect(resourceKind({ is_image: true }).preview).toBe('image')
     expect(resourceKind({ original_name: 'x.bin' }).preview).toBe(null)
     expect(parseCsv('a,b\n"x,1","y ""q"""\n')).toEqual([['a', 'b'], ['x,1', 'y "q"']])
+  })
+})
+
+describe('headerShowsHeadline (issue #2543)', () => {
+  const t = (status, rule = 'short_message') => ({ number: 1, status, headline: { text: 'x', rule } })
+  it('hides the headline only on a finished turn', () => {
+    expect(headerShowsHeadline(t('done'))).toBe(false)
+    for (const s of ['running', 'waiting_on_you', 'error', 'interrupted', 'continued']) expect(headerShowsHeadline(t(s))).toBe(true)
+  })
+  it('keeps it for a done turn with a permission / question / error rule, and without a turn', () => {
+    for (const r of ['permission', 'question', 'error']) expect(headerShowsHeadline(t('done', r))).toBe(true)
+    expect(headerShowsHeadline(null)).toBe(true)
+    expect(headerShowsHeadline({ status: 'done', headline: 'plain string' })).toBe(false)
   })
 })

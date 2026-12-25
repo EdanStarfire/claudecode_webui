@@ -1,7 +1,8 @@
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, watch } from 'vue'
 import { usePollingStore } from '@/stores/polling'
 import { useDraftStore } from '@/stores/drafts'
-import { ESC_PRIORITY } from './usePortfolioEsc'
+import { ESC_PRIORITY, ESC_PRIORITY_NONMODAL } from './usePortfolioEsc'
+import { panelIsModal } from './usePortfolioPanelMode'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { findStartedTurn, openQuery, parseTurnQuery, promptModels, sinceList, stepTarget } from '@/utils/portfolioTurns'
 import { outcomeOf } from '@/utils/portfolioAnswer'
@@ -564,8 +565,9 @@ export function createPortfolioTurnPanel({
   )
 
   // ---- Esc ---------------------------------------------------------------------------------------------
-  esc?.register({ id: 'turnReply', priority: ESC_PRIORITY.turnReply, isOpen: () => replyExpanded.value, close: collapseReply })
-  esc?.register({ id: 'turnPanel', priority: ESC_PRIORITY.turnPanel, isOpen: () => state.open, close })
+  // issue #2538: getter priorities, so a window resize across the desktop threshold re-orders them on the spot
+  esc?.register({ id: 'turnReply', get priority() { return panelIsModal() ? ESC_PRIORITY.turnReply : ESC_PRIORITY_NONMODAL.turnReply }, isOpen: () => replyExpanded.value, close: collapseReply })
+  esc?.register({ id: 'turnPanel', get priority() { return panelIsModal() ? ESC_PRIORITY.turnPanel : ESC_PRIORITY_NONMODAL.turnPanel }, isOpen: () => state.open, close })
   if (getCurrentInstance()) {
     onBeforeUnmount(() => {
       esc?.unregister('turnPanel')

@@ -16,6 +16,7 @@
     :aria-label="ariaLabel"
     :title="tipRowId === row.id ? undefined : tooltip"
     :data-turn-open="turnOpen ? 'true' : null"
+    :aria-current="turnOpen ? 'true' : null"
     :data-selected="selection.active && selection.isSelected(row.key) ? 'true' : null"
     :data-select-mode="selection.active ? 'true' : null"
     :aria-selected="selection.active ? (selection.isSelected(row.key) ? 'true' : 'false') : null"
@@ -83,7 +84,7 @@
 </template>
 
 <script setup>
-import { computed, inject, nextTick, ref } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isInteractiveClick, usePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { displayStatus } from '@/utils/portfolioStatus'
@@ -143,6 +144,21 @@ function parseMs(v) {
 // without an actions provider (standalone mounts) it still opens the session.
 const rowEl = ref(null)
 const turnOpen = computed(() => !!actions.turnPanel?.state.open && actions.turnPanel.state.sessionId === props.row.id)
+// Issue #2538 (AC3): a row that becomes the shown one without having been clicked (URL, the panel's own navigation) is scrolled into
+// view, vertically only: a horizontal scroll would move the track under the sticky columns.
+watch(turnOpen, (on) => {
+  if (!on || actions.turnPanel?.getOpener?.() === rowEl.value) return
+  nextTick(() => {
+    const el = rowEl.value
+    const g = el?.closest?.('.pf-grid')
+    if (!g) return
+    const head = g.querySelector('.pf-header-row')?.offsetHeight || 0
+    const r = el.getBoundingClientRect()
+    const gr = g.getBoundingClientRect()
+    if (r.top < gr.top + head) g.scrollTop -= gr.top + head - r.top
+    else if (r.bottom > gr.bottom) g.scrollTop += r.bottom - gr.bottom
+  })
+})
 function open() {
   if (actions.enabled) actions.turnPanel.open(props.row.id, { opener: rowEl.value })
   else router.push({ name: 'session', params: { sessionId: props.row.id } })

@@ -126,8 +126,20 @@ test.describe('Portfolio accessibility tree (#2487)', () => {
     await context.close();
   });
 
-  test('turn panel is a modal dialog named by the session, with a labelled body', async ({ browser }) => {
+  test('desktop turn panel is a NON-modal dialog (issue #2538): focus moves in, nothing is inert', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
+    await openPanel(page);
+    const dlg = page.getByRole('dialog');
+    await expect(dlg).toHaveAttribute('aria-modal', 'false');
+    await expect(dlg).toHaveAccessibleName(/idle-one/);
+    await expect(dlg.getByRole('button', { name: 'Close turn panel' })).toBeFocused();
+    expect(await page.locator('[inert]').count()).toBe(0);
+    await expect(page.getByTestId('turn-scrim')).toHaveCount(0);
+    await context.close();
+  });
+
+  test('turn panel is a modal dialog named by the session, with a labelled body (below 1100 px)', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', { width: 1000, height: 800 });
     await openPanel(page);
     const dlg = page.getByRole('dialog');
     await expect(dlg).toHaveAttribute('aria-modal', 'true');

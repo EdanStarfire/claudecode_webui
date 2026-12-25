@@ -1,12 +1,12 @@
 <template>
   <Teleport to="body">
-    <div class="pf-tp-root" :class="{ 'pf-tp-resizing': pw.resizing.value }" :style="pw.panelStyle.value" data-testid="turn-panel-root">
-      <div class="pf-tp-scrim" data-testid="turn-scrim" @pointerdown.self="scrimDown = true" @click.self="onScrimClick" />
+    <div class="pf-tp-root" :class="[`pf-tp-${mode.effective.value}`, { 'pf-tp-resizing': pw.resizing.value }]" :style="rootStyle" :data-mode="mode.effective.value" data-testid="turn-panel-root">
+      <div v-if="mode.modal.value" class="pf-tp-scrim" data-testid="turn-scrim" @pointerdown.self="scrimDown = true" @click.self="onScrimClick" />
       <section
         ref="panelEl"
         class="pf-tp-panel"
-        role="dialog"
-        aria-modal="true"
+        :role="mode.split.value ? 'complementary' : 'dialog'"
+        :aria-modal="mode.modal.value ? 'true' : mode.split.value ? null : 'false'"
         :aria-labelledby="titleId"
         :aria-describedby="headlineId"
         :aria-busy="busy ? 'true' : null"
@@ -30,6 +30,9 @@
           :can-mark-read="ctl.canMarkRead.value"
           :fallback-status="sessionStatus"
           :headline-text="stateHeadline"
+          :show-headline="headerShowsHeadline(showTurn ? turn : null)"
+          :action-needed="showTurn ? openPromptCount : 0"
+          @jump-action="jumpToPrompt"
           :title-id="titleId"
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
@@ -37,6 +40,8 @@
           :mode-label="session ? permissionModeLabel(session.current_permission_mode) : ''"
           :mode-blocked="session ? permissionModeBlocked(session) || '' : ''"
           @mode-picker="(el) => actions.openModePicker(ctl.state.sessionId, el)"
+          :layout-toggle="layoutToggle"
+          @toggle-layout="onToggleLayout"
           :new-turn="ctl.state.notice || null"
           :new-count="ctl.state.notice && ctl.state.number ? ctl.state.notice - ctl.state.number : 0"
           @show-new="onShowNew"
@@ -71,6 +76,11 @@
                 </div>
               </div>
               <PortfolioTurnStart :turn="turn" />
+              <PortfolioTurnMessage :turn="turn" :now-ms="now" />
+              <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
+              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
+              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" />
+              <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
               <PortfolioTurnPrompt
                 v-for="(p, pi) in prompts" :key="p.requestId || pi" ref="promptEls" :prompt="p" :position="pi" :total="prompts.length"
                 :answering="p.kind === 'question' && isAnswerable(p)"
@@ -90,10 +100,6 @@
                   </div>
                 </template>
               </PortfolioTurnPrompt>
-              <PortfolioTurnMessage :turn="turn" :now-ms="now" />
-              <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
-              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
-              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" />
             </template>
             <div v-else class="pf-skel-wrap" aria-busy="true" data-testid="turn-loading">
               <p class="pf-sr" role="status">Loading turn…</p>
@@ -130,7 +136,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
 import { useResourceStore } from '@/stores/resource'
@@ -142,7 +148,7 @@ import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEs
 import { displayStatus } from '@/utils/portfolioStatus'
 import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
-import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
+import { headerShowsHeadline, headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'
@@ -156,6 +162,7 @@ import PortfolioTurnTools from './PortfolioTurnTools.vue'
 import PortfolioTurnReply from './PortfolioTurnReply.vue'
 import PortfolioTurnResizer from './PortfolioTurnResizer.vue'
 import { usePortfolioPanelWidth } from '@/composables/usePortfolioPanelWidth'
+import { usePortfolioPanelMode } from '@/composables/usePortfolioPanelMode'
 
 // Issue #2460 (Portfolio P11): the read-only turn panel (fly-in). A pure view over the controller
 // (usePortfolioTurnPanel, via the actions provider) and the turns store. Dialog semantics, focus trap,
@@ -168,6 +175,7 @@ const projectStore = useProjectStore()
 const resourceStore = useResourceStore()
 const { now } = usePortfolioNow()
 const pw = usePortfolioPanelWidth() // issue 2535: the shared, persisted width (`--pf-panel-w`)
+const mode = usePortfolioPanelMode() // issue 2538: modal / non-blocking fly-in / split view
 
 const uid = Math.random().toString(36).slice(2, 8)
 const titleId = `pf-tp-name-${uid}`
@@ -224,10 +232,25 @@ watch(answeredCount, (n, prev) => {
     else panelEl.value?.focus?.()
   })
 })
+// Issue #2544: the "Action needed" pill. Counts the prompts of the viewed (waiting) turn that still need the owner; activating it
+// scrolls the first of them into view (only when it is not fully visible already) and focuses its heading, never an Allow button.
+const openPromptCount = computed(() => (ctl.waiting.value ? prompts.value.filter((p) => !['answered', 'gone', 'stopped'].includes(ctl.answers[p.requestId]?.phase)).length : 0))
+function jumpToPrompt() {
+  const idx = prompts.value.findIndex((p) => !['answered', 'gone', 'stopped'].includes(ctl.answers[p.requestId]?.phase))
+  const comp = promptEls.value?.[idx < 0 ? 0 : idx]
+  const el = comp?.$el
+  const body = bodyEl.value
+  if (el && body) {
+    const e = el.getBoundingClientRect()
+    const b = body.getBoundingClientRect()
+    if (e.top < b.top || e.bottom > b.bottom) body.scrollTop += e.top - b.top - 8 // block start, a little air above
+  }
+  comp?.focusHeading?.({ scroll: false })
+}
 const liveText = computed(() => {
   if (!showTurn.value) return ''
   const t = turn.value
-  return `Turn ${t.number} of ${entry.value.latest}, ${turnStatusLabel(t)}. ${headlineFor(t)}`
+  return `${name.value}: turn ${t.number} of ${entry.value.latest}, ${turnStatusLabel(t)}. ${headlineFor(t)}`
 })
 
 // older unread headlines: load automatically up to three pages, then offer a button
@@ -294,20 +317,55 @@ watch(() => ctl.state.number, () => nextTick(() => { if (bodyEl.value) bodyEl.va
 // closes it first, and the panel's focus trap steps aside while it is open.
 usePortfolioEscLayer({ id: 'resourceViewer', priority: ESC_PRIORITY.resourceViewer, isOpen: () => resourceStore.fullViewOpen, close: () => resourceStore.closeFullView() })
 
-const rowSelector = ctl.fallbackRow()
+// Issue #2538: only the modal panel (below 1100 px / phones) traps focus and makes the page inert; the non-blocking fly-in and the
+// split view keep the timeline live. Focus still moves into the panel on open and returns to the opener row (the row last clicked,
+// `ctl.getOpener()` follows an in-place session switch) on close.
 useFocusTrap({
   paused: () => resourceStore.fullViewOpen,
+  modal: () => mode.modal.value,
   container: panelEl,
   opener: () => ctl.getOpener(),
-  fallback: () => rowSelector,
+  fallback: () => ctl.fallbackRow(),
   initialFocus: () => panelEl.value?.querySelector('[data-testid="turn-close"]'),
   inertRoot: () => document.querySelector('[data-testid="portfolio-view"]'),
 })
+
+// Issue #2538: the split view docks over the measured box of the page (below the app header, above the viewport bottom).
+const dock = ref({ top: 0, bottom: 0 })
+function measureDock() {
+  const v = document.querySelector('[data-testid="portfolio-view"]')
+  if (!v) return
+  const r = v.getBoundingClientRect()
+  dock.value = { top: Math.round(r.top), bottom: Math.max(0, Math.round(window.innerHeight - r.bottom)) }
+}
+const rootStyle = computed(() => ({
+  ...pw.panelStyle.value,
+  ...(mode.split.value ? { '--pf-split-top': `${dock.value.top}px`, '--pf-split-bottom': `${dock.value.bottom}px` } : {}),
+}))
+let dockRo = null
+onMounted(() => {
+  measureDock()
+  window.addEventListener('resize', measureDock)
+  const v = document.querySelector('[data-testid="portfolio-view"]')
+  if (v && typeof ResizeObserver !== 'undefined') { dockRo = new ResizeObserver(measureDock); dockRo.observe(v) }
+})
+onBeforeUnmount(() => { window.removeEventListener('resize', measureDock); dockRo?.disconnect() })
+watch(() => mode.split.value, () => nextTick(measureDock))
+
+// the header toggle between the fly-in and the split view (hidden on phones, disabled with the reason below 1100 px)
+const layoutToggle = computed(() => ({ show: mode.showToggle.value, pressed: mode.split.value, disabled: !mode.desktop.value, reason: mode.toggleReason.value }))
+const onToggleLayout = () => mode.toggle()
 </script>
 
 <style scoped>
 .pf-tp-root { position: fixed; inset: 0; z-index: 1040; /* above the app header (100), below Bootstrap modals (1055) */  color: var(--pf-text); font-size: 14px; line-height: 1.45; }
 .pf-tp-resizing { user-select: none; cursor: col-resize; }
+/* issue #2538: no backdrop on a desktop viewport, the page behind stays live: only the panel takes pointer events */
+.pf-tp-flyin, .pf-tp-split { pointer-events: none; }
+.pf-tp-flyin .pf-tp-panel, .pf-tp-split .pf-tp-panel { pointer-events: auto; }
+/* split view: docked beside the timeline (the page leaves the room through padding-right), no overlay shadow, no slide */
+.pf-tp-split { inset: auto; top: var(--pf-split-top, 0); bottom: var(--pf-split-bottom, 0); right: 0; width: var(--pf-panel-w, 760px); }
+.pf-tp-split .pf-tp-panel { width: 100%; box-shadow: none; animation: none; }
 .pf-tp-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--pf-text) 45%, transparent); }
 .pf-tp-panel {
   position: absolute; top: 0; right: 0; bottom: 0; width: var(--pf-panel-w, min(760px, 100vw)); z-index: 1;

@@ -272,14 +272,18 @@ for (const theme of THEME_SET) {
       await shot(page, theme, vp.name, '18-long-fixture');
       await closePanel(page);
 
-      // keyboard: focus lands in the panel, Tab loops inside, ring visible
+      // keyboard: focus lands in the panel, ring visible; Tab loops inside while the panel is modal (issue #2538: the desktop panel
+      // (>= 1100 px) is non-blocking and has no trap)
       await openPanel(page, 'docs-rewrite');
-      for (let i = 0; i < 40; i++) {
-        await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+      if (vp.size.width < 1100) {
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press('Tab');
+          expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+        }
+        await page.keyboard.press('Shift+Tab');
         expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
       }
-      await page.keyboard.press('Shift+Tab');
-      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
       await shot(page, theme, vp.name, '19-focus-ring');
       await closePanel(page);
 
@@ -360,6 +364,72 @@ for (const theme of THEME_SET) {
       await expect(panel(page)).toHaveCount(0); // the next Esc closes the panel
     });
   }
+}
+
+// Issue #2543: a finished turn does not restate its headline in the header (the list entry and the final message carry it);
+// running / waiting turns keep it, the accessible description stays, and stepping moves no content.
+for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
+  test(`header headline only where the body lacks it: ${vp.name}`, async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', vp.size);
+    const head = page.getByTestId('turn-headline');
+    const visibleHeadline = () => head.evaluate((el) => el.getBoundingClientRect().height > 2);
+    const headerH = async () => (await page.getByTestId('turn-header').boundingBox())!.height;
+    await openPanel(page, 'docs-rewrite');
+    expect(await visibleHeadline()).toBe(false);
+    await expect(head).toHaveText('Docs rewrite: install and quickstart pages are done');
+    await expect(panel(page)).toHaveAttribute('aria-describedby', (await head.getAttribute('id'))!);
+    await expect(page.getByTestId('turn-since')).toContainText('Docs rewrite: install and quickstart pages are done');
+    await expect(page.getByTestId('turn-markdown')).toContainText('Docs rewrite');
+    const done = await headerH();
+    await closePanel(page);
+    await openPanel(page, 'migration-run');
+    expect(await visibleHeadline()).toBe(true);
+    expect(await headerH()).toBeGreaterThan(done);
+    await closePanel(page);
+    await openPanel(page, 'deploy-bot');
+    expect(await visibleHeadline()).toBe(true);
+    await context.close();
+  });
+}
+
+// Issue #2544: reading order of a waiting turn (message, then the prompt at the end) and the header's Action needed pill.
+for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
+  test(`waiting turn: reading order and the Action needed pill: ${vp.name}`, async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', vp.size);
+    const headerH = async () => (await page.getByTestId('turn-header').boundingBox())!.height;
+    await openPanel(page, 'migration-run');
+    const running = await headerH();
+    await expect(page.getByTestId('turn-action-needed')).toHaveCount(0);
+    await closePanel(page);
+    await openPanel(page, 'deploy-bot');
+    const pill = page.getByTestId('turn-action-needed');
+    await expect(pill).toBeVisible();
+    await expect(pill).toContainText('Action needed');
+    expect(await headerH()).toBeLessThanOrEqual(running); // the pill takes the status word's place: the header does not grow
+    // reading order: the agent's message block comes before the prompt, and the prompt is the last block of the body
+    const order = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid=turn-body]')!;
+      const idx = (id: string) => [...body.children].findIndex((c) => c.matches(`[data-testid=${id}]`));
+      return { message: idx('turn-message'), prompt: idx('turn-prompt'), last: body.children.length - 1 };
+    });
+    expect(order.message).toBeGreaterThanOrEqual(0);
+    expect(order.prompt).toBeGreaterThan(order.message);
+    expect(order.prompt).toBe(order.last);
+    // activating: focus lands on the block heading (never an Allow button) and the block is in view
+    await pill.click();
+    await expect(page.getByTestId('turn-prompt-heading')).toBeFocused();
+    await expect(page.getByTestId('turn-allow-once')).not.toBeFocused();
+    const inView = await page.evaluate(() => {
+      const b = document.querySelector('[data-testid=turn-body]')!.getBoundingClientRect();
+      const h = document.querySelector('[data-testid=turn-prompt-heading]')!.getBoundingClientRect();
+      return h.top >= b.top - 1 && h.bottom <= b.bottom + 1;
+    });
+    expect(inView).toBe(true);
+    await closePanel(page);
+    await openPanel(page, 'docs-rewrite');
+    await expect(page.getByTestId('turn-action-needed')).toHaveCount(0);
+    await context.close();
+  });
 }
 
 test('resource full view: reduced motion, draft and inline preview survive, close button reachable at 360', async ({ browser }) => {

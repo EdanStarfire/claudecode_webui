@@ -11,17 +11,18 @@ export const PANEL_STEP_LARGE = 64
 export const FRACTION_MIN = 0.2
 export const FRACTION_MAX = 0.9
 
-/** `{min, max, def}` in px for a viewport width: about 1/3 to 2/3, floor 420, max never below min. */
-export function panelWidthBounds(vw) {
+/** `{min, max, def}` in px for a viewport width: about 1/3 to 2/3, floor 420, max never below min.
+ *  `reserve` (px, issue #2538 split view) is the room the timeline must keep: the maximum also leaves it free. */
+export function panelWidthBounds(vw, reserve = 0) {
   const w = Number.isFinite(vw) && vw > 0 ? vw : 1280
   const min = Math.max(PANEL_W_FLOOR, Math.round(w / 3))
-  const max = Math.max(min, Math.round((w * 2) / 3))
+  const max = Math.max(min, Math.min(Math.round((w * 2) / 3), reserve > 0 ? w - reserve : Infinity))
   const def = Math.min(max, Math.max(min, PANEL_W_DEFAULT))
   return { min, max, def }
 }
 
-export function clampPanelWidth(px, vw) {
-  const { min, max, def } = panelWidthBounds(vw)
+export function clampPanelWidth(px, vw, reserve = 0) {
+  const { min, max, def } = panelWidthBounds(vw, reserve)
   const n = Number.isFinite(px) ? Math.round(px) : def
   return Math.min(max, Math.max(min, n))
 }

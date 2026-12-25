@@ -162,7 +162,7 @@ onBeforeUnmount(detach)
 <style>
 .pf-menu {
   position: fixed;
-  z-index: var(--pf-z-menu, 40);
+  z-index: var(--pf-z-menu, 1042); /* issue #2538: above the non-blocking turn panel (1040), below its own menus (1045) */
   min-width: 200px;
   max-width: min(320px, calc(100vw - 16px));
   overflow-y: auto;
