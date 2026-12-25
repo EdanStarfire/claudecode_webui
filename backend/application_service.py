@@ -333,6 +333,16 @@ class ApplicationService:
     async def get_archive_turns(self, session_id: str, archive_id: str, **params: Any) -> dict:
         return await self.coordinator.get_archive_turns(session_id, archive_id, **params)
 
+    async def get_tool_call_detail(self, session_id: str, number: int, tool_use_id: str) -> dict | None:
+        return await self.coordinator.get_tool_call_detail(session_id, number, tool_use_id)
+
+    async def get_archive_tool_call_detail(
+        self, session_id: str, archive_id: str, number: int, tool_use_id: str
+    ) -> dict:
+        return await self.coordinator.get_archive_tool_call_detail(
+            session_id, archive_id, number, tool_use_id
+        )
+
     async def search_history(self, session_id: str, *args: Any) -> dict | None:
         return await self.coordinator.search_history(session_id, *args)
 

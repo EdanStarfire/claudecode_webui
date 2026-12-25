@@ -69,3 +69,13 @@ async def offload_large_json(content: Any) -> Any:
     if estimate_json_bytes(content) < OFFLOAD_MIN_BYTES:
         return content
     return await asyncio.get_running_loop().run_in_executor(_get_executor(), _build, content)
+
+
+async def offload_no_store(content: Any) -> JSONResponse:
+    """``offload_large_json`` for a payload that must never be cached (tool call detail,
+    issue #2563): always a ``JSONResponse`` with ``Cache-Control: no-store``."""
+    out = await offload_large_json(content)
+    if not isinstance(out, JSONResponse):
+        out = JSONResponse(jsonable_encoder(out))
+    out.headers["Cache-Control"] = "no-store"
+    return out

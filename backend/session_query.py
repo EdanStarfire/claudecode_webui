@@ -34,6 +34,7 @@ from .config_resolution import resolve_effective_config
 from .data_storage import DataStorageManager
 from .history_index import HistoryIndexBuildingError, HistoryIndexState, scan_file_into
 from .history_search import DEFAULT_MAX_RESULTS, SearchCaps
+from .history_tool_calls import approx_bytes, detail_view, read_call
 from .history_turns import (
     CALL_SCAN_MAX_BYTES,
     SCHEMA_VERSION,
@@ -57,6 +58,7 @@ from .message_history_reader import (
     read_around_payload,
     read_history_payload,
 )
+from .response_offload import SizedPayload
 from .search_scan import SearchScanManager
 from .session_lifecycle import is_live, is_paused
 from .task_list import TASK_TOOL_NAMES, TaskListState
@@ -83,6 +85,14 @@ _BACKGROUND_TASK_PREFILTERS = tuple(
 TURN_CACHE_MAX = 64
 TURNS_BUSY_WAIT_S = 5.0
 TURNS_PER_SESSION_CONCURRENCY = 2
+
+
+class ToolCallNotFoundError(Exception):
+    """Detail route: ``code`` is ``turn_not_found`` or ``tool_call_not_found`` (route answers 404)."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
 
 
 class TurnsBusyError(Exception):
@@ -992,6 +1002,68 @@ class SessionQuery:
             key, view, len(turns), budget_bytes, int((time.perf_counter() - started) * 1000),
         )
         return payload
+
+    # ==================== TOOL CALL DETAIL (Issue #2563) ====================
+
+    async def _tool_call_detail(
+        self, key: str, state: HistoryIndexState, reader: Any, number: int, tool_use_id: str,
+        envelope: dict[str, Any],
+    ) -> Any:
+        """One call out of one turn range (no cache, nothing logged but sizes). Shares the turns
+        route's per-session concurrency (``TurnsBusyError``)."""
+        started = time.perf_counter()
+        total = state.turn_count
+        if not 1 <= number <= total:
+            raise ToolCallNotFoundError("turn_not_found")
+        start = state.turn_offset(number - 1)
+        end = state.end if number == total else state.turn_offset(number)
+        sem = self._turn_sems.setdefault(key, asyncio.Semaphore(TURNS_PER_SESSION_CONCURRENCY))
+        try:
+            await asyncio.wait_for(sem.acquire(), TURNS_BUSY_WAIT_S)
+        except TimeoutError as e:
+            raise TurnsBusyError(key) from e
+        try:
+            folded, scan_truncated, read_bytes = await asyncio.to_thread(
+                read_call, reader, start, end, state.end, tool_use_id
+            )
+        finally:
+            sem.release()
+        if folded is None:
+            raise ToolCallNotFoundError("tool_call_not_found")
+        view = detail_view(tool_use_id, folded, number=number, scan_truncated=scan_truncated)
+        logger.info(
+            "tool call detail: key=%s turn=%d bytes_read=%d payload_bytes=%d ms=%d",
+            key, number, read_bytes, approx_bytes(view), int((time.perf_counter() - started) * 1000),
+        )
+        payload = SizedPayload({"schema_version": SCHEMA_VERSION, **envelope, **view}, approx_bytes(view))
+        return payload
+
+    async def get_tool_call_detail(
+        self, session_id: str, number: int, tool_use_id: str
+    ) -> dict[str, Any] | None:
+        """Input, result and answer of one call of turn ``number`` of a live session (``GET
+        /sessions/{id}/turns/{n}/tool-calls/{tool_use_id}``); ``None`` for an unknown session.
+        Raises ``ToolCallNotFoundError``, ``HistoryIndexBuildingError``, ``TurnsBusyError``,
+        ``LegacyMessageFormatError``."""
+        state, reader = await self.get_history_index_state(session_id)
+        if state is None or reader is None:
+            return None
+        return await self._tool_call_detail(
+            session_id, state, reader, number, tool_use_id, {"session_id": session_id}
+        )
+
+    async def get_archive_tool_call_detail(
+        self, session_id: str, archive_id: str, messages_file: Any, number: int, tool_use_id: str,
+    ) -> dict[str, Any]:
+        """Archive twin of :meth:`get_tool_call_detail` (read-only). Raises ``ArchiveNotFoundError``
+        in addition to the live errors."""
+        if not await asyncio.to_thread(os.path.exists, messages_file):
+            raise ArchiveNotFoundError(archive_id)
+        state, reader = await self._archive_index_state(session_id, archive_id, messages_file)
+        return await self._tool_call_detail(
+            f"{session_id}/archive/{archive_id}", state, reader, number, tool_use_id,
+            {"session_id": session_id, "archive_id": archive_id, "archived": True},
+        )
 
     # ==================== WHOLE-HISTORY SEARCH (Issue #2030, stage 3) ====================
 

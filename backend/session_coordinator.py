@@ -1953,6 +1953,27 @@ class SessionCoordinator:
             raise ArchiveNotFoundError(archive_id) from e
         return await self._session_query.get_archive_turns(session_id, archive_id, path, **params)
 
+    async def get_tool_call_detail(
+        self, session_id: str, number: int, tool_use_id: str
+    ) -> dict[str, Any] | None:
+        return await self._session_query.get_tool_call_detail(session_id, number, tool_use_id)
+
+    async def get_archive_tool_call_detail(
+        self, session_id: str, archive_id: str, number: int, tool_use_id: str
+    ) -> dict[str, Any]:
+        path = self._archive_messages_path(session_id, archive_id)
+        return await self._session_query.get_archive_tool_call_detail(
+            session_id, archive_id, path, number, tool_use_id
+        )
+
+    def _archive_messages_path(self, session_id: str, archive_id: str) -> Any:
+        if not self.legion_system:
+            raise ArchiveNotFoundError(archive_id)
+        try:
+            return self.legion_system.archive_manager.archive_messages_path(session_id, archive_id)
+        except ValueError as e:
+            raise ArchiveNotFoundError(archive_id) from e
+
     async def search_history(self, session_id: str, *args: Any) -> dict[str, Any] | None:
         return await self._session_query.search_history(session_id, *args)
 
