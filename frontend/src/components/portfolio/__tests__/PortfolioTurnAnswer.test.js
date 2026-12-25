@@ -560,9 +560,9 @@ describe('answered questions (#2568)', () => {
     await click(tid('turn-tools-toggle'))
     expect(qa('[data-testid="turn-tool-answered"]')).toHaveLength(1)
     expect(qa('[data-testid="turn-answered"]')).toHaveLength(1) // the one in reading order
-    await click(tid('turn-tool-answered-toggle'))
+    await click(tid('turn-tool-toggle'))
     expect(qa('[data-testid="turn-answered"]')).toHaveLength(2)
-    expect(tid('turn-tool-answered-toggle').getAttribute('aria-expanded')).toBe('true')
+    expect(tid('turn-tool-toggle').getAttribute('aria-expanded')).toBe('true')
   })
 
   it('an older turn and a denied question show their view', async () => {

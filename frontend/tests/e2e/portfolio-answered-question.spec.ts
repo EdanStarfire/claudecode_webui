@@ -198,7 +198,7 @@ for (const theme of THEME_SET) {
       // the tool list entry carries the answered chip and opens the same view
       await page.getByTestId('turn-tools-toggle').click();
       await expect(page.getByTestId('turn-tool-answered')).toBeVisible();
-      await page.getByTestId('turn-tool-answered-toggle').click();
+      await page.locator('[aria-controls="pf-td-tuQ"]').click();
       await expect(answered(page)).toHaveCount(2);
 
       await openPanel(page, 'aq-denied');

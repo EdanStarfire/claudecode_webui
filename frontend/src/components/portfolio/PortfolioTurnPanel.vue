@@ -90,7 +90,7 @@
               <PortfolioTurnMessage :turn="turn" :now-ms="now" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
-              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" />
+              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" :detail-base="ctl.detailBase.value" @open-session="(id) => ctl.openSession({ msg: id })" />
               <PortfolioAnsweredQuestions v-for="e in answered.after" :key="e.tool_use_id" :view="viewOf(e)" />
               <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
               <PortfolioTurnPrompt
@@ -175,6 +175,7 @@ import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
 import PortfolioAnsweredQuestions from './PortfolioAnsweredQuestions.vue'
+import { usePortfolioToolCallsStore } from '@/stores/portfolioToolCalls'
 import { fromTurnItem, splitAnswered } from '@/utils/portfolioAnswered'
 import PortfolioTurnReply from './PortfolioTurnReply.vue'
 import PortfolioTurnResizer from './PortfolioTurnResizer.vue'
@@ -241,6 +242,10 @@ const prompts = ctl.shownPrompts
 // the one prompt that can be answered now (API order, oldest first); the others are read-only until it is answered
 const activeId = computed(() => ctl.activePrompt()?.requestId || null)
 const promptEls = ref([])
+// issue #2563: tool call details live only while the panel shows the same session; closing or switching drops them
+const toolCalls = usePortfolioToolCallsStore()
+watch(() => [ctl.state.open, ctl.state.sessionId, ctl.state.run?.archiveId ?? null], () => toolCalls.clear())
+onBeforeUnmount(() => toolCalls.clear())
 // issue #2568: answered questions (persisted + optimistic) in reading order; one builder, so both render identically
 const viewOf = (e) => fromTurnItem(e)
 const answered = computed(() => splitAnswered(ctl.answeredEntries.value, turn.value?.final_message?.timestamp))
