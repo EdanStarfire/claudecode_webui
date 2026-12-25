@@ -31,6 +31,8 @@
           :fallback-status="sessionStatus"
           :headline-text="stateHeadline"
           :show-headline="headerShowsHeadline(showTurn ? turn : null)"
+          :action-needed="showTurn ? openPromptCount : 0"
+          @jump-action="jumpToPrompt"
           :title-id="titleId"
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
@@ -74,6 +76,11 @@
                 </div>
               </div>
               <PortfolioTurnStart :turn="turn" />
+              <PortfolioTurnMessage :turn="turn" :now-ms="now" />
+              <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
+              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
+              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" />
+              <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
               <PortfolioTurnPrompt
                 v-for="(p, pi) in prompts" :key="p.requestId || pi" ref="promptEls" :prompt="p" :position="pi" :total="prompts.length"
                 :answering="p.kind === 'question' && isAnswerable(p)"
@@ -93,10 +100,6 @@
                   </div>
                 </template>
               </PortfolioTurnPrompt>
-              <PortfolioTurnMessage :turn="turn" :now-ms="now" />
-              <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
-              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
-              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" />
             </template>
             <div v-else class="pf-skel-wrap" aria-busy="true" data-testid="turn-loading">
               <p class="pf-sr" role="status">Loading turn…</p>
@@ -229,6 +232,21 @@ watch(answeredCount, (n, prev) => {
     else panelEl.value?.focus?.()
   })
 })
+// Issue #2544: the "Action needed" pill. Counts the prompts of the viewed (waiting) turn that still need the owner; activating it
+// scrolls the first of them into view (only when it is not fully visible already) and focuses its heading, never an Allow button.
+const openPromptCount = computed(() => (ctl.waiting.value ? prompts.value.filter((p) => !['answered', 'gone', 'stopped'].includes(ctl.answers[p.requestId]?.phase)).length : 0))
+function jumpToPrompt() {
+  const idx = prompts.value.findIndex((p) => !['answered', 'gone', 'stopped'].includes(ctl.answers[p.requestId]?.phase))
+  const comp = promptEls.value?.[idx < 0 ? 0 : idx]
+  const el = comp?.$el
+  const body = bodyEl.value
+  if (el && body) {
+    const e = el.getBoundingClientRect()
+    const b = body.getBoundingClientRect()
+    if (e.top < b.top || e.bottom > b.bottom) body.scrollTop += e.top - b.top - 8 // block start, a little air above
+  }
+  comp?.focusHeading?.({ scroll: false })
+}
 const liveText = computed(() => {
   if (!showTurn.value) return ''
   const t = turn.value

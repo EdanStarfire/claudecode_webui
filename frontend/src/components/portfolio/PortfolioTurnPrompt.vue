@@ -34,7 +34,8 @@ defineProps({
   answering: { type: Boolean, default: false },
 })
 const headingEl = ref(null)
-defineExpose({ focusHeading: () => headingEl.value?.focus() })
+// issue #2544: `focusHeading({scroll: false})` moves focus without scrolling (the panel scrolls only when the block is not visible)
+defineExpose({ focusHeading: (opts) => headingEl.value?.focus(opts?.scroll === false ? { preventScroll: true } : undefined) })
 const visual = turnVisual('waiting_on_you')
 </script>
 
