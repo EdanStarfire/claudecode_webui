@@ -110,7 +110,7 @@ Its three main pillars are:
 - ✨ Custom template CRUD with import/export
 
     <!-- screenshot: legion-minion-hierarchy.png -->
-    ![MinionStrip with StackedChips and MinionTreeNode hierarchy](docs/screenshots/legion-minion-hierarchy.png)
+    ![Minion hierarchy](docs/screenshots/legion-minion-hierarchy.png)
 
     <!-- gif: legion-minion-spawning.gif -->
     ![Demo: minion creates child → appears in hierarchy → sends first comm](docs/screenshots/legion-minion-spawning.gif)
@@ -160,7 +160,7 @@ mitmproxy sidecar. Three modes control how destinations are filtered:
    be reached. Requests to unlisted hosts receive NXDOMAIN from CoreDNS and a 403 from
    mitmproxy. Per-secret scoped injection and response scrubbing remain active.
 
-The AgentChip 🛡️ badge tooltip and the Session Info modal Proxy Status section indicate
+The Session Info modal Proxy Status section indicate
 which mode is active for a given session.
 
 ---

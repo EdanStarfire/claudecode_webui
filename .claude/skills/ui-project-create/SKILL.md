@@ -28,10 +28,11 @@ The app must be loaded and connected. Run `ui-navigate` first if needed.
 
 ### 1. Open the Create Project Modal
 
-Click the "+" add button in the project pill bar:
+Open the project dropdown in the breadcrumb header and click "+ New project":
 ```
-wait_for(selector=".project-pill-bar", timeout=5000)
-click(selector=".pill-add-btn")
+wait_for(selector=".breadcrumb-bar", timeout=5000)
+click(selector=".breadcrumb-bar [aria-label='Switch project'], .breadcrumb-bar [aria-label='Choose a project']")
+click(selector=".bc-project-dropdown .dd-footer-action")
 ```
 
 Wait for the modal to appear:
@@ -46,7 +47,7 @@ const modal = document.querySelector('#createProjectModal');
 modal && (modal.classList.contains('show') || window.getComputedStyle(modal).display !== 'none')
 ```
 
-If modal doesn't open within 5s: take a screenshot and report "Create project modal did not open. Check `.pill-add-btn` is clickable."
+If modal doesn't open within 5s: take a screenshot and report "Create project modal did not open. Check the "+ New project" action in the project dropdown is clickable."
 
 ### 2. Fill the Project Name
 
@@ -96,22 +97,22 @@ If the modal does not close within 10s:
 
 ### 6. Verify Project Appears in Sidebar
 
-Wait for the new project pill to appear in the project pill bar:
+Wait for the new project card to appear in the project dropdown:
 ```javascript
-// Poll for pill with matching text
-const pills = document.querySelectorAll('.project-pill-bar .project-pill, .project-pill-bar [role="button"]');
+// Poll for card with matching text
+const pills = document.querySelectorAll('.bc-project-dropdown .bc-project-card');
 Array.from(pills).some(p => p.textContent.trim().includes('<name>'))
 ```
 
 Use `wait_for` with the evaluate approach or take a snapshot and verify manually.
 
-If the project pill does not appear within 5s: take a snapshot and report "Project created but not visible in pill bar. May need page refresh."
+If the project card does not appear within 5s: take a snapshot and report "Project created but not visible in the project dropdown. May need page refresh."
 
 ## Error Handling
 
 - **Submit button stays disabled**: The form may have validation errors. Check that `#projectName` and `#workingDirectory` are both filled.
 - **Error alert shown**: Read `.alert.alert-danger` text and report it (e.g., "Directory does not exist", "Name already taken").
-- **Modal closes but project missing**: Take a full snapshot of the pill bar. The project may have been created with a truncated name.
+- **Modal closes but project missing**: Take a full snapshot of the project dropdown. The project may have been created with a truncated name.
 
 ## Notes
 

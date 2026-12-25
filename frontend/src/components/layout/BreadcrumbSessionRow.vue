@@ -2,33 +2,20 @@
   <div>
     <div
       class="bc-session-card"
-      :class="{ current: isCurrent, child: depth > 0, compact }"
+      :class="{ current: isCurrent, child: depth > 0 }"
       role="button"
       :aria-label="`Select agent ${displayName}${isUnreviewed ? ' (new since last viewed)' : ''}`"
       :title="chipTooltip"
       @click="handleClick"
     >
-      <span v-if="!compact" class="chip-expand"></span>
-
       <span class="status-sq" :class="[statusClass, { unread: isUnreviewed }]"></span>
 
-      <span class="chip-text" :class="{ compact }">
+      <span class="chip-text">
         <span class="chip-name">{{ displayName }}</span>
-        <span v-if="compact && secondaryText" class="chip-secondary">— {{ secondaryText }}</span>
-        <span v-else-if="!compact && secondaryText" class="chip-sub">{{ secondaryText }}</span>
+        <span v-if="secondaryText" class="chip-secondary">— {{ secondaryText }}</span>
       </span>
 
       <span v-if="alertType" class="chip-alert" :class="alertType">{{ alertType === 'error' ? '!' : '?' }}</span>
-      <span v-if="!compact && hasSchedules" class="chip-schedule" title="Has active schedules">
-        <svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0zm0 14.5A6.5 6.5 0 1 1 8 1.5a6.5 6.5 0 0 1 0 13zM8.5 4H7v5l4.25 2.55.75-1.23L8.5 8.25V4z"/></svg>
-      </span>
-      <RelaySessionChip v-if="!compact" :summary="session.relay_summary" :slug="session.slug" />
-      <span v-if="!compact && effectiveDockerEnabled" class="chip-docker" title="Running with Docker isolation">
-        <svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor">
-          <rect x="1" y="4" width="5" height="4" rx="0.5" stroke="currentColor" stroke-width="0.8" fill="none"/>
-          <rect x="1" y="8" width="14" height="5" rx="1" stroke="currentColor" stroke-width="0.8" fill="none"/>
-        </svg>
-      </span>
     </div>
 
     <div v-if="hasChildren" class="bc-session-children">
@@ -46,11 +33,9 @@
 <script setup>
 import { computed } from 'vue'
 import { useSessionStore } from '@/stores/session'
-import { useScheduleStore } from '@/stores/schedule'
 import { useUIStore } from '@/stores/ui'
 import { useSessionState } from '@/composables/useSessionState'
 import { compareAgents } from '@/utils/agentSort'
-import RelaySessionChip from '../relay/RelaySessionChip.vue'
 
 defineOptions({ name: 'BreadcrumbSessionRow' })
 
@@ -62,13 +47,10 @@ const props = defineProps({
 const emit = defineEmits(['select'])
 
 const sessionStore = useSessionStore()
-const scheduleStore = useScheduleStore()
 const uiStore = useUIStore()
 const { isError, isPaused } = useSessionState(computed(() => props.session))
 
 const isCurrent = computed(() => props.session.session_id === sessionStore.currentSessionId)
-
-const compact = computed(() => uiStore.compactBreadcrumbRows)
 
 const displayName = computed(() => props.session.name || props.session.role || 'Agent')
 const secondaryText = computed(() => {
@@ -110,14 +92,6 @@ const alertType = computed(() => {
 
 const isUnreviewed = computed(() => sessionStore.isUnreviewed(props.session.session_id))
 
-const hasSchedules = computed(() => scheduleStore.getScheduleCount(props.session.session_id) > 0)
-
-const effectiveDockerEnabled = computed(() => {
-  if (props.session.config?.docker_enabled === true) return true
-  const ec = sessionStore.effectiveConfigBySession.get(props.session.session_id)
-  return ec?.docker_enabled === true
-})
-
 const childIds = computed(() =>
   (props.session.child_minion_ids || []).filter(id => sessionStore.getSession(id))
 )
@@ -157,8 +131,8 @@ function handleClick() {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
-  margin-bottom: 4px;
+  padding: 3px 10px;
+  margin-bottom: 2px;
   border-radius: 3px;
   border: 1px solid var(--bs-border-color);
   background: var(--bs-tertiary-bg);
@@ -178,21 +152,6 @@ function handleClick() {
 
 .bc-session-card.child {
   background: var(--bs-secondary-bg);
-}
-
-.bc-session-card.compact {
-  padding: 3px 10px;
-  margin-bottom: 2px;
-}
-
-.chip-expand {
-  width: 14px;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--bs-secondary-color);
-  flex-shrink: 0;
 }
 
 .status-sq {
@@ -215,39 +174,23 @@ function handleClick() {
 .chip-text {
   flex: 1;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 4px;
   overflow: hidden;
   min-width: 0;
 }
 
 .chip-name {
-  font-size: 12.5px;
+  font-size: 11px;
+  line-height: 1.15;
+  flex-shrink: 0;
+  max-width: 60%;
   font-weight: 500;
   color: var(--bs-emphasis-color);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.chip-sub {
-  font-size: 10.5px;
-  color: var(--bs-secondary-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chip-text.compact {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.chip-text.compact .chip-name {
-  font-size: 11px;
-  line-height: 1.15;
-  flex-shrink: 0;
-  max-width: 60%;
 }
 
 .chip-secondary {
@@ -263,10 +206,10 @@ function handleClick() {
 
 .chip-alert {
   flex-shrink: 0;
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   border-radius: 50%;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 700;
   color: #fff;
   display: flex;
@@ -274,28 +217,8 @@ function handleClick() {
   justify-content: center;
 }
 
-.bc-session-card.compact .chip-alert {
-  width: 13px;
-  height: 13px;
-  font-size: 8px;
-}
-
 .chip-alert.error { background: #ef4444; }
 .chip-alert.permission { background: #f59e0b; }
-
-.chip-schedule, .chip-docker {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.chip-schedule { background: #6366f1; }
-.chip-docker { background: #0db7ed; }
 
 .bc-session-children {
   margin-left: 18px;

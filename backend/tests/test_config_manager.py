@@ -66,11 +66,11 @@ class TestSaveConfig:
         ensure_config_file(config_file)
 
         config = load_config(config_file)
-        config.features.max_peek_cards = 42
+        config.features.resume_batch_size = 42
         save_config(config, config_file)
 
         data = json.loads(config_file.read_text())
-        assert data["features"]["max_peek_cards"] == 42
+        assert data["features"]["resume_batch_size"] == 42
 
     def test_save_config_handles_missing_file(self, tmp_path):
         config_file = tmp_path / "does_not_exist" / "config.json"
@@ -99,12 +99,12 @@ class TestSaveConfig:
         config_file.write_text(json.dumps(data))
 
         # Backend now saves for an unrelated reason, using its stale in-memory config.
-        config.features.max_peek_cards = 99
+        config.features.resume_batch_size = 99
         save_config(config, config_file)
 
         result = json.loads(config_file.read_text())
         assert result["networking"] == {"allow_network_binding": True, "acknowledged_risk": True}
-        assert result["features"]["max_peek_cards"] == 99
+        assert result["features"]["resume_batch_size"] == 99
 
 
 class TestLoadConfig:
@@ -300,3 +300,28 @@ class TestBlockCrossSessionMessaging:
         config = load_config(config_file)
         assert config.features.skill_sync_enabled is False
         assert config.features.block_cross_session_messaging is True
+
+
+class TestRetiredNavSettings:
+    """Issue #2541: the old-navigation keys are ignored on load and dropped on the next save."""
+
+    KEYS = ("enable_experimental_nav_header", "compact_breadcrumb_rows", "max_peek_cards")
+
+    @pytest.mark.parametrize("value", ["absent", False, True])
+    def test_load_ignores_retired_keys_and_save_drops_them(self, tmp_path, value):
+        config_file = tmp_path / "config.json"
+        features = {} if value == "absent" else {k: value for k in self.KEYS}
+        if value is not False and value != "absent":
+            features["max_peek_cards"] = 7
+        config_file.write_text(json.dumps({"features": {"resume_batch_size": 3, **features}}))
+
+        config = load_config(config_file)
+        assert config.features.resume_batch_size == 3
+        for key in self.KEYS:
+            assert not hasattr(config.features, key)
+
+        save_config(config, config_file)
+        saved = json.loads(config_file.read_text())["features"]
+        assert saved["resume_batch_size"] == 3
+        for key in self.KEYS:
+            assert key not in saved

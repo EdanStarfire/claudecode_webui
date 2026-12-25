@@ -3,18 +3,10 @@
     <!-- Row 1: Dark app chrome bar -->
     <HeaderRow1 v-if="!isStandaloneViewerRoute" />
 
-    <!-- Row 2+3: Legacy project pills + agent strip, or experimental breadcrumb nav header (#1723) -->
+    <!-- Row 2: breadcrumb navigation (project / session) -->
     <!-- The standalone viewer route (#1896) is only ever reached via window.open() in a fresh
-         tab, never in-app navigation, so gating this whole block with v-if (rather than folding
-         another `&& !isStandaloneViewerRoute` into each v-show below) is safe and avoids
-         mounting the pill-bar/strip's store watchers for a tab that renders none of it. -->
-    <template v-if="!isStandaloneViewerRoute">
-      <template v-if="!uiStore.experimentalNavHeader">
-        <ProjectPillBar v-show="!isSettingsRoute" />
-        <AgentStrip v-show="!isSettingsRoute" />
-      </template>
-      <BreadcrumbNavHeader v-else v-show="!isSettingsRoute" />
-    </template>
+         tab, never in-app navigation, so it renders no navigation header (v-if). -->
+    <BreadcrumbNavHeader v-if="!isStandaloneViewerRoute" v-show="!isSettingsRoute" />
 
     <!-- Main Content (chat + right panel) -->
     <div class="main-layout">
@@ -70,8 +62,6 @@ import { computed, onMounted, onUnmounted, watch, provide, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useViewedReporting } from './composables/useViewedReporting'
 import HeaderRow1 from './components/layout/HeaderRow1.vue'
-import ProjectPillBar from './components/layout/ProjectPillBar.vue'
-import AgentStrip from './components/layout/AgentStrip.vue'
 import BreadcrumbNavHeader from './components/layout/BreadcrumbNavHeader.vue'
 import RightSidebar from './components/layout/RightSidebar.vue'
 import FolderBrowserModal from './components/common/FolderBrowserModal.vue'

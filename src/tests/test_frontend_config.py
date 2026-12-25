@@ -22,7 +22,7 @@ class TestSaveFrontendConfig:
     def test_preserves_backend_owned_sections(self, tmp_path):
         config_file = tmp_path / "config.json"
         config_file.write_text(json.dumps({
-            "features": {"max_peek_cards": 42},
+            "features": {"resume_batch_size": 42},
             "pricing": {"default_model": "claude-opus-4-7"},
         }))
 
@@ -30,7 +30,7 @@ class TestSaveFrontendConfig:
         save_frontend_config(config, config_file)
 
         data = json.loads(config_file.read_text())
-        assert data["features"] == {"max_peek_cards": 42}
+        assert data["features"] == {"resume_batch_size": 42}
         assert data["pricing"] == {"default_model": "claude-opus-4-7"}
         assert data["networking"] == {"allow_network_binding": True, "acknowledged_risk": True}
 

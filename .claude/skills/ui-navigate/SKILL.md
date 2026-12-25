@@ -59,50 +59,55 @@ If connected: the `.header-indicator` element contains text "Connected" and has 
 
 If `project` argument is provided:
 
-a. Poll for the project pill bar:
+a. Poll for the breadcrumb header:
 ```
-wait_for(selector=".project-pill-bar", timeout=5000)
+wait_for(selector=".breadcrumb-bar", timeout=5000)
 ```
 
-b. Find the project pill with matching text. Use `evaluate_script` to find the pill by name:
+b. Open the project dropdown (caret next to the project crumb) and click the card whose text matches. Use `evaluate_script`:
 ```javascript
-// Find project pill containing the target text
-const pills = document.querySelectorAll('.project-pill-bar .project-pill, .project-pill-bar [role="button"]');
-const target = Array.from(pills).find(p => p.textContent.trim().includes('<project name>'));
-target?.click();
+document.querySelector('.breadcrumb-bar [aria-label="Switch project"], .breadcrumb-bar [aria-label="Choose a project"]')?.click();
+await new Promise(r => setTimeout(r, 200));
+const cards = document.querySelectorAll('.bc-project-dropdown .bc-project-card');
+const target = Array.from(cards).find(c => c.textContent.trim().includes('<project name>'));
+target?.click();   // opens the project overview and makes it the browsing project
 ```
+(The chevron at the right of a card only switches the breadcrumb to that project without navigating.)
 
-c. If not found: take a snapshot and report "Project '<name>' not found in project pill bar. Available: <list>".
+c. If not found: take a snapshot and report "Project '<name>' not found in the project dropdown. Available: <list of .p-name texts>".
 
-d. Wait for the agent strip to update:
+d. Wait for the project crumb to show the project:
 ```
-wait_for(selector=".agent-strip", timeout=5000)
+wait_for(selector=".breadcrumb-bar .project-crumb", timeout=5000)
 ```
 
 ### 5. Select Session (optional)
 
 If `session` argument is provided (requires project to be selected first):
 
-a. Poll for session chips to appear:
+a. Open the session dropdown (caret next to the session crumb):
+```javascript
+document.querySelector('.breadcrumb-bar [aria-label="Switch session"]')?.click();
 ```
-wait_for(selector=".agent-chip", timeout=5000)
+```
+wait_for(selector=".bc-session-dropdown .bc-session-card", timeout=5000)
 ```
 
-b. Find the chip with the target session name using `evaluate_script`:
+b. Click the row with the target session name:
 ```javascript
-const chips = document.querySelectorAll('.agent-chip');
-const target = Array.from(chips).find(c => {
-  const name = c.querySelector('.ac-name');
+const rows = document.querySelectorAll('.bc-session-dropdown .bc-session-card');
+const target = Array.from(rows).find(r => {
+  const name = r.querySelector('.chip-name');
   return name && name.textContent.trim().includes('<session name>');
 });
 target?.click();
 ```
 
-c. If not found: take a snapshot and report "Session '<name>' not found. Available: <list of .ac-name texts>".
+c. If not found: take a snapshot and report "Session '<name>' not found. Available: <list of .chip-name texts>".
 
-d. Wait for the selected chip to gain the `.active` class:
+d. Wait for the session crumb to show it:
 ```
-wait_for(selector=".agent-chip.active", timeout=5000)
+wait_for(selector=".breadcrumb-bar .crumb-main:not(.project-crumb)", timeout=5000)
 ```
 
 ### 6. Verify
@@ -119,7 +124,7 @@ The `.header-indicator` element:
 - `.connected` — long-poll active, app working normally
 - `.disconnected` — connection lost, app cannot receive updates
 
-The session chip `.ac-status-sq` classes indicate session state:
+The session crumb `.crumb-status-dot` classes indicate session state:
 - `.active` (green) — idle, ready
 - `.active-processing` (purple) — responding
 - `.paused` (amber) — awaiting permission
@@ -129,8 +134,8 @@ The session chip `.ac-status-sq` classes indicate session state:
 
 - **Server not running**: `wait_for` times out on `.app-shell`. Report the URL and suggest starting the server.
 - **Long-poll not connected**: `.header-indicator` does not get `.connected` class. Check backend health endpoint.
-- **Project not found**: take snapshot, list available projects from `.project-pill-bar`.
-- **Session not found**: take snapshot, list available sessions from `.agent-chip .ac-name` texts.
+- **Project not found**: take snapshot, list available projects from the project dropdown.
+- **Session not found**: take snapshot, list available sessions from the session dropdown `.chip-name` texts.
 
 ## Mock-SDK Compatibility
 

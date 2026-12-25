@@ -39,8 +39,7 @@ frontend/src/
     │   ├── AttachmentChip.test.js
     │   └── AuthPrompt.test.js
     ├── layout/
-    │   ├── AgentChip.test.js
-    │   └── ProjectPill.test.js
+    │   └── HeaderRow1.test.js
     ├── messages/
     │   ├── InputArea.test.js
     │   ├── MessageItem.test.js

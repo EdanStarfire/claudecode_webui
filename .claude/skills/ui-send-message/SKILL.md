@@ -30,7 +30,7 @@ A session must be active and selected. Run `ui-navigate` with the appropriate `p
 
 Check that the active session chip exists and is NOT in processing state:
 ```
-wait_for(selector=".agent-chip.active", timeout=5000)
+wait_for(selector=".breadcrumb-bar .crumb-main:not(.project-crumb)", timeout=5000)
 ```
 
 Check the input area is enabled. Wait for the textarea to not be disabled:
@@ -78,7 +78,7 @@ Note: The Send button shows text "Send" when idle, and is replaced by "Stop" whe
 
 After sending, wait briefly for the session to enter processing state (purple dot):
 ```
-wait_for(selector=".agent-chip.active .ac-status-sq.active-processing", timeout=5000)
+wait_for(selector=".breadcrumb-bar .crumb-status-dot.active-processing", timeout=5000)
 ```
 
 If the processing indicator never appears within 5s, the message may have been sent to a queued session or the session started very fast. Continue to the idle check regardless.
@@ -88,7 +88,7 @@ If the processing indicator never appears within 5s, the message may have been s
 Poll for the session to return to idle state (green dot, not processing). Do NOT use a fixed sleep.
 
 ```
-wait_for(selector=".agent-chip.active .ac-status-sq.active:not(.active-processing)", timeout=120000)
+wait_for(selector=".breadcrumb-bar .crumb-status-dot.active:not(.active-processing)", timeout=120000)
 ```
 
 Wait up to 120 seconds for the assistant to finish. If timeout: take a screenshot, take a snapshot, and report "Session did not return to idle within 120s. May still be processing. Check for permission prompts (`.ac-alert.permission`)."
@@ -96,9 +96,9 @@ Wait up to 120 seconds for the assistant to finish. If timeout: take a screensho
 **Permission detection during wait**: If the session enters `.paused` state while waiting:
 ```
 // Check for paused state (amber dot)
-.agent-chip.active .ac-status-sq.paused
+.breadcrumb-bar .crumb-status-dot.paused
 // or permission alert badge
-.agent-chip.active .ac-alert.permission
+.breadcrumb-bar .crumb-status-dot.paused
 ```
 
 If paused, report "Session is paused awaiting permission. Use `ui-permission-respond` to handle the permission request before continuing."
@@ -120,13 +120,12 @@ last?.textContent?.trim().substring(0, 100)
 ## Idle State Detection
 
 The session is idle (ready for next message) when:
-- `.agent-chip.active .ac-status-sq.active` exists (green dot)
-- AND `.agent-chip.active .ac-status-sq.active-processing` does NOT exist
+- `.breadcrumb-bar .crumb-status-dot.active` exists (green dot)
+- AND `.breadcrumb-bar .crumb-status-dot.active-processing` does NOT exist
 
 Use `evaluate_script` for explicit check:
 ```javascript
-const chip = document.querySelector('.agent-chip.active');
-const sq = chip?.querySelector('.ac-status-sq');
+const sq = document.querySelector('.breadcrumb-bar .crumb-status-dot');
 sq?.classList.contains('active') && !sq?.classList.contains('active-processing')
 ```
 
