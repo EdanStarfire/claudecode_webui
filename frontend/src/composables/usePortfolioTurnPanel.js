@@ -236,11 +236,12 @@ export function createPortfolioTurnPanel({
     }
   }
   /** "Open session at the start of this turn": the existing ?msg=<message_id> deep link of the session route. */
-  function openSession({ queue = false } = {}) {
+  function openSession({ queue = false, msg = null } = {}) {
     const id = state.sessionId
     if (!id) return
     if (queue) openQueuePanel?.() // issue 2521: the Queue panel is expanded before the session view mounts
-    const query = queue ? {} : openQuery(turn.value || entry.value?.headlines.get(state.number))
+    // `msg`: a tool call's own id (issue #2563): the session route lands on the message that launched it
+    const query = queue ? {} : msg ? { msg } : openQuery(turn.value || entry.value?.headlines.get(state.number))
     const archiveId = state.run?.archiveId
     pushedEntry = false
     teardown()
@@ -296,6 +297,15 @@ export function createPortfolioTurnPanel({
     if (runPushed) { runPushed = false; router.back() } else router.replace({ query: queryWith(state.sessionId, null) })
     leaveRunState()
   }
+  /** Route prefix of the tool call detail of the viewed turn (live or archived run); null until a turn is shown. */
+  const detailBase = computed(() => {
+    const id = state.sessionId
+    const n = state.number
+    if (!id || !n) return null
+    if (!state.run) return `/api/sessions/${encodeURIComponent(id)}/turns/${n}/tool-calls`
+    const pid = session.value?.project_id
+    return pid ? `/api/projects/${encodeURIComponent(pid)}/archives/${encodeURIComponent(id)}/${encodeURIComponent(state.run.archiveId)}/turns/${n}/tool-calls` : null
+  })
   /** Open run N of a session in the panel (the timeline segment path): opens the panel when needed. */
   async function openRunNumber(sessionId, number, { opener: el = null } = {}) {
     if (!sessionId || !sessionStore.getSession(sessionId)) return
@@ -674,7 +684,7 @@ export function createPortfolioTurnPanel({
 
   return {
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
-    open, close, step, go, showNew, retry, markRead, openSession, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
+    open, close, step, go, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
     answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued,
     getOpener: () => opener,
