@@ -4,10 +4,10 @@ import { mount } from '@vue/test-utils'
 import { useFocusTrap } from '../useFocusTrap'
 
 const Host = defineComponent({
-  props: { opener: Object, paused: Boolean },
+  props: { opener: Object, paused: Boolean, modal: { type: Boolean, default: true } },
   setup(props) {
     const box = ref(null)
-    useFocusTrap({ container: box, opener: () => props.opener, fallback: '#fallback', paused: () => props.paused, inertRoot: () => document.getElementById('page'), initialFocus: () => box.value.querySelector('.first') })
+    useFocusTrap({ container: box, opener: () => props.opener, fallback: '#fallback', paused: () => props.paused, modal: () => props.modal, inertRoot: () => document.getElementById('page'), initialFocus: () => box.value.querySelector('.first') })
     return () => h('div', { ref: box, tabindex: -1 }, [h('button', { class: 'first' }, 'a'), h('button', { class: 'last' }, 'b')])
   },
 })
@@ -77,6 +77,34 @@ describe('useFocusTrap keep (#2485)', () => {
     document.getElementById('o').focus()
     document.getElementById('o').dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
     expect(w.element.contains(document.activeElement)).toBe(true)
+    w.unmount()
+  })
+  it('modal() false (issue #2538): focus moves in, nothing is inert, Tab is free, focus is only restored from inside the panel', async () => {
+    document.body.innerHTML = '<div id="page"><button id="opener">o</button><button id="other">x</button></div><div id="mount"></div>'
+    const opener = document.getElementById('opener')
+    const w = mount(Host, { props: { opener, modal: false }, attachTo: document.getElementById('mount') })
+    await nextTick()
+    const last = w.element.querySelector('.last')
+    expect(document.activeElement).toBe(w.element.querySelector('.first'))
+    expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(false)
+    last.focus()
+    const ev = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    last.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(false)
+    document.getElementById('other').focus()
+    expect(document.activeElement).toBe(document.getElementById('other')) // no pull-back
+    w.unmount()
+    expect(document.activeElement).toBe(document.getElementById('other')) // the owner was working elsewhere
+  })
+  it('a modal() change while active engages / releases the trap on the spot', async () => {
+    document.body.innerHTML = '<div id="page"><button id="opener">o</button></div><div id="mount"></div>'
+    const w = mount(Host, { props: { opener: document.getElementById('opener'), modal: false }, attachTo: document.getElementById('mount') })
+    await nextTick()
+    expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(false)
+    await w.setProps({ modal: true })
+    expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(true)
+    await w.setProps({ modal: false })
+    expect(document.getElementById('page').children[0].hasAttribute('inert')).toBe(false)
     w.unmount()
   })
 })

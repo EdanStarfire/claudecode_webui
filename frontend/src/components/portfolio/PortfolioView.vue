@@ -1,5 +1,5 @@
 <template>
-  <div class="pf-view" data-testid="portfolio-view">
+  <div class="pf-view" :class="{ 'pf-split': splitDocked }" :style="splitDocked ? { '--pf-split-w': `${panelW.width.value}px` } : null" data-testid="portfolio-view">
     <PortfolioScopeBar
       :scope="resolved.scope"
       :notice="noticeVisible"
@@ -59,6 +59,8 @@ import { providePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioHistoryRebuild } from '@/composables/usePortfolioHistoryRebuild'
 import { createPortfolioSelection, providePortfolioSelection } from '@/composables/usePortfolioSelection'
 import { providePortfolioEsc } from '@/composables/usePortfolioEsc'
+import { usePortfolioPanelMode } from '@/composables/usePortfolioPanelMode'
+import { usePortfolioPanelWidth } from '@/composables/usePortfolioPanelWidth'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
 //   scope / control (time controls, P5; P6 adds the left side) / notice / timeline / selection (P9) / footer.
@@ -115,6 +117,10 @@ const actions = providePortfolioActions({
   esc,
 })
 providePortfolioSelection(selection, { esc, confirmClosed: () => actions.confirm.state.value === 'closed' })
+// Issue #2538: while the panel is docked (split view, desktop) the page leaves room for it: the timeline narrows by the panel width.
+const panelMode = usePortfolioPanelMode()
+const panelW = usePortfolioPanelWidth()
+const splitDocked = computed(() => panelMode.split.value && actions.turnPanel.state.open && panelW.width.value !== null)
 // Resume counts come from the persisted fleet snapshot: read for the projects in scope (concurrency 4).
 watch(projectIdsInScope, (ids) => { actions.fleet.loadSnapshots(ids) }, { immediate: true })
 
@@ -204,6 +210,8 @@ const placeholderText = computed(() => {
   background: var(--pf-bg);
   color: var(--pf-text);
 }
+/* issue #2538: split view; the panel itself is fixed over this reserved strip */
+.pf-view.pf-split { padding-right: var(--pf-split-w); box-sizing: border-box; }
 
 .pf-control-area { grid-area: control; }
 .pf-notice-area { grid-area: notice; }

@@ -22,6 +22,22 @@
           layer="panel"
           data-testid="turn-menu"
         />
+        <button
+          v-if="layoutToggle?.show"
+          type="button"
+          class="pf-ib pf-layout"
+          :class="{ 'pf-on': layoutToggle.pressed }"
+          data-testid="turn-layout-toggle"
+          aria-label="Split view"
+          :aria-pressed="layoutToggle.pressed ? 'true' : 'false'"
+          :aria-disabled="layoutToggle.disabled ? 'true' : null"
+          :aria-describedby="layoutToggle.disabled ? reasonId : null"
+          :title="layoutToggle.disabled ? layoutToggle.reason : layoutToggle.pressed ? 'Split view is on: the panel is docked beside the timeline. Click for the fly-in.' : 'Split view: dock the panel beside the timeline'"
+          @click="!layoutToggle.disabled && $emit('toggle-layout')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M14.5 5v14" /><path v-if="layoutToggle.pressed" d="M16.5 9h2M16.5 12h2M16.5 15h2" /></svg>
+        </button>
+        <span v-if="layoutToggle?.show && layoutToggle.disabled" :id="reasonId" class="pf-sr">{{ layoutToggle.reason }}</span>
         <span class="pf-vsep" aria-hidden="true" />
         <button type="button" class="pf-ib" data-testid="turn-older" aria-label="Previous turn (older)" title="Older turn (←)" aria-keyshortcuts="ArrowLeft" :disabled="!turn || turn.number <= 1" @click="$emit('step', -1)">‹</button>
         <button type="button" class="pf-ib" data-testid="turn-newer" aria-label="Next turn (newer)" title="Newer turn (→)" aria-keyshortcuts="ArrowRight" :disabled="!turn || turn.number >= latest" @click="$emit('step', 1)">›</button>
@@ -92,9 +108,12 @@ const props = defineProps({
   // issue #2514: newest turn that arrived while reading (null = none) and how many turns that is ahead of the shown one
   newTurn: { type: Number, default: null },
   newCount: { type: Number, default: 0 },
+  // issue #2538: {show, pressed, disabled, reason} of the fly-in / split view toggle (null = none)
+  layoutToggle: { type: Object, default: null },
 })
-defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new'])
+defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout'])
 const modeBtn = ref(null)
+const reasonId = `${props.titleId}-layout-reason`
 
 const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
 const statusText = computed(() => turnStatusLabel(props.turn))
@@ -121,8 +140,9 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-vsep { width: 1px; height: 22px; background: var(--pf-line); margin: 0 2px; }
 .pf-ib { min-width: 34px; min-height: 34px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 16px; line-height: 1; padding: 0 8px; cursor: pointer; }
 .pf-ib svg { display: block; margin: auto; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.pf-ib:disabled { opacity: 0.4; cursor: default; }
-.pf-ib:not(:disabled):hover { background: var(--pf-accent-soft); }
+.pf-ib:disabled, .pf-ib[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+.pf-ib.pf-on { background: var(--pf-accent-soft); border-color: var(--pf-accent); }
+.pf-ib:not(:disabled):not([aria-disabled='true']):hover { background: var(--pf-accent-soft); }
 .pf-tp-meta { margin: 2px 0 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12.5px; color: var(--pf-muted); }
 .pf-tp-meta b { color: var(--pf-text); }
 .pf-sep::before { content: '·'; margin-right: 6px; }

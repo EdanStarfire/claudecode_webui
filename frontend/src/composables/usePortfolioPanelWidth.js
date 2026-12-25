@@ -26,6 +26,10 @@ const live = ref(null)
 const resizing = ref(false)
 const vw = ref(viewportNow())
 const phone = ref(false)
+// issue #2538: px the timeline must keep free (split view); written by usePortfolioPanelMode, 0 otherwise
+const reserve = ref(0)
+// issue #2538: with no stored width the split view opens at the lower bound (about 1/3), the fly-in at 760 px; written by usePortfolioPanelMode
+const defaultLow = ref(false)
 let users = 0
 let mql = null
 const onWin = () => { vw.value = viewportNow() }
@@ -49,14 +53,14 @@ function detach() {
   mql = null
 }
 
-const bounds = computed(() => panelWidthBounds(vw.value))
-const stored = computed(() => (fraction.value === null ? null : clampPanelWidth(fraction.value * vw.value, vw.value)))
+const bounds = computed(() => panelWidthBounds(vw.value, reserve.value))
+const stored = computed(() => (fraction.value === null ? null : clampPanelWidth(fraction.value * vw.value, vw.value, reserve.value)))
 /** px in effect (live drag, else the clamped stored width, else the clamped default); null on a phone. */
-const width = computed(() => (phone.value ? null : live.value ?? stored.value ?? bounds.value.def))
+const width = computed(() => (phone.value ? null : live.value ?? stored.value ?? (defaultLow.value ? bounds.value.min : bounds.value.def)))
 /** inline style that carries the width for the panel (and #2538's split container). */
 const panelStyle = computed(() => (width.value === null ? {} : { '--pf-panel-w': `${width.value}px` }))
 
-const setLive = (px) => { live.value = clampPanelWidth(px, vw.value) }
+const setLive = (px) => { live.value = clampPanelWidth(px, vw.value, reserve.value) }
 function begin() { resizing.value = true; live.value = width.value }
 function commit() {
   const px = live.value
@@ -69,10 +73,15 @@ function commit() {
 // a press without movement must not pin the default as a stored width
 function cancel() { live.value = null; resizing.value = false }
 function setNow(px) {
-  fraction.value = toFraction(clampPanelWidth(px, vw.value), vw.value)
+  fraction.value = toFraction(clampPanelWidth(px, vw.value, reserve.value), vw.value)
   writeStored(fraction.value)
 }
 function reset() { live.value = null; resizing.value = false; fraction.value = null; writeStored(null) }
+
+/** Shared viewport facts (module-level refs, kept fresh while at least one user is mounted). */
+export const panelViewport = { vw, phone }
+export const setPanelReserve = (px) => { reserve.value = px }
+export const setPanelDefaultLow = (on) => { defaultLow.value = on }
 
 export function usePortfolioPanelWidth() {
   onMounted(attach)
@@ -87,4 +96,6 @@ export function __resetPortfolioPanelWidth() {
   resizing.value = false
   vw.value = viewportNow()
   phone.value = false
+  reserve.value = 0
+  defaultLow.value = false
 }

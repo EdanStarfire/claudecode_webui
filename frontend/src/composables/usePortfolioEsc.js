@@ -11,6 +11,10 @@ import { inject, onBeforeUnmount, provide } from 'vue'
 // confirm sits above the project list and the options panel because that is what the P8 listeners did
 // (the confirmation's capture listener ran first; the P8 tests pin it); the plan's draft had it below them.
 export const ESC_PRIORITY = Object.freeze({ resourceViewer: 120, panelMenu: 115, turnReply: 110, turnPanel: 100, dialog: 90, menu: 80, confirm: 75, projectSelect: 70, optionsPanel: 60, select: 10 })
+// Issue #2538: while the panel does NOT block the page (desktop fly-in, split view) the timeline's own layers are as reachable as the panel,
+// so they close first: the panel's reply composer and the panel itself drop to these priorities (below menu / confirm / project list /
+// options panel, above select mode). The panel's own sub-layers (viewer 120, panelMenu 115) are unchanged.
+export const ESC_PRIORITY_NONMODAL = Object.freeze({ turnReply: 56, turnPanel: 55 })
 export const PORTFOLIO_ESC = Symbol('portfolio-esc')
 
 const dialogOpen = () => typeof document !== 'undefined' && !!document.querySelector('.modal.show')
