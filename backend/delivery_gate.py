@@ -413,7 +413,7 @@ class DeliveryGate:
             if coordinator._permission_callback_factory:
                 permission_callback = coordinator._permission_callback_factory(session_id)
             reset_ok = await coordinator.reset_session(
-                session_id, permission_callback, _from_queue_processor=True
+                session_id, permission_callback, _from_queue_processor=True, source="queue"
             )
             if not reset_ok:
                 return DeliveryResult(success=False, error="Failed to reset session")
@@ -958,7 +958,9 @@ class DeliveryGate:
                 perm_callback = None
                 if coordinator._permission_callback_factory:
                     perm_callback = coordinator._permission_callback_factory(session_id)
-                success = await coordinator.reset_session(session_id, perm_callback, _from_queue_processor=True)
+                success = await coordinator.reset_session(
+                    session_id, perm_callback, _from_queue_processor=True, source="queue"
+                )
                 if not success:
                     gate_logger.error(f"Failed to reset session {session_id}")
                     return DeliveryResult(success=False, error="Failed to reset session")

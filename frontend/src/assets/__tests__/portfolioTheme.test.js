@@ -220,6 +220,19 @@ describe('end marker halo (#2448)', () => {
   }
 })
 
+// Issue #2537: earlier-run placeholder and reset ticks are distinguishable on every row surface.
+describe('earlier runs placeholder and ticks (#2537)', () => {
+  it.each(THEMES)('%s: placeholder vs row background >= 1.5:1, tick vs placeholder and vs background >= 3:1', (t) => {
+    const past = tok(t, 'run-past')
+    const tick = tok(t, 'run-tick')
+    for (const surface of ['card', 'accent-soft', 'bg']) {
+      expect(ratio(past, tok(t, surface)), `${t} placeholder / ${surface}`).toBeGreaterThanOrEqual(1.5)
+      expect(ratio(tick, tok(t, surface)), `${t} tick / ${surface}`).toBeGreaterThanOrEqual(3)
+    }
+    expect(ratio(tick, past), `${t} tick / placeholder`).toBeGreaterThanOrEqual(3)
+  })
+})
+
 // Issue #2463: idle is one green family (emerald) in all four themes.
 describe('idle green (#2463)', () => {
   // The real selected-row background (P9, #2467), read from the component CSS.

@@ -50,11 +50,13 @@ async def test_additive_fields_and_unchanged_existing_keys_when_backfill_off(env
     env.sm._active_sessions["s1"] = make_session("s1")
     body = (await stints_req(env)).json()
     assert PRE_CHANGE_TOP_KEYS <= set(body)
-    # issue #2546 adds the resolution_ms echo (0 when the request has none)
-    assert set(body) - PRE_CHANGE_TOP_KEYS == {"history_rebuild", "resolution_ms"}
+    # issue #2546 adds the resolution_ms echo (0 when the request has none), #2537 the runs echo
+    assert set(body) - PRE_CHANGE_TOP_KEYS == {"history_rebuild", "resolution_ms", "runs"}
     assert body["resolution_ms"] == 0
     s = body["sessions"][0]
-    assert set(s) - PRE_CHANGE_SESSION_KEYS == {"history"}
+    assert set(s) - PRE_CHANGE_SESSION_KEYS == {
+        "history", "resets", "reset_count", "run", "run_started_at", "resets_truncated",
+    }  # the last five: issue #2537
     assert s["history"] == {"coverage": "unknown", "covered_from": None}
     assert body["history_rebuild"] == {
         "state": "idle", "sessions_total": 0, "sessions_done": 0, "sessions_unrebuildable": 0,

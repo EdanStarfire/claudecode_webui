@@ -234,10 +234,18 @@ export function mergeWindow(local, incoming, { sinceMs, untilMs, touched = new S
         if (inWindow && (byKey.has(keyOf(s)) || s.startMs >= protectFromMs)) byKey.set(keyOf(s), s)
       }
     }
-    out.set(id, { ...inc, stints: coalesceStints([...byKey.values()]) })
+    out.set(id, { ...inc, stints: coalesceStints([...byKey.values()]), resets: mergeResets(loc.resets, inc.resets, sinceMs, untilMs) })
   }
   for (const [id, loc] of local) if (!incoming.has(id) && loc.overlay) out.set(id, loc)
   return out
+}
+
+/** Issue #2537: resets are per window (the newest 200 in it); keep the local ones outside the incoming window. */
+function mergeResets(local = [], incoming = [], sinceMs, untilMs) {
+  const keep = local.filter((r) => r.atMs < sinceMs || r.atMs >= untilMs)
+  if (!keep.length) return incoming
+  const seen = new Set(incoming.map((r) => r.atMs))
+  return [...keep.filter((r) => !seen.has(r.atMs)), ...incoming].sort((a, b) => a.atMs - b.atMs)
 }
 
 /**

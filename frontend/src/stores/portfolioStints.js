@@ -4,8 +4,9 @@ import { apiGet } from '@/utils/api'
 import { retryDelayMs } from '@/utils/retryAfter'
 import { DAY_MS, MIN_MS, applyTransition, computeOffsetMs, normalizeRebuild, normalizeSessionStints } from '@/utils/portfolioTimeline'
 import { formatRangeText } from '@/utils/portfolioView'
+import { MAX_EXPANDED_PER_PAGE, MAX_EXPANDED_PER_SESSION, buildRuns, isExpandable } from '@/utils/portfolioRuns'
 import {
-  MAX_LOADED_STINTS, MAX_WINDOW_MS, MIN_BISECT_MS, addCovered, bisect, blockedFor, countStints, coverageFor, dropSlice,
+  MAX_LOADED_STINTS, MAX_WINDOW_MS, MIN_BISECT_MS, addCovered, bisect, blockedFor, coalesceStints, countStints, coverageFor, dropSlice,
   farthestSlice, floorOf, invalidateFrom, mergeWindow, missing, normalizeCoverage, normalizeIntervals, planRequests,
   subtractCoverage,
 } from '@/utils/portfolioWindows'
@@ -53,6 +54,10 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   const failedRanges = ref([])
   const tooLargeRanges = ref([])
   const lastWant = shallowRef(null)
+  // Issue #2537: expanded earlier runs, kept OUT of byId (base windowing, coverage and group unions never see
+  // them): sessionId -> Map(runNumber -> {status: 'loading'|'ready', stints, res, startMs, endMs, used}).
+  const runsById = shallowRef(new Map())
+  let runClock = 0
 
   let needRes = 0 // resolution_ms the view needs now (ladder step)
   let seq = 0
@@ -98,7 +103,8 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
     const nowMs = tSend + offsetMs.value
     const sinceS = Math.floor(range.from / 1000)
     const untilS = Math.ceil(Math.min(range.to, nowMs) / 1000)
-    const params = { since: sinceS, until: untilS, resolution_ms: res }
+    // runs=current: the base shows the current run only; earlier runs are the placeholder (issue #2537)
+    const params = { since: sinceS, until: untilS, resolution_ms: res, runs: 'current' }
     if (projectId) params.project_id = projectId
     const rec = { touched: new Set() }
     activeRequests.add(rec)
@@ -265,6 +271,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
     cancelRetryWaits()
     lastProjectId = projectId
     byId.value = new Map()
+    runsById.value = new Map()
     coverage.value = []
     loadingRanges.value = []
     failedRanges.value = []
@@ -279,6 +286,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   /** The view moved: fill what its wanted range is missing (no status change). */
   function ensureRange(want, res = needRes) {
     if (!want) return Promise.resolve()
+    if (res < needRes) refreshExpandedRuns(res)
     needRes = res
     const prev = lastWant.value
     if (prev) panDirection = want.from > prev.from + 1000 ? 'newer' : 'older'
@@ -338,6 +346,141 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
 
   function dismissNotice() { notice.value = null }
 
+  // ---- expanded earlier runs (issue #2537) -----------------------------------------------------------
+
+  const getRun = (id, n) => runsById.value.get(id)?.get(n) ?? null
+  const setRun = (id, n, value) => {
+    const next = new Map(runsById.value)
+    const per = new Map(next.get(id) ?? [])
+    if (value) per.set(n, value)
+    else per.delete(n)
+    if (per.size) next.set(id, per)
+    else next.delete(id)
+    runsById.value = next
+  }
+  const expandedList = () => {
+    const out = []
+    for (const [id, per] of runsById.value) for (const [n, r] of per) out.push({ id, n, r })
+    return out
+  }
+  const expandedStintCount = () => expandedList().reduce((c, x) => c + x.r.stints.length, 0)
+  const lru = (list) => [...list].sort((a, b) => a.r.used - b.r.used)
+
+  /** Collapse the least recently used expanded run among `list` (never the one being added). */
+  function evictOne(list) {
+    const victim = lru(list)[0]
+    if (!victim) return false
+    setRun(victim.id, victim.n, null)
+    return true
+  }
+
+  function fetchRun(id, run, res) {
+    const params = {
+      since: Math.floor(run.startMs / 1000), until: Math.ceil(run.endMs / 1000),
+      session_id: id, runs: 'all', resolution_ms: res,
+    }
+    if (lastProjectId) params.project_id = lastProjectId
+    return apiGet('/api/portfolio/stints', { params })
+  }
+
+  /**
+   * Show the stints of one earlier run (D7): at most 3 per session and 6 per page (least recently used goes
+   * first), nothing older than 90 days, and the loaded stints (base + expanded) stay under the cap. One run is
+   * ONE request (no bisect). Resolves `{ok, reason?}`.
+   */
+  async function expandRun(id, number) {
+    const entry = byId.value.get(id)
+    const run = buildRuns(entry).find((r) => r.number === number && !r.current)
+    if (!run) return { ok: false, reason: 'unknown' }
+    const have = getRun(id, number)
+    if (have) { setRun(id, number, { ...have, used: ++runClock }); return { ok: true } }
+    if (!isExpandable(run, alignedNow())) {
+      notice.value = { kind: 'info', retry: false, text: `Run ${number} is older than 90 days and cannot be shown.` }
+      return { ok: false, reason: 'too_old' }
+    }
+    const mine = seq
+    const sameSession = expandedList().filter((x) => x.id === id)
+    if (sameSession.length >= MAX_EXPANDED_PER_SESSION) evictOne(sameSession)
+    const all = expandedList()
+    if (all.length >= MAX_EXPANDED_PER_PAGE) evictOne(all)
+    const res = needRes
+    setRun(id, number, { status: 'loading', stints: [], res, startMs: run.startMs, endMs: run.endMs, used: ++runClock })
+    try {
+      const response = await fetchRun(id, run, res)
+      if (mine !== seq || !getRun(id, number)) return { ok: false, reason: 'superseded' }
+      const sessionRow = (Array.isArray(response?.sessions) ? response.sessions : []).find((x) => x?.session_id === id)
+      const stints = coalesceStints(normalizeSessionStints(sessionRow ?? { stints: [] }, res).stints)
+      const used = ++runClock
+      setRun(id, number, { status: 'ready', stints, res, startMs: run.startMs, endMs: run.endMs, used })
+      // shared cap: base + expanded stints; drop other expanded runs (oldest used first) before refusing
+      while (countStints(byId.value) + expandedStintCount() > MAX_LOADED_STINTS) {
+        const others = expandedList().filter((x) => !(x.id === id && x.n === number))
+        if (!evictOne(others)) break
+      }
+      if (countStints(byId.value) + expandedStintCount() > MAX_LOADED_STINTS) {
+        setRun(id, number, null)
+        notice.value = { kind: 'info', retry: false, text: 'Not enough room to show this run. Collapse another run first.' }
+        return { ok: false, reason: 'no_room' }
+      }
+      return { ok: true }
+    } catch (e) {
+      if (mine !== seq) return { ok: false, reason: 'superseded' }
+      setRun(id, number, null)
+      const info = errorInfo(e)
+      notice.value = {
+        kind: 'warn', retry: false,
+        text: info.status === 413
+          ? `Too many stints in run ${number}, even merged. Pick a project or use a shorter range.`
+          : `Could not load run ${number}.`,
+      }
+      return { ok: false, reason: info.status === 413 ? 'too_large' : 'error' }
+    }
+  }
+
+  const collapseRun = (id, number) => setRun(id, number, null)
+
+  function collapseAllRuns(id = null) {
+    if (id === null) { runsById.value = new Map(); return }
+    const next = new Map(runsById.value)
+    next.delete(id)
+    runsById.value = next
+  }
+
+  /** Zoom in: expanded runs fetched coarser than the new need refetch (silently, stale data stays until it lands). */
+  function refreshExpandedRuns(res) {
+    const mine = seq
+    for (const { id, n, r } of expandedList()) {
+      if (r.status !== 'ready' || r.res <= res) continue
+      fetchRun(id, r, res).then((response) => {
+        const cur = getRun(id, n)
+        if (mine !== seq || !cur || cur.status !== 'ready') return
+        const row = (Array.isArray(response?.sessions) ? response.sessions : []).find((x) => x?.session_id === id)
+        setRun(id, n, { ...cur, stints: coalesceStints(normalizeSessionStints(row ?? { stints: [] }, res).stints), res })
+      }).catch(() => { /* the coarser data stays; the next zoom step retries */ })
+    }
+  }
+
+  /**
+   * Live `session_reset`: draw the tick and the placeholder now (assumed owner reset, so run + 1), then let a
+   * reconcile fetch the authoritative state (an automated reset corrects itself there). Nothing is dropped
+   * locally: the track hides stints before the run start, so a wrong guess loses no data. No entry = no-op.
+   */
+  function applyReset(id, atMs) {
+    const e = byId.value.get(id)
+    if (!e || !Number.isFinite(atMs)) return
+    const run = (e.run ?? 1) + 1
+    const map = new Map(byId.value)
+    map.set(id, {
+      ...e,
+      resets: [...(e.resets ?? []), { atMs, kind: 'reset', source: 'owner', boundary: true, run }],
+      resetCount: (e.resetCount ?? 0) + 1,
+      run,
+      runStartMs: atMs,
+    })
+    byId.value = map
+    void reconcile()
+  }
+
   /** Live overlay: record a status transition observed on this page. */
   function recordTransition(id, { prevKey, nextKey, atMs, createdMs = null }) {
     const prev = byId.value.get(id) || {
@@ -361,6 +504,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
     cancelRetryWaits()
     status.value = 'idle'
     byId.value = new Map()
+    runsById.value = new Map()
     coverage.value = []
     loadingRanges.value = []
     failedRanges.value = []
@@ -373,6 +517,7 @@ export const usePortfolioStintsStore = defineStore('portfolioStints', () => {
   }
 
   return {
+    runsById, getRun, expandRun, collapseRun, collapseAllRuns, applyReset,
     status, byId, offsetMs, notice, historyRebuild, baseGeneration, coverage, loadingRanges, failedRanges, tooLargeRanges, lastWant,
     alignedNow, floorMs, load, ensureRange, reconcile, refresh, fetchRebuild, setRebuild, retry, dismissNotice,
     recordTransition, openLive, reset,

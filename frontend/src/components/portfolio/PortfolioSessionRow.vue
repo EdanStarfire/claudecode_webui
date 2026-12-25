@@ -57,6 +57,16 @@
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
       </span>
+      <PortfolioRunChip
+        :session-id="row.id"
+        :name="name"
+        :entry="entry"
+        :expanded="expandedRuns"
+        :now-ms="nowMs"
+        :tab-stop="isActive"
+        @expand="(n) => toggleRun(n)"
+        @collapse-all="stintsStore.collapseAllRuns(row.id)"
+      />
       <PortfolioMenuButton
         ref="menuBtn"
         :menu-id="`s:${row.id}`"
@@ -75,6 +85,9 @@
         :created-ms="parseMs(session.created_at)"
         :activity-ms="activityMs(session)"
         :live="status.key !== 'stopped'"
+        :expanded-runs="expandedRuns"
+        :tab-stop="isActive"
+        @toggle-run="(n) => toggleRun(n)"
       />
     </div>
     <div class="pf-cell pf-cell-activity" role="gridcell">
@@ -93,6 +106,8 @@ import { stintSummary } from '@/utils/portfolioTimeline'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import PortfolioRunChip from './PortfolioRunChip.vue'
+import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { usePortfolioGridNavInject } from '@/composables/usePortfolioGridNav'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 
@@ -109,6 +124,13 @@ const router = useRouter()
 const selection = usePortfolioSelection()
 const actions = usePortfolioActionsInject()
 const menuBtn = ref(null)
+// Issue #2537: expanded earlier runs of this session live in the stints store, outside the base data
+const stintsStore = usePortfolioStintsStore()
+const expandedRuns = computed(() => stintsStore.runsById.get(props.row.id) ?? null)
+function toggleRun(n, forceOpen = false) {
+  if (expandedRuns.value?.has(n) && !forceOpen) stintsStore.collapseRun(props.row.id, n)
+  else stintsStore.expandRun(props.row.id, n)
+}
 const nav = usePortfolioGridNavInject()
 // Issue #2487: the roving tab stop; inner controls are Tab stops only on the active row.
 const isActive = computed(() => nav.isActive(props.row.key))
@@ -132,8 +154,9 @@ const label = computed(() =>
 )
 const tooltip = computed(() => str(session.value.latest_message).trim() || undefined)
 const stintText = computed(() => stintSummary(props.entry?.stints, props.nowMs))
+const runText = computed(() => (props.entry?.resetCount > 0 ? `, run ${props.entry.run}` : ''))
 const ariaLabel = computed(
-  () => `${name.value}, ${status.value.label}${props.row.unread ? ', unread' : ''}, ${label.value.text}${stintText.value ? `, ${stintText.value}` : ''}`
+  () => `${name.value}, ${status.value.label}${props.row.unread ? ', unread' : ''}, ${label.value.text}${stintText.value ? `, ${stintText.value}` : ''}${runText.value}`
 )
 
 function parseMs(v) {

@@ -27,6 +27,13 @@ MAX_ROWS = 200_000
 MAX_ROWS_MERGED = 1_000_000
 MAX_STINTS = 20_000
 MAX_RESOLUTION_MS = 86_400_000
+# Issue #2537: resets returned per session (the newest in the window); ``reset_count`` stays exact.
+MAX_RESETS_PER_SESSION = 200
+# Reset sources that are NOT run boundaries (queue / schedule / comm ``reset_first`` resets and
+# ``archive_and_clear_session``): drawn as muted ticks only. Owner decision D1-B; adding "owner" here
+# would make every reset a run boundary (D1-A).
+AUTOMATED_RESET_SOURCES = frozenset({"queue", "clear"})
+RUNS_MODES = ("all", "current")
 # Window rows per keyset page
 ROW_PAGE = 5000
 # Sessions per SQL statement (compound-select and parameter limits)
@@ -110,6 +117,35 @@ def parse_resolution(raw: str | None) -> int:
             param="resolution_ms",
         )
     return value
+
+
+def parse_runs(raw: str | None) -> str:
+    """Validate ``runs`` (``all`` default | ``current``); raises ``StintsError`` (400)."""
+    if raw is None or not str(raw).strip():
+        return "all"
+    text = str(raw).strip()
+    if text not in RUNS_MODES:
+        raise StintsError(
+            "invalid_runs", 400, "'runs' must be 'all' or 'current'", param="runs",
+        )
+    return text
+
+
+def reset_source(extra_json: str | None) -> str | None:
+    """``source`` of a reset row (None when absent or unreadable)."""
+    if not extra_json:
+        return None
+    try:
+        data = json.loads(extra_json)
+    except (ValueError, TypeError):
+        return None
+    value = data.get("source") if isinstance(data, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def is_boundary_source(source: str | None) -> bool:
+    """A run boundary is any reset whose source is not an automated one (unknown = owner)."""
+    return source not in AUTOMATED_RESET_SOURCES
 
 
 def row_type(state: str | None, is_processing: bool) -> str | None:
@@ -364,13 +400,14 @@ class StintsQueryService:
 
     async def query(
         self, since: float, until: float, project_id: str | None = None,
-        resolution_ms: int = 0,
+        resolution_ms: int = 0, runs: str = "all", session_id: str | None = None,
     ) -> dict[str, Any]:
         server_time = time.time()
         resolution_s = resolution_ms / 1000.0
         sessions = [
             s for s in list(self._sm._active_sessions.values())
-            if project_id is None or s.project_id == project_id
+            if (project_id is None or s.project_id == project_id)
+            and (session_id is None or s.session_id == session_id)
         ]
         sessions.sort(key=lambda s: (_epoch(s.created_at) or 0.0, s.session_id))
         if len(sessions) > MAX_SESSIONS:
@@ -378,6 +415,8 @@ class StintsQueryService:
         ids = [s.session_id for s in sessions]
         max_rows = MAX_ROWS_MERGED if resolution_ms > 0 else MAX_ROWS
 
+        reset_stats = await self._reset_stats(ids, until)
+        current_only = runs == "current"
         prior = await self._edge_rows(ids, since, before=True)
         after = await self._edge_rows(ids, until, before=False)
         first_seen = await self._first_seen(ids)
@@ -392,8 +431,14 @@ class StintsQueryService:
             live_proc = bool(s.is_processing)
             updated = _epoch(getattr(s, "updated_at", None))
             inferred = min(updated, server_time) if updated is not None else None
+            stat = reset_stats.get(sid)
+            run_start = stat["run_started_at"] if stat else None
+            # runs=current: only rows from the latest run boundary on (earlier rows are never read,
+            # not even the prior edge row, which would belong to the earlier run)
+            clipped = current_only and run_start is not None and run_start > since
+            sid_since = run_start if clipped else since
             builder = StintStreamBuilder(
-                since, until, row_type(state, live_proc), inferred, updated
+                sid_since, until, row_type(state, live_proc), inferred, updated
             )
             merger = ResolutionMerger(resolution_s) if resolution_ms > 0 else None
             stints: list[dict[str, Any]] = []
@@ -405,9 +450,9 @@ class StintsQueryService:
                     for item in done:
                         merger.push(item)
 
-            for r in sorted(prior.get(sid, []), key=_row_key):
+            for r in sorted([] if clipped else prior.get(sid, []), key=_row_key):
                 take(builder.feed(r))
-            async for page in self._window_pages(sid, since, until):
+            async for page in self._window_pages(sid, sid_since, until):
                 used += len(page)
                 if used > max_rows:
                     raise _too_large("rows", max_rows, used)
@@ -423,6 +468,9 @@ class StintsQueryService:
                 raise _too_large("stints", MAX_STINTS, total_stints)
             created = _epoch(s.created_at)
             first = first_seen.get(sid)
+            resets_info = await self._resets_for(sid, stat, since, until)
+            if run_start is None:
+                resets_info["run_started_at"] = first if first is not None else created
             out.append({
                 "session_id": sid,
                 "project_id": s.project_id,
@@ -433,6 +481,7 @@ class StintsQueryService:
                 "current_state": state,
                 "current_is_processing": live_proc,
                 "stints": stints,
+                **resets_info,
                 "history": coverage.get(sid, dict(UNKNOWN_HISTORY)),
             })
 
@@ -441,10 +490,11 @@ class StintsQueryService:
             "since": since,
             "until": until,
             "resolution_ms": resolution_ms,
+            "runs": runs,
             "limits": {
                 "max_window_days": 90, "max_sessions": MAX_SESSIONS,
                 "max_rows": MAX_ROWS, "max_rows_merged": MAX_ROWS_MERGED,
-                "max_stints": MAX_STINTS,
+                "max_stints": MAX_STINTS, "max_resets_per_session": MAX_RESETS_PER_SESSION,
             },
             "sessions": out,
             "history_rebuild": (
@@ -452,6 +502,76 @@ class StintsQueryService:
                 else dict(IDLE_REBUILD)
             ),
         }
+
+    async def _reset_stats(self, ids: list[str], until: float) -> dict[str, dict[str, Any]]:
+        """Per session with reset rows: all-time ``total`` rows, ``boundary`` count, the latest
+        boundary timestamp and the boundary count after ``until`` (issue #2537). Sessions that never
+        reset are absent (one grouped query per id chunk over the session / type index)."""
+        automated = ",".join(f"'{src}'" for src in sorted(AUTOMATED_RESET_SOURCES))
+        auto = f"json_extract(extra_json, '$.source') IN ({automated})"
+        stats: dict[str, dict[str, Any]] = {}
+        for chunk in _chunks(ids, _ID_CHUNK * 2):
+            marks = ",".join("?" for _ in chunk)
+            rows = await self._db.execute_read(
+                "SELECT session_id, COUNT(*) AS total, "
+                f"SUM(CASE WHEN {auto} THEN 0 ELSE 1 END) AS boundary, "
+                f"MAX(CASE WHEN {auto} THEN NULL ELSE timestamp END) AS last_boundary, "
+                f"SUM(CASE WHEN {auto} OR timestamp <= ? THEN 0 ELSE 1 END) AS boundary_after "
+                "FROM audit_events INDEXED BY idx_audit_session_type_ts "
+                f"WHERE event_type='reset' AND session_id IN ({marks}) GROUP BY session_id",
+                [until, *chunk],
+            )
+            for r in rows:
+                stats[r["session_id"]] = {
+                    "total": int(r["total"]),
+                    "boundary": int(r["boundary"] or 0),
+                    "boundary_after": int(r["boundary_after"] or 0),
+                    "run_started_at": (
+                        float(r["last_boundary"]) if r["last_boundary"] is not None else None
+                    ),
+                }
+        return stats
+
+    async def _resets_for(
+        self, sid: str, stat: dict[str, Any] | None, since: float, until: float
+    ) -> dict[str, Any]:
+        """``resets`` (newest ``MAX_RESETS_PER_SESSION`` in the window, oldest first), ``reset_count``
+        (all-time boundary resets), ``run`` (current run number), ``run_started_at`` and
+        ``resets_truncated``. The run that STARTS at a boundary reset is the number of boundary
+        resets up to and including it, plus one, derived here from the rows (never stored)."""
+        info: dict[str, Any] = {
+            "resets": [], "reset_count": 0, "run": 1,
+            "run_started_at": None, "resets_truncated": False,
+        }
+        if not stat:
+            return info
+        info["reset_count"] = stat["boundary"]
+        info["run"] = stat["boundary"] + 1
+        info["run_started_at"] = stat["run_started_at"]
+        rows = await self._db.execute_read(
+            "SELECT timestamp, status, extra_json FROM audit_events "
+            "INDEXED BY idx_audit_session_type_ts "
+            "WHERE session_id=? AND event_type='reset' AND timestamp >= ? AND timestamp <= ? "
+            "ORDER BY timestamp DESC, id DESC LIMIT ?",
+            [sid, since, until, MAX_RESETS_PER_SESSION + 1],
+        )
+        info["resets_truncated"] = len(rows) > MAX_RESETS_PER_SESSION
+        k = stat["boundary"] - stat["boundary_after"]  # boundary resets up to the newest in-window row
+        resets: list[dict[str, Any]] = []
+        for r in rows[:MAX_RESETS_PER_SESSION]:
+            source = reset_source(r["extra_json"])
+            boundary = is_boundary_source(source)
+            run = None
+            if boundary:
+                run = k + 1
+                k -= 1
+            resets.append({
+                "at": float(r["timestamp"]), "kind": r["status"] or "reset",
+                "source": source or "owner", "boundary": boundary, "run": run,
+            })
+        resets.reverse()
+        info["resets"] = resets
+        return info
 
     async def _window_pages(self, sid: str, since: float, until: float):
         """Keyset-paged window rows of one session in ``(timestamp, id)`` order.

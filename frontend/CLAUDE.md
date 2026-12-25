@@ -585,6 +585,38 @@ Extra run (A desktop, `PERF_LONG=1`, 10 min of status-transition batches through
 - **Axis labels** (`axisTicks`): bold labels are estimated at 7.8 px per character (regular 6.4) so a bold tick label can no longer end under the "Now" label
   depending on the time of day (the flaky `Now label never overlaps a tick label` e2e); `portfolioTimeline.test.js` sweeps a whole day.
 
+## Portfolio runs and resets (issue #2537)
+
+A **run** is the span between two OWNER resets (backend `boundary: true`; queue / schedule / clear resets are ticks only, D1-B). The base timeline shows the
+CURRENT run only (`runs=current` on every base request); everything before the latest boundary is one grey placeholder.
+
+- **Data**: `normalizeSessionStints` adds `resets [{atMs, kind, source, boundary, run}]`, `resetCount`, `run`, `runStartMs` (null without a boundary),
+  `resetsTruncated` (old Backend: none / 0 / 1). `mergeWindow` keeps the local resets outside the incoming window. `utils/portfolioRuns.js` is the pure
+  module: `buildRuns` (runs whose start AND end are loaded; run 1 starts at the first record), `placeholderSpan` (first record -> latest boundary, the part older
+  than 90 days is dropped), `runSegments`, `mergeTicks` (ticks < 1.5 px apart collapse with a count), tooltip / aria / chip texts, `currentRunStints`
+  (hides stints that began before the run start: only matters right after a live reset), `runHeaderText`.
+- **Track** (`PortfolioTrack.vue`, session rows only): placeholder rect(s) under the lifeline, a 2 px boundary tick extending 3 px (2 px compact) above / below the bar
+  with a 5 px diamond cap (shape, not colour only), a thin short dash for an automatic reset, transparent 8 px hit rects carrying `data-stint` / `data-tip` for the one
+  tooltip ("Reset · run 3 starts Dec 1", "Reset (queued) ...", "3 resets, ..."). Earlier-run segments are real `<button>`s in a sibling layer (`role=group`
+  "Earlier runs"; the svg stays `aria-hidden`), named "Run 3, Nov 17 to Dec 1, activate to show stints", `aria-expanded`, Tab stop only on the grid's active row;
+  a run older than 90 days is `aria-disabled`. The row's accessible name ends with ", run N". Tokens `--pf-run-past` / `--pf-run-tick` (derived; gates in
+  `portfolioTheme.test.js`: placeholder >= 1.5:1, tick >= 3:1 on card / hover / bg and on the placeholder). Group rows never draw runs.
+- **Chip** (`PortfolioRunChip.vue`, name cell before the row menu; only with `resetCount > 0`; hidden under 768 px where the 168 px name column has no room, the
+  segments and the panel header still show the run): opens the shared menu with one entry per known earlier run, newest first (one run at a time, never "all"), checked while
+  expanded, disabled beyond 90 days, plus "Collapse earlier runs". Tooltip: current run since, N earlier runs, M older than 90 days.
+- **Expansion** (`stores/portfolioStints.js`): `runsById` (id -> Map(run -> {status, stints, res, startMs, endMs, used})) lives OUTSIDE `byId`, so base windowing,
+  coverage and group unions never see it. `expandRun(id, n)` = ONE request (`session_id`, the run's `since` / `until`, `runs=all`, the current `resolution_ms`; no bisect;
+  413 -> "Too many stints in run N, even merged..."). Caps (D7): 3 per session and 6 per page (least recently used collapses first); base + expanded stints must stay under
+  `MAX_LOADED_STINTS` (other expanded runs collapse first, else "Not enough room to show this run. Collapse another run first."). Zoom in refetches expanded runs at the finer
+  step, zoom out does not; scope change / `reset()` drops them. `collapseRun`, `collapseAllRuns`.
+- **Live**: `polling.js` `session_reset` calls `applyReset(id, atMs)`: tick + `run + 1` + `runStartMs` at once (assumed owner reset; nothing is dropped), then a
+  reconcile fetches the authoritative state (an automatic reset corrects itself there). A session that is not loaded is a no-op.
+- **Turn panel (D10)**: `PortfolioTurnHeader` gets `runText` ("Run 3 · since reset Dec 1", from the stints store entry, no request) and the meta line reads "Turn N of M
+  in this run" for a reset session; never-reset sessions are unchanged.
+- **Key**: two entries in `PortfolioOptionsKey.vue`; audit viewer: `reset` in `auditColors.js`.
+- **Tests**: `utils/__tests__/portfolioRuns.test.js`, `stores/__tests__/portfolioStintsRuns.test.js`, `components/portfolio/__tests__/PortfolioRuns.test.js`, theme gate, e2e
+  `tests/e2e/portfolio-runs.spec.ts` (fixture mirrors the endpoint; `E2E_SHOTS_DIR` writes `runs-1440.png` / `runs-390.png`).
+
 ## Portfolio history rebuild indicator (issue #2437, Part B)
 
 The backend rebuilds missing processing history in the background (A7 contract: per session `history {coverage, covered_from, reason?}`, top level `history_rebuild {state: idle|running, sessions_total, sessions_done, sessions_unrebuildable, generation}` on `GET /api/portfolio/stints`; `GET /api/portfolio/history-rebuild` returns `{history_rebuild}`). Absent or malformed fields degrade to idle / `unknown` (old backend), so nothing shows.

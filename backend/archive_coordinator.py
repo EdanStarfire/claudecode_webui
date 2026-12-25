@@ -349,6 +349,8 @@ class ArchiveCoordinator:
             if storage:
                 await storage.clear_messages()
                 coord_logger.info(f"Cleared message history for session {session_id}")
+                # Issue #2537: audit row at the clear commit point (independent of archiving)
+                await self._coordinator.record_reset_audit(session_id, "clear", "clear")
 
             # Issue #1746: Drop cached task leg registry — it would otherwise
             # keep serving stale legs from before the message history wipe.

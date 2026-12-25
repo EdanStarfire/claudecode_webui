@@ -4,6 +4,7 @@ export const AUDIT_EVENT_TYPES = [
   { value: 'lifecycle',  label: 'Lifecycle', color: 'secondary' },
   { value: 'comm',       label: 'Comms',     color: 'primary'   },
   { value: 'watchdog',   label: 'Watchdog',  color: 'warning'   },
+  { value: 'reset',      label: 'Resets',    color: 'dark'      },
 ]
 
 const BY_VALUE = Object.fromEntries(AUDIT_EVENT_TYPES.map(e => [e.value, e]))

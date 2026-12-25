@@ -10,7 +10,7 @@
  *
  * Token list: --pf-bg --pf-card --pf-panel --pf-line --pf-text --pf-muted --pf-header --pf-accent
  *   --pf-accent-btn --pf-on-accent --pf-accent-soft --pf-st-processing --pf-st-paused --pf-st-error
- *   --pf-st-idle --pf-st-unread --pf-st-stopped --pf-st-unread-edge --pf-grid --pf-grid-strong --pf-now
+ *   --pf-st-idle --pf-st-unread --pf-st-stopped --pf-st-unread-edge --pf-grid --pf-grid-strong --pf-now --pf-run-past --pf-run-tick
  *
  * Derivation (shared, :root-independent; applied under every [data-bs-theme]):
  *   bg = body-bg; card = body-bg (light themes) / secondary-bg (dark themes); panel = secondary-bg;
@@ -71,6 +71,9 @@
   --pf-grid: color-mix(in srgb, var(--pf-line) 55%, transparent);
   --pf-grid-strong: color-mix(in srgb, var(--pf-muted) 40%, transparent);
   --pf-now: var(--pf-accent);
+  /* Earlier runs (issue #2537): the grey placeholder bar and the reset ticks, derived only. */
+  --pf-run-past: color-mix(in srgb, var(--pf-muted) 42%, var(--pf-bg));
+  --pf-run-tick: color-mix(in srgb, var(--pf-muted) 70%, var(--pf-text));
 }
 
 [data-bs-theme="dark"],

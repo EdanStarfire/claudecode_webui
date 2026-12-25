@@ -1747,7 +1747,10 @@ class SessionLauncher:
         finally:
             self._restarting.discard(session_id)
 
-    async def reset_session(self, session_id: str, permission_callback: Callable | None = None, _from_queue_processor: bool = False) -> bool:
+    async def reset_session(
+        self, session_id: str, permission_callback: Callable | None = None,
+        _from_queue_processor: bool = False, source: str = "owner",
+    ) -> bool:
         """
         Reset a session by clearing all messages and starting fresh.
 
@@ -1757,6 +1760,7 @@ class SessionLauncher:
         Args:
             _from_queue_processor: When True, skip stopping the queue processor to avoid
                 cancelling the calling task (the processor manages its own lifecycle).
+            source: Who reset (issue #2537): ``owner`` (REST) or ``queue`` (queue / schedule).
         """
         try:
             coord_logger.info(f"Resetting session {session_id}")
@@ -1819,6 +1823,8 @@ class SessionLauncher:
             if storage:
                 await storage.clear_messages()
                 coord_logger.info(f"Cleared message history for session {session_id}")
+                # Issue #2537: the commit point of the reset (the earlier run's transcript is gone)
+                await self._coordinator.record_reset_audit(session_id, "reset", source)
                 await storage.clear_resources()
                 coord_logger.info(f"Cleared resources for session {session_id}")
                 # Issue #1244: clear queue + attachments (archive already captured them)
