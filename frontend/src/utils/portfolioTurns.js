@@ -77,8 +77,18 @@ export function sinceList(headlines, readThroughMs = 0) {
     const end = toMs(h.ended_at)
     return end !== null && end > boundary
   })
-  if (unread.length > 0) return { mode: 'unread', items: unread, unreadCount: unread.length }
-  return { mode: 'upToDate', items: sorted.slice(-UP_TO_DATE_RECENT), unreadCount: 0 }
+  // Issue #2545: the "needs you" state comes from the same turn status the header / answer block use
+  // (`waiting_on_you`); the count is the pending prompts of the waiting turns (at least 1 per waiting turn).
+  const waitingTurns = sorted.filter((h) => h.status === 'waiting_on_you')
+  const waitingCount = waitingTurns.reduce((n, h) => n + Math.max(1, Array.isArray(h.pending_kinds) ? h.pending_kinds.length : 0), 0)
+  const running = sorted.some((h) => h.status === 'running')
+  const extra = { waitingCount, waitingNumbers: waitingTurns.map((h) => h.number), running }
+  if (unread.length > 0) {
+    const items = [...unread, ...waitingTurns.filter((h) => !unread.includes(h))]
+    return { mode: 'unread', items, unreadCount: unread.length, ...extra }
+  }
+  const mode = waitingCount > 0 ? 'waiting' : running ? 'running' : 'upToDate'
+  return { mode, items: sorted.slice(-UP_TO_DATE_RECENT), unreadCount: 0, ...extra }
 }
 
 /** Number to step to from `current` (dir -1 older, +1 newer), clamped to 1..latest; null when no move. */
