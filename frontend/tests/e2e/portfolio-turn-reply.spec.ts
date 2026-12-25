@@ -318,6 +318,11 @@ test('success reaches the real backend, marks read and updates the row; Esc laye
   await openPanel(page, 'idle-one');
   await page.getByTestId('turn-close').click();
   await expect(panel(page)).toHaveCount(0);
+  // the backdrop exists only while the panel is modal (issue #2538: below 1100 px); at 1440 there is none
+  await openPanel(page, 'idle-one');
+  await expect(page.getByTestId('turn-scrim')).toHaveCount(0);
+  await page.getByTestId('turn-close').click();
+  await page.setViewportSize({ width: 1000, height: 800 });
   await openPanel(page, 'idle-one');
   await page.getByTestId('turn-scrim').click({ position: { x: 5, y: 200 } });
   await expect(panel(page)).toHaveCount(0);

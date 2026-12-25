@@ -272,14 +272,18 @@ for (const theme of THEME_SET) {
       await shot(page, theme, vp.name, '18-long-fixture');
       await closePanel(page);
 
-      // keyboard: focus lands in the panel, Tab loops inside, ring visible
+      // keyboard: focus lands in the panel, ring visible; Tab loops inside while the panel is modal (issue #2538: the desktop panel
+      // (>= 1100 px) is non-blocking and has no trap)
       await openPanel(page, 'docs-rewrite');
-      for (let i = 0; i < 40; i++) {
-        await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+      if (vp.size.width < 1100) {
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press('Tab');
+          expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
+        }
+        await page.keyboard.press('Shift+Tab');
         expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
       }
-      await page.keyboard.press('Shift+Tab');
-      expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
       await shot(page, theme, vp.name, '19-focus-ring');
       await closePanel(page);
 
