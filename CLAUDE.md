@@ -1,6 +1,6 @@
 DO NOT SAY THAT THE USER IS CORRECT OR COMPLEMENT THEIR REQUEST. FORMAL, CONCISE COMMUNICATION SHOULD BE THE ONLY COMMENTARY PROVIDED.
 
-> **Keeping this file small (it is loaded into every agent's context):** add rules, not history. Describe the current system and the constraints that are easy to break; do not write "issue #N changed X", test-file inventories, verification walkthroughs or known-limitation lists (history lives in git, issues and PRs). Delete the text when a feature is removed. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Target: this file under ~30 KB.
+> **Keeping this file small (it is loaded into every agent's context):** add rules, not history. Describe the current system and the constraints that are easy to break; do not write "issue #N changed X", test-file inventories, verification walkthroughs or known-limitation lists (history lives in git, issues and PRs). Delete the text when a feature is removed. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Target: this file under 40 KB.
 
 # Development Requirements - REQUIRED
 1. Server-side code is all in Python using `uv`, using commands like `uv run ...` or `uv add ...` or `uv run pytest ...` for executing, testing, linting, and managing dependencies.
