@@ -177,7 +177,7 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-bar:disabled .pf-txt { white-space: normal; }
 .pf-open { flex: 0 1 auto; max-width: 48%; line-height: 1.2; text-align: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-accent); font-size: 13px; cursor: pointer; }
-.pf-row { flex: 1 1 100%; display: flex; gap: 8px; align-items: flex-start; }
+.pf-row { flex: 1 1 100%; min-width: 0; display: flex; gap: 8px; align-items: flex-start; } /* min-width 0: the form's automatic minimum would otherwise include the textarea's intrinsic width (issue #2549, 360 px) */
 .pf-row textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 120px; resize: none; overflow: auto; padding: 7px 8px; line-height: 20px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-bg); color: var(--pf-text); font: inherit; font-size: 14px; }
 .pf-send { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--pf-accent-btn); border-radius: 6px; background: var(--pf-accent-btn); color: var(--pf-on-accent); font-size: 13px; cursor: pointer; }
 .pf-send:disabled { opacity: 0.55; cursor: default; }
@@ -206,16 +206,14 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-err::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 599.98px) { .pf-dock { padding: 6px 10px; } }
-/* issue 2532: with the attach button the single-action row no longer fits 360 px: the textarea takes its own line, the actions share the next (as with two actions) */
-@media (max-width: 599.98px) {
-  .pf-row { flex-wrap: wrap; }
-  .pf-row textarea { flex: 1 1 100%; }
-  .pf-row .pf-send { flex: 1 1 0; min-width: 0; }
-  .pf-row .pf-x { margin-left: auto; }
-}
-/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+/* Issue #2549: with 36 px buttons the single-action row (textarea + Send + Attach + x) fits 360 px on ONE line, so expanding the bar keeps its height; only the
+   two-action layout (Send now + Send when idle) still gives the textarea its own line (`.pf-two`). */
+/* Issue #2549: the expanded row's buttons keep the collapsed bar's height (36 px) on a coarse pointer too, so expanding does not change the row;
+   the 44 px touch target comes from a transparent ::before (5 px around the 34 px padding box of the 36 px button; the 8 px gaps keep neighbours from overlapping). The text area
+   keeps its 36 px minimum (a text field, not a button). */
 @media (pointer: coarse) {
-  .pf-bar, .pf-open, .pf-send, .pf-later, .pf-queued, .pf-row textarea { min-height: 44px; }
-  .pf-x, .pf-attach { width: 44px; min-height: 44px; }
+  .pf-dock { gap: 8px; }
+  .pf-bar, .pf-open, .pf-send, .pf-later, .pf-queued, .pf-attach, .pf-x { position: relative; }
+  .pf-bar::before, .pf-open::before, .pf-send::before, .pf-later::before, .pf-queued::before, .pf-attach::before, .pf-x::before { content: ''; position: absolute; inset: -5px; }
 }
 </style>
