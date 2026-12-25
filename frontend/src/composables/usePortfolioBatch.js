@@ -21,6 +21,26 @@ export async function pool(list, limit, fn) {
 }
 
 const midSentence = (m) => (m > 0 ? ` ${m} mid-turn will be interrupted.` : '')
+/**
+ * Issue #2540: the Reset confirmation sentence for the targets' effective archiving (`flags`: id -> true | false | null).
+ * All archived: the plain sentence; none: no archive kept; otherwise the counts and the sessions that are not archived.
+ */
+export function resetArchiveSentence(ids, flags, nameOf = (id) => id) {
+  const off = ids.filter((id) => flags(id) === false)
+  const unknown = ids.filter((id) => flags(id) === null)
+  const listed = (list) => {
+    const shown = list.slice(0, 5).map(nameOf).join(', ')
+    return list.length > 5 ? `${shown} +${list.length - 5} more` : shown
+  }
+  if (off.length === 0 && unknown.length === 0) return 'the previous run is archived.'
+  if (off.length === ids.length) return 'no archive is kept.'
+  if (unknown.length === ids.length) return 'the previous run may not be archived.'
+  const archived = ids.length - off.length - unknown.length
+  const parts = [`${archived} of ${ids.length} will be archived`]
+  if (off.length > 0) parts.push(`${off.length} cleared without an archive (${listed(off)})`)
+  if (unknown.length > 0) parts.push(`${unknown.length} may not be archived (${listed(unknown)})`)
+  return `${parts.join('; ')}.`
+}
 const lower = (v) => String(v ?? '').toLowerCase()
 
 export function createPortfolioBatch({ selection, fleet, sessionStore, queueStore, legionStore, uiStore, toasts, confirm, busyFlag = null }) {
@@ -188,11 +208,16 @@ export function createPortfolioBatch({ selection, fleet, sessionStore, queueStor
   function askReset({ returnFocus = null } = {}) {
     const ids = resetIds()
     if (!guard(ids, 'reset')) return false
-    const m = selection.info.resetMidTurn.length
+    // live getter: follows the targets as they are re-evaluated (AC3), archiving read from the store's effective config
+    const flags = (id) => sessionStore.archiveOnResetDelete(id)
     return confirm.ask({
       id: 'batch-reset',
       kind: 'reset',
-      text: `Reset ${plural(ids.length, 'session')}? Each conversation is cleared and restarted; the previous run is archived.${midSentence(m)}`,
+      get text() {
+        const now = resetIds()
+        const mid = selection.info.resetMidTurn.length
+        return `Reset ${plural(now.length, 'session')}? Each conversation is cleared and restarted; ${resetArchiveSentence(now, flags, nameOf)}${midSentence(mid)}`
+      },
       confirmLabel: 'Confirm reset',
       danger: true,
       onConfirm: (_v, { setProgress }) => runReset(setProgress),

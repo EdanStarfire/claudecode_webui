@@ -1122,6 +1122,18 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
+   * Issue #2512 / #2540: effective archive_on_reset_delete of a session (default on). Template-linked sessions
+   * carry a resolved effective_config; others use their own config. true / false, or null when the session is
+   * not known to the store (unknown).
+   */
+  function archiveOnResetDelete(sessionId) {
+    const eff = effectiveConfigBySession.value.get(sessionId)
+    const session = sessions.value.get(sessionId)
+    if (!eff && !session) return null
+    return (eff ? eff.archive_on_reset_delete : session?.config?.archive_on_reset_delete) !== false
+  }
+
+  /**
    * Store session init data (from init message)
    * Also syncs permission mode to session state for UI consistency
    */
@@ -1354,6 +1366,7 @@ export const useSessionStore = defineStore('session', () => {
     resetSession,
     terminateSession,
     getSession,
+    archiveOnResetDelete,
     storeInitData,
     storeArchiveInitData,
     clearArchiveInitData,

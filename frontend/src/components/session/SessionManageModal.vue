@@ -371,14 +371,14 @@ const confirmationTitle = computed(() => {
   return 'Manage Session'
 })
 
-// Issue #2512: archive_on_reset_delete (effective value; default on). Template-linked sessions
-// carry a resolved effective_config; others use their own config.
+// Issue #2512: archive_on_reset_delete (effective value; default on), shared with the Portfolio batch
+// confirmation (#2540) through sessionStore.archiveOnResetDelete.
 const archivingOff = computed(() => {
   const id = session.value?.session_id
   if (!id) return false
-  const eff = sessionStore.effectiveConfigBySession.get(id)
-  const own = (sessionStore.sessions.get(id) || session.value)?.config
-  return (eff ? eff.archive_on_reset_delete : own?.archive_on_reset_delete) === false
+  const stored = sessionStore.archiveOnResetDelete(id)
+  if (stored !== null) return stored === false
+  return session.value?.config?.archive_on_reset_delete === false
 })
 
 // Show reset confirmation
