@@ -6,6 +6,7 @@
       <li v-for="h in items" :key="h.number">
         <button type="button" :aria-current="h.number === current ? 'true' : null" :data-turn="h.number" @click="$emit('jump', h.number)">
           <span class="pf-tn">Turn {{ h.number }}</span>
+          <span v-if="isWaiting(h)" class="pf-wait" data-testid="turn-since-waiting"><span aria-hidden="true"><PortfolioStatusDot :status="waitingVisual" /></span> Waiting on you</span>
           <span class="pf-hl">{{ headlineFor(h) }}</span>
           <span v-if="h.number === current" class="pf-here">viewing</span>
           <span class="pf-tm">{{ formatClock(h.ended_at ?? h.started_at) }}</span>
@@ -17,7 +18,8 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { formatClock, headlineFor } from '@/utils/portfolioTurns'
+import { formatClock, headlineFor, turnVisual } from '@/utils/portfolioTurns'
+import PortfolioStatusDot from './PortfolioStatusDot.vue'
 
 // Issue #2460: "Since you last looked" (chronological: oldest first; the viewed turn is highlighted and scrolled into view).
 const props = defineProps({
@@ -28,9 +30,18 @@ const props = defineProps({
 defineEmits(['jump', 'load-older'])
 const list = ref(null)
 const items = computed(() => props.since.items)
-const title = computed(() => (props.since.mode === 'unread'
-  ? `Since you last looked · ${props.since.unreadCount} new · oldest first`
-  : 'You’re up to date · recent turns, oldest first'))
+const waitingVisual = turnVisual('waiting_on_you')
+const waitingNumbers = computed(() => props.since.waitingNumbers ?? [])
+const isWaiting = (h) => waitingNumbers.value.includes(h.number)
+// Issue #2545: a turn waiting on the owner is never "up to date"; a running one is "Nothing new yet".
+const title = computed(() => {
+  const { mode, unreadCount, waitingCount } = props.since
+  const waiting = waitingCount > 0 ? ` · Waiting on you · ${waitingCount} ${waitingCount === 1 ? 'prompt' : 'prompts'}` : ''
+  if (mode === 'unread') return `Since you last looked · ${unreadCount} new${waiting} · oldest first`
+  if (mode === 'waiting') return `Waiting on you · ${waitingCount} ${waitingCount === 1 ? 'prompt' : 'prompts'} · recent turns, oldest first`
+  if (mode === 'running') return 'Nothing new yet · running · recent turns, oldest first'
+  return 'You’re up to date · recent turns, oldest first'
+})
 const canLoadMore = computed(() => props.hasMore && props.since.mode === 'unread')
 
 function reveal() {
@@ -53,6 +64,7 @@ h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing
 .pf-tn { flex: none; font-weight: 700; min-width: 58px; }
 .pf-hl { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-here { flex: none; font-size: 11px; border: 1px solid var(--pf-accent); border-radius: 9px; padding: 0 6px; }
+.pf-wait { flex: none; display: inline-flex; gap: 4px; align-items: center; font-size: 11px; border: 1px solid var(--pf-st-paused); border-radius: 9px; padding: 0 6px; }
 .pf-tm { flex: none; color: var(--pf-muted); font-size: 12px; }
 .pf-btn { min-height: 32px; padding: 0 10px; margin-bottom: 6px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 12.5px; cursor: pointer; }
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */

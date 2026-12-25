@@ -46,7 +46,7 @@ function installApi() {
     if (!url.includes('/turns')) return { server_time: Date.now() / 1000, since: 1, until: 2, sessions: [] }
     const base = { history_id: 'h', total_turns: latest, latest_turn: latest, has_more_before: false, next_before: null }
     if (params.view === 'headlines') {
-      return { ...base, turns: Array.from({ length: latest }, (_, i) => latest - i).map((n) => { const t = turns[n]; return { number: n, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in } }) }
+      return { ...base, turns: Array.from({ length: latest }, (_, i) => latest - i).map((n) => { const t = turns[n]; return { number: n, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in, pending_kinds: (t.pending_prompts || []).map((x) => x.kind) } }) }
     }
     const n = (params.before ?? latest + 1) - 1
     return { ...base, turns: turns[n] ? [turns[n]] : [] }
@@ -165,6 +165,22 @@ describe('content', () => {
   it('up to date lists the last three, oldest first', async () => {
     await setup(); await openRow('b')
     expect(tid('turn-since').textContent).toContain('up to date')
+  })
+  it('Since label says Waiting on you with the prompt count instead of up to date (#2545)', async () => {
+    turns[4] = turn(4, { status: 'waiting_on_you', ended_at: null, pending_prompts: [{ kind: 'permission', tool: 'Bash', input: { command: 'ls' } }] })
+    await setup(); await openRow('b')
+    const since = tid('turn-since')
+    expect(since.textContent).toContain('Waiting on you · 1 prompt · recent turns, oldest first')
+    expect(since.textContent).not.toContain('up to date')
+    const marker = q('[data-testid="turn-since-waiting"]', since)
+    expect(marker.closest('[data-turn]').getAttribute('data-turn')).toBe('4')
+    expect(q('[data-shape="half"]', marker)).toBeTruthy()
+  })
+  it('Since label says Nothing new yet while the latest turn runs (#2545)', async () => {
+    turns[4] = turn(4, { status: 'running', ended_at: null, duration_s: null })
+    await setup(); await openRow('b')
+    expect(tid('turn-since').textContent).toContain('Nothing new yet')
+    expect(tid('turn-since').textContent).not.toContain('up to date')
   })
   it('waiting turn without an answerable prompt stays read-only: full command, no answer inputs, no mark read', async () => {
     turns[4] = turn(4, { status: 'waiting_on_you', ended_at: null, final_message: { text: 'I need to run it', truncated: false, total_chars: 16 },

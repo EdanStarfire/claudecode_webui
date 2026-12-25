@@ -1339,6 +1339,26 @@ Unread is a counter comparison, not a clock comparison: `SessionInfo.finished_tu
 - **Dry run** (read-only, counts only): `uv run python -m backend.session_read_state_dryrun --data-dir DIR` reports how many sessions the cutover would initialise
   and how many unread ones flip to read. Run it on real data before deploying.
 
+## Attachments accept any file type (issue #2536)
+
+`POST /api/sessions/{id}/files` has no type gate (the `ALLOWED_EXTENSIONS` list, `_validate_file_extension` and the
+`UNSUPPORTED_FILE_TYPE` error are gone; the resource tools' `SUPPORTED_EXTENSIONS` and the `send_comm` attachment extension
+check too, so uploads still auto-register in the gallery and `send_comm` takes any file). Remaining gates: session exists,
+5 MB per upload (`FILE_TOO_LARGE`), filename sanitization (unchanged: `.gitignore` is stored as `gitignore`, the original name is
+kept as `original_name`), the 10 MB resource limit, and the image/video magic-byte checks for image/video extensions. Stored files are
+`0644` (never executable).
+
+- **MIME is server-derived**: the client's multipart `Content-Type` is ignored. `file_upload.guess_mime_type(name)`: curated map, then a
+  fresh `mimetypes.MimeTypes()` (built-in table only, host independent), else `application/octet-stream`; shared by upload, list/info,
+  `register_resource` and `send_comm`. A resource without an extension has `format` `file`.
+- **Serving policy** (`http_range.safe_serving_headers`, used by `build_resource_response`; the tmp route adds nosniff): every response
+  (200/206/416) carries `X-Content-Type-Options: nosniff`. Inline is allowed only for a passive allowlist (raster images, mp4/webm,
+  plain/markdown/csv/yaml/python/typescript/css text, JSON, PDF). HTML, XHTML, SVG and XML stay inline (the resource full view renders
+  them) but with `Content-Security-Policy: sandbox allow-scripts` (no `allow-same-origin`: opaque origin, no app token / localStorage /
+  API access). Anything else requested inline (zip, exe, unknown, no extension) is forced to `attachment`. Caveat: an agent-made HTML
+  page that uses same-origin APIs or `localStorage` no longer works in the preview. Non-ASCII names get an RFC 5987 `filename*=UTF-8''`.
+- Not done (future): virus scanning, quarantine, content sniffing, per-type settings. The Frontend API relay forwards these headers unchanged.
+
 ## Verifying Configuration
 
 The injected env dict is logged at debug level by `claude_sdk.py` when `--debug-sdk` is enabled.
@@ -1963,7 +1983,7 @@ Multi-source permission merge for effective permission preview.
 
 Session-scoped MCP server for agent resource display in the task panel.
 
-- **ResourceMCPTools**: Creates per-session MCP servers with `register_resource` and `register_image` (deprecated alias) tools. Validates file path, extension, size (10MB max, 100 per session). Broadcasts `resource_registered` via WebSocket.
+- **ResourceMCPTools**: Creates per-session MCP servers with `register_resource` and `register_image` (deprecated alias) tools. Validates file path and size (10MB max, 100 per session); no extension allowlist (#2536). Broadcasts `resource_registered` via WebSocket.
 
 ### Template Manager (`backend/template_manager.py`)
 

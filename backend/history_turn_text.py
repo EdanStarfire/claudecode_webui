@@ -46,6 +46,49 @@ def _first_line(text: Any) -> str:
     return ""
 
 
+_CD_PREFIX_RE = re.compile(r"^\s*cd\s+(?:\"[^\"]*\"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*")
+_CD_ONLY_RE = re.compile(r"^\s*cd(?:\s+\S.*)?$")
+
+
+def _command_line(command: Any) -> str:
+    """The first meaningful line of a shell command: backslash continuations are joined into one
+    logical line, blank and comment-only lines are skipped, and a leading ``cd <dir> &&`` (or
+    ``;``) is dropped when something follows it. Falls back to the first non-blank line."""
+    if not isinstance(command, str):
+        return ""
+    logical: list[str] = []
+    current = ""
+    for raw in command.splitlines():
+        line = raw.rstrip()
+        if line.endswith("\\"):
+            current += line[:-1].strip() + " "
+            continue
+        logical.append((current + line.strip()).strip())
+        current = ""
+    if current.strip():
+        logical.append(current.strip())
+    for line in logical:
+        if not line or line.startswith("#"):
+            continue
+        stripped = line
+        while True:
+            m = _CD_PREFIX_RE.match(stripped)
+            if not m:
+                break
+            stripped = stripped[m.end():]
+        if _CD_ONLY_RE.match(stripped):
+            continue
+        if stripped.strip() and not stripped.lstrip().startswith("#"):
+            return stripped.strip()
+    return _first_line(command)
+
+
+def _bash_text(data: dict) -> str:
+    """Bash description when present, else the first meaningful command line (shared by the tool
+    summary and the permission headline)."""
+    return _first_str(data, "description") or _command_line(data.get("command"))
+
+
 def _tail(path: str, limit: int = 100) -> str:
     return path if len(path) <= limit else "…" + path[-(limit - 1):]
 
@@ -79,7 +122,7 @@ def tool_summary(name: Any, tool_input: Any) -> str:
         data = tool_input if isinstance(tool_input, dict) else {}
         text = ""
         if tool == "Bash":
-            text = _first_str(data, "description") or _first_line(data.get("command"))
+            text = _bash_text(data)
         elif tool in ("Read", "Write", "Edit", "MultiEdit", "NotebookEdit"):
             path = _first_str(data, "file_path", "notebook_path", "path")
             text = _tail(path) if path else ""
@@ -217,16 +260,13 @@ def compute_headline(
 
 
 def _first_line_of_input(prompt: dict) -> str:
-    """First raw line of the pending tool input (Bash command, Write/Edit path, else the same
-    rule as the tool-call summary)."""
+    """One line describing the pending tool input: exactly the tool-call summary rule (Bash
+    description, else first meaningful command line, a bare `cd <dir>` line skipped; paths, URLs, ...)."""
     tool = prompt.get("tool")
     data = prompt.get("input")
     if isinstance(data, dict):
-        if tool == "Bash":
-            line = _first_line(data.get("command"))
-            if line:
-                return line
-        return tool_summary(tool, data) if tool else ""
+        summary = tool_summary(tool, data) if tool else ""
+        return "" if summary == tool else summary
     return ""
 
 

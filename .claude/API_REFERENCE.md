@@ -52,6 +52,7 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/sessions/{id}/upload` | Upload file to session storage |
+| `POST` | `/api/sessions/{id}/files` | Upload a file (multipart `file`). Any file type is accepted (#2536); `mime_type` is derived server-side from the name (the client's content type is ignored). Errors: 404 session, 400 `File size (X MB) exceeds maximum allowed size (5MB).`, 500 storage. Resource endpoints serve with `X-Content-Type-Options: nosniff`; inline only for passive types, HTML/SVG/XML inline under `Content-Security-Policy: sandbox allow-scripts`, everything else as `attachment` |
 | `GET` | `/api/sessions/{id}/files` | List uploaded files |
 | `DELETE` | `/api/sessions/{id}/files/{file_id}` | Delete uploaded file |
 
