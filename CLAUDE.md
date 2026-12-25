@@ -1462,7 +1462,7 @@ frontend/
 │   │   └── useTTSReadAloud.js     # Text-to-speech / read-aloud
 │   │
 │   ├── components/
-│   │   ├── layout/        (13)    # ProjectPillBar, AgentStrip, AgentChip, RightSidebar, DeletedAgentsModal, etc.
+│   │   ├── layout/        (13)    # BreadcrumbNavHeader (+ dropdowns/rows), HeaderRow1, RightSidebar, DeletedAgentsModal, etc.
 │   │   ├── configuration/ (12)    # ConfigurationModal, McpConfigTab, McpServerPanel, FeaturesTab, ReadAloudTab, etc.
 │   │   ├── project/       (4)     # ProjectOverview, ProjectCreateModal, etc.
 │   │   ├── session/       (7)     # SessionView, SessionInfoBar, McpServerDetail, modals, etc.

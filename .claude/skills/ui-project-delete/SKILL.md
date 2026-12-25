@@ -25,30 +25,23 @@ The app must be loaded and connected. Run `ui-navigate` first if needed.
 
 ### 1. Select the Target Project
 
-Find and click the project pill for the target project:
+Open the project dropdown and click the card for the target project (opens its overview):
 ```javascript
-// Find project pill by name
-const pills = document.querySelectorAll('.project-pill-bar .project-pill, .project-pill-bar [role="button"]');
-const target = Array.from(pills).find(p => p.textContent.trim().includes('<name>'));
+document.querySelector('.breadcrumb-bar [aria-label="Switch project"], .breadcrumb-bar [aria-label="Choose a project"]')?.click();
+await new Promise(r => setTimeout(r, 200));
+const cards = document.querySelectorAll('.bc-project-dropdown .bc-project-card');
+const target = Array.from(cards).find(c => c.textContent.trim().includes('<name>'));
 if (target) target.click();
 ```
 
-Use `evaluate_script` to run this. If `target` is null: take a snapshot and report "Project '<name>' not found in project pill bar."
+Use `evaluate_script` to run this. If `target` is null: take a snapshot and report "Project '<name>' not found in the project dropdown."
 
 ### 2. Open the Project Edit Modal
 
-After selecting the project, find the edit button. In the pill bar, look for an edit/settings icon button associated with the selected project pill:
+On the project overview page use its "Edit project" action (aria-label or text containing "Edit"):
 
 ```javascript
-// Look for edit button in the active/selected project area
-const editBtn = document.querySelector('.project-pill.active .pill-edit-btn, .project-pill-bar .btn-edit, [aria-label*="Edit project"], [aria-label*="edit"]');
-editBtn?.click();
-```
-
-If no edit button is visible via direct click, check if hovering over the selected pill reveals it:
-```
-// Try clicking the gear/edit icon in pill bar
-click(selector=".project-pill.active .pill-options-btn")
+document.querySelector('[aria-label*="Edit project"], [title*="Edit project"]')?.click();
 ```
 
 Wait for the edit modal to open:
@@ -89,19 +82,19 @@ wait_for(selector="#editProjectModal:not(.show)", timeout=10000)
 
 If modal stays open after 10s: take a snapshot, check for error messages, and report.
 
-### 6. Verify Project Removed from Pill Bar
+### 6. Verify Project Removed from the Dropdown
 
-Check that the project pill is gone:
+Open the project dropdown and check that the project card is gone:
 ```javascript
-const pills = document.querySelectorAll('.project-pill-bar .project-pill, .project-pill-bar [role="button"]');
+const pills = document.querySelectorAll('.bc-project-dropdown .bc-project-card');
 !Array.from(pills).some(p => p.textContent.trim().includes('<name>'))
 ```
 
-If still present after 5s: take a snapshot and report "Project pill still visible after deletion. May be a display refresh issue."
+If still present after 5s: take a snapshot and report "Project card still visible after deletion. May be a display refresh issue."
 
 ## Error Handling
 
-- **Project not found**: No pill matches the name. Check spelling. Take a snapshot to list available projects.
+- **Project not found**: No card matches the name. Check spelling. Take a snapshot to list available projects.
 - **Edit modal doesn't open**: The edit button selector may vary. Take a screenshot to identify the correct trigger element.
 - **Delete button not visible**: The danger zone section may need scrolling. Use `evaluate_script` to scroll: `document.querySelector('.danger-zone')?.scrollIntoView()`.
 - **Confirmation shows error**: Read `.alert.alert-danger` text and report. The project may have active sessions preventing deletion.

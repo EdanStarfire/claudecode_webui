@@ -31,12 +31,11 @@ Composable Chrome DevTools MCP skills for UI testing of the Claude Code WebUI.
 - `.header-indicator.disconnected` — connection lost
 
 ### Session Chip States
-- `.agent-chip.active` — currently selected session
-- `.ac-status-sq.active` — session idle (green)
-- `.ac-status-sq.active-processing` — session responding (purple)
-- `.ac-status-sq.paused` — awaiting permission (amber)
-- `.ac-status-sq.error` — error state (red)
-- `.ac-alert.permission` — permission badge (`?`)
+- `.breadcrumb-bar .crumb-main:not(.project-crumb)` — currently selected session
+- `.crumb-status-dot.active` — session idle (green)
+- `.crumb-status-dot.active-processing` — session responding (purple)
+- `.crumb-status-dot.paused` — awaiting permission (amber)
+- `.crumb-status-dot.error` — error state (red)
 
 ### Message Input
 - `#message-input` — message textarea
@@ -80,7 +79,7 @@ Composable Chrome DevTools MCP skills for UI testing of the Claude Code WebUI.
 1. /ui-navigate project="My Project" session="main"
 2. /ui-send-message message="Edit /etc/hosts" wait_for_idle=false
 3. /ui-permission-respond action=deny
-4. /ui-verify-snapshot expected=".agent-chip.active .ac-status-sq.active"
+4. /ui-verify-snapshot expected=".breadcrumb-bar .crumb-status-dot.active"
 ```
 
 ### Reset and verify reconnect

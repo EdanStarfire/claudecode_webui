@@ -33,7 +33,7 @@ frontend/
 │   │   ├── configuration/          # Session/app configuration tabs (MCP, features, providers, secrets)
 │   │   ├── configuration/fields/   # Reusable field widgets consumed by FieldRenderer
 │   │   ├── configuration/providers/ # LiteLLM provider config editor and status cards
-│   │   ├── layout/                 # App chrome: project/agent navigation strip, header, right sidebar shell, modals
+│   │   ├── layout/                 # App chrome: breadcrumb navigation, header, right sidebar shell, modals
 │   │   ├── legion/                 # Multi-agent minion tree and detail views
 │   │   ├── messages/                # Message list and per-type message rendering
 │   │   ├── messages/tools/          # Activity timeline: per-message tool-call nodes and detail
@@ -114,10 +114,10 @@ Any of the three session routes accepts `?msg=<message_id>` (issue #2030 stage 3
 - **Key actions**: `addComm()`, `sendComm()`, `loadMinions()`, `createMinion()`, `haltAll()`, `resumeAll()`
 
 #### `ui.js` — UI state & persistence
-- **State**: `rightSidebarCollapsed`, `rightSidebarWidth`, `rightSidebarActiveTab`, `browsingProjectId`, `expandedStacks` (Set), `autoScrollEnabled`, `isRedBackground`, `activeModal`, `restartInProgress`
+- **State**: `rightSidebarCollapsed`, `rightSidebarWidth`, `rightSidebarActiveTab`, `browsingProjectId`, `autoScrollEnabled`, `isRedBackground`, `activeModal`, `restartInProgress`
 - **Persistence**: localStorage with `webui-sidebar-` prefix
 - **View mode (issue #2428)**: `viewMode` + `setViewMode(mode)`, persisted in `localStorage['webui-view-mode']`, invalid values fall back to `overview`
-- **Key actions**: `toggleRightSidebar()`, `setBrowsingProject()`, `toggleStack()`, `showModal()`, `hideModal()`, `showRestartModal()`
+- **Key actions**: `toggleRightSidebar()`, `setBrowsingProject()`, `showModal()`, `hideModal()`, `showRestartModal()`
 
 ### Queue, Schedule & Resource Stores (3)
 
@@ -377,7 +377,7 @@ New components go into the existing matching folder below; add a new folder row 
 | `configuration/` | Session/app configuration tabs (MCP, features, providers, notifications, secrets, pricing) |
 | `configuration/fields/` | Reusable field widgets (toggle, text, range, tag input, etc.) consumed by `FieldRenderer` |
 | `configuration/providers/` | LiteLLM provider params editor and provider status/pending-restart cards |
-| `layout/` | App chrome: project/agent navigation strip (`ProjectPillBar` → `AgentStrip` → `AgentChip`/`StackedChip`, with `PeekCard` hover preview), header row, right sidebar shell, restart/deleted-agent modals |
+| `layout/` | App chrome: the breadcrumb navigation (`BreadcrumbNavHeader` project › session crumbs with `BreadcrumbProjectDropdown` / `BreadcrumbSessionDropdown`, rows `BreadcrumbSessionRow` / `BreadcrumbGhostRow` / `BreadcrumbProjectCard`) is the only navigation header (issue #2541; the former project pill bar and agent strip, and their settings, are gone), header row (`HeaderRow1`), right sidebar shell, restart/deleted-agent modals |
 | `legion/` | Multi-agent minion tree navigation and minion detail modal |
 | `messages/` | Message list and per-type message rendering (user/assistant/system/thinking), input area, attachments, timeline banners |
 | `messages/tools/` | Activity timeline: per-message tool-call nodes, expansion detail, inline permission prompt, hook execution list |
@@ -573,8 +573,8 @@ Extra run (A desktop, `PERF_LONG=1`, 10 min of status-transition batches through
 - **Matrix** (`tests/e2e/portfolio-visual-matrix.spec.ts`): 4 themes x 1440 / 768 / 390 / 360 x normal / compact for five surfaces (rows + track + markers,
   selection bar, row menu + options panel, confirmation bar, turn panel); every cell asserts no horizontal page scroll, no page error and (rows) the 34 / 26 px
   row height. `E2E_SHOTS_DIR` writes one contact sheet per surface and density (`<surface>__<density>__main|768.png`, helpers in `helpers/contactSheet.ts`).
-  A reduced-motion test (`reducedMotion: 'reduce'`) asserts that no CSS animation runs inside the Portfolio view in any theme. The legacy `AgentChip` status
-  square (`layout/`, retired with the overview in P15) pulses regardless of the setting; it is recorded as a test annotation, not fixed here.
+  A reduced-motion test (`reducedMotion: 'reduce'`) asserts that no CSS animation runs inside the Portfolio view in any theme. Animations outside the Portfolio view
+  (for example the breadcrumb status squares) are recorded as a test annotation, not asserted here.
 - **Contrast** (`portfolioTheme.test.js`, "status shapes on every row surface"): every status color and the unread ring edge against bg, card, panel, row hover and the
   selected row. All pairs are >= 3:1 except the recorded `ACCEPTED` list with the measured numbers (light paused hover 2.69 / selected 2.22, light unread hover 2.74 /
   selected 2.26, sensitive-light paused selected 2.44, sensitive-light unread 2.62 on bg and card, 2.45 panel, 2.09 hover, 1.70 selected); the test fails when a

@@ -29,8 +29,6 @@ describe('project push sites', () => {
     expect(found.sort()).toEqual([
       'components/layout/BreadcrumbNavHeader.vue:1',
       'components/layout/BreadcrumbProjectCard.vue:1',
-      'components/layout/ProjectPill.vue:1',
-      'components/layout/StackedChip.vue:1',
       'components/session/SessionManageModal.vue:1',
     ])
   })

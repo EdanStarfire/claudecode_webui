@@ -110,14 +110,14 @@ test.describe('Portfolio shell (#2428)', () => {
     await context.close();
   });
 
-  test('T2: project pill -> /portfolio?project=<id>; switch back -> /project/<id>', async ({ browser }) => {
+  test('T2: breadcrumb project card -> /portfolio?project=<id>; switch back -> /project/<id>', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP, '/', async (c) => {
       await c.addInitScript(() => localStorage.setItem('webui-view-mode', 'portfolio'));
     });
     // Portfolio chosen, still on '/': the switch changes nothing until a project link is used (D-B/D-A)
     await expect(page.getByRole('radio', { name: 'Portfolio' })).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
-    const pill = page.locator('.project-pill', { hasText: ALPHA });
-    await pill.locator('.pill-count').click();
+    await page.getByRole('button', { name: /Choose a project|Switch project/ }).click();
+    await page.locator('.bc-project-card', { hasText: ALPHA }).click();
     await expect(page).toHaveURL(new RegExp(`#/portfolio\\?project=${ids.alpha}$`));
     await waitPortfolio(page, /Portfolio · 2 sessions · 0 processing/);
     // Right sidebar is hidden on /portfolio (D-C)

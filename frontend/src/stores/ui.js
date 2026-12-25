@@ -84,16 +84,12 @@ export const useUIStore = defineStore('ui', () => {
   // NOT persisted to localStorage and NOT included in commitPanelState().
   const panelExpansionOrder = ref([])
 
-  // Browsing project (which project's agents are shown in the strip)
+  // Browsing project (which project the breadcrumb shows)
   // Distinct from active project (the project of the currently selected session)
   const browsingProjectId = ref(null)
 
-  // Expanded stacked chips (Set of parent session IDs whose children are expanded)
-  const expandedStacks = ref(new Set())
-
   // Issue #1696: Collapsed minion tree nodes (Set of minion IDs whose children are hidden).
-  // Empty Set = fully expanded (backward-compatible default), inverted from expandedStacks'
-  // own convention. Not persisted — collapse state resets on reload by design.
+  // Empty Set = fully expanded (default). Not persisted — collapse state resets on reload by design.
   const collapsedMinionNodes = ref(new Set())
 
   // Issue #1934: Session selection for batch Stop/Start actions in Project Overview.
@@ -259,15 +255,6 @@ export const useUIStore = defineStore('ui', () => {
     writeStorage('compactMinionTreeRows', compactMinionTreeRows.value)
   }
 
-  // Issue #1587: Max peek cards in collapsed chip stack — synced from /api/config via settings page
-  const maxPeekCards = ref(readStorage('maxPeekCards', 100))
-
-  function setMaxPeekCards(n) {
-    const value = Math.max(1, parseInt(n, 10) || 100)
-    maxPeekCards.value = value
-    writeStorage('maxPeekCards', value)
-  }
-
   // Issue #1733: Default batch size for throttled "Resume Sessions" — synced from /api/config via settings page
   const resumeBatchSize = ref(readStorage('resumeBatchSize', 10))
 
@@ -285,24 +272,6 @@ export const useUIStore = defineStore('ui', () => {
     const value = Number.isFinite(parsed) && parsed >= 0 ? parsed : 5
     resumeBatchDelaySeconds.value = value
     writeStorage('resumeBatchDelaySeconds', value)
-  }
-
-  // Issue #1723: Experimental compact breadcrumb nav header — synced from /api/config via settings page,
-  // must apply live (unlike most Features flags, which are read once at SDK session start)
-  const experimentalNavHeader = ref(readStorage('experimentalNavHeader', false))
-
-  function setExperimentalNavHeader(value) {
-    experimentalNavHeader.value = !!value
-    writeStorage('experimentalNavHeader', experimentalNavHeader.value)
-  }
-
-  // Issue #2087: compact single-line breadcrumb session dropdown rows — synced from
-  // /api/config via settings page, must apply live (same reasoning as experimentalNavHeader)
-  const compactBreadcrumbRows = ref(readStorage('compactBreadcrumbRows', true))
-
-  function setCompactBreadcrumbRows(value) {
-    compactBreadcrumbRows.value = !!value
-    writeStorage('compactBreadcrumbRows', compactBreadcrumbRows.value)
   }
 
   // Issue #1998: whether this Backend instance was started with --enable-session-recording.
@@ -518,22 +487,6 @@ export const useUIStore = defineStore('ui', () => {
     browsingProjectId.value = projectId
   }
 
-  // Stacked chip management
-  function toggleStack(sessionId) {
-    if (expandedStacks.value.has(sessionId)) {
-      expandedStacks.value.delete(sessionId)
-    } else {
-      expandedStacks.value.add(sessionId)
-    }
-    expandedStacks.value = new Set(expandedStacks.value)
-  }
-
-  function collapseAllStacks() {
-    if (expandedStacks.value.size > 0) {
-      expandedStacks.value = new Set()
-    }
-  }
-
   // Minion tree node collapse management (issue #1696)
   function toggleMinionCollapse(minionId) {
     const next = new Set(collapsedMinionNodes.value)
@@ -596,7 +549,6 @@ export const useUIStore = defineStore('ui', () => {
     panelExpansionOrder,
     rightPanelVisible,
     browsingProjectId,
-    expandedStacks,
     collapsedMinionNodes,
     selectedSessionIds,
     windowWidth,
@@ -626,11 +578,8 @@ export const useUIStore = defineStore('ui', () => {
     flatSortDirection,
     flatGroupMode,
     compactMinionTreeRows,
-    maxPeekCards,
     resumeBatchSize,
     resumeBatchDelaySeconds,
-    experimentalNavHeader,
-    compactBreadcrumbRows,
     sessionRecordingAvailable,
     lastContentRoute,
 
@@ -643,8 +592,6 @@ export const useUIStore = defineStore('ui', () => {
     setPanelWeights,
     commitPanelState,
     setBrowsingProject,
-    toggleStack,
-    collapseAllStacks,
     toggleMinionCollapse,
     isMinionCollapsed,
     toggleSessionSelection,
@@ -678,11 +625,8 @@ export const useUIStore = defineStore('ui', () => {
     setFlatSortDirection,
     setFlatGroupMode,
     setCompactMinionTreeRows,
-    setMaxPeekCards,
     setResumeBatchSize,
     setResumeBatchDelaySeconds,
-    setExperimentalNavHeader,
-    setCompactBreadcrumbRows,
     fetchCapabilities,
     setLastContentRoute,
     setViewMode,

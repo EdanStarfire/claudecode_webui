@@ -20,7 +20,7 @@ Detect and respond to a permission prompt in the active session.
 
 ## Prerequisites
 
-A session must be selected and in a state where it's awaiting permission. The session chip will show an amber dot (`.ac-status-sq.paused`) and/or a `?` badge (`.ac-alert.permission`).
+A session must be selected and in a state where it's awaiting permission. The breadcrumb session crumb shows an amber dot (`.crumb-status-dot.paused`).
 
 ## Steps
 
@@ -30,12 +30,12 @@ Poll for the session to enter paused/permission state. Do NOT use a fixed sleep.
 
 Check for amber status indicator:
 ```
-wait_for(selector=".agent-chip.active .ac-status-sq.paused", timeout=<timeout>)
+wait_for(selector=".breadcrumb-bar .crumb-status-dot.paused", timeout=<timeout>)
 ```
 
 Alternative: check for the permission alert badge:
 ```
-wait_for(selector=".agent-chip.active .ac-alert.permission", timeout=<timeout>)
+wait_for(selector=".breadcrumb-bar .crumb-status-dot.paused", timeout=<timeout>)
 ```
 
 If timeout: take a snapshot and report "No permission prompt detected within <timeout>ms. Session may already be idle or processing."
@@ -96,7 +96,7 @@ After responding, wait for the permission section to be replaced and the session
 
 Poll for the session to leave paused state:
 ```
-wait_for(selector=".agent-chip.active .ac-status-sq.active-processing, .agent-chip.active .ac-status-sq.active", timeout=10000)
+wait_for(selector=".breadcrumb-bar .crumb-status-dot.active-processing, .breadcrumb-bar .crumb-status-dot.active", timeout=10000)
 ```
 
 The session should:
@@ -106,13 +106,13 @@ The session should:
 ### 6. Verify Permission Dismissed
 
 Take a snapshot to confirm:
-- The permission `?` badge is gone from the session chip: no `.ac-alert.permission`
+- The session dot is no longer amber (no `.crumb-status-dot.paused`)
 - The session is back in active state
 - If allowed: the tool continues execution
 
 ```javascript
 // Confirm no permission badge
-const badge = document.querySelector('.agent-chip.active .ac-alert.permission');
+const badge = document.querySelector('.breadcrumb-bar .crumb-status-dot.paused');
 !badge // should be null
 ```
 
