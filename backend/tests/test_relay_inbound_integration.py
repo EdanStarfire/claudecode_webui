@@ -315,7 +315,7 @@ class TestStatusRoute:
 # --- What from_user=True / CommType.SYSTEM mean for an external instruction comm -------------
 # Comm.validate() demands exactly one source (a minion or the user), so the plan's
 # from_user=False was not constructible; the owner's own Slack instruction is "from the user",
-# tagged sender_type=EXTERNAL. These tests pin the consequences (see CLAUDE.md, "Relay inbound").
+# tagged sender_type=EXTERNAL. These tests pin the consequences (see CLAUDE.md, "Relay (Slack)", Inbound).
 
 from unittest.mock import patch  # noqa: E402
 

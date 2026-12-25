@@ -1,7 +1,7 @@
 """Pure derivation of processing / paused / error intervals from ``messages.jsonl`` (issue #2437).
 
 One forward pass over a session's history file feeds a small state machine that mirrors the
-live ``is_processing`` semantics (see CLAUDE.md, "Portfolio history backfill"): a turn opens at a
+live ``is_processing`` semantics: a turn opens at a
 display user record (``history_index.is_display_user``, never a compaction continuation) or an
 ``assistant`` record while idle, and closes at ``result``, ``system/interrupt``, ``type=error``,
 or a process boundary (``client_launched`` / ``session_failed`` / EOF, where the end is the last

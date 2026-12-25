@@ -302,7 +302,7 @@ def test_bundled_cli_still_reads_foreign_thinking_variable():
     """Guard (issue #2410): if a CLI upgrade drops/renames the variable, fail loudly.
 
     Without it the launcher's env var is silently inert and the Preserved-thinking error
-    returns. See CLAUDE.md "Docker foreign-thinking (issue #2410)" and "Auditing Future SDK
+    returns. See CLAUDE.md "Session Configuration and Environment" (LiteLLM routing) and "Auditing Future SDK
     Versions" for the audit steps and the documented fallback design.
     """
     if not _BUNDLED_CLI.exists():
