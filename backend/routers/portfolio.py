@@ -12,6 +12,7 @@ from ..analytics.stints_query import (
     IDLE_REBUILD,
     StintsError,
     StintsQueryService,
+    parse_resolution,
     parse_window,
 )
 
@@ -36,10 +37,12 @@ def build_router(webui) -> APIRouter:
         since: str | None = Query(default=None),
         until: str | None = Query(default=None),
         project_id: str | None = Query(default=None),
+        resolution_ms: str | None = Query(default=None),
     ):
         """Session stints (processing / paused / error) for a time window."""
         try:
             window = parse_window(since, until)
+            resolution = parse_resolution(resolution_ms)
         except StintsError as e:
             return JSONResponse(status_code=e.status, content={"detail": e.detail})
 
@@ -49,7 +52,9 @@ def build_router(webui) -> APIRouter:
         backfill = getattr(webui, "history_backfill", None)
         service = StintsQueryService(db, webui.service.get_session_manager(), backfill)
         try:
-            result = await service.query(window[0], window[1], project_id or None)
+            result = await service.query(
+                window[0], window[1], project_id or None, resolution
+            )
             if backfill is not None:  # non-blocking: incomplete sessions jump the queue
                 backfill.prioritize([s["session_id"] for s in result["sessions"]])
             return result

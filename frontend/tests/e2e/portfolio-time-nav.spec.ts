@@ -30,7 +30,7 @@ type Cfg = {
   mode: 'ok' | '503' | '413-old' | '413-wide';
   big: boolean;
   hold: Promise<void> | null;
-  log: { since: number; until: number; status: number; at: number }[];
+  log: { since: number; until: number; status: number; at: number; res: number | null }[];
 };
 const newCfg = (): Cfg => ({ mode: 'ok', big: false, hold: null, log: [] });
 
@@ -73,7 +73,8 @@ async function rewrite(page: Page, cfg: Cfg) {
     const u = new URL(route.request().url());
     const since = Number(u.searchParams.get('since'));
     const until = Number(u.searchParams.get('until'));
-    const entry = { since, until, status: 200, at: Date.now() };
+    const resParam = u.searchParams.get('resolution_ms');
+    const entry = { since, until, status: 200, at: Date.now(), res: resParam === null ? null : Number(resParam) };
     cfg.log.push(entry);
     if (cfg.hold) await cfg.hold;
     if (cfg.mode === '503') { entry.status = 503; return route.fulfill({ status: 503, json: { detail: { code: 'audit_unavailable', message: 'Audit subsystem not available' } } }); }
@@ -120,6 +121,34 @@ async function settle(page: Page, cfg: Cfg, quietMs = 900) {
 const tickX = (p: Page, t: string) => p.locator(`[data-testid=portfolio-axis-tick][data-t="${t}"]`).evaluate((e) => e.getBoundingClientRect().left);
 
 test.describe('Portfolio time navigation (#2438)', () => {
+  test('every stints request carries resolution_ms; zoom in refetches finer, zoom out does not (#2546)', async ({ browser }) => {
+    const { context, page, cfg, errors } = await open(browser, 'light', DESKTOP);
+    await settle(page, cfg);
+    expect(cfg.log.length).toBeGreaterThan(0);
+    expect(cfg.log.every((e) => e.res !== null)).toBe(true);
+    const base = Math.max(...cfg.log.map((e) => e.res as number));
+    expect(base).toBeGreaterThan(0); // the 2-week view is far above the exact zoom
+    // zoom out to 90 days: finer data is adequate for the coarser need, nothing in the old window refetches
+    cfg.log.length = 0;
+    await page.getByTestId('portfolio-range-all').click();
+    await settle(page, cfg);
+    const out = cfg.log.map((e) => e.res as number);
+    expect(out.every((r) => r >= base)).toBe(true);
+    // zoom in to one day: needs a finer step than anything fetched so far
+    cfg.log.length = 0;
+    await page.getByTestId('portfolio-range-1d').click();
+    await settle(page, cfg);
+    expect(cfg.log.length).toBeGreaterThan(0);
+    expect(Math.min(...cfg.log.map((e) => e.res as number))).toBeLessThan(base);
+    // and back out again: no new request
+    cfg.log.length = 0;
+    await page.getByTestId('portfolio-range-all').click();
+    await settle(page, cfg);
+    expect(cfg.log.length).toBe(0);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
   test('range buttons fill the track and end at now; zoom clears the range; limits disable zoom', async ({ browser }) => {
     const { context, page, errors } = await open(browser, 'light', DESKTOP);
     await expect(page.getByTestId('portfolio-range-2w')).toHaveAttribute('aria-pressed', 'true');
@@ -210,11 +239,11 @@ test.describe('Portfolio time navigation (#2438)', () => {
     await context.close();
   });
 
-  test('pan back 60 days: few bounded requests inside the wanted range, a repeat fetches nothing', async ({ browser }) => {
+  test('pan back 60 days after All: the coarse windows are refetched at the finer step once, a repeat fetches nothing', async ({ browser }) => {
     const { context, page, cfg } = await open(browser, 'light', DESKTOP);
     await settle(page, cfg);
     const trace: Record<string, any> = {};
-    const mark = (name: string, from: number) => { trace[name] = cfg.log.slice(from).map((l) => ({ since_days_ago: +((nowS() - l.since) / D).toFixed(1), until_days_ago: +((nowS() - l.until) / D).toFixed(1), span_days: +((l.until - l.since) / D).toFixed(1), status: l.status })); };
+    const mark = (name: string, from: number) => { trace[name] = cfg.log.slice(from).map((l) => ({ since_days_ago: +((nowS() - l.since) / D).toFixed(1), until_days_ago: +((nowS() - l.until) / D).toFixed(1), span_days: +((l.until - l.since) / D).toFixed(1), status: l.status, res: l.res })); };
     mark('initial load', 0);
     let n = cfg.log.length;
     await page.getByTestId('portfolio-range-all').click();
@@ -223,19 +252,27 @@ test.describe('Portfolio time navigation (#2438)', () => {
     await page.getByTestId('portfolio-range-2w').click();
     await settle(page, cfg);
     n = cfg.log.length;
-    // pan back ~60 days: 17 presses of 25 % of 14 days = 59.5 days
+    // pan back ~60 days: 17 presses of 25 % of 14 days = 59.5 days. All was loaded at a coarser step than the
+    // 2-week view needs (issue #2546), so the older windows refetch finer, bounded and once.
     await region(page).focus();
     for (let i = 0; i < 17; i++) await page.keyboard.press('ArrowLeft');
     await settle(page, cfg);
-    const back = cfg.log.slice(n);
-    mark('pan back 60 days (from 2w, All already loaded)', n);
+    mark('pan back 60 days (All loaded coarser)', n);
+    expect(cfg.log.length - n).toBeLessThanOrEqual(6);
+    // visit the whole way once (settling at each end), so everything the 2-week step needs has been fetched
+    const sweep = async () => {
+      for (let i = 0; i < 17; i++) await page.keyboard.press('ArrowRight');
+      await settle(page, cfg);
+      for (let i = 0; i < 17; i++) await page.keyboard.press('ArrowLeft');
+      await settle(page, cfg);
+    };
+    await sweep();
+    await sweep();
     n = cfg.log.length;
-    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
-    await settle(page, cfg);
-    mark('pan forward again over loaded time', n);
-    expect(cfg.log.length - n).toBe(0);
-    expect(back.length).toBe(0); // All already covered 90 days
+    await sweep();
+    mark('third sweep over loaded time', n);
     if (SHOTS_DIR) { mkdirSync(SHOTS_DIR, { recursive: true }); writeFileSync(path.join(SHOTS_DIR, 'trace-all-then-pan.json'), JSON.stringify(trace, null, 2)); }
+    expect(cfg.log.length - n).toBe(0);
     await context.close();
   });
 

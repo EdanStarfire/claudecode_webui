@@ -266,7 +266,7 @@ describe('PortfolioTrack', () => {
     useSessionStore(r.pinia).sessions = new Map([['a', S('a')]])
     useUIStore(r.pinia).appDataStatus = 'loaded'
     await flushPromises()
-    expect(r.getByTestId('portfolio-stints-notice').textContent).toMatch(/Too many stints for .*Pick a project/)
+    expect(r.getByTestId('portfolio-stints-notice').textContent).toMatch(/Too many sessions in this scope \(limit 1,000\)\. Pick a project/)
     expect(r.queryByTestId('portfolio-stints-retry')).toBeNull()
   })
 

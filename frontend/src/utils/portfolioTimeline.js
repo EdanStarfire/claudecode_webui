@@ -68,16 +68,28 @@ export function clipSegment(seg, range) {
 // ---- stints -----------------------------------------------------------------------------------
 
 /** API session -> store entry (seconds -> ms; server epochs are used as-is, never client-converted). */
-export function normalizeSessionStints(s) {
+export function normalizeSessionStints(s, res = 0) {
   const ms = (v) => (finite(v) ? v * 1000 : null)
   const stints = (Array.isArray(s?.stints) ? s.stints : [])
     .filter((x) => STINT_TYPES.includes(x?.type) && finite(x.start))
-    .map((x) => ({
-      type: x.type,
-      startMs: x.start * 1000,
-      endMs: finite(x.end) ? x.end * 1000 : null,
-      inferred: !!x.end_inferred,
-    }))
+    .map((x) => {
+      const st = {
+        type: x.type,
+        startMs: x.start * 1000,
+        endMs: finite(x.end) ? x.end * 1000 : null,
+        inferred: !!x.end_inferred,
+      }
+      // Issue #2546: a server-merged stint carries its member count and closed total; `res` (the
+      // resolution it was fetched at, absent = exact) drives the window merge rule.
+      if (x.merged === true && finite(x.count) && x.count > 1) {
+        st.merged = true
+        st.count = x.count
+        st.totalMs = finite(x.total_s) ? x.total_s * 1000 : 0
+        if (finite(x.open_start)) st.openStartMs = x.open_start * 1000
+      }
+      if (res > 0) st.res = res
+      return st
+    })
     .sort((a, b) => a.startMs - b.startMs)
   return {
     createdMs: ms(s?.created_at),
@@ -118,6 +130,13 @@ export function computeOffsetMs(serverTimeS, tSendMs, tRecvMs) {
   return serverTimeS * 1000 - (tSendMs + tRecvMs) / 2
 }
 
+/** Processing time a stint stands for: its closed total (server-merged) or its own span, plus the open part up to now. */
+function memberTotalMs(s, nowMs) {
+  const closed = s.totalMs ?? (s.endMs === null ? 0 : Math.max(0, s.endMs - s.startMs))
+  if (s.endMs !== null) return closed
+  return closed + Math.max(0, (nowMs ?? s.startMs) - (s.openStartMs ?? s.startMs))
+}
+
 /**
  * Merge neighbours of the SAME type whose gap is under `mergeGapPx` on screen. Open stints (endMs
  * null) end at nowMs for the merge decision and stay open in the result.
@@ -133,16 +152,16 @@ export function mergeStints(stints, pxPerMs, nowMs = null, mergeGapPx = MERGE_GA
     const prev = i === undefined ? null : out[i]
     if (prev && prev.endMs !== null && (s.startMs - prev.endMs) * pxPerMs < mergeGapPx) {
       prev.endMs = s.endMs
-      prev.count += 1
+      prev.count += s.count ?? 1
       prev.lastEndMs = endOf(s)
       prev.approxEnd = prev.approxEnd || !!s.inferred
-      prev.totalMs += Math.max(0, endOf(s) - s.startMs)
+      prev.totalMs += memberTotalMs(s, nowMs)
     } else {
       last[s.type] = out.length
       out.push({
-        type: s.type, startMs: s.startMs, endMs: s.endMs, count: 1,
+        type: s.type, startMs: s.startMs, endMs: s.endMs, count: s.count ?? 1,
         firstStartMs: s.startMs, lastEndMs: endOf(s), approxEnd: !!s.inferred,
-        totalMs: Math.max(0, endOf(s) - s.startMs),
+        totalMs: memberTotalMs(s, nowMs),
       })
     }
   }
@@ -232,7 +251,14 @@ export function unionStints(childLists, pxPerMs, nowMs) {
 /** Reducer for the live overlay: close the open stint at atMs, open one for a stint-type status. */
 export function applyTransition(entry, { prevKey, nextKey, atMs }) {
   if (prevKey === nextKey) return entry
-  const stints = entry.stints.map((s) => (s.endMs === null ? { ...s, endMs: Math.max(atMs, s.startMs) } : s))
+  const stints = entry.stints.map((s) => {
+    if (s.endMs !== null) return s
+    const endMs = Math.max(atMs, s.startMs)
+    if (!s.merged) return { ...s, endMs }
+    // Issue #2546: an open server-merged stint closes with its open member's time added to the total.
+    const { openStartMs, ...rest } = s
+    return { ...rest, endMs, totalMs: (s.totalMs ?? 0) + Math.max(0, endMs - (openStartMs ?? s.startMs)) }
+  })
   if (STINT_TYPES.includes(nextKey)) stints.push({ type: nextKey, startMs: atMs, endMs: null, inferred: false })
   return { ...entry, stints }
 }
@@ -439,7 +465,8 @@ export function stintTooltip(m, { nowMs = null, fmt = formatStamp, span = format
 export function stintSummary(stints, nowMs, { fmt = formatStamp } = {}) {
   if (!stints?.length) return ''
   const open = stints.filter((s) => s.endMs === null)
-  const inView = `${stints.length} ${stints.length === 1 ? 'stint' : 'stints'} in view`
+  const total = stints.reduce((n, s) => n + (s.count ?? 1), 0)
+  const inView = `${total} ${total === 1 ? 'stint' : 'stints'} in view`
   if (open.length) {
     const s = open.reduce((a, b) => (b.startMs > a.startMs ? b : a))
     return `${(TYPE_LABEL[s.type] || s.type).toLowerCase()} since ${fmt(s.startMs)}, ${inView}`

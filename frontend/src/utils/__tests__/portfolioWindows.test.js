@@ -15,7 +15,7 @@ describe('coverage', () => {
   it('adds, merges touching intervals and bridges rounding gaps (60 s)', () => {
     let c = addCovered([], iv(10, 5))
     c = addCovered(c, { from: d(5) + 30000, to: d(0) })
-    expect(c).toEqual([{ from: d(10), to: d(0) }])
+    expect(c).toEqual([{ from: d(10), to: d(0), res: 0 }])
     expect(addCovered(c, iv(30, 20))).toHaveLength(2)
   })
   it('missing = want minus coverage minus blocked, ignoring rounding crumbs', () => {

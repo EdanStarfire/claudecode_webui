@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync, appendFileSync } from 'node:fs';
 import { getApi, createProject, createSession, deleteAllProjects } from '../helpers/api';
-import { buildFleet, sessionRows, stintsResponse, totalStints, CASE_A, CASE_B, type Fleet } from './helpers/portfolioPerfFixture';
+import { buildFleet, sessionRows, stintsResponse, totalStints, CASE_A, CASE_B, CASE_H, type Fleet } from './helpers/portfolioPerfFixture';
 
 /**
  * Issue #2487 (Portfolio P14, PR-2): opt-in performance harness, NOT part of the normal run.
@@ -9,6 +9,9 @@ import { buildFleet, sessionRows, stintsResponse, totalStints, CASE_A, CASE_B, t
  *   PERF=1                 enable (otherwise every test here is skipped)
  *   PERF_CASE=A|B          A = 500 sessions x 40 stints over 90 days; B = 2000 x 20 (RENDER-ONLY: served past the
  *                          server's max_sessions = 1000, the real endpoint would answer 413 limit=sessions)
+ *   PERF_CASE=H            (issue #2546) 8 sessions x 2,200 hourly stints over 90 days; PERF_EXACT=1 makes the mock ignore
+ *                          resolution_ms (the pre-#2546 server), otherwise it merges like the real endpoint; the result
+ *                          carries the stints response bytes and the drawn stint rect count
  *   PERF_PHONE=1           390x844 with 4x CPU throttle (default: 1440x900 desktop, no throttle)
  *   PERF_OUT=<path>        append the JSON result line there
  *   PERF_LONG=1            also run the 10 minute live-update soak (heap growth); otherwise only the heap after 10 ticks
@@ -26,6 +29,8 @@ const LONG = process.env.PERF_LONG === '1';
 const REAL_TICK = process.env.PERF_REAL_TICK !== '0';
 const OUT = process.env.PERF_OUT;
 const LOAD_LIMIT = 3;
+const EXACT = process.env.PERF_EXACT === '1';
+const netBytes = { stints: 0, requests: 0 };
 
 /** Budgets, fixed BEFORE the first measurement (PR-2 plan, section 3). */
 export const BUDGETS = {
@@ -66,13 +71,17 @@ async function route(page: Page, fleet: Fleet) {
     const until = Number(u.searchParams.get('until'));
     const t = Date.now() / 1000;
     const real = { project_id: ids.alpha, created_at: t - 85 * 86400, first_seen_at: t - 85 * 86400, has_lifecycle_rows: true, last_activity_at: t, current_state: 'active', current_is_processing: false, session_id: ids.a, stints: [] };
-    await r.fulfill({ json: stintsResponse(fleet, ids.alpha, since, until, [real], t) });
+    const resParam = Number(u.searchParams.get('resolution_ms') ?? 0);
+    const body = stintsResponse(fleet, ids.alpha, since, until, [real], t, EXACT ? 0 : resParam);
+    netBytes.stints += Buffer.byteLength(JSON.stringify(body));
+    netBytes.requests += 1;
+    await r.fulfill({ json: body });
   });
 }
 
 test(`portfolio perf: case ${CASE} ${PHONE ? 'phone (390x844, 4x CPU)' : 'desktop (1440x900)'}`, async ({ browser }) => {
   test.setTimeout(LONG ? 1_200_000 : 360_000);
-  const fleet = buildFleet(CASE === 'B' ? CASE_B : CASE_A, Date.now() / 1000);
+  const fleet = buildFleet(CASE === 'B' ? CASE_B : CASE === 'H' ? CASE_H : CASE_A, Date.now() / 1000);
   const viewport = PHONE ? { width: 390, height: 844 } : { width: 1440, height: 900 };
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -109,8 +118,33 @@ test(`portfolio perf: case ${CASE} ${PHONE ? 'phone (390x844, 4x CPU)' : 'deskto
     nodes: document.querySelectorAll('*').length,
     rowsInDom: document.querySelectorAll('[data-pf-row]').length,
     rowsWithStints: document.querySelectorAll('.pf-track-svg .pf-lifeline').length,
+    stintRects: document.querySelectorAll('[data-stint]').length,
   }));
   const heapStart = await heapMiB();
+
+  // 2b. (case H, issue #2546) the 90-day view, where the server merge matters: bytes fetched to show it, drawn rects,
+  // frame times of a 20-step ctrl+wheel zoom there, then back to the default 2-week view
+  let allView: { bytes: number; requests: number; stintRects: number; zoom: ReturnType<typeof stats>; renderMs: number } | null = null;
+  if (CASE === 'H') {
+    const b0 = { ...netBytes };
+    const t1 = Date.now();
+    await page.getByTestId('portfolio-range-all').click();
+    await expect.poll(() => netBytes.requests, { timeout: 30_000 }).toBeGreaterThan(b0.requests);
+    await page.waitForTimeout(2500);
+    const renderMs = Date.now() - t1 - 2500;
+    const bytes = netBytes.stints - b0.stints;
+    const requests = netBytes.requests - b0.requests;
+    const stintRects = await page.evaluate(() => document.querySelectorAll('[data-stint]').length);
+    const cell0 = (await page.locator('.pf-header-row .pf-cell-track').boundingBox())!;
+    await frames.start();
+    await page.mouse.move(cell0.x + cell0.width / 2, cell0.y + 14);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 20; i++) { await page.mouse.wheel(0, i < 10 ? -100 : 100); await page.waitForTimeout(60); }
+    await page.keyboard.up('Control');
+    allView = { bytes, requests, stintRects, zoom: stats(await frames.stop()), renderMs };
+    await page.getByTestId('portfolio-range-2w').click();
+    await page.waitForTimeout(1500);
+  }
 
   // 3. drag (2 s) and ctrl+wheel zoom (20 steps)
   const cell = (await page.locator('.pf-header-row .pf-cell-track').boundingBox())!;
@@ -187,6 +221,7 @@ test(`portfolio perf: case ${CASE} ${PHONE ? 'phone (390x844, 4x CPU)' : 'deskto
   const heapGrowthPct = +(((heapEnd - heapStart) / heapStart) * 100).toFixed(1);
   const result = {
     case: CASE, profile: PHONE ? 'phone' : 'desktop', sessions: fleet.spec.sessions, stintsPer: fleet.spec.stintsPer, totalStints: totalStints(fleet), renderOnly: fleet.spec.sessions > 1000,
+    allView, exactMock: EXACT, stintsBytes: netBytes.stints, stintsRequests: netBytes.requests,
     loadBefore, loadAfter, reliable, firstRenderMs, loadCpu, ...dom, heapMiB: { start: heapStart, afterTicks: heapAfterTicks, afterLive: heapAfterLive }, heapGrowthPct, heapGrowthBasis: LONG ? '10min' : '10ticks',
     drag, dragCpu, zoom, zoomCpu, keyboard, keyboardCpu, tickMs, tickCpu10: tickCpu, realTick,
   };
