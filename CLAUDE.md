@@ -141,6 +141,9 @@ kill <PID>         # (Windows: taskkill /PID <PID> /F)
 
 ### Running Tests
 
+**Gate lock (repo-wide builder practice)**: run heavy commands (the gate, pytest suites, vitest, each Playwright spec file separately) as `flock -x <repo>/worktrees/.gate.lock <cmd>`, started with `run_in_background` and an explicit timeout, so concurrent worktrees do not overload the host.
+
+
 **PR test gate (same text in CLAUDE.md and `.claude/skills/custom-test-process/SKILL.md`)**: the gate is ONE command, `uv run python scripts/test_gate.py --run`. It diffs against the merge-base with `main`, selects the tests the diff can affect (import graph + path map and safety rules in `scripts/test_groups.toml`), runs them in parallel (`TEST_WORKERS` or `min(4, cores)`), runs vitest when `frontend/` changed, prints a summary block and exits non-zero on failure. Never pick tests by hand for the PR gate; paste the summary block into the PR. Unmapped files under `backend/`/`src/`/`shared/`, wide diffs and safety files (`conftest.py`, `pyproject.toml`, `uv.lock`, SDK/CLI pins, `backend/tests/fixtures/**`, the gate script) run the full default suite or `--full`. Slow tests run only via group triggers, a changed slow test file or `--full` (local, owner-triggered; required before releases and after SDK/CLI/dependency bumps; there is no CI). Selection cannot see dynamic imports or subprocess-started code; group triggers cover those. Every `@pytest.mark.slow` test must belong to a slow group (`shared/tests/test_groups_guard.py`).
 
 **`--full` prerequisites**: a checked-out branch (not detached HEAD) and installed `frontend/node_modules`; otherwise it exits 2. Source-scanning tests must prune `worktrees/`, `.venv`, `node_modules`, `data*`, `dist`.
