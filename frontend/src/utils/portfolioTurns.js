@@ -53,6 +53,18 @@ export function headlineFor(turn) {
   return typeof text === 'string' && text.trim() ? text.trim() : `Turn ${turn?.number ?? ''}`.trim()
 }
 
+/**
+ * Issue #2543: does the panel header restate the headline? Not on a finished turn: the "Since you last looked" entry and the
+ * final message block already carry the same text. Every other state (running, waiting, error, interrupted, continued, the
+ * loading / empty / error states of the panel) and a headline whose rule is permission / question / error keeps it.
+ */
+export function headerShowsHeadline(turn) {
+  if (!turn) return true
+  if (turn.status !== 'done') return true
+  const rule = typeof turn.headline === 'object' ? turn.headline?.rule : null
+  return rule === 'permission' || rule === 'question' || rule === 'error'
+}
+
 /** Start text for the meta line: "Started by you / comm from X / schedule X / the queue". */
 export function startedBy(turn) {
   const detail = typeof turn?.trigger_detail === 'string' && turn.trigger_detail ? turn.trigger_detail : ''

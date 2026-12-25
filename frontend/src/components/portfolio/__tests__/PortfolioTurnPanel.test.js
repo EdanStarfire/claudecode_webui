@@ -519,3 +519,42 @@ describe('session actions menu (#2485)', () => {
     })
   })
 })
+
+describe('header headline (issue #2543)', () => {
+  const visible = () => !tid('turn-headline').classList.contains('pf-sr')
+  it('a finished turn does not restate its headline in the header, but keeps it as the accessible description', async () => {
+    await setup(); await openRow('a')
+    const h = tid('turn-headline')
+    expect(visible()).toBe(false)
+    expect(h.textContent).toBe('Headline 4')
+    expect(panel().getAttribute('aria-describedby')).toBe(h.id)
+    // the list entry and the final message block are unchanged
+    expect(tid('turn-since').textContent).toContain('Headline 4')
+    expect(tid('md-stub').textContent).toBe('Final message 4')
+  })
+  it.each([
+    ['running', { status: 'running', ended_at: null }],
+    ['waiting_on_you', { status: 'waiting_on_you', ended_at: null }],
+    ['error', { status: 'error', ended_by: 'error' }],
+    ['interrupted', { status: 'interrupted', ended_by: 'interrupt' }],
+  ])('a %s turn keeps the headline line', async (_n, extra) => {
+    turns[4] = turn(4, extra)
+    await setup(); await openRow('a')
+    expect(visible()).toBe(true)
+  })
+  it.each(['permission', 'question', 'error'])('a done turn whose headline rule is %s keeps the headline line', async (rule) => {
+    turns[4] = turn(4, { headline: { text: 'Needs a look', rule } })
+    await setup(); await openRow('a')
+    expect(visible()).toBe(true)
+  })
+  it('stepping between turns of different statuses follows the rule without moving the body scroll', async () => {
+    turns[3] = turn(3, { status: 'error', ended_by: 'error' })
+    await setup(); await openRow('a')
+    expect(visible()).toBe(false)
+    await click(tid('turn-older')); await new Promise((res) => setTimeout(res, 200)); await flushPromises()
+    expect(tid('turn-meta').textContent).toContain('Turn 3 of 4')
+    expect(visible()).toBe(true)
+    await click(tid('turn-newer')); await new Promise((res) => setTimeout(res, 200)); await flushPromises()
+    expect(visible()).toBe(false)
+  })
+})
