@@ -150,28 +150,28 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pf-newturn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; border: 1px solid var(--pf-accent); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.pf-newturn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 1px solid var(--pf-accent); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
 .pf-newturn:hover { background: var(--pf-card); }
 .pf-nt-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--pf-accent); color: var(--pf-card); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pf-tp-tools { margin-left: auto; display: flex; gap: 4px; flex: none; align-items: center; }
 .pf-vsep { width: 1px; height: 22px; background: var(--pf-line); margin: 0 2px; }
-.pf-ib { min-width: 34px; min-height: 34px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 16px; line-height: 1; padding: 0 8px; cursor: pointer; }
-.pf-ib svg { display: block; margin: auto; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pf-ib { position: relative; width: var(--hdr-btn-size, 28px); height: var(--hdr-btn-size, 28px); border: 1px solid var(--pf-line); border-radius: var(--hdr-btn-radius, 6px); background: var(--pf-card); color: var(--pf-text); font-size: 15px; line-height: 1; padding: 0; cursor: pointer; }
+.pf-ib svg { display: block; margin: auto; width: var(--hdr-icon-size, 16px); height: var(--hdr-icon-size, 16px); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pf-ib:disabled, .pf-ib[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .pf-ib.pf-on { background: var(--pf-accent-soft); border-color: var(--pf-accent); }
 .pf-ib:not(:disabled):not([aria-disabled='true']):hover { background: var(--pf-accent-soft); }
 .pf-tp-meta { margin: 2px 0 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12.5px; color: var(--pf-muted); }
 .pf-tp-meta b { color: var(--pf-text); }
 .pf-sep::before { content: '·'; margin-right: 6px; }
-.pf-modechip { min-height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--pf-muted); font-size: 12.5px; cursor: pointer; }
+.pf-modechip { min-height: var(--hdr-btn-size, 28px); padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--pf-muted); font-size: 12.5px; cursor: pointer; }
 .pf-modechip b { color: var(--pf-text); }
 .pf-modechip:not(:disabled):hover { background: var(--pf-accent-soft); }
 .pf-modechip:disabled { cursor: default; opacity: 0.7; }
 .pf-modechip.pf-sep::before { margin-right: 6px; }
 .pf-tp-title { margin: 4px 0 0; font-size: 15px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
 .pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
-.pf-btn.pf-sm { min-height: 32px; padding: 0 10px; font-size: 12.5px; }
+.pf-btn.pf-sm { min-height: var(--hdr-btn-size, 28px); padding: 0 10px; font-size: 12.5px; }
 .pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
 .pf-show-sm { display: none; }
@@ -179,7 +179,7 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-has-new .pf-lowprio { display: none; }
 /* issue #2544: the Action needed pill takes the status word's place and follows the same rule */
 .pf-has-action .pf-lowprio { display: none; }
-.pf-action { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 10px; border: 2px solid var(--pf-st-paused); border-radius: 999px; background: color-mix(in srgb, var(--pf-st-paused) 14%, var(--pf-card)); color: var(--pf-text); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pf-action { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 2px solid var(--pf-st-paused); border-radius: 999px; background: color-mix(in srgb, var(--pf-st-paused) 14%, var(--pf-card)); color: var(--pf-text); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .pf-action svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .pf-action:hover { background: var(--pf-card); }
 @media (max-width: 599.98px) {
@@ -188,9 +188,14 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
   .pf-show-sm { display: inline; }
   .pf-tp-meta { margin-left: 0; }
 }
-/* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
+/* Issue #2549: on a coarse pointer the VISUAL boxes stay at the chrome size (28 px) and the hit area grows through a transparent ::before (same
+   technique as the Overview / Portfolio switch), so the header does not get taller. Icon buttons: 34 x 44 px (the 6 px gap keeps neighbours from
+   overlapping; 44 px wide is not available in a 360 px row, documented compromise: >= 34 px wide, 44 px tall). Pills and chips in the wrapping meta
+   row: 36 px tall hit areas (a 44 px box would overlap the line above / below, the AC2 fallback). */
 @media (pointer: coarse) {
-  .pf-ib { min-width: 44px; min-height: 44px; }
-  .pf-modechip, .pf-btn, .pf-btn.pf-sm, .pf-newturn, .pf-action { min-height: 44px; }
+  .pf-tp-tools { gap: 6px; }
+  .pf-ib::before { content: ''; position: absolute; inset: -9px -4px; }
+  .pf-modechip, .pf-btn.pf-sm, .pf-newturn, .pf-action { position: relative; }
+  .pf-modechip::before, .pf-btn.pf-sm::before, .pf-newturn::before, .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
 }
 </style>

@@ -103,12 +103,12 @@ for (const theme of THEME_SET) {
       const { context, page } = await open(browser, theme, vp.size);
       const k = (s: string) => `${s}`;
 
-      // header: quiet menu button (>= 32 px), mode chip
+      // header: quiet menu button (the chrome icon-button size, issue #2549: 28 px; the 44 px touch target is a ::before on a coarse pointer), mode chip
       await openPanel(page, 'idle-one');
       const btn = page.getByTestId('turn-menu');
       const box = (await btn.boundingBox())!;
-      expect(box.width).toBeGreaterThanOrEqual(32);
-      expect(box.height).toBeGreaterThanOrEqual(32);
+      expect(Math.round(box.width)).toBe(28);
+      expect(Math.round(box.height)).toBe(28);
       await expect(page.getByTestId('turn-mode')).toContainText('Mode:');
       await shot(page, theme, vp.name, k('01-header'));
 

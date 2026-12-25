@@ -127,10 +127,14 @@ describe('touch targets (#2487)', () => {
   const FILES = [
     'PortfolioConfirmBar.vue', 'PortfolioToasts.vue', 'PortfolioMenu.vue', 'PortfolioMenuButton.vue', 'PortfolioRows.vue', 'PortfolioStatusCounts.vue',
     'PortfolioSelectionBar.vue', 'PortfolioTimeControls.vue', 'PortfolioOptionsMenu.vue', 'PortfolioOptionsPanel.vue', 'PortfolioStintsNotice.vue',
-    'PortfolioScopeBar.vue', 'PortfolioProjectSelect.vue', 'PortfolioTurnHeader.vue', 'PortfolioTurnReply.vue', 'PortfolioTurnTools.vue',
+    'PortfolioScopeBar.vue', 'PortfolioProjectSelect.vue', 'PortfolioTurnTools.vue',
   ]
   it.each(FILES)('%s raises its controls to 44 px on a coarse pointer', (f) => {
     expect(src(f)).toMatch(/@media \(pointer: coarse\) \{[^@]*44px/)
+  })
+  // Issue #2549: the panel header and the reply bar keep the chrome size (28 / 36 px) and reach 44 px through a transparent ::before hit area
+  it.each(['PortfolioTurnHeader.vue', 'PortfolioTurnReply.vue', 'PortfolioMenuButton.vue'])('%s keeps its hit area through a ::before on a coarse pointer (issue #2549)', (f) => {
+    expect(src(f)).toMatch(/@media \(pointer: coarse\) \{[^@]*::before \{ content: ''; position: absolute; inset: -\d+px/)
   })
   it('every Portfolio stylesheet that moves things keeps a reduced-motion rule', () => {
     const animated = readdirSync(path.join(here, '..')).filter((f) => f.endsWith('.vue') && /animation:|transition:/.test(src(f)))
