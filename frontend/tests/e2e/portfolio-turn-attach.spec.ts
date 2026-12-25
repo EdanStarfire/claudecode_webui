@@ -50,6 +50,14 @@ async function routes(page: Page) {
     });
     await route.fulfill({ response: res, json: body });
   });
+  // Since #2558 any file type uploads, so the "bad" files are rejected by the (mocked) upload endpoint: bad.* / broken.* answer 415.
+  await page.route('**/api/sessions/*/files', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = route.request().postDataBuffer()?.toString('latin1') ?? '';
+    const m = body.match(/filename="((?:bad|broken)[^"]*)"/);
+    if (!m) return route.continue();
+    await route.fulfill({ status: 415, json: { detail: `Upload rejected: ${m[1]}` } });
+  });
   await page.route('**/api/sessions/*/turns*', async (route) => {
     const url = new URL(route.request().url());
     if (!idToRole[url.pathname.split('/')[3]]) return route.continue();
@@ -145,12 +153,12 @@ test('T1b several pasted images add several chips; plain text paste stays text',
   await context.close();
 });
 
-test('T2 picker: invalid extension and oversize give the same messages as the session message box', async ({ browser }) => {
+test('T2 picker: a rejected upload and an oversize file give the same messages as the session message box', async ({ browser }) => {
   test.setTimeout(120_000);
   const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
   const big = Buffer.alloc(5 * 1024 * 1024 + 10, 1);
   const files = [
-    { name: 'setup.xyz', mimeType: 'application/octet-stream', buffer: Buffer.from('nope') },
+    { name: 'bad.dat', mimeType: 'application/octet-stream', buffer: Buffer.from('nope') },
     { name: 'huge.txt', mimeType: 'text/plain', buffer: big },
   ];
   await openPanel(page, 'picker-one');
@@ -159,9 +167,9 @@ test('T2 picker: invalid extension and oversize give the same messages as the se
   await expect(chips(page)).toHaveCount(2);
   await expect(chips(page).nth(1).getByTestId('turn-attachment-error')).toHaveText('File too large (max 5MB)');
   await input(page).fill('x');
-  await page.getByTestId('turn-reply-send').click(); // uploads: the backend rejects the extension
+  await page.getByTestId('turn-reply-send').click(); // uploads: the endpoint rejects bad.dat
   const panelError = await chips(page).nth(0).getByTestId('turn-attachment-error').innerText();
-  expect(panelError).toContain("File type '.xyz' is not supported");
+  expect(panelError).toContain('Upload rejected: bad.dat');
   await expect(page.getByTestId('turn-attachment-status')).toContainText('2 attachments failed');
   // the same two files in the session message box
   await go(page, `/session/${ids['picker-one']}`);
@@ -198,7 +206,7 @@ test('T4 failure and retry: a failed upload keeps text and other chips; remove i
   await expand(page);
   await input(page).fill('keep this text');
   await page.getByTestId('turn-attach-input').setInputFiles([
-    { name: 'bad.xyz', mimeType: 'application/octet-stream', buffer: Buffer.from('x') },
+    { name: 'bad.dat', mimeType: 'application/octet-stream', buffer: Buffer.from('x') },
     { name: 'good.txt', mimeType: 'text/plain', buffer: Buffer.from('fine') },
   ]);
   await page.getByTestId('turn-reply-send').click();
@@ -296,7 +304,7 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-attachment-thumb')).toBeVisible();
       await check();
       await frame(page, theme, '2 chips + image thumbnail', frames);
-      await page.getByTestId('turn-attach-input').setInputFiles({ name: 'broken.xyz', mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
+      await page.getByTestId('turn-attach-input').setInputFiles({ name: 'broken.dat', mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
       await page.getByTestId('turn-reply-send').click();
       await expect(page.getByTestId('turn-attachment-error').first()).toBeVisible();
       await check();
