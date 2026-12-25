@@ -14,6 +14,7 @@ import { useMcpConfigStore } from './mcpConfig'
 import { useSecretsStore } from './secrets'
 import { useScheduleStore } from './schedule'
 import { useLinksStore } from './links'
+import { usePortfolioStintsStore } from './portfolioStints'
 import { useUsageStore } from './usage'
 import router from '@/router'
 import { notify } from '@/composables/useNotifications'
@@ -1118,6 +1119,9 @@ export const usePollingStore = defineStore('polling', () => {
         uiStore.setRateLimits(null)
         const sessionStore = useSessionStore()
         sessionStore.recordSessionReset(resetSessionId)
+        // Issue #2537: tick + placeholder on the Portfolio timeline now (the stints store reconciles afterwards)
+        const stintsStore = usePortfolioStintsStore()
+        stintsStore.applyReset(resetSessionId, stintsStore.alignedNow())
         // Epic #1990 stage 5c: clears the subscription cursor entirely (not just a cache
         // entry) — safe to run even if a resync is concurrently in flight for this exact
         // session (the "reset arriving during a history load" race): the in-flight resync's

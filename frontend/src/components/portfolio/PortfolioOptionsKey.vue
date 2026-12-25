@@ -33,6 +33,14 @@
         <svg class="pf-key-sw" viewBox="0 0 28 12" aria-hidden="true"><line x1="0" y1="6" x2="28" y2="6" style="stroke:var(--pf-muted)" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.6" /></svg>
         <span>Dashed tail: quiet since the last activity</span>
       </li>
+      <li>
+        <svg class="pf-key-sw" viewBox="0 0 28 12" aria-hidden="true"><rect width="28" height="12" style="fill:var(--pf-run-past)" /></svg>
+        <span>Earlier runs: muted bar before the current run (click a part to show its stints)</span>
+      </li>
+      <li data-testid="portfolio-key-reset">
+        <svg class="pf-key-sw" viewBox="0 0 28 12" aria-hidden="true"><line x1="14" y1="3" x2="14" y2="12" style="stroke:var(--pf-run-tick)" stroke-width="2" /><path d="M14 0L16.5 2.5L14 5L11.5 2.5Z" style="fill:var(--pf-run-tick)" /></svg>
+        <span>Reset by you: tick with a diamond, starts a new run. A short plain tick is an automatic reset (queue or schedule), no new run</span>
+      </li>
     </ul>
     <p class="pf-key-note">Drag to pan, Ctrl + scroll to zoom, arrow keys and + − on the timeline.</p>
   </section>

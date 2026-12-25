@@ -1869,10 +1869,22 @@ class SessionCoordinator:
         session_id: str,
         permission_callback: Callable | None = None,
         _from_queue_processor: bool = False,
+        source: str = "owner",
     ) -> bool:
         return await self._session_launcher.reset_session(
-            session_id, permission_callback, _from_queue_processor
+            session_id, permission_callback, _from_queue_processor, source=source
         )
+
+    async def record_reset_audit(self, session_id: str, kind: str, source: str) -> None:
+        """Issue #2537: audit row of a reset / clear (source owner | queue | clear), never raises."""
+        if self._audit_writer is None:
+            return
+        try:
+            info = await self.session_manager.get_session_info(session_id)
+            project = getattr(info, "project_id", None)
+            self._audit_writer.record_reset(session_id, project, kind, source)
+        except Exception:
+            coord_logger.exception(f"Reset audit row failed for {session_id} (non-fatal)")
 
     async def _archive_session_for_reset(self, session_id: str) -> bool:
         return await self._session_launcher._archive_session_for_reset(session_id)

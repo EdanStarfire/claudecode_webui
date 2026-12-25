@@ -162,6 +162,27 @@ class AuditWriter:
             extra={"state": state_name, "is_processing": is_processing},
         )
 
+    def record_reset(
+        self, session_id: str, project_id: str | None, kind: str, source: str,
+        ts: float | None = None,
+    ) -> None:
+        """Record a session reset / clear (issue #2537): ``event_type='reset'``, ``status=kind``
+        (``reset`` | ``clear``), ``extra {kind, source}`` with ``source`` in ``owner`` | ``queue``
+        | ``clear``. No content, no message id. Never raises: a failure here must not affect
+        the reset; a no-op when the writer has no database.
+        """
+        if self._db is None:
+            return
+        try:
+            self._enqueue_with_ts(
+                ts if ts is not None else time.time(), None, session_id, project_id, None, None,
+                "reset", None, kind,
+                "Session cleared" if kind == "clear" else "Session reset",
+                None, {"kind": kind, "source": source},
+            )
+        except Exception:
+            logger.exception("AuditWriter.record_reset error (non-fatal)")
+
     # ------------------------------------------------------------------
     # Hook: DataStorageManager.on_append (message-level events)
     # ------------------------------------------------------------------

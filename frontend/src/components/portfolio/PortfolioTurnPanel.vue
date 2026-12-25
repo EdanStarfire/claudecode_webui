@@ -32,6 +32,7 @@
           :headline-text="stateHeadline"
           :show-headline="headerShowsHeadline(showTurn ? turn : null)"
           :action-needed="showTurn ? openPromptCount : 0"
+          :run-text="runText"
           @jump-action="jumpToPrompt"
           :title-id="titleId"
           :headline-id="headlineId"
@@ -150,6 +151,8 @@ import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMen
 import { answerState } from '@/utils/portfolioAnswer'
 import { headerShowsHeadline, headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
+import { usePortfolioStintsStore } from '@/stores/portfolioStints'
+import { runHeaderText } from '@/utils/portfolioRuns'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'
 import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
@@ -170,6 +173,8 @@ import { usePortfolioPanelMode } from '@/composables/usePortfolioPanelMode'
 const actions = usePortfolioActionsInject()
 const ctl = actions.turnPanel
 const turnsStore = usePortfolioTurnsStore()
+// Issue #2537: the run line comes from the stints store entry (no request); omitted when it is not loaded
+const runText = computed(() => runHeaderText(usePortfolioStintsStore().byId.get(ctl.state.sessionId)))
 const sessionStore = useSessionStore()
 const projectStore = useProjectStore()
 const resourceStore = useResourceStore()

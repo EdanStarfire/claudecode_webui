@@ -3,6 +3,7 @@
 import { displayStatus } from '@/utils/portfolioStatus'
 import { hasFinishedTurn, isRestartable, settingsTimingNote } from '@/utils/sessionRules'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
+import { earlierRuns, isExpandable, runLabel } from '@/utils/portfolioRuns'
 
 export const UNASSIGNED_ID = 'unassigned'
 const item = (key, label, extra = {}) => ({ key, label, ...extra })
@@ -128,5 +129,22 @@ export function groupMenuItems({ group, index = -1, count = 0, selectCount = nul
     item('move-up', 'Move up', index <= 0 ? { disabled: true, hint: 'Already first' } : {}),
     item('move-down', 'Move down', index < 0 || index >= count - 1 ? { disabled: true, hint: 'Already last' } : {}),
   )
+  return out
+}
+
+/**
+ * Issue #2537: the "run N" chip menu: one entry per known earlier run, newest first (one run is shown at a time,
+ * never "all"), checked while expanded, disabled with a reason beyond the 90 day window; "Collapse earlier runs"
+ * while any is expanded. `expanded` = Set of run numbers.
+ */
+export function runMenuItems(entry, { expanded = new Set(), nowMs = Date.now() } = {}) {
+  const out = [heading('runs-h', 'Show an earlier run')]
+  const runs = earlierRuns(entry)
+  if (!runs.length) out.push(item('runs-none', 'No earlier run is loaded for this time range', { disabled: true }))
+  for (const r of runs) {
+    const ok = isExpandable(r, nowMs)
+    out.push(item(`run:${r.number}`, runLabel(r), { checked: expanded.has(r.number), ...(ok ? {} : { disabled: true, hint: 'older than 90 days' }) }))
+  }
+  if (expanded.size) out.push(divider('runs-d'), item('collapse-runs', 'Collapse earlier runs'))
   return out
 }

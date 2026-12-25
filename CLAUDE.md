@@ -1320,6 +1320,27 @@ former output byte for byte, 413 limits unchanged: D3). Contract and merged-stin
   equivalence, endpoint, caps, paging with ties), `test_portfolio_stints_perf.py` (S1 one session 90 d hourly, S2 40 sessions with tracemalloc
   against a materialising baseline, EXPLAIN QUERY PLAN, slow soak S3; group `portfolio_stints_load`).
 
+## Session reset audit events and runs (issue #2537)
+
+A reset or clear writes one `reset` row into `audit_events` (content free: `status` `reset|clear`, `extra {kind, source}`), written at the **clear
+commit point** right after `storage.clear_messages()` succeeded (a failure before it writes nothing; a failure after it, e.g. the restart, still records:
+the earlier run is gone either way). Exactly two writers: `SessionLauncher.reset_session(..., source="owner")` (`DeliveryGate`'s two call sites pass
+`source="queue"`) and `ArchiveCoordinator.archive_and_clear_session` (`kind=clear`, `source=clear`), both through `SessionCoordinator.record_reset_audit`
+-> `AuditWriter.record_reset` (never raises; no-op without a database). Independent of `archive_on_reset_delete`; restart / dispose / delete / terminate
+write nothing.
+
+- **Run boundaries (D1-B, owner decision)**: only `owner` resets are boundaries (placeholder, "run N" chip, run numbers, #2548's "Previous runs");
+  queue / schedule / clear resets are muted ticks only. `AUTOMATED_RESET_SOURCES = {"queue", "clear"}` in `stints_query.py` is the one switch.
+- **Run numbers (D5)** are derived server-side from the rows (`reset_count`, `run`, `resets[].run`); pre-feature resets are unknown. `GET
+  /api/portfolio/stints` returns `resets` (newest 200 in the window, `resets_truncated`), `reset_count`, `run`, `run_started_at` and takes `runs=current`
+  and `session_id` (`.claude/API_REFERENCE.md`, "Resets and runs"). One grouped query per id chunk (session / type index) finds the sessions that have reset
+  rows at all; only those pay one more window query.
+- **Frontend** (`utils/portfolioRuns.js`, `PortfolioTrack.vue`, `PortfolioRunChip.vue`, `stores/portfolioStints.js`; details in `frontend/CLAUDE.md`):
+  base requests send `runs=current`; earlier runs are one grey placeholder with reset ticks and expand one run at a time (<= 3 per session, <= 6 per
+  page, nothing beyond 90 days).
+- **Tests**: `test_reset_audit_2537.py` (writers), `test_portfolio_stints_resets_2537.py` (API), vitest `portfolioRuns` / `portfolioStintsRuns` /
+  `PortfolioRuns`, e2e `portfolio-runs.spec.ts`.
+
 ## Turns API (issue #2459, Portfolio P10)
 
 `GET /api/sessions/{id}/turns` (`backend/history_turns.py`, `history_turn_text.py`, `SessionQuery.get_session_turns`) serves one

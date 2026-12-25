@@ -60,7 +60,8 @@
         ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5" /><path d="M12 18.2v.01" /></svg><span class="pf-act-label">Action needed</span><span v-if="actionNeeded > 1" class="pf-nt-count" data-testid="turn-action-count">{{ actionNeeded }}</span></button>
         <b v-else>{{ statusText }}</b>
         <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
-        <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}</span>
+        <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}{{ runText ? ' in this run' : '' }}</span>
+        <span v-if="runText" class="pf-sep" data-testid="turn-run">{{ runText }}</span>
         <span class="pf-sep pf-lowprio">Started by {{ by }}</span>
         <span v-if="at" class="pf-sep pf-lowprio">{{ at }}</span>
         <span v-if="dur" class="pf-sep pf-lowprio">{{ dur }}</span>
@@ -128,6 +129,8 @@ const props = defineProps({
   showHeadline: { type: Boolean, default: true },
   // issue #2544: number of prompts waiting for the owner on the viewed turn (0 = no pill)
   actionNeeded: { type: Number, default: 0 },
+  // issue #2537: "Run 3 · since reset Dec 1" for a session its owner has reset (empty = never reset: no change)
+  runText: { type: String, default: '' },
 })
 defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout', 'jump-action'])
 const modeBtn = ref(null)

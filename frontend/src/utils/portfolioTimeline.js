@@ -67,6 +67,21 @@ export function clipSegment(seg, range) {
 
 // ---- stints -----------------------------------------------------------------------------------
 
+/** API reset rows -> `[{atMs, kind, source, boundary, run}]`, oldest first; unknown shapes are dropped. */
+export function normalizeResets(list) {
+  if (!Array.isArray(list)) return []
+  return list
+    .filter((r) => finite(r?.at))
+    .map((r) => ({
+      atMs: r.at * 1000,
+      kind: r.kind === 'clear' ? 'clear' : 'reset',
+      source: typeof r.source === 'string' ? r.source : 'owner',
+      boundary: r.boundary === true,
+      run: r.boundary === true && finite(r.run) ? r.run : null,
+    }))
+    .sort((a, b) => a.atMs - b.atMs)
+}
+
 /** API session -> store entry (seconds -> ms; server epochs are used as-is, never client-converted). */
 export function normalizeSessionStints(s, res = 0) {
   const ms = (v) => (finite(v) ? v * 1000 : null)
@@ -97,6 +112,12 @@ export function normalizeSessionStints(s, res = 0) {
     hasLifecycle: !!s?.has_lifecycle_rows,
     stints,
     history: normalizeHistory(s?.history),
+    // Issue #2537: run bookkeeping (old Backend: no resets, run 1)
+    resets: normalizeResets(s?.resets),
+    resetCount: finite(s?.reset_count) && s.reset_count > 0 ? s.reset_count : 0,
+    run: finite(s?.run) && s.run >= 1 ? s.run : 1,
+    runStartMs: finite(s?.reset_count) && s.reset_count > 0 ? ms(s?.run_started_at) : null,
+    resetsTruncated: s?.resets_truncated === true,
   }
 }
 
