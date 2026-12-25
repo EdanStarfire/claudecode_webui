@@ -78,14 +78,14 @@ defineExpose({ openMenu })
 @media (hover: none) { .pf-grid .pf-menu-btn { opacity: 1; } }
 /* the turn panel header (issue #2485): same icon-button size as its neighbours, quiet at rest */
 .pf-tp-tools .pf-menu-btn {
-  min-width: 34px; min-height: 34px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-muted); cursor: pointer;
+  position: relative; width: var(--hdr-btn-size, 28px); height: var(--hdr-btn-size, 28px); padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--pf-line); border-radius: var(--hdr-btn-radius, 6px); background: var(--pf-card); color: var(--pf-muted); cursor: pointer;
 }
 .pf-tp-tools .pf-menu-btn:hover, .pf-tp-tools .pf-menu-btn:focus-visible, .pf-tp-tools .pf-menu-btn-on { color: var(--pf-text); background: var(--pf-accent-soft); }
-.pf-tp-tools .pf-menu-btn svg { width: 16px; height: 16px; overflow: visible; }
+.pf-tp-tools .pf-menu-btn svg { width: var(--hdr-icon-size, 16px); height: var(--hdr-icon-size, 16px); overflow: visible; }
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
   .pf-grid .pf-menu-btn { width: 44px; margin-right: -8px; }
-  .pf-tp-tools .pf-menu-btn { min-width: 44px; min-height: 44px; }
+  .pf-tp-tools .pf-menu-btn::before { content: ''; position: absolute; inset: -9px -4px; } /* issue #2549: hit area, not box (absolute insets start at the padding box, inside the 1 px border) */
 }
 </style>

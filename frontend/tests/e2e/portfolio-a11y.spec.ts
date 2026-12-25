@@ -237,6 +237,63 @@ test.describe('Targets and motion (#2487)', () => {
     await context.close();
   });
 
+  // Issue #2549: the panel header icons are the chrome's icon buttons (one token set); the 44 px target is a transparent ::before.
+  for (const vp of [{ name: '390', size: { width: 390, height: 844 } }, { name: '360', size: { width: 360, height: 740 } }]) {
+    test(`panel header icons match the app chrome and keep 44 px hit areas; the reply row keeps the collapsed height: ${vp.name}`, async ({ browser }) => {
+      const { context, page } = await open(browser, 'light', vp.size, { touch: true });
+      await openPanel(page);
+      const m = await page.evaluate(() => {
+        const box = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, radius: cs.borderTopLeftRadius, border: cs.borderTopWidth }; };
+        const hit = (el: Element) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; };
+        const chrome = box(document.querySelector('.header-btn'));
+        const icons = [...document.querySelectorAll('[data-testid=turn-header] .pf-tp-tools button')].map((el) => ({ id: el.getAttribute('data-testid'), ...box(el)!, hit: hit(el) }));
+        const svg = document.querySelector('[data-testid=turn-header] .pf-ib svg')?.getBoundingClientRect();
+        const r1 = document.querySelector('[data-testid=turn-header] .pf-tp-r1')!.getBoundingClientRect();
+        return { chrome, icons, svg: svg ? { w: svg.width, h: svg.height } : null, r1h: r1.height };
+      });
+      expect(m.chrome).not.toBeNull();
+      expect(m.icons.length).toBeGreaterThanOrEqual(4);
+      for (const i of m.icons) {
+        expect(i.w, `${i.id} width`).toBe(m.chrome!.w);
+        expect(i.h, `${i.id} height`).toBe(m.chrome!.h);
+        expect(i.radius, `${i.id} radius`).toBe(m.chrome!.radius);
+        expect(i.border, `${i.id} border`).toBe(m.chrome!.border);
+        expect(i.hit.h, `${i.id} hit height`).toBeGreaterThanOrEqual(44);
+        expect(i.hit.w, `${i.id} hit width`).toBeGreaterThanOrEqual(34);
+      }
+      expect(m.svg!.w).toBe(16);
+      expect(m.r1h).toBeLessThanOrEqual(m.chrome!.h + 1); // the icon row is exactly one chrome button tall
+      // reply bar: the expanded single-line row is as tall as the collapsed bar, and its buttons keep the bar's height
+      const dock = page.getByTestId('turn-reply');
+      const collapsed = (await dock.boundingBox())!.height;
+      const barH = (await page.getByTestId('turn-reply-bar').boundingBox())!.height;
+      await page.getByTestId('turn-reply-bar').click();
+      await expect(page.getByTestId('turn-reply-form')).toBeVisible();
+      const expanded = (await dock.boundingBox())!.height;
+      expect(Math.abs(expanded - collapsed), `dock ${collapsed} -> ${expanded}`).toBeLessThanOrEqual(1);
+      for (const id of ['turn-reply-send', 'turn-attach', 'turn-reply-collapse']) {
+        const b = (await page.getByTestId(id).boundingBox())!;
+        expect(Math.round(b.height), id).toBe(Math.round(barH));
+        const hit = await page.getByTestId(id).evaluate((el) => { const c = getComputedStyle(el, '::before'); return { w: parseFloat(c.width), h: parseFloat(c.height) }; });
+        expect(hit.h, `${id} hit height`).toBeGreaterThanOrEqual(44);
+        expect(hit.w, `${id} hit width`).toBeGreaterThanOrEqual(44);
+      }
+      expect(await noHScroll(page)).toBe(true);
+      await context.close();
+    });
+  }
+
+  test('desktop: the panel header icons are the same chrome size', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP);
+    await openPanel(page);
+    const sizes = await page.evaluate(() => {
+      const sz = (el: Element) => { const r = el.getBoundingClientRect(); return `${r.width}x${r.height}`; };
+      return { chrome: sz(document.querySelector('.header-btn')!), icons: [...document.querySelectorAll('[data-testid=turn-header] .pf-tp-tools button')].map(sz) };
+    });
+    for (const i of sizes.icons) expect(i).toBe(sizes.chrome);
+    await context.close();
+  });
+
   test('reduced motion: nothing animates on the page, the panel opens without a slide', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP, { reducedMotion: true });
     await openPanel(page);

@@ -790,15 +790,19 @@ button:focus {
 
 /* ========== HEADER CHROME ========== */
 
+/* Issue #2549: the ONE size of a chrome icon button. The Portfolio turn panel's header icons (`.pf-ib`, the session menu button) read the same
+   tokens, so the top bar and the panel cannot drift. Touch targets stay >= 44 px through a transparent ::before, never through a bigger box. */
+:root { --hdr-btn-size: 28px; --hdr-btn-radius: 6px; --hdr-icon-size: 16px; }
+
 /* Shared header icon-button base, used by HeaderRow1.vue and TrayDropdown.vue */
 .header-btn {
     background: none;
     border: 1px solid var(--bs-border-color);
-    border-radius: 6px;
+    border-radius: var(--hdr-btn-radius);
     color: var(--bs-body-color);
     font-size: 14px;
-    width: 28px;
-    height: 28px;
+    width: var(--hdr-btn-size);
+    height: var(--hdr-btn-size);
     padding: 0;
     cursor: pointer;
     transition: all 0.15s;
