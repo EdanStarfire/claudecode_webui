@@ -133,17 +133,22 @@ export function groupMenuItems({ group, index = -1, count = 0, selectCount = nul
 }
 
 /**
- * Issue #2537: the "run N" chip menu: one entry per known earlier run, newest first (one run is shown at a time,
- * never "all"), checked while expanded, disabled with a reason beyond the 90 day window; "Collapse earlier runs"
- * while any is expanded. `expanded` = Set of run numbers.
+ * Issue #2537 / #2548: the "run N" chip menu. "Show on the timeline" = one entry per known earlier run, newest first (one run at a
+ * time, never "all"), checked while expanded, disabled with a reason beyond the 90 day window; "Open in the turn panel" = the same
+ * runs, read in the panel (#2548: archived turns; a run without an archive says why when chosen). "Collapse earlier runs" while any
+ * is expanded. `expanded` = Set of run numbers.
  */
-export function runMenuItems(entry, { expanded = new Set(), nowMs = Date.now() } = {}) {
-  const out = [heading('runs-h', 'Show an earlier run')]
+export function runMenuItems(entry, { expanded = new Set(), nowMs = Date.now(), panel = true } = {}) {
+  const out = [heading('runs-h', 'Show on the timeline')]
   const runs = earlierRuns(entry)
   if (!runs.length) out.push(item('runs-none', 'No earlier run is loaded for this time range', { disabled: true }))
   for (const r of runs) {
     const ok = isExpandable(r, nowMs)
     out.push(item(`run:${r.number}`, runLabel(r), { checked: expanded.has(r.number), ...(ok ? {} : { disabled: true, hint: 'older than 90 days' }) }))
+  }
+  if (panel && runs.length) {
+    out.push(divider('runs-d2'), heading('runs-ph', 'Open in the turn panel'))
+    for (const r of runs) out.push(item(`panel:${r.number}`, runLabel(r)))
   }
   if (expanded.size) out.push(divider('runs-d'), item('collapse-runs', 'Collapse earlier runs'))
   return out

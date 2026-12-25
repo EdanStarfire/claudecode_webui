@@ -725,7 +725,7 @@ class SessionQuery:
 
     def _read_turns_sync(
         self, session_id: str, reader: Any, state: HistoryIndexState, numbers: list[int],
-        view: str, total: int, latest_end: int,
+        view: str, total: int, latest_end: int, archived: bool = False,
     ) -> tuple[list[Any], int, int | None]:
         reads: list[Any] = []
         budget = CALL_SCAN_MAX_BYTES
@@ -741,7 +741,7 @@ class SessionQuery:
                 continue
             read = read_turn(
                 reader, state, number, view=view, total=total, latest_end=latest_end,
-                byte_budget=budget,
+                byte_budget=budget, archived=archived,
             )
             budget = max(0, budget - read.bytes_read)
             spent += read.bytes_read
@@ -897,6 +897,13 @@ class SessionQuery:
         self, session_id: str, archive_id: str, messages_file: Any
     ) -> dict[str, Any]:
         """Index of an archived session's history; cached by (path, size, mtime)."""
+        state, _reader = await self._archive_index_state(session_id, archive_id, messages_file)
+        return state.to_payload()
+
+    async def _archive_index_state(
+        self, session_id: str, archive_id: str, messages_file: Any
+    ) -> tuple[HistoryIndexState, FileMessageHistoryReader]:
+        """The cached (or cold-scanned) ``HistoryIndexState`` of an archive plus its reader."""
         key = f"{session_id}/archive/{archive_id}"
         reader = FileMessageHistoryReader(messages_file, label=key, strict_legacy=False)
 
@@ -911,7 +918,7 @@ class SessionQuery:
         state = self._index_cache_get(key)
         if state is not None:
             if self._history_index_fingerprints.get(key) == fingerprint:
-                return state.to_payload()
+                return state, reader
             self._history_indexes.pop(key, None)
 
         def _scan(cancel) -> HistoryIndexState:
@@ -927,7 +934,64 @@ class SessionQuery:
                 self._history_index_fingerprints[key] = fingerprint
             return state
 
-        return (await self._await_index(key, "index", _flight, after=())).to_payload()
+        return await self._await_index(key, "index", _flight, after=()), reader
+
+    async def get_archive_turns(
+        self, session_id: str, archive_id: str, messages_file: Any, *,
+        before: int | None = None, after: int | None = None, limit: int | None = None,
+        view: str = "full",
+    ) -> dict[str, Any]:
+        """One newest-first page of an archived run's turns (issue #2548; same page shape and turn
+        model as :meth:`get_session_turns`, read-only: no resources join, no pending prompts, nothing
+        live). Raises ``ArchiveNotFoundError`` for a missing archive or an unsafe path component,
+        ``HistoryIndexBuildingError``, ``TurnsBusyError``, ``LegacyMessageFormatError``."""
+        started = time.perf_counter()
+        if not await asyncio.to_thread(os.path.exists, messages_file):
+            raise ArchiveNotFoundError(archive_id)
+        key = f"{session_id}/archive/{archive_id}"
+        state, reader = await self._archive_index_state(session_id, archive_id, messages_file)
+        total = state.turn_count
+        count = clamp_limit(view, limit)
+        numbers = select_numbers(total, before=before, after=after, limit=count)
+        sem = self._turn_sems.setdefault(key, asyncio.Semaphore(TURNS_PER_SESSION_CONCURRENCY))
+        try:
+            await asyncio.wait_for(sem.acquire(), TURNS_BUSY_WAIT_S)
+        except TimeoutError as e:
+            raise TurnsBusyError(key) from e
+        try:
+            reads, budget_bytes, leading = await asyncio.to_thread(
+                self._read_turns_sync, key, reader, state, numbers, view, total, state.end,
+                True,
+            )
+        finally:
+            sem.release()
+        turns = []
+        for read in reads:
+            turn = dict(read.turn)
+            if view == "full":
+                turn["resources"] = []
+            turns.append(turn)
+        lowest = numbers[-1] if numbers else None
+        has_more = lowest is not None and lowest > 1
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "session_id": session_id,
+            "archive_id": archive_id,
+            "archived": True,
+            "history_id": state.history_id,
+            "total_turns": total,
+            "latest_turn": total,
+            "leading_unprompted_segments": leading,
+            "has_more_before": has_more,
+            "next_before": lowest if has_more else None,
+            "warnings": ["skipped_lines"] if any(r.skipped_lines for r in reads) else [],
+            "turns": turns,
+        }
+        logger.info(
+            "archive turns: key=%s view=%s n=%d bytes=%d ms=%d",
+            key, view, len(turns), budget_bytes, int((time.perf_counter() - started) * 1000),
+        )
+        return payload
 
     # ==================== WHOLE-HISTORY SEARCH (Issue #2030, stage 3) ====================
 

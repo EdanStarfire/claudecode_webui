@@ -33,7 +33,7 @@ const props = defineProps({
   nowMs: { type: Number, required: true },
   tabStop: { type: Boolean, default: false },
 })
-const emit = defineEmits(['expand', 'collapse-all'])
+const emit = defineEmits(['expand', 'collapse-all', 'open-panel'])
 const actions = usePortfolioActionsInject()
 const btn = ref(null)
 const menuId = computed(() => `runs:${props.sessionId}`)
@@ -51,6 +51,7 @@ function openMenu() {
     onSelect: (key) => {
       if (key === 'collapse-runs') emit('collapse-all')
       else if (key.startsWith('run:')) emit('expand', Number(key.slice(4)))
+      else if (key.startsWith('panel:')) emit('open-panel', Number(key.slice(6)))
     },
   })
 }

@@ -548,12 +548,14 @@ class TurnRead:
 
 def read_turn(
     reader: Any, state: HistoryIndexState, number: int, *, view: str, total: int, latest_end: int,
-    byte_budget: int = CALL_SCAN_MAX_BYTES, cancel: Any = None,
+    byte_budget: int = CALL_SCAN_MAX_BYTES, cancel: Any = None, archived: bool = False,
 ) -> TurnRead:
     """The turn object of turn ``number`` (1-based) of a snapshot of ``total`` turns whose last
     complete line ends at ``latest_end`` (the live index may have grown meanwhile; the snapshot
     is what is read). ``view`` is ``full`` or ``headlines``. Resources and live ``answerable``
-    flags are joined by the service layer, not here."""
+    flags are joined by the service layer, not here. ``archived`` (issue #2548): the history is a
+    closed archive and nothing in it is live, so a last turn without a terminal record reads
+    ``interrupted`` (``ended_by: archive``), never running / waiting_on_you, and has no pending prompts."""
     index = number - 1
     start = state.turn_offset(index)
     is_latest = number == total
@@ -567,6 +569,9 @@ def read_turn(
     tail = scan_tail(reader, start, end, is_latest=is_latest, cancel=cancel)
     skipped += tail.skipped
     status, ended_by = decide_status(tail, is_latest)
+    if archived and status in ("running", "waiting_on_you"):
+        status, ended_by = "interrupted", "archive"
+        tail.pending = []
     running = status in ("running", "waiting_on_you")
     final_text = tail.final.get("content") if tail.final else None
     error_text = _error_text(tail.terminal) if tail.terminal is not None and status == "error" else ""

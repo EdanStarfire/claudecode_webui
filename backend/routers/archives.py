@@ -1,13 +1,18 @@
 """Archive endpoints: /api/projects/{id}/archives/*, /api/projects/{id}/deleted-agents,
 /api/sessions/{id}/archives, /api/sessions/{id}/history-archives-status"""
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Request
 
 from shared.exception_handlers import handle_exceptions
 
 from ..history_index import HistoryIndexBuildingError
 from ..http_range import build_resource_response
+from ..message_history_reader import ArchiveNotFoundError
+from ..models.messages import LegacyMessageFormatError
 from ..response_offload import offload_large_json
+from ..session_query import TurnsBusyError
 from ._search import run_search
 from ._windows import map_window_errors, validate_window_params
 
@@ -77,6 +82,40 @@ def build_router(webui) -> APIRouter:
             ) from e
         except ValueError as e:
             raise HTTPException(status_code=404, detail="Archive not found") from e
+
+    @router.get("/api/projects/{project_id}/archives/{session_id}/{archive_id}/turns")
+    @handle_exceptions("get archive turns")
+    async def get_archive_turns(
+        project_id: str, session_id: str, archive_id: str, before: int | None = None,
+        after: int | None = None, limit: int | None = None,
+        view: Literal["full", "headlines"] = "full",
+    ):
+        """Turns of an archived run (issue #2548): the same page shape, numbering and headline rules
+        as ``GET /api/sessions/{id}/turns`` over the archive's ``messages.jsonl``, read-only: nothing is
+        live (a last turn without a terminal record reads ``interrupted`` / ``ended_by: archive``, no
+        pending prompts, ``resources`` empty). 404 unknown project / archive, 400 ``before`` + ``after``,
+        422 ``legacy_format``, 503 ``index_building`` / ``turns_busy`` (with ``Retry-After``)."""
+        if before is not None and after is not None:
+            raise HTTPException(status_code=400, detail="before and after are exclusive")
+        if not await webui.service.validate_project_exists(project_id):
+            raise HTTPException(status_code=404, detail="Project not found")
+        try:
+            payload = await webui.service.get_archive_turns(
+                session_id, archive_id, before=before, after=after, limit=limit, view=view
+            )
+        except ArchiveNotFoundError as e:
+            raise HTTPException(status_code=404, detail="Archive not found") from e
+        except HistoryIndexBuildingError as e:
+            raise HTTPException(
+                status_code=503, detail="index_building", headers={"Retry-After": "5"}
+            ) from e
+        except TurnsBusyError as e:
+            raise HTTPException(
+                status_code=503, detail="turns_busy", headers={"Retry-After": "2"}
+            ) from e
+        except LegacyMessageFormatError as e:
+            raise HTTPException(status_code=422, detail={"code": "legacy_format"}) from e
+        return await offload_large_json(payload)
 
     @router.get("/api/projects/{project_id}/archives/{session_id}/{archive_id}/search")
     @handle_exceptions("search archive history")

@@ -144,3 +144,19 @@ export function runHeaderText(entry) {
   if (!hasEarlierRuns(entry) || !finite(entry.runStartMs)) return ''
   return `Run ${entry.run} · since reset ${dayLabel(entry.runStartMs)}`
 }
+
+const yearOf = (ms) => new Date(ms).getFullYear()
+
+/** "Dec 1 – Dec 15" for a run row (the year is added to an end that is not in the current year). */
+export function formatRunRange(startedMs, endedMs, nowMs = Date.now()) {
+  const withYear = (ms) => (yearOf(ms) !== yearOf(nowMs) ? `${dayLabel(ms)}, ${yearOf(ms)}` : dayLabel(ms))
+  if (!finite(endedMs)) return finite(startedMs) ? `since ${withYear(startedMs)}` : ''
+  return finite(startedMs) ? `${withYear(startedMs)} – ${withYear(endedMs)}` : `until ${withYear(endedMs)}`
+}
+
+/** Banner text of an archived run in the turn panel: "Run 4 · archived · Dec 1 to Dec 15". */
+export function archivedBanner(run, nowMs = Date.now()) {
+  const label = run?.number != null ? `Run ${run.number}` : 'Earlier run'
+  const range = formatRunRange(run?.startedMs, run?.endedMs, nowMs).replace(' – ', ' to ')
+  return `${label} · archived${range ? ` · ${range}` : ''}`
+}

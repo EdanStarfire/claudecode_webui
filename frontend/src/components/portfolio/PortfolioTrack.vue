@@ -147,7 +147,8 @@
       :data-tip="b.tip"
       :data-run="b.run"
       data-testid="portfolio-run-segment"
-      @click.stop="$emit('toggle-run', b.run)"
+      aria-keyshortcuts="Shift+Enter"
+      @click.stop="$emit('toggle-run', b.run, $event.shiftKey)"
     />
   </div>
 </template>
@@ -174,6 +175,7 @@ const props = defineProps({
   expandedRuns: { type: Object, default: null },
   tabStop: { type: Boolean, default: false },
 })
+// (run number, shiftKey): Shift opens the run in the turn panel (issue #2548)
 defineEmits(['toggle-run'])
 const ctx = usePortfolioTrack()
 // Off-screen rows draw nothing (their computeds are never read, so they cost nothing either).
@@ -294,7 +296,7 @@ const segmentButtons = computed(() => {
     const exp = expandedOf(g.run)
     out.push({
       run: g.run, x: x0, w: x1 - x0, expandable: g.expandable, expanded: !!exp, loading: exp?.status === 'loading',
-      aria: runAria(run, !!exp), tip: g.expandable ? runLabel(run) : `${runLabel(run)} (older than 90 days, not shown)`,
+      aria: runAria(run, !!exp), tip: g.expandable ? `${runLabel(run)} (Shift+click: open in the turn panel)` : `${runLabel(run)} (older than 90 days, not shown on the timeline; Shift+click: open in the turn panel)`,
     })
   }
   return out

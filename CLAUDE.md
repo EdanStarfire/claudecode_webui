@@ -1341,6 +1341,22 @@ write nothing.
 - **Tests**: `test_reset_audit_2537.py` (writers), `test_portfolio_stints_resets_2537.py` (API), vitest `portfolioRuns` / `portfolioStintsRuns` /
   `PortfolioRuns`, e2e `portfolio-runs.spec.ts`.
 
+## Previous runs in the turn panel (issue #2548)
+
+`GET /api/portfolio/sessions/{id}/runs` (`backend/analytics/session_runs_query.py`, pure logic in `backend/session_runs.py`) lists a session's earlier runs
+with YOUR #2537 definition: only owner resets are boundaries, so automated resets (and their archives) create no entry. Run k ends at the k-th owner reset and its archive
+is the `reason="reset"` archive named within `[reset - 180 s, reset + 2 s]` (bisect over the sorted directory names; the archive is written before the clear, the audit row after).
+No archive content is read: only audit rows, a directory listing and two small JSON files per matched archive (`ArchiveManager.archive_names` / `archive_run_info`;
+the turn count is `state.json` `finished_turn_count`, "turns completed"). A run without a match is `available: false` (`no_archive` / `archive_empty`). Pre-#2537 archives have no row and
+are not listed (the old archive view still reaches them).
+
+`GET /api/projects/{pid}/archives/{sid}/{archive_id}/turns` (`SessionQuery.get_archive_turns`) is the turns API over an archive: same page shape, numbering and bounded readers
+(`_archive_index_state` is the archive index shared with `/history_index`), `read_turn(archived=True)` so nothing reads as live (a last turn without a terminal record is
+`interrupted` / `ended_by: archive`, no pending prompts), `resources: []`. **Decision**: the turns API supports archives, so the panel reads an archived run natively (stepping,
+headlines, final message, tool summaries) instead of leaving the panel; "View in archive at this turn" still opens the existing archive session view (`/session/:id/archive/:aid?msg=`).
+Frontend: `frontend/CLAUDE.md` ("Previous runs in the turn panel").
+Tests: `test_session_runs_2548.py`, `test_archive_turns_2548.py`, vitest `portfolioRunsPanel` / `usePortfolioTurnPanelRuns` / `PortfolioTurnRuns`, e2e `portfolio-turn-runs.spec.ts`.
+
 ## Turns API (issue #2459, Portfolio P10)
 
 `GET /api/sessions/{id}/turns` (`backend/history_turns.py`, `history_turn_text.py`, `SessionQuery.get_session_turns`) serves one

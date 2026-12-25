@@ -35,7 +35,7 @@ from .data_storage import DataStorageManager
 from .delivery_gate import DeliveryGate
 from .hooks.pretooluse_handler import InternalPermissionHandler
 from .litellm_proxy_manager import make_model_alias
-from .message_history_reader import WINDOW_MODES
+from .message_history_reader import WINDOW_MODES, ArchiveNotFoundError
 from .message_pipeline import MessagePipeline, MessagePipelineCallbacks
 from .models.legion_models import Comm, CommType, DeliveryPolicy, SenderType
 from .models.messages import (
@@ -1943,6 +1943,15 @@ class SessionCoordinator:
         return await self._session_query.get_archive_history_index(
             session_id, archive_id, messages_file
         )
+
+    async def get_archive_turns(self, session_id: str, archive_id: str, **params: Any) -> dict[str, Any]:
+        if not self.legion_system:
+            raise ArchiveNotFoundError(archive_id)
+        try:
+            path = self.legion_system.archive_manager.archive_messages_path(session_id, archive_id)
+        except ValueError as e:
+            raise ArchiveNotFoundError(archive_id) from e
+        return await self._session_query.get_archive_turns(session_id, archive_id, path, **params)
 
     async def search_history(self, session_id: str, *args: Any) -> dict[str, Any] | None:
         return await self._session_query.search_history(session_id, *args)

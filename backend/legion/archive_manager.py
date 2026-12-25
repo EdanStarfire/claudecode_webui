@@ -540,6 +540,43 @@ class ArchiveManager:
 
         return archives
 
+    def archive_names(self, session_id: str) -> list[str]:
+        """Archive directory names of a session, ascending (names are UTC timestamps). A directory
+        listing only: no file is opened (issue #2548). Blocking, call from a worker thread."""
+        try:
+            return sorted(
+                e.name for e in os.scandir(self.archives_dir / session_id) if e.is_dir()
+            )
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+
+    def archive_run_info(self, session_id: str, archive_id: str) -> dict:
+        """Cheap facts about one archive for the run list (issue #2548): ``reason`` and
+        ``disposed_at`` of ``disposal_metadata.json``, ``finished_turn_count`` of ``state.json``
+        (turns that reached a result; not read from ``messages.jsonl``), ``has_messages``. Never
+        raises: unreadable files read as absent. Blocking, call from a worker thread."""
+        d = self.archives_dir / session_id / archive_id
+        info: dict = {"reason": None, "disposed_at": None, "finished_turns": None, "has_messages": False}
+
+        def _json(name: str) -> dict:
+            try:
+                with open(d / name, encoding="utf-8") as f:
+                    data = json.load(f)
+                return data if isinstance(data, dict) else {}
+            except (OSError, ValueError):
+                return {}
+
+        meta = _json("disposal_metadata.json")
+        info["reason"] = meta.get("reason")
+        info["disposed_at"] = meta.get("disposed_at")
+        count = _json("state.json").get("finished_turn_count")
+        info["finished_turns"] = count if isinstance(count, int) and count >= 0 else None
+        try:
+            info["has_messages"] = (d / "messages.jsonl").stat().st_size > 0
+        except OSError:
+            info["has_messages"] = False
+        return info
+
     async def get_archive_messages(
         self, session_id: str, archive_id: str, offset: int = 0, limit: int | None = 50
     ) -> dict:

@@ -16,6 +16,11 @@ const FINAL = new Set(['done', 'error', 'interrupted', 'continued'])
 const SESSION_NOT_FOUND = 'Session not found'
 const RETRYABLE = new Set(['index_building', 'turns_busy'])
 
+// Issue #2548: an archived run is cached like a session under the key `<sessionId>::<archiveId>`; `runRoutes` remembers
+// where to fetch it (the archive turns route is project-scoped). Everything else (open, loadTurn, prefetch, headlines)
+// works unchanged on such a key; refresh never runs for one (an archive is closed).
+export const runKey = (sessionId, archiveId) => `${sessionId}::${archiveId}`
+
 const errCode = (e) => {
   const d = e?.data?.detail
   return (d && typeof d === 'object' ? d.code : null) ?? e?.data?.code ?? null
@@ -33,8 +38,15 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
   const entries = shallowRef(new Map())
   const aborts = new Map() // `${sessionId}:${kind}` -> AbortController
   const seqs = new Map() // sessionId -> open sequence
+  const runRoutes = new Map() // run key -> {projectId, sessionId, archiveId}
 
   const entryOf = (id) => entries.value.get(id) || null
+  /** Register an archived run and return its cache key (issue #2548). */
+  function registerRun(projectId, sessionId, archiveId) {
+    const key = runKey(sessionId, archiveId)
+    runRoutes.set(key, { projectId, sessionId, archiveId })
+    return key
+  }
   function put(id, entry) {
     const next = new Map(entries.value)
     next.delete(id) // re-insert = most recently used
@@ -42,6 +54,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
     while (next.size > MAX_ENTRIES) {
       const oldest = next.keys().next().value
       next.delete(oldest)
+      runRoutes.delete(oldest)
       aborts.get(`${oldest}:turn`)?.abort()
     }
     entries.value = next
@@ -55,6 +68,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
   function drop(id) {
     for (const k of [...aborts.keys()]) if (k.startsWith(`${id}:`)) { aborts.get(k).abort(); aborts.delete(k) }
     seqs.delete(id)
+    runRoutes.delete(id)
     if (!entries.value.has(id)) return
     const next = new Map(entries.value)
     next.delete(id)
@@ -73,7 +87,11 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
     let lastErr = null
     for (let attempt = 1; attempt <= RETRY_TRIES; attempt++) {
       try {
-        return await apiGet(`/api/sessions/${id}/turns`, { params, signal })
+        const run = runRoutes.get(id)
+        const url = run
+          ? `/api/projects/${encodeURIComponent(run.projectId)}/archives/${encodeURIComponent(run.sessionId)}/${encodeURIComponent(run.archiveId)}/turns`
+          : `/api/sessions/${id}/turns`
+        return await apiGet(url, { params, signal })
       } catch (e) {
         lastErr = e
         if (isAbort(e) || e?.status !== 503 || !RETRYABLE.has(errCode(e) ?? 'index_building') || attempt === RETRY_TRIES) throw e
@@ -85,7 +103,14 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
   }
 
   /** Classify a failure into the entry state. */
-  function failure(e) {
+  function failure(e, id = null) {
+    if (id && runRoutes.has(id)) {
+      // an archived run: its own wording, never "session deleted"
+      if (e?.status === 404) return { status: 'archive_missing', error: 'This run’s archive no longer exists' }
+      if (e?.status === 422 && errCode(e) === 'legacy_format') return { status: 'unsupported', error: 'This archive’s format is not supported' }
+      if (e?.status === 503) return { status: 'error', error: 'The archive is still being indexed. Try again in a moment.' }
+      return { status: 'error', error: (typeof e?.message === 'string' && e.message) || 'Could not load the archived run' }
+    }
     // The turns route answers 404 "Session not found" for an unknown session; any other 404 is a missing route (old Backend)
     if (e?.status === 404 && e?.data?.detail === SESSION_NOT_FOUND) return { status: 'gone', error: 'Session not found' }
     if (e?.status === 422 && errCode(e) === 'legacy_format') return { status: 'unsupported', error: 'History format not supported' }
@@ -139,7 +164,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
       return put(id, e)
     } catch (err) {
       if (seqs.get(id) !== seq || isAbort(err)) return entryOf(id)
-      return put(id, { ...(entryOf(id) || blank()), ...failure(err) })
+      return put(id, { ...(entryOf(id) || blank()), ...failure(err, id) })
     }
   }
 
@@ -164,7 +189,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
       return turn
     } catch (err) {
       if (isAbort(err)) return null
-      if (report && entryOf(id)) put(id, { ...entryOf(id), turnError: failure(err).error })
+      if (report && entryOf(id)) put(id, { ...entryOf(id), turnError: failure(err, id).error })
       return null
     }
   }
@@ -231,7 +256,7 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
     }
   }
 
-  function $reset() { for (const ac of aborts.values()) ac.abort(); aborts.clear(); seqs.clear(); entries.value = new Map() }
+  function $reset() { for (const ac of aborts.values()) ac.abort(); aborts.clear(); seqs.clear(); runRoutes.clear(); entries.value = new Map() }
 
-  return { entries, entryOf, open, loadTurn, prefetch, loadOlderHeadlines, refresh, drop, $reset }
+  return { entries, entryOf, registerRun, open, loadTurn, prefetch, loadOlderHeadlines, refresh, drop, $reset }
 })

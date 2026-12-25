@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from shared.exception_handlers import handle_exceptions
 
+from ..analytics.session_runs_query import load_session_runs
 from ..analytics.stints_query import (
     IDLE_REBUILD,
     StintsError,
@@ -67,6 +68,26 @@ def build_router(webui) -> APIRouter:
             return JSONResponse(status_code=e.status, content={"detail": e.detail})
         except (sqlite3.Error, RuntimeError):
             logger.exception("Portfolio stints read failed")
+            return _unavailable()
+
+    @router.get("/api/portfolio/sessions/{session_id}/runs")
+    @handle_exceptions("portfolio session runs")
+    async def get_session_runs(session_id: str):
+        """Earlier runs of a session (issue #2548), newest first: the owner-reset boundaries of #2537 joined
+        with the session's reset archives by time. Reads only audit rows and a directory listing, never an
+        archive's content. 404 unknown session, 503 audit unavailable."""
+        manager = webui.service.get_session_manager()
+        info = await manager.get_session_info(session_id)
+        if info is None:
+            return JSONResponse(status_code=404, content={"detail": {
+                "code": "session_not_found", "message": "Session not found"}})
+        db = getattr(webui, "analytics_db", None)
+        if db is None or not db._initialized or db._read_conn is None:
+            return _unavailable()
+        try:
+            return await load_session_runs(db, webui.service.coordinator, info)
+        except (sqlite3.Error, RuntimeError):
+            logger.exception("Portfolio session runs read failed")
             return _unavailable()
 
     @router.get("/api/portfolio/history-rebuild")
