@@ -30,6 +30,7 @@
           :can-mark-read="ctl.canMarkRead.value"
           :fallback-status="sessionStatus"
           :headline-text="stateHeadline"
+          :show-headline="headerShowsHeadline(showTurn ? turn : null)"
           :title-id="titleId"
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
@@ -144,7 +145,7 @@ import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEs
 import { displayStatus } from '@/utils/portfolioStatus'
 import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
-import { headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
+import { headerShowsHeadline, headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'

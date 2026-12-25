@@ -77,7 +77,9 @@
         @click="$emit('show-new')"
       ><span class="pf-nt-label">New turn </span><b>{{ newTurn }}</b><span v-if="newCount > 1" class="pf-nt-count" data-testid="turn-new-count">{{ newCount }}</span><span aria-hidden="true">▸</span></button>
     </div>
-    <h3 :id="headlineId" class="pf-tp-title" data-testid="turn-headline">{{ headline }}</h3>
+    <!-- issue #2543: a finished turn does not restate its headline (the list entry and the final message carry it); the text stays in the
+         DOM, visually hidden, as the dialog's accessible description -->
+    <h3 :id="headlineId" class="pf-tp-title" :class="{ 'pf-sr': !showHeadline }" data-testid="turn-headline">{{ headline }}</h3>
   </header>
 </template>
 
@@ -110,6 +112,8 @@ const props = defineProps({
   newCount: { type: Number, default: 0 },
   // issue #2538: {show, pressed, disabled, reason} of the fly-in / split view toggle (null = none)
   layoutToggle: { type: Object, default: null },
+  // issue #2543: false on a finished turn (the headline is then only the accessible description)
+  showHeadline: { type: Boolean, default: true },
 })
 defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout'])
 const modeBtn = ref(null)

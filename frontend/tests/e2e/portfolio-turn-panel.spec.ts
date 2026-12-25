@@ -366,6 +366,32 @@ for (const theme of THEME_SET) {
   }
 }
 
+// Issue #2543: a finished turn does not restate its headline in the header (the list entry and the final message carry it);
+// running / waiting turns keep it, the accessible description stays, and stepping moves no content.
+for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
+  test(`header headline only where the body lacks it: ${vp.name}`, async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', vp.size);
+    const head = page.getByTestId('turn-headline');
+    const visibleHeadline = () => head.evaluate((el) => el.getBoundingClientRect().height > 2);
+    const headerH = async () => (await page.getByTestId('turn-header').boundingBox())!.height;
+    await openPanel(page, 'docs-rewrite');
+    expect(await visibleHeadline()).toBe(false);
+    await expect(head).toHaveText('Docs rewrite: install and quickstart pages are done');
+    await expect(panel(page)).toHaveAttribute('aria-describedby', (await head.getAttribute('id'))!);
+    await expect(page.getByTestId('turn-since')).toContainText('Docs rewrite: install and quickstart pages are done');
+    await expect(page.getByTestId('turn-markdown')).toContainText('Docs rewrite');
+    const done = await headerH();
+    await closePanel(page);
+    await openPanel(page, 'migration-run');
+    expect(await visibleHeadline()).toBe(true);
+    expect(await headerH()).toBeGreaterThan(done);
+    await closePanel(page);
+    await openPanel(page, 'deploy-bot');
+    expect(await visibleHeadline()).toBe(true);
+    await context.close();
+  });
+}
+
 test('resource full view: reduced motion, draft and inline preview survive, close button reachable at 360', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 360, height: 740 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
