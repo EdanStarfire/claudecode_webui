@@ -49,29 +49,6 @@
       {{ syncError }}
     </div>
 
-    <hr class="my-3">
-
-    <h6 class="mb-2">Agent Strip</h6>
-    <div class="mb-3">
-      <label class="form-label" for="maxPeekCards">Max peek cards</label>
-      <input
-        id="maxPeekCards"
-        type="number"
-        class="form-control form-control-sm"
-        :class="{ 'is-invalid': maxPeekCardsError }"
-        min="1"
-        step="1"
-        :value="config?.max_peek_cards ?? 100"
-        @input="onMaxPeekCardsInput($event.target.value)"
-      >
-      <div v-if="maxPeekCardsError" class="invalid-feedback">{{ maxPeekCardsError }}</div>
-      <small class="form-text text-muted">
-        Maximum peek cards rendered in a collapsed agent stack before showing a sentinel summary
-        (default: 100, minimum: 1). Larger values increase strip width; smaller values rely
-        more heavily on the sentinel chip for at-a-glance state visibility.
-      </small>
-    </div>
-
     <div class="mb-3">
       <label class="form-label" for="maxSubagentsPerSession">Max subagents per session</label>
       <input
@@ -192,25 +169,6 @@
       <input
         class="form-check-input"
         type="checkbox"
-        id="enableExperimentalNavHeader"
-        :checked="config?.enable_experimental_nav_header"
-        @change="toggleExperimentalNavHeader"
-      >
-      <label class="form-check-label" for="enableExperimentalNavHeader">
-        Experimental breadcrumb nav header
-      </label>
-      <small class="form-text text-muted d-block">
-        Replaces the project pill bar and agent strip with a single-row breadcrumb nav
-        (project › session), reclaiming vertical space. Project and session details move into
-        click-to-open dropdowns. Experimental — behavior may change. Applies immediately, no
-        reload needed.
-      </small>
-    </div>
-
-    <div class="form-check form-switch mb-3">
-      <input
-        class="form-check-input"
-        type="checkbox"
         id="compactMinionTreeRows"
         :checked="config?.compact_minion_tree_rows"
         @change="toggleCompactMinionTreeRows"
@@ -222,25 +180,6 @@
         Shows Project Overview minion rows (Hierarchy and Flat view) in a denser, single-line
         layout — drops the role subtitle line and tightens row spacing to fit more rows on
         screen. Can also be toggled directly from Project Overview's view controls. Default: on.
-      </small>
-    </div>
-
-    <div class="form-check form-switch mb-3">
-      <input
-        class="form-check-input"
-        type="checkbox"
-        id="compactBreadcrumbRows"
-        :checked="config?.compact_breadcrumb_rows"
-        @change="toggleCompactBreadcrumbRows"
-      >
-      <label class="form-check-label" for="compactBreadcrumbRows">
-        Compact breadcrumb dropdown rows
-      </label>
-      <small class="form-text text-muted d-block">
-        Shows each session in the breadcrumb nav header's dropdown as a single line (name — role)
-        instead of two stacked lines, and drops the Docker/schedule badges. Only visible when the
-        experimental breadcrumb nav header above is also enabled. Applies immediately, no reload
-        needed.
       </small>
     </div>
 
@@ -301,20 +240,9 @@ const props = defineProps({
 const emit = defineEmits(['update:config', 'update:legionConfig'])
 
 const maxMinionsError = ref(null)
-const maxPeekCardsError = ref(null)
 const maxSubagentsError = ref(null)
 const resumeBatchSizeError = ref(null)
 const resumeBatchDelayError = ref(null)
-
-function onMaxPeekCardsInput(value) {
-  const parsed = parseInt(value, 10)
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    maxPeekCardsError.value = 'Must be a positive integer'
-    return
-  }
-  maxPeekCardsError.value = null
-  emit('update:config', { ...props.config, max_peek_cards: parsed })
-}
 
 function onMaxSubagentsInput(value) {
   const parsed = parseInt(value, 10)
@@ -393,24 +321,10 @@ function toggleAutoModeServerClassifier(event) {
   })
 }
 
-function toggleExperimentalNavHeader(event) {
-  emit('update:config', {
-    ...props.config,
-    enable_experimental_nav_header: event.target.checked
-  })
-}
-
 function toggleCompactMinionTreeRows(event) {
   emit('update:config', {
     ...props.config,
     compact_minion_tree_rows: event.target.checked
-  })
-}
-
-function toggleCompactBreadcrumbRows(event) {
-  emit('update:config', {
-    ...props.config,
-    compact_breadcrumb_rows: event.target.checked
   })
 }
 

@@ -424,74 +424,37 @@ async def test_put_config_resume_batch_delay_seconds_rejects_non_int(tmp_path):
     assert resp.status_code == 400
 
 
-# ── GET/PUT /api/config — enable_experimental_nav_header (issue #1723) ──────
+# ── Retired nav settings (issue #2541) ──────────────────────────────────────
+
+_RETIRED_NAV_KEYS = ("enable_experimental_nav_header", "compact_breadcrumb_rows", "max_peek_cards")
+
 
 @pytest.mark.asyncio
-async def test_get_config_enable_experimental_nav_header_default(tmp_path):
+async def test_get_config_omits_retired_nav_settings(tmp_path):
     app, _ = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/api/config")
     assert resp.status_code == 200
-    assert resp.json()["config"]["features"]["enable_experimental_nav_header"] is False
+    features = resp.json()["config"]["features"]
+    for key in _RETIRED_NAV_KEYS:
+        assert key not in features
 
 
 @pytest.mark.asyncio
-async def test_put_config_enable_experimental_nav_header_round_trip(tmp_path):
+@pytest.mark.parametrize("value", [True, False, "yes", 0])
+async def test_put_config_ignores_retired_nav_settings(tmp_path, value):
+    """Old browsers / scripts may still send the removed keys: no error, nothing stored."""
     app, _ = _make_app(tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         put_resp = await client.put("/api/config", json={
-            "features": {"enable_experimental_nav_header": True}
+            "features": {key: value for key in _RETIRED_NAV_KEYS}
         })
         assert put_resp.status_code == 200
-        assert put_resp.json()["config"]["features"]["enable_experimental_nav_header"] is True
-
         get_resp = await client.get("/api/config")
-    assert get_resp.json()["config"]["features"]["enable_experimental_nav_header"] is True
-
-
-@pytest.mark.asyncio
-async def test_put_config_enable_experimental_nav_header_rejects_non_bool(tmp_path):
-    app, _ = _make_app(tmp_path)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.put("/api/config", json={
-            "features": {"enable_experimental_nav_header": "yes"}
-        })
-    assert resp.status_code == 400
-
-
-# ── GET/PUT /api/config — compact_breadcrumb_rows (issue #2087) ─────────────
-
-@pytest.mark.asyncio
-async def test_get_config_compact_breadcrumb_rows_default(tmp_path):
-    app, _ = _make_app(tmp_path)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get("/api/config")
-    assert resp.status_code == 200
-    assert resp.json()["config"]["features"]["compact_breadcrumb_rows"] is True
-
-
-@pytest.mark.asyncio
-async def test_put_config_compact_breadcrumb_rows_round_trip(tmp_path):
-    app, _ = _make_app(tmp_path)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        put_resp = await client.put("/api/config", json={
-            "features": {"compact_breadcrumb_rows": False}
-        })
-        assert put_resp.status_code == 200
-        assert put_resp.json()["config"]["features"]["compact_breadcrumb_rows"] is False
-
-        get_resp = await client.get("/api/config")
-    assert get_resp.json()["config"]["features"]["compact_breadcrumb_rows"] is False
-
-
-@pytest.mark.asyncio
-async def test_put_config_compact_breadcrumb_rows_rejects_non_bool(tmp_path):
-    app, _ = _make_app(tmp_path)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.put("/api/config", json={
-            "features": {"compact_breadcrumb_rows": "yes"}
-        })
-    assert resp.status_code == 400
+    for resp in (put_resp, get_resp):
+        features = resp.json()["config"]["features"]
+        for key in _RETIRED_NAV_KEYS:
+            assert key not in features
 
 
 # ── GET/PUT /api/config — block_cross_session_messaging (issue #1901/#1899) ─

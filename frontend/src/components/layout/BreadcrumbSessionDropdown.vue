@@ -201,4 +201,12 @@ function showDeletedAgentsModal() {
   background: var(--bs-secondary-bg);
   color: var(--bs-body-color);
 }
+
+@media (max-width: 767px) {
+  .bc-dropdown {
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+}
 </style>

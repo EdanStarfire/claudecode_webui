@@ -170,14 +170,11 @@ class FeaturesConfig:
     skill_sync_enabled: bool = True
     disable_openai_responses_count_tokens_api: bool = True  # issue #1473
     streaming_text_enabled: bool = True  # Issue #1486 — global kill switch (False disables platform-wide)
-    max_peek_cards: int = 100  # Issue #1587 — cap for collapsed chip peek stack
     max_subagents_per_session: int = 200  # Issue #1670 — global cap on concurrent subagent spawns
     forward_subagent_text: bool = True  # Issue #1671 — forward subagent assistant text/thinking to parent stream
     allow_background_agent: bool = False  # Issue #1688 — permit Agent(run_in_background=True) in Legion sessions instead of denying (default: off, preserves #1133 behavior)
     resume_batch_size: int = 10  # Issue #1733 — default batch size for throttled "Resume Sessions"
     resume_batch_delay_seconds: int = 5  # Issue #1791 — default pause between resume batches
-    enable_experimental_nav_header: bool = False  # Issue #1723 — opt-in compact breadcrumb nav header
-    compact_breadcrumb_rows: bool = True  # Issue #2087 — single-line breadcrumb session dropdown rows
     block_cross_session_messaging: bool = True  # Issue #1901/#1899 — force crossSessionInbound="refuse" and deny outbound SendMessage/ListAgents to non-local targets
     auto_mode_server_classifier: bool = True  # Issue #2009 — server-side Auto Mode classifier (free when eligible, silent fallback to local otherwise; default on per owner decision, may revisit after real-world observation)
     compact_minion_tree_rows: bool = True  # Issue #2061 — opt-out compact single-line minion tree rows (default: on)
@@ -307,16 +304,11 @@ class AppConfig:
                 "disable_openai_responses_count_tokens_api", True
             ),
             streaming_text_enabled=features_data.get("streaming_text_enabled", True),
-            max_peek_cards=features_data.get("max_peek_cards", 100),
             max_subagents_per_session=features_data.get("max_subagents_per_session", 200),
             forward_subagent_text=features_data.get("forward_subagent_text", True),
             allow_background_agent=features_data.get("allow_background_agent", False),
             resume_batch_size=features_data.get("resume_batch_size", 10),
             resume_batch_delay_seconds=features_data.get("resume_batch_delay_seconds", 5),
-            enable_experimental_nav_header=features_data.get(
-                "enable_experimental_nav_header", False
-            ),
-            compact_breadcrumb_rows=features_data.get("compact_breadcrumb_rows", True),
             block_cross_session_messaging=features_data.get(
                 "block_cross_session_messaging", True
             ),
@@ -425,14 +417,11 @@ class AppConfig:
                     self.features.disable_openai_responses_count_tokens_api
                 ),
                 "streaming_text_enabled": self.features.streaming_text_enabled,
-                "max_peek_cards": self.features.max_peek_cards,
                 "max_subagents_per_session": self.features.max_subagents_per_session,
                 "forward_subagent_text": self.features.forward_subagent_text,
                 "allow_background_agent": self.features.allow_background_agent,
                 "resume_batch_size": self.features.resume_batch_size,
                 "resume_batch_delay_seconds": self.features.resume_batch_delay_seconds,
-                "enable_experimental_nav_header": self.features.enable_experimental_nav_header,
-                "compact_breadcrumb_rows": self.features.compact_breadcrumb_rows,
                 "block_cross_session_messaging": self.features.block_cross_session_messaging,
                 "auto_mode_server_classifier": self.features.auto_mode_server_classifier,
                 "compact_minion_tree_rows": self.features.compact_minion_tree_rows,

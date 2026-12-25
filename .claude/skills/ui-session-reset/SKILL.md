@@ -81,12 +81,12 @@ After reset, the session goes through `starting` → `active` states. Poll for t
 
 Wait for the active chip to show green (idle) state:
 ```
-wait_for(selector=".agent-chip.active .ac-status-sq.active", timeout=30000)
+wait_for(selector=".breadcrumb-bar .crumb-status-dot.active", timeout=30000)
 ```
 
 While waiting, also check that the session is not in error state:
 ```javascript
-const sq = document.querySelector('.agent-chip.active .ac-status-sq');
+const sq = document.querySelector('.breadcrumb-bar .crumb-status-dot');
 sq?.classList.contains('error') // if true, report error
 ```
 
@@ -111,7 +111,7 @@ wait_for(selector="#message-input:not([disabled])", timeout=10000)
 
 - **Manage modal doesn't open**: The trigger button may have a different selector. Take a screenshot and look for a gear icon or "manage" text near the session.
 - **Reset button not found**: The modal may show a different view. Check for spinner or loading state.
-- **Session enters error state after reset**: Red dot (`.ac-status-sq.error`). Report the error and suggest checking server logs.
+- **Session enters error state after reset**: Red dot (`.crumb-status-dot.error`). Report the error and suggest checking server logs.
 - **Session never becomes active after 30s**: Session may be stuck in `starting`. Check browser console messages.
 
 ## Notes

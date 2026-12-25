@@ -218,8 +218,7 @@ test.describe('reduced motion (issue #2487)', () => {
       // a processing stint is open and a session is processing: the pulses/spinners must be off
       await expect(page.locator('[data-testid=portfolio-session-row][data-status=processing]').first()).toBeVisible();
       await page.waitForTimeout(400);
-      // Scope: the Portfolio view. The legacy AgentChip status square (layout/, retired with the overview in P15) pulses
-      // regardless of the setting: reported as an annotation, not asserted here.
+      // Scope: the Portfolio view. Animations outside it (e.g. the breadcrumb status squares) are reported as an annotation, not asserted here.
       const all = await page.evaluate(() => document.getAnimations()
         .filter((a) => a instanceof CSSAnimation && a.playState === 'running')
         .map((a) => {

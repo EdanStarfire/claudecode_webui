@@ -49,11 +49,6 @@ def build_router(webui) -> APIRouter:
             features = body["features"]
             if "skill_sync_enabled" in features:
                 config.features.skill_sync_enabled = features["skill_sync_enabled"]
-            if "max_peek_cards" in features:
-                val = features["max_peek_cards"]
-                if not isinstance(val, int) or val < 1:
-                    raise ValueError("max_peek_cards must be a positive integer")
-                config.features.max_peek_cards = val
             if "max_subagents_per_session" in features:
                 val = features["max_subagents_per_session"]
                 if not isinstance(val, int) or not (1 <= val <= 200):
@@ -79,16 +74,6 @@ def build_router(webui) -> APIRouter:
                 if not isinstance(val, int) or val < 0:
                     raise ValueError("resume_batch_delay_seconds must be a non-negative integer")
                 config.features.resume_batch_delay_seconds = val
-            if "enable_experimental_nav_header" in features:
-                val = features["enable_experimental_nav_header"]
-                if not isinstance(val, bool):
-                    raise ValueError("enable_experimental_nav_header must be a boolean")
-                config.features.enable_experimental_nav_header = val
-            if "compact_breadcrumb_rows" in features:
-                val = features["compact_breadcrumb_rows"]
-                if not isinstance(val, bool):
-                    raise ValueError("compact_breadcrumb_rows must be a boolean")
-                config.features.compact_breadcrumb_rows = val
             if "block_cross_session_messaging" in features:
                 val = features["block_cross_session_messaging"]
                 if not isinstance(val, bool):

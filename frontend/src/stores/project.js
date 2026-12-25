@@ -355,7 +355,7 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
-   * Get status bar segments for a project's sessions (for ProjectPill status bar)
+   * Get status bar segments for a project's sessions (for the breadcrumb project status bar)
    * Returns array of { status: 'active'|'idle'|'waiting'|'error'|'none', flex: number }
    */
   function getStatusBarSegments(projectId, sessionStore, sortMode) {
@@ -379,7 +379,7 @@ export const useProjectStore = defineStore('project', () => {
       }
     }
 
-    // Top-level sessions sorted by the same mode as AgentStrip/MinionTree
+    // Top-level sessions sorted by the same mode as the breadcrumb dropdown/MinionTree
     const topLevel = Array.from(sessionMap.values())
       .filter(s => !allChildIds.has(s.session_id))
       .sort((a, b) => compareAgents(sortMode, a, b, {

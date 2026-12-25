@@ -78,9 +78,9 @@ document.querySelector('.header-indicator')?.className
 
 // Active session info
 {
-  chip: document.querySelector('.agent-chip.active')?.textContent?.trim(),
-  state: document.querySelector('.agent-chip.active .ac-status-sq')?.className,
-  permission: !!document.querySelector('.agent-chip.active .ac-alert.permission')
+  chip: document.querySelector('.breadcrumb-bar .crumb-main:not(.project-crumb)')?.textContent?.trim(),
+  state: document.querySelector('.breadcrumb-bar .crumb-status-dot')?.className,
+  permission: !!document.querySelector('.breadcrumb-bar .crumb-status-dot.paused')
 }
 ```
 
@@ -118,22 +118,22 @@ expected: ".header-indicator.connected"
 
 ### Check project is visible
 ```
-expected: "My Project"  (text in pill bar)
+expected: "My Project"  (text in the breadcrumb project crumb)
 ```
 
 ### Check session is idle (ready for input)
 ```
-expected: ".agent-chip.active .ac-status-sq.active"
+expected: ".breadcrumb-bar .crumb-status-dot.active"
 ```
 
 ### Check session is processing
 ```
-expected: ".agent-chip.active .ac-status-sq.active-processing"
+expected: ".breadcrumb-bar .crumb-status-dot.active-processing"
 ```
 
 ### Check session has permission prompt
 ```
-expected: ".agent-chip.active .ac-alert.permission"
+expected: ".breadcrumb-bar .crumb-status-dot.paused"
 ```
 
 ### Check message text appeared

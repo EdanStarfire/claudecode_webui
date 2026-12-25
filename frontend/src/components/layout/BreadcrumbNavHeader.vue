@@ -138,8 +138,7 @@ const browsingProject = computed(() => browsingProjectId.value ? projectStore.ge
 
 const activeProjectId = computed(() => sessionStore.currentSession?.project_id || null)
 
-// Mirrors ProjectPillBar's init/tracking watches so the breadcrumb works standalone
-// (it fully replaces ProjectPillBar+AgentStrip via v-if, so their watches don't run).
+// Keep the browsing project in step with the current session; default to the first project.
 watch(activeProjectId, (newId) => {
   if (newId) uiStore.setBrowsingProject(newId)
 })
@@ -150,7 +149,7 @@ watch(orderedProjects, (projects) => {
   }
 }, { immediate: true })
 
-// Mirrors AgentStrip's eager schedule load so session-row schedule badges render immediately
+// Eager schedule load (the session status bar reads the auto-resume schedule from it)
 watch(browsingProjectId, (projectId) => {
   if (projectId) scheduleStore.loadSchedules(projectId)
 }, { immediate: true })
@@ -232,7 +231,6 @@ function handleDocumentClick(e) {
   if (headerEl.value && headerEl.value.contains(e.target)) return
   projectDropdownOpen.value = false
   sessionDropdownOpen.value = false
-  uiStore.collapseAllStacks()
   if (activeProjectId.value && uiStore.browsingProjectId !== activeProjectId.value) {
     uiStore.setBrowsingProject(activeProjectId.value)
   }
@@ -498,6 +496,10 @@ onUnmounted(() => {
   }
   .crumb-main {
     max-width: 140px;
+  }
+  /* dropdowns anchor to the bar (not the segment) and span its width, so they never overflow a phone */
+  .crumb-segment {
+    position: static;
   }
 }
 </style>
