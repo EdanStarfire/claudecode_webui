@@ -30,6 +30,15 @@ from .analytics.history_backfill.derive import (
 )
 from .analytics.history_backfill.derive import PREFILTERS as DERIVE_PREFILTERS
 from .history_index import HistoryIndexState
+from .history_tool_calls import (
+    MAX_QUESTION_CALLS,
+    QUESTION_TOOL,
+    bound_views,
+    fold_call,
+    new_fold,
+    normalize_questions,
+    question_view,
+)
 from .history_turn_text import (
     DETAIL_MAX_CHARS,
     FINAL_MESSAGE_MAX_CHARS,
@@ -163,22 +172,7 @@ def _prompt_from_record(rec: dict) -> dict:
         prompt["input"] = tool_input
         prompt["input_truncated"] = False
     if kind == "question":
-        questions = []
-        for q in tool_input.get("questions") or []:
-            if not isinstance(q, dict):
-                continue
-            options = [
-                {"label": o.get("label"), "description": o.get("description")}
-                for o in (q.get("options") or [])
-                if isinstance(o, dict)
-            ]
-            questions.append({
-                "question": q.get("question"),
-                "header": q.get("header"),
-                "multi_select": bool(q.get("multiSelect") or q.get("multi_select")),
-                "options": options,
-            })
-        prompt["questions"] = questions
+        prompt["questions"] = normalize_questions(tool_input.get("questions"))
     return prompt
 
 
@@ -327,6 +321,8 @@ class Forward:
     truncated: bool = False
     links: list[dict] = field(default_factory=list)
     resource_calls: int = 0
+    answered: list[dict] = field(default_factory=list)  # AskUserQuestion views (issue #2568)
+    answered_truncated: bool = False
     segments: int = 0  # Deriver segments of the range (1 = only the prompted one)
     paused_s: float = 0.0
     skipped: int = 0
@@ -371,6 +367,7 @@ def scan_forward(
     links: dict[str, dict] = {}
     resource_ids: set[str] = set()
     seen_ids: set[str] = set()
+    questions: dict[str, dict] = {}  # AskUserQuestion folds, own cap, outside MAX_TOOL_CALLS
 
     def unparsable(_offset: int, _length: int) -> None:
         out.skipped += 1
@@ -395,6 +392,11 @@ def scan_forward(
         if not isinstance(tid, str):
             continue
         seen_ids.add(tid)
+        if rec.get("name") == QUESTION_TOOL or tid in questions:
+            if tid in questions or len(questions) < MAX_QUESTION_CALLS:
+                fold_call(questions.setdefault(tid, new_fold()), rec)
+            else:
+                out.answered_truncated = True
         view = _call_view(rec)
         if tid in calls:
             calls[tid] = view
@@ -425,6 +427,9 @@ def scan_forward(
     out.total = len(seen_ids)
     out.links = list(links.values())
     out.resource_calls = len(resource_ids)
+    views = [question_view(t, f) for t, f in questions.items() if f["name"] == QUESTION_TOOL]
+    out.answered, bounded = bound_views(views)
+    out.answered_truncated = out.answered_truncated or bounded
     return out
 
 
@@ -630,6 +635,8 @@ def read_turn(
         "links": forward.links,
         "resource_calls": forward.resource_calls,
         "resources": [],
+        "answered_questions": forward.answered,
+        "answered_questions_truncated": forward.answered_truncated,
         "as_of_offset": end,
         "skipped_lines": skipped,
         "tail_truncated": tail.truncated,

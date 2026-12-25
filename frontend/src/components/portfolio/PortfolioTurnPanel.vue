@@ -59,6 +59,7 @@
         </div>
         <div ref="bodyEl" class="pf-tp-body" tabindex="-1" role="region" :aria-label="bodyLabel" data-testid="turn-body">
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-live">{{ liveText }}</div>
+          <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-answer-sent">{{ answeredCount > 0 ? 'Answer sent.' : '' }}</div>
           <div v-if="viewState === 'loading'" class="pf-skel-wrap" aria-busy="true">
             <p class="pf-sr" role="status">Loading turns…</p>
             <div class="pf-skel" style="width: 60%" /><div class="pf-skel" /><div class="pf-skel" /><div class="pf-skel" style="width: 80%" /><div class="pf-skel" style="height: 90px" />
@@ -85,10 +86,12 @@
                 </div>
               </div>
               <PortfolioTurnStart :turn="turn" />
+              <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
               <PortfolioTurnMessage :turn="turn" :now-ms="now" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
-              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" />
+              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" />
+              <PortfolioAnsweredQuestions v-for="e in answered.after" :key="e.tool_use_id" :view="viewOf(e)" />
               <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
               <PortfolioTurnPrompt
                 v-for="(p, pi) in prompts" :key="p.requestId || pi" ref="promptEls" :prompt="p" :position="pi" :total="prompts.length"
@@ -171,6 +174,8 @@ import PortfolioTurnMessage from './PortfolioTurnMessage.vue'
 import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
+import PortfolioAnsweredQuestions from './PortfolioAnsweredQuestions.vue'
+import { fromTurnItem, splitAnswered } from '@/utils/portfolioAnswered'
 import PortfolioTurnReply from './PortfolioTurnReply.vue'
 import PortfolioTurnResizer from './PortfolioTurnResizer.vue'
 import PortfolioTurnRuns from './PortfolioTurnRuns.vue'
@@ -236,6 +241,10 @@ const prompts = ctl.shownPrompts
 // the one prompt that can be answered now (API order, oldest first); the others are read-only until it is answered
 const activeId = computed(() => ctl.activePrompt()?.requestId || null)
 const promptEls = ref([])
+// issue #2568: answered questions (persisted + optimistic) in reading order; one builder, so both render identically
+const viewOf = (e) => fromTurnItem(e)
+const answered = computed(() => splitAnswered(ctl.answeredEntries.value, turn.value?.final_message?.timestamp))
+const answeredViews = computed(() => Object.fromEntries(ctl.answeredEntries.value.filter((e) => e.tool_use_id).map((e) => [e.tool_use_id, fromTurnItem(e)])))
 const isAnswerable = (p) => answerState(p, { sessionState: session.value?.state, turnStatus: turn.value?.status }) === 'actionable' && ctl.answers[p.requestId]?.phase !== 'gone' && ctl.answers[p.requestId]?.phase !== 'stopped' && activeId.value === p.requestId
 // focus goes to the Waiting-on-you heading when a prompt appears or the next one takes over (never onto an Allow button)
 watch(activeId, (id, prev) => {
@@ -246,14 +255,15 @@ watch(activeId, (id, prev) => {
   })
 })
 // after the last prompt is answered the panel stays open: focus moves to that (now answered) prompt block, never lost to the page
-const answeredCount = computed(() => prompts.value.filter((p) => ctl.answers[p.requestId]?.phase === 'answered').length)
+const answeredCount = computed(() => Object.values(ctl.answers).filter((a) => a?.phase === 'answered').length)
 watch(answeredCount, (n, prev) => {
   if (n <= prev) return
   nextTick(() => {
     if (activeId.value) return
     if (!(panelEl.value?.contains(document.activeElement) || document.activeElement === document.body)) return
-    const last = promptEls.value?.[prompts.value.length - 1]
-    if (last) last.focusHeading?.()
+    const heads = bodyEl.value?.querySelectorAll('[data-testid="turn-answered-heading"]')
+    const last = heads?.[heads.length - 1]
+    if (last) last.focus({ preventScroll: false })
     else panelEl.value?.focus?.()
   })
 })

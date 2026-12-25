@@ -220,7 +220,7 @@ export function turnNotes(turn, previous, lookup = () => null) {
 
 /** Model of one pending prompt (kind permission | question | relay) with the fields P12 needs to answer it. */
 function modelOf(p, index) {
-  const common = { requestId: p.request_id || null, answerable: p.answerable ?? null, index }
+  const common = { requestId: p.request_id || null, toolUseId: p.tool_use_id || null, askedAt: p.requested_at ?? null, answerable: p.answerable ?? null, index }
   if (p.kind === 'question') {
     // the API's normalised questions use `multi_select`; the answer builders read `multiSelect`. `inputQuestions` is the
     // tool's ORIGINAL questions array: the REST answer echoes it back in `updated_input`, as the in-session prompt does.
