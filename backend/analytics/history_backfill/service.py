@@ -1,6 +1,6 @@
 """HistoryBackfillService: background rebuild of Portfolio lifecycle history (issue #2437).
 
-Resource bounds (per run; documented in CLAUDE.md "Portfolio history backfill"):
+Resource bounds (per run):
 one worker, sessions strictly sequential; scan duty cycle 33% (``SCAN_THROTTLE`` = 2: sleep 2x the
 busy time per 1 MiB batch); <= 500 rows per transaction (``MAX_CHUNK_STINTS`` stints) with a 50 ms
 sleep after each commit; a pass over one session is a slice of ``SLICE_SECONDS`` wall or
