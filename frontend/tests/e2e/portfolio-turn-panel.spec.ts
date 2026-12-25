@@ -166,12 +166,16 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-allow-once')).toBeVisible(); // #2461: the answer controls (P12)
       await expect(page.getByTestId('turn-mark-read')).toHaveCount(0);
       expect(PERM_CMD.length).toBeGreaterThan(100);
+      await expect(page.getByTestId('turn-since')).toContainText('Waiting on you · 1 prompt');
+      await expect(page.getByTestId('turn-since')).not.toContainText('up to date');
+      await expect(page.getByTestId('turn-since-waiting')).toBeVisible();
       await shot(page, theme, vp.name, '05-waiting-permission');
       await closePanel(page);
       await openPanel(page, 'release-planner');
       await body('Question for you');
       await body('Blue/green switch');
       await expect(page.getByTestId('turn-own-words')).toBeVisible(); // #2461: the answer controls (P12)
+      await expect(page.getByTestId('turn-since')).toContainText('Waiting on you · 1 prompt');
       await shot(page, theme, vp.name, '06-waiting-question');
       await closePanel(page);
 

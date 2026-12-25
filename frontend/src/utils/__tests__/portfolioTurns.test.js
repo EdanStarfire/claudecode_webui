@@ -25,6 +25,36 @@ describe('sinceList', () => {
   })
 })
 
+describe('sinceList states (#2545)', () => {
+  const W = (n, kinds = ['permission']) => H(n, null, { status: 'waiting_on_you', pending_kinds: kinds })
+  it('waiting with nothing unread -> waiting, prompt count, row listed', () => {
+    const r = sinceList([H(1, 10), H(2, 20), W(3, ['permission', 'question'])], 1e9)
+    expect(r.mode).toBe('waiting')
+    expect(r.waitingCount).toBe(2)
+    expect(r.waitingNumbers).toEqual([3])
+    expect(r.items.map((h) => h.number)).toEqual([1, 2, 3])
+  })
+  it('waiting without pending_kinds counts one', () => {
+    expect(sinceList([H(1, 10), { number: 2, status: 'waiting_on_you', ended_at: null }], 1e9).waitingCount).toBe(1)
+  })
+  it('running with nothing unread -> running, not up to date', () => {
+    const r = sinceList([H(1, 10), H(2, null, { status: 'running' })], 1e9)
+    expect(r.mode).toBe('running')
+    expect(r.waitingCount).toBe(0)
+  })
+  it('none -> upToDate; waiting beats running', () => {
+    expect(sinceList([H(1, 10)], 1e9).mode).toBe('upToDate')
+    expect(sinceList([H(1, null, { status: 'running' }), W(2)], 1e9).mode).toBe('waiting')
+  })
+  it('unread plus waiting stays unread, the waiting turn is appended', () => {
+    const r = sinceList([H(1, 100), W(2)], 0)
+    expect(r.mode).toBe('unread')
+    expect(r.unreadCount).toBe(1)
+    expect(r.items.map((h) => h.number)).toEqual([1, 2])
+    expect(r.waitingCount).toBe(1)
+  })
+})
+
 describe('snippet300', () => {
   it('returns short text verbatim', () => expect(snippet300('hi')).toEqual({ text: 'hi', truncated: false, total: 2 }))
   it('caps at a word boundary with an ellipsis', () => {
