@@ -202,7 +202,7 @@ test.describe('Portfolio runs and resets (#2537)', () => {
     await page.getByTestId('portfolio-range-all').click();
     const m = row(page, 'many-runs');
     await m.getByTestId('portfolio-run-chip').click();
-    await page.getByRole('menu').getByText(/Run 5,/).click();
+    await page.getByRole('menu').getByText(/Run 5,/).first().click();
     await expect(m.getByTestId('portfolio-run-expanded')).toHaveCount(1);
     await m.getByTestId('portfolio-run-chip').click();
     await page.getByText('Collapse earlier runs').click();

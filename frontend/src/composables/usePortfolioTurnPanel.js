@@ -1,10 +1,11 @@
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, watch } from 'vue'
 import { usePollingStore } from '@/stores/polling'
 import { useDraftStore } from '@/stores/drafts'
+import { usePortfolioRunsStore } from '@/stores/portfolioRuns'
 import { ESC_PRIORITY, ESC_PRIORITY_NONMODAL } from './usePortfolioEsc'
 import { panelIsModal } from './usePortfolioPanelMode'
 import { displayStatus } from '@/utils/portfolioStatus'
-import { findStartedTurn, openQuery, parseTurnQuery, promptModels, sinceList, stepTarget } from '@/utils/portfolioTurns'
+import { findStartedTurn, openQuery, parseTurnQuery, promptModels, runUnavailableText, sinceList, stepTarget } from '@/utils/portfolioTurns'
 import { outcomeOf } from '@/utils/portfolioAnswer'
 import { replyState } from '@/utils/portfolioReply'
 
@@ -33,12 +34,16 @@ export function createPortfolioTurnPanel({
   router, route, sessionStore, turnsStore, esc = null, toasts = null, isLoaded = () => true,
   pollingStore = null, sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
   enqueueMessage = null, queueStore = null, openQueuePanel = null,
-  draftStore = null, isPhone = () => false, attachments = null,
+  draftStore = null, isPhone = () => false, attachments = null, runsStore = null,
 }) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
     replyOpen: false, replySending: false, replyError: '', pending: null,
+    // issue #2548: the archived run being read ({archiveId, number, startedMs, endedMs, key}) or null = the current run
+    run: null,
   })
+  const runs = runsStore || usePortfolioRunsStore()
+  let runPushed = false
   // issue #2461 (P12): per request id, what became of the owner's answer in this panel:
   // sending | answered | gone (404/409, "answered elsewhere or no longer pending") | stopped | error
   const answers = reactive({})
@@ -59,10 +64,12 @@ export function createPortfolioTurnPanel({
   let pendingTimer = null
   let pendingDeadline = null
 
-  const entry = computed(() => (state.sessionId ? turnsStore.entryOf(state.sessionId) : null))
+  // the turns-store key of what the panel shows: the session, or its archived run (issue #2548)
+  const storeKey = () => (state.run ? state.run.key : state.sessionId)
+  const entry = computed(() => (storeKey() ? turnsStore.entryOf(storeKey()) : null))
   const turn = computed(() => entry.value?.turns.get(state.number) ?? null)
   const session = computed(() => (state.sessionId ? sessionStore.getSession(state.sessionId) : null))
-  const since = computed(() => sinceList([...(entry.value?.headlines.values() ?? [])], state.lookedAt))
+  const since = computed(() => sinceList([...(entry.value?.headlines.values() ?? [])], state.lookedAt, { archived: !!state.run }))
   const isLatest = computed(() => !!entry.value && state.number === entry.value.latest)
   const waiting = computed(() => turn.value?.status === 'waiting_on_you')
   const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value || answerBlockShown() }))
@@ -70,28 +77,31 @@ export function createPortfolioTurnPanel({
   // (a prompt kept on screen with its notice, e.g. "Answered elsewhere", also owns the slot: the answer block and the bar never render together)
   // a prompt we answered ourselves stays visible as "Answer sent" (issue 2484) but no longer owns the slot: the bar is usable again
   const answerBlockShown = () => shownPrompts.value.some((p) => answers[p.requestId]?.phase !== 'answered')
-  const replyVisible = computed(() => !!turn.value && isLatest.value && !waiting.value && !answerBlockShown())
+  const replyVisible = computed(() => !state.run && !!turn.value && isLatest.value && !waiting.value && !answerBlockShown())
   const replyExpanded = computed(() => state.replyOpen && replyVisible.value && reply.value.enabled)
-  const canMarkRead = computed(() => !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
+  const canMarkRead = computed(() => !state.run && !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
   const previousTurn = computed(() => {
     const n = (state.number ?? 0) - 1
     return entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
   })
 
   // ---- URL -----------------------------------------------------------------------------------------
-  const queryWith = (panel, turnNo) => {
+  const queryWith = (panel, turnNo, run = null) => {
     const q = { ...route.query }
     delete q.panel
     delete q.turn
+    delete q.run
     if (panel) q.panel = panel
+    // issue #2548: ?panel=<id>&run=<archive_id>&turn=N
+    if (panel && run) q.run = run
     if (panel && turnNo) q.turn = String(turnNo)
     return q
   }
   function syncUrl({ push = false } = {}) {
     if (!state.open) return
     const off = entry.value && state.number !== entry.value.latest ? state.number : null
-    const query = queryWith(state.sessionId, off)
-    const same = route.query.panel === query.panel && (route.query.turn ?? null) === (query.turn ?? null)
+    const query = queryWith(state.sessionId, off, state.run?.archiveId ?? null)
+    const same = route.query.panel === query.panel && (route.query.turn ?? null) === (query.turn ?? null) && (route.query.run ?? null) === (query.run ?? null)
     if (same && !push) return
     if (push) { router.push({ query }); pushedEntry = true } else router.replace({ query })
   }
@@ -100,7 +110,7 @@ export function createPortfolioTurnPanel({
   // Only the latest, settled, non-waiting turn of a non-paused session counts as "being looked at". A pending
   // refetch (stale) or a notice for a newer turn blocks it, so turn N+1 is never marked read before it is shown.
   const displayedId = () => {
-    if (!state.open || state.stale || state.notice) return null
+    if (!state.open || state.run || state.stale || state.notice) return null
     const e = entry.value
     if (!e || e.status !== 'ready' || state.number !== e.latest) return null
     if (turn.value?.status === 'waiting_on_you') return null
@@ -110,19 +120,19 @@ export function createPortfolioTurnPanel({
 
   // ---- loading ---------------------------------------------------------------------------------------
   async function ensureTurn(number, { force = false } = {}) {
-    const id = state.sessionId
+    const id = storeKey()
     const e = turnsStore.entryOf(id)
     if (!e) return
     if (!force && e.turns.has(number) && FINAL.has(e.turns.get(number).status)) { state.turnLoading = false; prefetchNeighbours(number); return }
     if (!e.turns.has(number) || force) state.turnLoading = !e.turns.has(number)
     const t = await turnsStore.loadTurn(id, number, { force })
-    if (state.sessionId === id && state.number === number) {
+    if (storeKey() === id && state.number === number) {
       state.turnLoading = false
       if (t) prefetchNeighbours(number)
     }
   }
   function prefetchNeighbours(number) {
-    const id = state.sessionId
+    const id = storeKey()
     if (number > 1) turnsStore.prefetch(id, number - 1)
     if (entry.value && number < entry.value.latest) turnsStore.prefetch(id, number + 1)
   }
@@ -130,8 +140,8 @@ export function createPortfolioTurnPanel({
   async function startLoad(id, wantTurn) {
     const token = ++openToken
     const e = await turnsStore.open(id)
-    if (token !== openToken || state.sessionId !== id) return
-    if (e?.status === 'gone') { goneClose(); return }
+    if (token !== openToken || storeKey() !== id) return
+    if (e?.status === 'gone' && !state.run) { goneClose(); return }
     if (e?.status !== 'ready') return
     const target = wantTurn && wantTurn >= 1 && wantTurn <= e.latest ? wantTurn : e.latest
     state.number = target
@@ -141,7 +151,7 @@ export function createPortfolioTurnPanel({
   }
 
   // ---- open / close ----------------------------------------------------------------------------------
-  function open(sessionId, { opener: el = null, turn: wantTurn = null, fromUrl = false } = {}) {
+  function open(sessionId, { opener: el = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null } = {}) {
     if (!sessionId || !sessionStore.getSession(sessionId)) return
     if (state.open && state.sessionId === sessionId) return
     clearTimers()
@@ -149,7 +159,7 @@ export function createPortfolioTurnPanel({
     opener = el
     const wasOpen = state.open
     Object.assign(state, {
-      open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false,
+      open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false, run: null,
       replyOpen: !!isPhone() && (drafts.hasMessage(sessionId) || (attachments?.list(sessionId).length ?? 0) > 0), replySending: false, replyError: '', pending: null,
       lookedAt: sessionStore.readThroughMs(sessionId), name: sessionStore.getSession(sessionId)?.name || sessionId,
     })
@@ -158,7 +168,9 @@ export function createPortfolioTurnPanel({
       if (wasOpen) router.replace({ query: queryWith(sessionId, null) })
       else { router.push({ query: queryWith(sessionId, null) }); pushedEntry = true }
     }
-    startLoad(sessionId, wantTurn)
+    runPushed = false
+    if (wantRun) openRunFromUrl(wantRun, wantTurn)
+    else startLoad(sessionId, wantTurn)
   }
 
   function teardown() {
@@ -167,7 +179,8 @@ export function createPortfolioTurnPanel({
     openToken++
     unregisterSource?.()
     unregisterSource = null
-    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, replyOpen: false, replySending: false, replyError: '', pending: null })
+    runPushed = false
+    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, run: null, replyOpen: false, replySending: false, replyError: '', pending: null })
   }
   /** Close from the panel (Esc, ×, backdrop): history.back when the panel pushed its own entry, else drop the params. */
   function close() {
@@ -206,12 +219,12 @@ export function createPortfolioTurnPanel({
   }
   const step = (dir) => { const t = stepTarget(state.number, entry.value?.latest, dir); if (t) go(t) }
   function showNew() { if (state.notice) go(state.notice) }
-  function retry() { if (state.sessionId) { const id = state.sessionId; startLoad(id, state.number) } }
+  function retry() { if (state.sessionId) startLoad(storeKey(), state.number) }
 
   // ---- actions ---------------------------------------------------------------------------------------
   async function markRead() {
     const id = state.sessionId
-    if (!id || waiting.value) return
+    if (!id || waiting.value || state.run) return
     try {
       await sessionStore.markRead(id)
       toasts?.push({ kind: 'success', text: 'Marked read' })
@@ -225,9 +238,70 @@ export function createPortfolioTurnPanel({
     if (!id) return
     if (queue) openQueuePanel?.() // issue 2521: the Queue panel is expanded before the session view mounts
     const query = queue ? {} : openQuery(turn.value || entry.value?.headlines.get(state.number))
+    const archiveId = state.run?.archiveId
     pushedEntry = false
     teardown()
-    router.push({ name: 'session', params: { sessionId: id }, query })
+    // issue #2548: "View in archive" opens the existing archive session view at this turn
+    if (archiveId) router.push({ name: 'session-archive', params: { sessionId: id, archiveId }, query })
+    else router.push({ name: 'session', params: { sessionId: id }, query })
+  }
+
+  // ---- earlier runs (issue #2548) ----------------------------------------------------------------------
+  const runList = computed(() => (state.sessionId ? runs.entryOf(state.sessionId) : null))
+  const loadRuns = (opts) => (state.sessionId ? runs.load(state.sessionId, opts) : Promise.resolve(null))
+  function enterRun(info) {
+    const id = state.sessionId
+    const projectId = session.value?.project_id
+    if (!projectId) return false
+    const key = turnsStore.registerRun(projectId, id, info.archiveId)
+    clearTimers()
+    resetAnswers()
+    Object.assign(state, {
+      run: { archiveId: info.archiveId, number: info.number ?? null, startedMs: info.startedMs ?? null, endedMs: info.endedMs ?? null, key },
+      number: null, notice: null, stale: false, turnLoading: false, stopped: false, replyOpen: false, replySending: false, replyError: '', pending: null,
+    })
+    return true
+  }
+  /** Read one earlier run in the panel (read-only). A new history entry, so Back returns to the current run. */
+  function openRun(info, { turn: wantTurn = null } = {}) {
+    if (!state.open || !state.sessionId || !info?.archiveId || state.run?.archiveId === info.archiveId) return
+    if (!enterRun(info)) return
+    router.push({ query: queryWith(state.sessionId, null, info.archiveId) })
+    runPushed = true
+    startLoad(state.run.key, wantTurn)
+  }
+  /** The URL names a run (reload, Back / Forward, a pasted link): enter it, then fill the label and dates from the run list. */
+  async function openRunFromUrl(archiveId, wantTurn) {
+    const id = state.sessionId
+    if (!enterRun({ archiveId })) { leaveRunState(wantTurn); return }
+    const key = state.run.key
+    startLoad(key, wantTurn)
+    const list = await runs.load(id)
+    const known = list?.runs.find((r) => r.archiveId === archiveId)
+    if (known && state.run?.key === key) Object.assign(state.run, { number: known.number, startedMs: known.startedMs, endedMs: known.endedMs })
+  }
+  function leaveRunState(wantTurn = null) {
+    clearTimers()
+    state.run = null
+    state.number = null
+    state.turnLoading = false
+    if (state.sessionId) startLoad(state.sessionId, wantTurn)
+  }
+  /** "Back to current run": Back when the run was pushed by this panel, else drop the param. */
+  function backToCurrent() {
+    if (!state.run) return
+    if (runPushed) { runPushed = false; router.back() } else router.replace({ query: queryWith(state.sessionId, null) })
+    leaveRunState()
+  }
+  /** Open run N of a session in the panel (the timeline segment path): opens the panel when needed. */
+  async function openRunNumber(sessionId, number, { opener: el = null } = {}) {
+    if (!sessionId || !sessionStore.getSession(sessionId)) return
+    const list = await runs.load(sessionId, { force: true })
+    const r = list?.runs.find((x) => x.number === number)
+    if (!r) { toasts?.push({ kind: 'info', text: `Run ${number} is not in the run list` }); return }
+    if (!r.available) { toasts?.push({ kind: 'info', text: `Run ${number}: ${runUnavailableText(r.reason)}` }); return }
+    if (!state.open || state.sessionId !== sessionId) open(sessionId, { opener: el })
+    openRun(r)
   }
 
   // ---- answering (issue #2461, P12) ---------------------------------------------------------------------
@@ -485,7 +559,7 @@ export function createPortfolioTurnPanel({
   // ---- live refresh ----------------------------------------------------------------------------------
   function clearTimers() { clearTimeout(stepTimer); clearTimeout(refreshTimer); clearPending(); inflight = false; rerun = false }
   function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
-    if (!state.open || !entry.value || entry.value.status !== 'ready') return
+    if (!state.open || state.run || !entry.value || entry.value.status !== 'ready') return
     state.stale = true
     clearTimeout(refreshTimer)
     refreshTimer = setTimeout(runRefresh, delay)
@@ -543,8 +617,8 @@ export function createPortfolioTurnPanel({
 
   // ---- route -> state --------------------------------------------------------------------------------
   watch(
-    () => [route.name, route.query.panel, route.query.turn, isLoaded()],
-    ([name, panel, turnQ, loaded]) => {
+    () => [route.name, route.query.panel, route.query.turn, isLoaded(), route.query.run],
+    ([name, panel, turnQ, loaded, runQ]) => {
       if (name !== 'portfolio') { if (state.open) closeFromRoute(); return }
       const id = typeof panel === 'string' ? panel : null
       if (!id) { if (state.open) closeFromRoute(); return }
@@ -555,7 +629,15 @@ export function createPortfolioTurnPanel({
           toasts?.push({ kind: 'warning', text: 'That session no longer exists' })
           return
         }
-        open(id, { fromUrl: true, turn: parseTurnQuery(turnQ) })
+        open(id, { fromUrl: true, turn: parseTurnQuery(turnQ), run: typeof runQ === 'string' && runQ ? runQ : null })
+        return
+      }
+      const wantRun = typeof runQ === 'string' && runQ ? runQ : null
+      if (wantRun !== (state.run?.archiveId ?? null)) {
+        // Back / Forward / a pasted link changed the run (issue #2548)
+        runPushed = false
+        if (wantRun) openRunFromUrl(wantRun, parseTurnQuery(turnQ))
+        else leaveRunState(parseTurnQuery(turnQ))
         return
       }
       const want = parseTurnQuery(turnQ) ?? entry.value?.latest
@@ -567,7 +649,8 @@ export function createPortfolioTurnPanel({
   // ---- Esc ---------------------------------------------------------------------------------------------
   // issue #2538: getter priorities, so a window resize across the desktop threshold re-orders them on the spot
   esc?.register({ id: 'turnReply', get priority() { return panelIsModal() ? ESC_PRIORITY.turnReply : ESC_PRIORITY_NONMODAL.turnReply }, isOpen: () => replyExpanded.value, close: collapseReply })
-  esc?.register({ id: 'turnPanel', get priority() { return panelIsModal() ? ESC_PRIORITY.turnPanel : ESC_PRIORITY_NONMODAL.turnPanel }, isOpen: () => state.open, close })
+  // issue #2548: Esc in an archived run goes back to the current run first, the next Esc closes the panel
+  esc?.register({ id: 'turnPanel', get priority() { return panelIsModal() ? ESC_PRIORITY.turnPanel : ESC_PRIORITY_NONMODAL.turnPanel }, isOpen: () => state.open, close: () => (state.run ? backToCurrent() : close()) })
   if (getCurrentInstance()) {
     onBeforeUnmount(() => {
       esc?.unregister('turnPanel')
@@ -580,7 +663,7 @@ export function createPortfolioTurnPanel({
 
   return {
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
-    open, close, step, go, showNew, retry, markRead, openSession, openQueue: () => openSession({ queue: true }),
+    open, close, step, go, showNew, retry, markRead, openSession, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
     answers, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued,
     getOpener: () => opener,

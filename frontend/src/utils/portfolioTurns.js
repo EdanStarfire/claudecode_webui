@@ -82,9 +82,11 @@ export function startedBy(turn) {
  * three turns, still oldest first. `headlines` may come in any order.
  * @returns {{mode: 'unread'|'upToDate', items: object[], unreadCount: number}}
  */
-export function sinceList(headlines, readThroughMs = 0) {
+export function sinceList(headlines, readThroughMs = 0, { archived = false } = {}) {
   const sorted = [...(Array.isArray(headlines) ? headlines : [])].filter((h) => h && Number.isFinite(h.number)).sort((a, b) => a.number - b.number)
   const boundary = Number.isFinite(readThroughMs) ? readThroughMs : 0
+  // Issue #2548: an archived run has no read state, no waiting turn and nothing live: its turns, oldest first
+  if (archived) return { mode: 'run', items: sorted, unreadCount: 0, waitingCount: 0, waitingNumbers: [], running: false }
   const unread = sorted.filter((h) => {
     const end = toMs(h.ended_at)
     return end !== null && end > boundary
@@ -366,4 +368,11 @@ export function startText(sm, parseInstruction) {
     return { text: parsed ? parsed.text : raw, received: parsed ? raw : null, plain: true }
   }
   return { text: raw.trim() ? raw : (sm.comm_summary || ''), received: null, plain: false }
+}
+
+/** Why an earlier run cannot be opened (issue #2548): the reason code of the run list as a sentence. */
+export function runUnavailableText(reason) {
+  if (reason === 'no_archive') return 'No archive kept. Archiving was off when this run was reset, or the archive was erased.'
+  if (reason === 'archive_empty') return 'The archive has no messages.'
+  return 'This run cannot be opened.'
 }

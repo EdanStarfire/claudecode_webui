@@ -570,13 +570,17 @@ async def test_permission_barrier_resolves_on_mark():
         cb = svc.create_permission_callback(session_id)
         start = asyncio.get_event_loop().time()
         task = asyncio.create_task(cb("Edit", {"file_path": "/x.py"}, ctx))
-        await asyncio.sleep(0.3)
+        # Poll for the update instead of a fixed 0.3 s sleep: under a loaded parallel run the loop can be
+        # starved for longer than that (the assertion below still bounds the time to resolve).
+        loop = asyncio.get_event_loop()
+        while not coord.update_tool_call_permission_request.called and loop.time() - start < 5.0:
+            await asyncio.sleep(0.01)
+        elapsed = loop.time() - start
         task.cancel()
         try:
             await task
         except (asyncio.CancelledError, Exception):
             pass
-        elapsed = asyncio.get_event_loop().time() - start
 
     coord.update_tool_call_permission_request.assert_called()
     assert elapsed < 1.0, "Should resolve well under 1 second once marked"

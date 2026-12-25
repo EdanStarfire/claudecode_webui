@@ -66,6 +66,7 @@
         :tab-stop="isActive"
         @expand="(n) => toggleRun(n)"
         @collapse-all="stintsStore.collapseAllRuns(row.id)"
+        @open-panel="(n) => openRunInPanel(n)"
       />
       <PortfolioMenuButton
         ref="menuBtn"
@@ -87,7 +88,7 @@
         :live="status.key !== 'stopped'"
         :expanded-runs="expandedRuns"
         :tab-stop="isActive"
-        @toggle-run="(n) => toggleRun(n)"
+        @toggle-run="(n, shift) => (shift ? openRunInPanel(n) : toggleRun(n))"
       />
     </div>
     <div class="pf-cell pf-cell-activity" role="gridcell">
@@ -127,6 +128,10 @@ const menuBtn = ref(null)
 // Issue #2537: expanded earlier runs of this session live in the stints store, outside the base data
 const stintsStore = usePortfolioStintsStore()
 const expandedRuns = computed(() => stintsStore.runsById.get(props.row.id) ?? null)
+// Issue #2548: Shift+click / Shift+Enter on a run segment (and the chip menu) read that run in the turn panel
+function openRunInPanel(n) {
+  if (actions.enabled) actions.turnPanel.openRunNumber(props.row.id, n, { opener: rowEl.value })
+}
 function toggleRun(n, forceOpen = false) {
   if (expandedRuns.value?.has(n) && !forceOpen) stintsStore.collapseRun(props.row.id, n)
   else stintsStore.expandRun(props.row.id, n)

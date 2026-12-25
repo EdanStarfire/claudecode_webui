@@ -330,6 +330,9 @@ class ApplicationService:
     async def get_archive_history_index(self, session_id: str, archive_id: str) -> dict:
         return await self.coordinator.get_archive_history_index(session_id, archive_id)
 
+    async def get_archive_turns(self, session_id: str, archive_id: str, **params: Any) -> dict:
+        return await self.coordinator.get_archive_turns(session_id, archive_id, **params)
+
     async def search_history(self, session_id: str, *args: Any) -> dict | None:
         return await self.coordinator.search_history(session_id, *args)
 

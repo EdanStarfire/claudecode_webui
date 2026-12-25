@@ -32,14 +32,15 @@
           :headline-text="stateHeadline"
           :show-headline="headerShowsHeadline(showTurn ? turn : null)"
           :action-needed="showTurn ? openPromptCount : 0"
-          :run-text="runText"
+          :run-text="archivedRun ? runBadge : runText"
+          :open-label="archivedRun ? 'View in archive at this turn' : ''"
           @jump-action="jumpToPrompt"
           :title-id="titleId"
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
-          :menu="session ? actions.panelMenuProps(ctl.state.sessionId) : null"
-          :mode-label="session ? permissionModeLabel(session.current_permission_mode) : ''"
-          :mode-blocked="session ? permissionModeBlocked(session) || '' : ''"
+          :menu="session && !archivedRun ? actions.panelMenuProps(ctl.state.sessionId) : null"
+          :mode-label="session && !archivedRun ? permissionModeLabel(session.current_permission_mode) : ''"
+          :mode-blocked="session && !archivedRun ? permissionModeBlocked(session) || '' : ''"
           @mode-picker="(el) => actions.openModePicker(ctl.state.sessionId, el)"
           :layout-toggle="layoutToggle"
           @toggle-layout="onToggleLayout"
@@ -52,6 +53,10 @@
           @close="ctl.close()"
           @jump="ctl.go"
         />
+        <div v-if="archivedRun" class="pf-runbar" role="status" data-testid="turn-run-banner">
+          <span class="pf-runbar-text"><span aria-hidden="true">▤</span> <b data-testid="turn-run-banner-text">{{ bannerText }}</b> <span class="pf-runbar-ro">read-only</span></span>
+          <button type="button" class="pf-btn pf-sm" data-testid="turn-run-back" @click="ctl.backToCurrent()">Back to current run</button>
+        </div>
         <div ref="bodyEl" class="pf-tp-body" tabindex="-1" role="region" :aria-label="bodyLabel" data-testid="turn-body">
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-live">{{ liveText }}</div>
           <div v-if="viewState === 'loading'" class="pf-skel-wrap" aria-busy="true">
@@ -59,6 +64,9 @@
             <div class="pf-skel" style="width: 60%" /><div class="pf-skel" /><div class="pf-skel" /><div class="pf-skel" style="width: 80%" /><div class="pf-skel" style="height: 90px" />
           </div>
           <p v-else-if="viewState === 'empty'" class="pf-empty" data-testid="turn-empty">No turns yet for <b>{{ name }}</b>. A turn appears here once the session has run.</p>
+          <div v-else-if="viewState === 'archive_missing'" class="pf-empty" data-testid="turn-archive-missing">
+            {{ entry?.error }} <button type="button" class="pf-btn pf-sm" @click="ctl.backToCurrent()">Back to current run</button>
+          </div>
           <p v-else-if="viewState === 'unsupported'" class="pf-empty" data-testid="turn-unsupported">History format not supported. Open the session to read it.</p>
           <div v-else-if="viewState === 'error'" data-testid="turn-error">
             <div class="pf-banner" role="alert">Couldn’t load turns for {{ name }}: {{ entry?.error || 'unknown error' }}</div>
@@ -107,6 +115,7 @@
               <div class="pf-skel" style="width: 60%" /><div class="pf-skel" /><div class="pf-skel" style="height: 90px" />
             </div>
           </template>
+          <PortfolioTurnRuns v-if="runsShown" :entry="runList" :now="now" @open="(r) => ctl.openRun(r)" @retry="ctl.loadRuns({ force: true })" />
         </div>
         <p v-if="dropActive" class="pf-tp-drop" data-testid="turn-drop" aria-hidden="true">Drop files to attach to the reply</p>
         <PortfolioTurnReply
@@ -164,6 +173,8 @@ import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
 import PortfolioTurnReply from './PortfolioTurnReply.vue'
 import PortfolioTurnResizer from './PortfolioTurnResizer.vue'
+import PortfolioTurnRuns from './PortfolioTurnRuns.vue'
+import { archivedBanner } from '@/utils/portfolioRuns'
 import { usePortfolioPanelWidth } from '@/composables/usePortfolioPanelWidth'
 import { usePortfolioPanelMode } from '@/composables/usePortfolioPanelMode'
 
@@ -196,9 +207,18 @@ const name = computed(() => session.value?.name || ctl.state.name || ctl.state.s
 const projectName = computed(() => (session.value?.project_id ? projectStore.getProject(session.value.project_id)?.name || '' : ''))
 const sessionStatus = computed(() => displayStatus(session.value))
 
+// Issue #2548: an archived run is read-only: no live actions, a banner, and the "Previous runs" disclosure only on the current run
+const archivedRun = computed(() => !!ctl.state.run)
+const bannerText = computed(() => archivedBanner(ctl.state.run, now.value))
+const runBadge = computed(() => (ctl.state.run?.number != null ? `Run ${ctl.state.run.number} · archived` : 'Archived run'))
+const runList = ctl.runList
+const runsShown = computed(() => !archivedRun.value && (runList.value?.runs?.length > 0 || runList.value?.status === 'error'))
+watch(() => [ctl.state.open, ctl.state.sessionId], ([open, id]) => { if (open && id) ctl.loadRuns() }, { immediate: true })
+
 const viewState = computed(() => {
   const e = entry.value
   if (!e || e.status === 'idle' || e.status === 'loading') return 'loading'
+  if (e.status === 'archive_missing') return 'archive_missing'
   if (e.status === 'error') return 'error'
   if (e.status === 'unsupported') return 'unsupported'
   if (e.status === 'gone') return 'loading'
@@ -207,7 +227,7 @@ const viewState = computed(() => {
 })
 const showTurn = computed(() => viewState.value === 'ready' && !!turn.value && !ctl.state.turnLoading)
 const busy = computed(() => viewState.value === 'loading' || (viewState.value === 'ready' && !showTurn.value))
-const stateHeadline = computed(() => ({ loading: 'Loading…', empty: 'No turns yet', error: 'Could not load turns', unsupported: 'History format not supported' }[viewState.value] || ''))
+const stateHeadline = computed(() => ({ loading: 'Loading…', empty: 'No turns yet', error: 'Could not load turns', unsupported: 'History format not supported', archive_missing: 'Archive not found' }[viewState.value] || ''))
 const bodyLabel = computed(() => (ctl.state.number ? `Turn ${ctl.state.number} contents` : 'Turn contents'))
 const unreadRing = computed(() => ctl.isLatest.value && ctl.canMarkRead.value)
 const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn) : []))
@@ -266,13 +286,14 @@ const oldestUnread = computed(() => {
   const end = toMs(oldest.ended_at)
   return oldest.number > 1 && (end === null ? false : end > ctl.state.lookedAt)
 })
-const canLoadOlder = computed(() => !!entry.value?.hasMoreBefore && oldestUnread.value)
+// an archived run has no unread: older turns load on request only
+const canLoadOlder = computed(() => !!entry.value?.hasMoreBefore && (archivedRun.value || oldestUnread.value))
 let autoPages = 0
 watch([canLoadOlder, () => entry.value?.moreLoading], () => {
-  if (canLoadOlder.value && !entry.value.moreLoading && autoPages < 3) { autoPages++; loadOlder() }
+  if (canLoadOlder.value && !archivedRun.value && !entry.value.moreLoading && autoPages < 3) { autoPages++; loadOlder() }
 }, { immediate: true })
 watch(() => ctl.state.sessionId, () => { autoPages = 0 })
-const loadOlder = () => turnsStore.loadOlderHeadlines(ctl.state.sessionId)
+const loadOlder = () => turnsStore.loadOlderHeadlines(ctl.state.run?.key ?? ctl.state.sessionId)
 
 function addToChat(r) {
   const sid = ctl.state.sessionId
@@ -382,6 +403,10 @@ const onToggleLayout = () => mode.toggle()
 @media (prefers-reduced-motion: reduce) { .pf-tp-panel { animation: none; } }
 .pf-tp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
 .pf-tp-body:focus { outline: 0; }
+.pf-runbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 7px 14px; border-bottom: 1px solid var(--pf-line); background: color-mix(in srgb, var(--pf-run-past) 70%, var(--pf-card)); border-left: 4px solid var(--pf-run-tick); }
+.pf-runbar-text { min-width: 0; }
+.pf-runbar-ro { margin-left: 6px; white-space: nowrap; display: inline-block; font-size: 11px; border: 1px solid var(--pf-run-tick); border-radius: 9px; padding: 0 7px; color: var(--pf-muted); }
+@media (pointer: coarse) { .pf-runbar .pf-btn { min-height: 44px; } }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pf-empty { padding: 8px 10px; border: 1px dashed var(--pf-line); border-radius: 6px; color: var(--pf-muted); background: var(--pf-panel); margin: 0; }
 .pf-banner { padding: 8px 12px; border: 2px solid var(--pf-st-error); border-radius: 8px; background: color-mix(in srgb, var(--pf-st-error) 10%, var(--pf-card)); }

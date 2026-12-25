@@ -37,12 +37,13 @@ const isWaiting = (h) => waitingNumbers.value.includes(h.number)
 const title = computed(() => {
   const { mode, unreadCount, waitingCount } = props.since
   const waiting = waitingCount > 0 ? ` · Waiting on you · ${waitingCount} ${waitingCount === 1 ? 'prompt' : 'prompts'}` : ''
+  if (mode === 'run') return `Turns in this run · ${items.value.length} ${items.value.length === 1 ? 'turn' : 'turns'} loaded · oldest first`
   if (mode === 'unread') return `Since you last looked · ${unreadCount} new${waiting} · oldest first`
   if (mode === 'waiting') return `Waiting on you · ${waitingCount} ${waitingCount === 1 ? 'prompt' : 'prompts'} · recent turns, oldest first`
   if (mode === 'running') return 'Nothing new yet · running · recent turns, oldest first'
   return 'You’re up to date · recent turns, oldest first'
 })
-const canLoadMore = computed(() => props.hasMore && props.since.mode === 'unread')
+const canLoadMore = computed(() => props.hasMore && (props.since.mode === 'unread' || props.since.mode === 'run'))
 
 function reveal() {
   const sl = list.value

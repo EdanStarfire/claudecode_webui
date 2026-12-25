@@ -10,7 +10,7 @@
         <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
         </button>
-        <button type="button" class="pf-ib" data-testid="turn-open-session" :aria-label="OPEN_SESSION_LABEL" :title="OPEN_SESSION_LABEL" @click="$emit('open-session')">
+        <button type="button" class="pf-ib" data-testid="turn-open-session" :aria-label="openLabel || OPEN_SESSION_LABEL" :title="openLabel || OPEN_SESSION_LABEL" @click="$emit('open-session')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
         </button>
         <PortfolioMenuButton
@@ -131,6 +131,8 @@ const props = defineProps({
   actionNeeded: { type: Number, default: 0 },
   // issue #2537: "Run 3 · since reset Dec 1" for a session its owner has reset (empty = never reset: no change)
   runText: { type: String, default: '' },
+  // issue #2548: label of the open-session button in an archived run ("View in archive at this turn"); empty = the live label
+  openLabel: { type: String, default: '' },
 })
 defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout', 'jump-action'])
 const modeBtn = ref(null)
