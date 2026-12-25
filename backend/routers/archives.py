@@ -9,10 +9,10 @@ from shared.exception_handlers import handle_exceptions
 
 from ..history_index import HistoryIndexBuildingError
 from ..http_range import build_resource_response
-from ..message_history_reader import ArchiveNotFoundError
+from ..message_history_reader import ArchiveNotFoundError, is_plain_id
 from ..models.messages import LegacyMessageFormatError
-from ..response_offload import offload_large_json
-from ..session_query import TurnsBusyError
+from ..response_offload import offload_large_json, offload_no_store
+from ..session_query import ToolCallNotFoundError, TurnsBusyError
 from ._search import run_search
 from ._windows import map_window_errors, validate_window_params
 
@@ -116,6 +116,40 @@ def build_router(webui) -> APIRouter:
         except LegacyMessageFormatError as e:
             raise HTTPException(status_code=422, detail={"code": "legacy_format"}) from e
         return await offload_large_json(payload)
+
+    @router.get(
+        "/api/projects/{project_id}/archives/{session_id}/{archive_id}/turns/{number}/tool-calls/{tool_use_id}"
+    )
+    @handle_exceptions("get archive tool call detail")
+    async def get_archive_tool_call_detail(
+        project_id: str, session_id: str, archive_id: str, number: int, tool_use_id: str
+    ):
+        """Archive twin of ``GET /api/sessions/{id}/turns/{n}/tool-calls/{tool_use_id}`` (issue #2563):
+        same payload plus ``archived`` / ``archive_id``, read-only. 404 unknown project / archive,
+        ``turn_not_found`` / ``tool_call_not_found``; 422 / 503 as the live route."""
+        if not is_plain_id(tool_use_id):
+            raise HTTPException(status_code=422, detail={"code": "invalid_tool_use_id"})
+        if not await webui.service.validate_project_exists(project_id):
+            raise HTTPException(status_code=404, detail="Project not found")
+        try:
+            payload = await webui.service.get_archive_tool_call_detail(
+                session_id, archive_id, number, tool_use_id
+            )
+        except ArchiveNotFoundError as e:
+            raise HTTPException(status_code=404, detail="Archive not found") from e
+        except ToolCallNotFoundError as e:
+            raise HTTPException(status_code=404, detail={"code": e.code}) from e
+        except HistoryIndexBuildingError as e:
+            raise HTTPException(
+                status_code=503, detail="index_building", headers={"Retry-After": "5"}
+            ) from e
+        except TurnsBusyError as e:
+            raise HTTPException(
+                status_code=503, detail="turns_busy", headers={"Retry-After": "2"}
+            ) from e
+        except LegacyMessageFormatError as e:
+            raise HTTPException(status_code=422, detail={"code": "legacy_format"}) from e
+        return await offload_no_store(payload)
 
     @router.get("/api/projects/{project_id}/archives/{session_id}/{archive_id}/search")
     @handle_exceptions("search archive history")

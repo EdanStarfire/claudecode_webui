@@ -12,6 +12,7 @@ only". A legacy call without ``updated_input`` falls back to the CLI result text
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .history_turn_text import one_line
@@ -89,7 +90,8 @@ def new_fold() -> dict:
     return {
         "name": None, "input": None, "status": None, "created_at": None, "completed_at": None,
         "error": None, "result": None, "updated_input": None, "answered_at": None,
-        "permission_granted": None,
+        "permission_granted": None, "parent_tool_use_id": None, "started_at": None,
+        "requires_permission": False, "permission": None,
     }
 
 
@@ -115,6 +117,14 @@ def fold_call(state: dict, rec: dict) -> None:
         state["result"] = rec["result"]
     if rec.get("permission_granted") is not None:
         state["permission_granted"] = rec["permission_granted"]
+    if rec.get("parent_tool_use_id"):
+        state["parent_tool_use_id"] = rec["parent_tool_use_id"]
+    if state["started_at"] is None and rec.get("started_at"):
+        state["started_at"] = rec["started_at"]
+    if rec.get("requires_permission"):
+        state["requires_permission"] = True
+    if isinstance(rec.get("permission"), dict):
+        state["permission"] = rec["permission"]
     trig = rec.get("_triggering_message")
     if state["updated_input"] is None and isinstance(trig, dict):
         updated = trig.get("updated_input")
@@ -272,3 +282,203 @@ def bound_views(views: list[dict]) -> tuple[list[dict], bool]:
         kept.append(view)
     return kept, False
 
+
+
+# ---------------------------------------------------------------- detail route (issue #2563)
+
+TERMINAL_STATUSES = frozenset({"completed", "failed", "denied", "interrupted"})
+DETAIL_SCAN_MAX_BYTES = 8 * 1024 * 1024  # same bound as one turn's forward scan (pinned by a test)
+DETAIL_TEXT_CHARS = 256 * 1024  # per text field
+INPUT_LEAF_CHARS = 128 * 1024
+INPUT_MAX_BYTES = 512 * 1024
+IMAGE_INLINE_MAX = 512 * 1024  # base64 characters; larger images are listed without data
+DETAIL_ERROR_CHARS = 4000
+
+
+def _dump(value: Any) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, indent=2, default=str)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _size(value: Any) -> int:
+    try:
+        return len(json.dumps(value, ensure_ascii=False, default=str))
+    except (TypeError, ValueError):
+        return INPUT_MAX_BYTES + 1
+
+
+def _cap_leaves(value: Any, path: str, hit: list[str]) -> Any:
+    if isinstance(value, str):
+        if len(value) > INPUT_LEAF_CHARS:
+            hit.append(path or "$")
+            return value[:INPUT_LEAF_CHARS]
+        return value
+    if isinstance(value, dict):
+        return {k: _cap_leaves(v, f"{path}.{k}" if path else str(k), hit) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_cap_leaves(v, f"{path}[{i}]", hit) for i, v in enumerate(value)]
+    return value
+
+
+def _string_leaves(value: Any, path: str, out: list[tuple[int, str]]) -> None:
+    """``(length, path, container-path)`` of every string leaf, to drop the largest first."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _string_leaves(v, f"{path}\0{k}" if path else str(k), out)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            _string_leaves(v, f"{path}\0{i}" if path else str(i), out)
+    elif isinstance(value, str):
+        out.append((len(value), path))
+
+
+def _drop_leaf(root: Any, key_path: str) -> str:
+    keys = key_path.split("\0")
+    node = root
+    for k in keys[:-1]:
+        node = node[int(k)] if isinstance(node, list) else node[k]
+    last = keys[-1]
+    if isinstance(node, list):
+        node[int(last)] = ""
+    else:
+        node[last] = ""
+    return ".".join(keys)
+
+
+def cap_input(tool_input: Any) -> tuple[Any, list[str]]:
+    """``(input, truncated_paths)``: every string leaf <= 128 KiB, the whole input <= 512 KiB
+    (largest string leaves emptied first; an input that stays too large becomes ``{}`` with ``$``)."""
+    hit: list[str] = []
+    capped = _cap_leaves(tool_input, "", hit)
+    if _size(capped) <= INPUT_MAX_BYTES:
+        return capped, hit
+    leaves: list[tuple[int, str]] = []
+    _string_leaves(capped, "", leaves)
+    leaves.sort(key=lambda x: -x[0])
+    for _length, key_path in leaves:
+        if not key_path:
+            break
+        hit.append(_drop_leaf(capped, key_path))
+        if _size(capped) <= INPUT_MAX_BYTES:
+            return capped, hit
+    return {}, [*hit, "$"]
+
+
+def _text_block(text: str, kind: str = "text") -> dict:
+    shown = text if len(text) <= DETAIL_TEXT_CHARS else text[:DETAIL_TEXT_CHARS]
+    return {"type": kind, "text": shown, "truncated": len(text) > DETAIL_TEXT_CHARS, "total_chars": len(text)}
+
+
+def _image_block(block: dict) -> dict:
+    source = block.get("source") if isinstance(block.get("source"), dict) else {}
+    data = source.get("data") if isinstance(source.get("data"), str) else None
+    size = (len(data) * 3) // 4 if data else 0
+    inline = data if data is not None and len(data) <= IMAGE_INLINE_MAX else None
+    media = source.get("media_type") if isinstance(source.get("media_type"), str) else None
+    return {"type": "image", "media_type": media, "bytes": size, "data": inline}
+
+
+def normalize_result(result: Any) -> dict | None:
+    """The detail ``result``: ``{blocks, total_chars, truncated}``, ``None`` while there is none.
+    A string is one text block (the legacy shape), a block list is mapped block by block (``text``
+    and ``image`` kept, anything else as compact JSON text), a ``{content: ...}`` dict recurses."""
+    if result is None:
+        return None
+    if isinstance(result, dict) and "content" in result and len(result) <= 3:
+        return normalize_result(result["content"])
+    items = result if isinstance(result, list) else [result]
+    blocks: list[dict] = []
+    for item in items:
+        if isinstance(item, str):
+            blocks.append(_text_block(item))
+        elif isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str):
+            blocks.append(_text_block(item["text"]))
+        elif isinstance(item, dict) and item.get("type") == "image":
+            blocks.append(_image_block(item))
+        else:
+            blocks.append(_text_block(_dump(item), "json"))
+    chars = sum(b.get("total_chars", 0) for b in blocks)
+    return {"blocks": blocks, "total_chars": chars, "truncated": any(b.get("truncated") for b in blocks)}
+
+
+def detail_view(tool_use_id: str, state: dict, *, number: int, scan_truncated: bool) -> dict:
+    """The tool call detail payload body (without the session / archive envelope)."""
+    status = state.get("status")
+    err = state.get("error")
+    tool_input, truncated_paths = cap_input(state.get("input") or {})
+    perm = state.get("permission") if isinstance(state.get("permission"), dict) else None
+    result = normalize_result(state.get("result"))
+    answered = question_view(tool_use_id, state) if state.get("name") == QUESTION_TOOL else None
+    return {
+        "turn": number,
+        "tool_use_id": tool_use_id,
+        "name": state.get("name"),
+        "status": status,
+        "is_error": status == "failed" or bool(err),
+        "parent_tool_use_id": state.get("parent_tool_use_id"),
+        "subagent": bool(state.get("parent_tool_use_id")),
+        "created_at": state.get("created_at"),
+        "started_at": state.get("started_at") or state.get("created_at"),
+        "completed_at": state.get("completed_at"),
+        "requires_permission": bool(state.get("requires_permission")),
+        "permission_granted": state.get("permission_granted"),
+        "permission": None if perm is None else {
+            "message": perm.get("message"), "decision_reason": perm.get("decision_reason"),
+            "blocked_path": perm.get("blocked_path"),
+        },
+        "input": tool_input,
+        "input_truncated": truncated_paths,
+        "result": result,
+        "result_available": result is not None,
+        "error": err[:DETAIL_ERROR_CHARS] if isinstance(err, str) else None,
+        "answered_question": answered,
+        "open_in_session": {"tool_use_id": tool_use_id},
+        "scan_truncated": scan_truncated,
+    }
+
+
+def approx_bytes(view: dict) -> int:
+    """Serialized-size estimate of a detail view (to pick the serialize pool)."""
+    total = _size(view.get("input")) + len(view.get("error") or "")
+    for block in (view.get("result") or {}).get("blocks", []):
+        total += len(block.get("text") or "") + len(block.get("data") or "")
+    return total
+
+
+def read_call(
+    reader: Any, start: int, end: int, limit: int, tool_use_id: str, cancel: Any = None,
+) -> tuple[dict | None, bool, int]:
+    """Fold every record of one call out of one turn range: ``(state | None, scan_truncated,
+    bytes_read)``. ``[start, end)`` is the turn, ``limit`` the file end. Regex prefilter on the
+    quoted id, only ``tool_call`` lines are decoded (the copies inside user records are vetoed), so
+    the cost is the turn's bytes read, never the file. A call that began in the turn but has no
+    terminal record by ``end`` (``continued``) is followed past it, bounded by
+    ``DETAIL_SCAN_MAX_BYTES`` from the turn start (decision D7)."""
+    scan_end = min(limit, start + DETAIL_SCAN_MAX_BYTES)
+    pattern = r'"tool_use_id"\s*:\s*"' + re.escape(tool_use_id) + '"'
+    state: dict | None = None
+    reached = start
+
+    def skip_line(data: bytes, line_start: int, _line_end: int) -> bool:
+        return not data.startswith(b'{"type": "tool_call"', line_start)
+
+    for off, e, rec in reader.iter_records_with_offsets(
+        (pattern,), cancel=cancel, regex=True, include_unterminated=False, start=start,
+        end=scan_end, skip_line=skip_line,
+    ):
+        reached = e
+        if rec.get("type") != "tool_call" or rec.get("tool_use_id") != tool_use_id:
+            continue
+        if off >= end and state is None:
+            break  # the call started in a later turn
+        if state is None:
+            state = new_fold()
+        fold_call(state, rec)
+        if off >= end and state.get("status") in TERMINAL_STATUSES:
+            break
+    truncated = scan_end < limit and (scan_end < end or (
+        state is not None and state.get("status") not in TERMINAL_STATUSES and reached >= scan_end
+    ))
+    return state, truncated, max(0, reached - start)

@@ -13,11 +13,12 @@ from shared.exception_handlers import handle_exceptions
 
 from ..fixture_export import FixtureExportError
 from ..history_index import HistoryIndexBuildingError
+from ..message_history_reader import is_plain_id
 from ..models.messages import LegacyMessageFormatError
 from ..relay.handles import HandleConflictError
-from ..response_offload import offload_large_json
+from ..response_offload import offload_large_json, offload_no_store
 from ..session_lifecycle import is_deliverable
-from ..session_query import TurnsBusyError
+from ..session_query import ToolCallNotFoundError, TurnsBusyError
 from ._models import (
     FixtureExportRequest,
     MessageRequest,
@@ -679,6 +680,36 @@ def build_router(webui) -> APIRouter:
         if payload is None:
             raise HTTPException(status_code=404, detail="Session not found")
         return await offload_large_json(payload)
+
+    @router.get("/api/sessions/{session_id}/turns/{number}/tool-calls/{tool_use_id}")
+    @handle_exceptions("get tool call detail")
+    async def get_tool_call_detail(session_id: str, number: int, tool_use_id: str):
+        """Input, result and (AskUserQuestion) answer of one tool call of turn ``number`` (issue #2563),
+        read from that turn's byte range only (caps: 256 KiB per text field, 512 KiB of input, images
+        inline up to 512 KiB base64), never cached, content never logged. 404 unknown session /
+        ``turn_not_found`` / ``tool_call_not_found``, 422 ``invalid_tool_use_id`` / ``legacy_format``,
+        503 ``index_building`` / ``turns_busy`` (with ``Retry-After``)."""
+        if not is_plain_id(tool_use_id):
+            raise HTTPException(status_code=422, detail={"code": "invalid_tool_use_id"})
+        if not await webui.service.get_session_exists(session_id):
+            raise HTTPException(status_code=404, detail="Session not found")
+        try:
+            payload = await webui.service.get_tool_call_detail(session_id, number, tool_use_id)
+        except ToolCallNotFoundError as e:
+            raise HTTPException(status_code=404, detail={"code": e.code}) from e
+        except HistoryIndexBuildingError as e:
+            raise HTTPException(
+                status_code=503, detail="index_building", headers={"Retry-After": "5"}
+            ) from e
+        except TurnsBusyError as e:
+            raise HTTPException(
+                status_code=503, detail="turns_busy", headers={"Retry-After": "2"}
+            ) from e
+        except LegacyMessageFormatError as e:
+            raise HTTPException(status_code=422, detail={"code": "legacy_format"}) from e
+        if payload is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return await offload_no_store(payload)
 
     @router.get("/api/sessions/{session_id}/search")
     @handle_exceptions("search session history")
