@@ -423,3 +423,61 @@ describe('answer block and reply bar never render together (#2461 PR-A + PR-B)',
     expect(tid('turn-reply')).toBe(null)
   })
 })
+
+describe('reading order and the Action needed pill (#2544)', () => {
+  const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  it('the body reads: question, the agent\'s latest message, then the prompt(s) at the end', async () => {
+    turns[4] = turn(4, { status: 'waiting_on_you', ended_at: null, pending_prompts: [perm()], starting_message: { text: 'Please run it', source: 'user', sender: null, attachments: [] } })
+    await setup({ sessions: sessions('paused') }); await openRow('a')
+    const order = ['turn-start', 'turn-message', 'turn-prompt'].map((t) => tid(t))
+    expect(order.every(Boolean)).toBe(true)
+    expect(after(order[0], order[1])).toBe(true)
+    expect(after(order[1], order[2])).toBe(true)
+    // the prompt is the last block of the body, right above the reply bar slot
+    const body = tid('turn-body')
+    expect(body.lastElementChild.matches('[data-testid="turn-prompt"]')).toBe(true)
+  })
+  it('the pill shows only while the viewed turn is waiting on the owner, with the count', async () => {
+    await openWaiting([perm({ request_id: 'p1' }), perm({ request_id: 'p2' })])
+    const pill = tid('turn-action-needed')
+    expect(pill.textContent).toContain('Action needed')
+    expect(tid('turn-action-count').textContent).toBe('2')
+    expect(pill.getAttribute('aria-label')).toContain('2 prompts')
+    expect(tid('turn-action-live').textContent).toContain('Action needed')
+  })
+  it('one prompt: no count; a relay prompt counts too', async () => {
+    await openWaiting([{ kind: 'relay', request_id: 'r1', tool: 'mcp__relay_slack__post', relay_prompt: { text: 'Send?' }, answerable: true }])
+    expect(tid('turn-action-needed')).not.toBe(null)
+    expect(tid('turn-action-count')).toBe(null)
+  })
+  it('a finished turn and a running turn have no pill', async () => {
+    await setup({ sessions: sessions('active') }); await openRow('a')
+    expect(tid('turn-action-needed')).toBe(null)
+    expect(tid('turn-meta').textContent).toContain('Finished')
+  })
+  it('activating it focuses the prompt heading (never Allow) and scrolls only when the block is out of view', async () => {
+    await openWaiting([perm()])
+    const body = tid('turn-body')
+    const block = tid('turn-prompt')
+    const rect = (top, bottom) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON() {} })
+    body.getBoundingClientRect = () => rect(100, 500)
+    // visible: no scroll
+    block.getBoundingClientRect = () => rect(300, 450)
+    body.scrollTop = 0
+    await click(tid('turn-action-needed'))
+    expect(body.scrollTop).toBe(0)
+    expect(document.activeElement).toBe(tid('turn-prompt-heading'))
+    expect(document.activeElement).not.toBe(tid('turn-allow-once'))
+    // below the fold: scrolled to the block start
+    block.getBoundingClientRect = () => rect(900, 1100)
+    await click(tid('turn-action-needed'))
+    expect(body.scrollTop).toBe(900 - 100 - 8)
+  })
+  it('after the last answer the pill is gone and nothing jumps', async () => {
+    await openWaiting([perm()])
+    turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
+    await click(tid('turn-allow-once'))
+    await vi.waitFor(() => expect(tid('turn-action-needed')).toBe(null))
+    expect(panel()).not.toBe(null)
+  })
+})

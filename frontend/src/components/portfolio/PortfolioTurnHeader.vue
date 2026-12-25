@@ -5,6 +5,7 @@
       <h2 :id="titleId" class="pf-tp-name" data-testid="turn-name">{{ name }}</h2>
       <span v-if="project" class="pf-tp-proj pf-hide-sm">in {{ project }}</span>
       <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newTurn ? 'A newer turn is available' : '' }}</span>
+      <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-action-live">{{ actionNeeded > 0 ? 'Action needed: this turn is waiting on you' : '' }}</span>
       <div class="pf-tp-tools" role="group" aria-label="Turn actions">
         <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
@@ -44,9 +45,20 @@
         <button type="button" class="pf-ib" data-testid="turn-close" aria-label="Close turn panel" title="Close (Esc)" @click="$emit('close')">×</button>
       </div>
     </div>
-    <div v-if="turn || modeLabel" class="pf-tp-meta" :class="{ 'pf-has-new': !!newTurn }" data-testid="turn-meta">
+    <div v-if="turn || modeLabel" class="pf-tp-meta" :class="{ 'pf-has-new': !!newTurn, 'pf-has-action': actionNeeded > 0 }" data-testid="turn-meta">
       <template v-if="turn">
-        <b>{{ statusText }}</b>
+        <!-- issue #2544: on a turn waiting on the owner the status word becomes the "Action needed" control (it takes the status's place,
+             so the header does not grow); activating it scrolls to the prompt block and focuses its heading -->
+        <button
+          v-if="actionNeeded > 0"
+          type="button"
+          class="pf-action"
+          data-testid="turn-action-needed"
+          :aria-label="actionNeeded > 1 ? `Action needed, waiting on you, ${actionNeeded} prompts: go to the first` : 'Action needed, waiting on you: go to the prompt'"
+          title="Go to what needs your answer"
+          @click="$emit('jump-action')"
+        ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5" /><path d="M12 18.2v.01" /></svg><span class="pf-act-label">Action needed</span><span v-if="actionNeeded > 1" class="pf-nt-count" data-testid="turn-action-count">{{ actionNeeded }}</span></button>
+        <b v-else>{{ statusText }}</b>
         <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
         <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}</span>
         <span class="pf-sep pf-lowprio">Started by {{ by }}</span>
@@ -114,8 +126,10 @@ const props = defineProps({
   layoutToggle: { type: Object, default: null },
   // issue #2543: false on a finished turn (the headline is then only the accessible description)
   showHeadline: { type: Boolean, default: true },
+  // issue #2544: number of prompts waiting for the owner on the viewed turn (0 = no pill)
+  actionNeeded: { type: Number, default: 0 },
 })
-defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout'])
+defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout', 'jump-action'])
 const modeBtn = ref(null)
 const reasonId = `${props.titleId}-layout-reason`
 
@@ -163,6 +177,11 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-show-sm { display: none; }
 /* issues #2514 / #2525: at every width the new-turn control replaces the lower-priority meta items (who / time / duration), so it never wraps under the mode chip and the header keeps its height */
 .pf-has-new .pf-lowprio { display: none; }
+/* issue #2544: the Action needed pill takes the status word's place and follows the same rule */
+.pf-has-action .pf-lowprio { display: none; }
+.pf-action { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 10px; border: 2px solid var(--pf-st-paused); border-radius: 999px; background: color-mix(in srgb, var(--pf-st-paused) 14%, var(--pf-card)); color: var(--pf-text); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pf-action svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.pf-action:hover { background: var(--pf-card); }
 @media (max-width: 599.98px) {
   .pf-tp-head { padding: 8px 10px 6px; }
   .pf-hide-sm { display: none; }
@@ -172,6 +191,6 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
   .pf-ib { min-width: 44px; min-height: 44px; }
-  .pf-modechip, .pf-btn, .pf-btn.pf-sm, .pf-newturn { min-height: 44px; }
+  .pf-modechip, .pf-btn, .pf-btn.pf-sm, .pf-newturn, .pf-action { min-height: 44px; }
 }
 </style>

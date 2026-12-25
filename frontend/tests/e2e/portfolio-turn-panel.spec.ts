@@ -392,6 +392,46 @@ for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
   });
 }
 
+// Issue #2544: reading order of a waiting turn (message, then the prompt at the end) and the header's Action needed pill.
+for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
+  test(`waiting turn: reading order and the Action needed pill: ${vp.name}`, async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', vp.size);
+    const headerH = async () => (await page.getByTestId('turn-header').boundingBox())!.height;
+    await openPanel(page, 'migration-run');
+    const running = await headerH();
+    await expect(page.getByTestId('turn-action-needed')).toHaveCount(0);
+    await closePanel(page);
+    await openPanel(page, 'deploy-bot');
+    const pill = page.getByTestId('turn-action-needed');
+    await expect(pill).toBeVisible();
+    await expect(pill).toContainText('Action needed');
+    expect(await headerH()).toBeLessThanOrEqual(running); // the pill takes the status word's place: the header does not grow
+    // reading order: the agent's message block comes before the prompt, and the prompt is the last block of the body
+    const order = await page.evaluate(() => {
+      const body = document.querySelector('[data-testid=turn-body]')!;
+      const idx = (id: string) => [...body.children].findIndex((c) => c.matches(`[data-testid=${id}]`));
+      return { message: idx('turn-message'), prompt: idx('turn-prompt'), last: body.children.length - 1 };
+    });
+    expect(order.message).toBeGreaterThanOrEqual(0);
+    expect(order.prompt).toBeGreaterThan(order.message);
+    expect(order.prompt).toBe(order.last);
+    // activating: focus lands on the block heading (never an Allow button) and the block is in view
+    await pill.click();
+    await expect(page.getByTestId('turn-prompt-heading')).toBeFocused();
+    await expect(page.getByTestId('turn-allow-once')).not.toBeFocused();
+    const inView = await page.evaluate(() => {
+      const b = document.querySelector('[data-testid=turn-body]')!.getBoundingClientRect();
+      const h = document.querySelector('[data-testid=turn-prompt-heading]')!.getBoundingClientRect();
+      return h.top >= b.top - 1 && h.bottom <= b.bottom + 1;
+    });
+    expect(inView).toBe(true);
+    await closePanel(page);
+    await openPanel(page, 'docs-rewrite');
+    await expect(page.getByTestId('turn-action-needed')).toHaveCount(0);
+    await context.close();
+  });
+}
+
 test('resource full view: reduced motion, draft and inline preview survive, close button reachable at 360', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 360, height: 740 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
