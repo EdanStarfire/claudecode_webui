@@ -8,15 +8,18 @@ import { DAY_MS } from '@/utils/portfolioTimeline'
 const NOW = 1_800_000_000_000
 
 function fakeTimeView() {
+  const pxRef = ref({ pxPerMs: 1000 / (14 * DAY_MS) })
   const range = ref({ leftMs: NOW - 14 * DAY_MS, rightMs: NOW })
   return {
     visibleRange: computed(() => range.value),
     nowMs: computed(() => NOW),
     activeRange: ref('2w'),
+    scale: pxRef,
     repin: vi.fn(),
     pan: vi.fn(),
     zoomAtPx: vi.fn(),
     _range: range,
+    _px: pxRef,
   }
 }
 
@@ -36,6 +39,14 @@ describe('usePortfolioWindowLoader', () => {
     }))
   })
   afterEach(() => { wrapper.unmount(); vi.useRealTimers() })
+
+  it('passes the resolution ladder step for the zoom (issue #2546) and refetches on a finer step', async () => {
+    expect(stints.load).toHaveBeenLastCalledWith(expect.objectContaining({ res: 1_800_000 }))
+    tv._px.value = { pxPerMs: 1000 / (7 * DAY_MS) } // zoomed in: ~15 min per 1.5 px
+    await nextTick()
+    vi.advanceTimersByTime(LOADER_DEBOUNCE_MS + 10)
+    expect(stints.ensureRange).toHaveBeenLastCalledWith(expect.anything(), 600_000)
+  })
 
   it('loads the scope immediately with the wanted range and repins', () => {
     expect(stints.load).toHaveBeenCalledTimes(1)
