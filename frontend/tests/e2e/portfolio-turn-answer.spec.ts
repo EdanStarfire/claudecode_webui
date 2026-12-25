@@ -227,7 +227,7 @@ for (const theme of THEME_SET) {
       await openPanel(page, 'ans-perm');
       settle('ans-perm');
       await page.getByTestId('turn-allow-once').click();
-      await expect(answerEl(page)).toContainText('Answer sent');
+      await expect(page.getByTestId('turn-answer-sent')).toContainText('Answer sent');
       await expect(page.getByTestId('turn-allow-once')).toHaveCount(0);
       await expect(panel(page)).toBeVisible();
       await shot(page, theme, vp.name, '10-answered-stays-open');
@@ -245,10 +245,10 @@ test('payloads and post-answer behaviour', async ({ browser }) => {
   await openPanel(page, 'ans-perm');
   settle('ans-perm');
   await page.getByTestId('turn-allow-once').click();
-  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(page.getByTestId('turn-answer-sent')).toContainText('Answer sent');
   await expect(panel(page)).toBeVisible();
   await expect(page.getByTestId('turn-allow-once')).toHaveCount(0);
-  await expect(page.getByTestId('turn-prompt-heading')).toBeFocused();
+  await expect(page.getByTestId('turn-answer')).toHaveCount(0); // a permission answer leaves no read-only box
   expect(posts).toEqual([{ url: `/api/sessions/${ids['ans-perm']}/permission/p1`, body: { decision: 'allow', apply_suggestions: false } }]);
   await expect(row(page, 'ans-perm')).toHaveAttribute('data-status', 'processing');
 
@@ -258,7 +258,7 @@ test('payloads and post-answer behaviour', async ({ browser }) => {
   const listed = await page.locator('[data-testid=turn-grant] li').allTextContents();
   settle('ans-sugg');
   await page.getByTestId('turn-allow-session').click();
-  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(page.getByTestId('turn-answer-sent')).toContainText('Answer sent');
   await expect(panel(page)).toBeVisible();
   expect(posts[0].body.apply_suggestions).toBe(true);
   expect(posts[0].body.selected_suggestions).toEqual(SUGG);
@@ -270,7 +270,7 @@ test('payloads and post-answer behaviour', async ({ browser }) => {
   await page.getByTestId('turn-deny-note').fill('  not now  ');
   settle('ans-big');
   await page.getByTestId('turn-deny').click();
-  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(page.getByTestId('turn-answer-sent')).toContainText('Answer sent');
   await expect(panel(page)).toBeVisible();
   expect(posts[0].body).toEqual({ decision: 'deny', apply_suggestions: false, clarification_message: 'not now' });
   await context.close();
@@ -283,7 +283,8 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await openPanel(page, 'ans-q');
   settle('ans-q');
   await page.getByTestId('turn-option').nth(1).click();
-  await expect(page.getByTestId('turn-question-answer')).toContainText('Answer sent');
+  await expect(page.getByTestId('turn-answered')).toContainText('You answered');
+  await expect(page.getByTestId('turn-question-answer')).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
   expect(posts).toEqual([{ url: `/api/sessions/${ids['ans-q']}/permission/q1`, body: { decision: 'allow', updated_input: { questions: QS, answers: { [QS[0].question]: 'Blue/green switch' } } } }]);
 
@@ -293,7 +294,7 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   settle('ans-perm');
   const allow = page.getByTestId('turn-allow-once');
   await allow.dblclick();
-  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(page.getByTestId('turn-answer-sent')).toContainText('Answer sent');
   await expect(panel(page)).toBeVisible();
   expect(posts).toHaveLength(1);
 
@@ -308,7 +309,7 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await expect(panel(page)).toBeVisible();
   settle('ans-multi');
   await page.getByTestId('turn-allow-once').click();
-  await expect(page.getByTestId('turn-answer')).toContainText('Answer sent');
+  await expect(page.getByTestId('turn-answer-sent')).toContainText('Answer sent');
   await expect(panel(page)).toBeVisible();
   expect(posts.map((p) => p.url.split('/').pop())).toEqual(['p1', 'p2']);
 

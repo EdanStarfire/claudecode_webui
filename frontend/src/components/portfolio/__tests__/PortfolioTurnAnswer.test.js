@@ -186,14 +186,16 @@ describe('permission answers', () => {
     expect(tid('turn-deny').disabled).toBe(true)
     release({}); await flushPromises()
   })
-  it('after a successful single answer the row shows processing, the session is marked read and the panel stays open showing Answered (#2484)', async () => {
+  it('after a successful single answer the row shows processing, the session is marked read and the panel stays open (#2484)', async () => {
     const r = await openWaiting([perm()])
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
-    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    await vi.waitFor(() => expect(tid('turn-answer-sent').textContent).toContain('Answer sent'))
+    expect(tid('turn-answer')).toBe(null) // a permission answer leaves no read-only box (issue #2568)
     expect(panel()).not.toBe(null)
     expect(tid('turn-allow-once')).toBe(null)
-    expect(document.activeElement).toBe(tid('turn-prompt-heading'))
+    expect(tid('turn-prompt')).toBe(null)
+    expect(document.activeElement).toBe(panel())
     const s = r.sStore.getSession('a')
     expect(s.is_processing).toBe(true)
     expect(s.state).toBe('active')
@@ -259,11 +261,12 @@ describe('permission answers', () => {
 })
 
 describe('after the last answer (#2484)', () => {
-  it('the answered prompt stays, the turn finishes live and the reply bar is usable (follow-up)', async () => {
+  it('the turn finishes live and the reply bar is usable (follow-up)', async () => {
     await openWaiting([perm()])
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
-    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    await vi.waitFor(() => expect(tid('turn-answer-sent').textContent).toContain('Answer sent'))
+    expect(tid('turn-answer')).toBe(null) // a permission answer leaves no read-only box (issue #2568)
     await vi.waitFor(() => expect(tid('turn-reply-bar')).not.toBe(null))
     expect(tid('turn-reply').textContent).not.toContain('Answer the waiting request first') // harness has no live connection, so the bar itself stays disabled here
   })
@@ -288,7 +291,8 @@ describe('multiple prompts', () => {
     turns[4] = turn(4, { status: 'running', ended_at: null, pending_prompts: [] })
     await click(tid('turn-allow-once'))
     await vi.waitFor(() => expect(permPosts()).toHaveLength(2))
-    await vi.waitFor(() => expect(tid('turn-answer').textContent).toContain('Answer sent'))
+    await vi.waitFor(() => expect(tid('turn-answer-sent').textContent).toContain('Answer sent'))
+    expect(tid('turn-answer')).toBe(null) // a permission answer leaves no read-only box (issue #2568)
     expect(panel()).not.toBe(null)
     expect(permPosts().map(([u]) => u)).toEqual(['/api/sessions/a/permission/p1', '/api/sessions/a/permission/p2'])
     expect(r.sStore.getSession('a').is_processing).toBe(true)
@@ -479,5 +483,105 @@ describe('reading order and the Action needed pill (#2544)', () => {
     await click(tid('turn-allow-once'))
     await vi.waitFor(() => expect(tid('turn-action-needed')).toBe(null))
     expect(panel()).not.toBe(null)
+  })
+})
+
+// Issue #2568: the answered view of a question (optimistic after the submit, persisted after a refetch / reload / older turn)
+describe('answered questions (#2568)', () => {
+  const QS = [
+    { question: 'Which strategy?', header: 'S', multiSelect: false, options: [{ label: 'Canary', description: 'slow' }, { label: 'Blue/green', description: 'fast' }] },
+    { question: 'Which checks?', header: 'C', multiSelect: true, options: [{ label: 'Unit' }, { label: 'E2E' }] },
+  ]
+  const apiQs = QS.map((x) => ({ question: x.question, header: x.header, multi_select: !!x.multiSelect, options: x.options }))
+  const ask = (over = {}) => ({ kind: 'question', request_id: 'q1', tool_use_id: 'tu1', requested_at: T0 + 420, tool: 'AskUserQuestion', answerable: true, input: { questions: QS }, questions: apiQs, ...over })
+  const entry = (over = {}) => ({
+    tool_use_id: 'tu1', asked_at: T0 + 420, answered_at: T0 + 430, outcome: 'answered', reason: null, questions: apiQs,
+    answers: { 'Which strategy?': 'Blue/green', 'Which checks?': 'Unit, run it twice' }, answers_source: 'permission_response',
+    annotations: { 'Which strategy?': { notes: 'speed matters' } }, result_text: null, ...over,
+  })
+  const finalAt = (ts) => ({ text: 'Final message 4', truncated: false, total_chars: 15, timestamp: ts })
+
+  it('right after the submit the answered view replaces the question block, and the persisted entry renders identically', async () => {
+    const r = await openWaiting([ask()])
+    await click(qa('[data-testid="turn-option"]')[1])
+    await click(qa('[data-testid="turn-note-toggle"]')[0])
+    await type(tid('turn-note'), 'speed matters')
+    await type(qa('[data-testid="turn-own-words"]')[1], 'run it twice')
+    await click(qa('[data-testid="turn-option"]')[2]) // Unit
+    turns[4] = turn(4, { status: 'running', ended_at: null, final_message: finalAt(T0 + 410), pending_prompts: [], answered_questions: [] })
+    await click(tid('turn-send-answer'))
+    await vi.waitFor(() => expect(tid('turn-answered')).not.toBe(null))
+    expect(tid('turn-prompt')).toBe(null)
+    expect(tid('turn-question-answer')).toBe(null)
+    const optimistic = tid('turn-answered').outerHTML
+    expect(tid('turn-answered').textContent).toContain('You answered')
+    expect(qa('[data-testid="turn-answered-option"]').map((e) => e.querySelector('b').textContent)).toEqual(['Blue/green', 'Unit'])
+    expect(tid('turn-answered').textContent).not.toContain('Canary')
+    expect(tid('turn-answered-own').textContent).toContain('run it twice')
+    expect(tid('turn-answered-note').textContent).toContain('speed matters')
+    // the refetched turn now carries the persisted entry: same HTML, one block, no remount
+    const before = tid('turn-answered')
+    turns[4] = turn(4, { status: 'running', ended_at: null, final_message: finalAt(T0 + 410), pending_prompts: [], answered_questions: [entry()] })
+    await r.turnsStore.refresh('a'); await flushPromises()
+    expect(qa('[data-testid="turn-answered"]')).toHaveLength(1)
+    expect(tid('turn-answered').outerHTML).toBe(optimistic)
+    expect(tid('turn-answered')).toBe(before)
+  })
+
+  it('a reload (fresh panel, persisted entry only) shows the same view', async () => {
+    turns[4] = turn(4, { final_message: finalAt(T0 + 410), answered_questions: [entry()] })
+    await setup({ sessions: sessions('active') })
+    await openRow('a')
+    const html = tid('turn-answered').outerHTML
+    expect(html).toContain('Blue/green')
+    expect(tid('turn-answered-heading').textContent).toBe('You answered')
+    expect(qa('[data-testid="turn-answered-option"]')).toHaveLength(2)
+  })
+
+  it('placement: asked before the final message renders above it, asked after renders after the tool list', async () => {
+    turns[4] = turn(4, {
+      final_message: finalAt(T0 + 425), tool_calls: [{ tool_use_id: 'tu1', name: 'AskUserQuestion', summary: 'Which?', status: 'completed' }], tool_calls_total: 1,
+      answered_questions: [entry({ tool_use_id: 'tu1', asked_at: T0 + 420 }), entry({ tool_use_id: 'tu2', asked_at: T0 + 440, answers: { 'Which strategy?': 'Canary' }, annotations: null })],
+    })
+    await setup({ sessions: sessions('active') })
+    await openRow('a')
+    const body = tid('turn-body')
+    const order = [...body.querySelectorAll('[data-testid="turn-start"],[data-testid="turn-answered"],[data-testid="turn-message"],[data-testid="turn-tools"]')].map((e) => e.getAttribute('data-testid'))
+    expect(order.filter((x) => x !== 'turn-start')).toEqual(['turn-answered', 'turn-message', 'turn-tools', 'turn-answered'])
+  })
+
+  it('the AskUserQuestion tool-list entry has an answered chip that opens the same view', async () => {
+    turns[4] = turn(4, {
+      final_message: finalAt(T0 + 425), tool_calls: [{ tool_use_id: 'tu1', name: 'AskUserQuestion', summary: 'Which?', status: 'completed' }, { tool_use_id: 'r1', name: 'Read', summary: 'a.py', status: 'completed' }],
+      tool_calls_total: 2, answered_questions: [entry()],
+    })
+    await setup({ sessions: sessions('active') })
+    await openRow('a')
+    await click(tid('turn-tools-toggle'))
+    expect(qa('[data-testid="turn-tool-answered"]')).toHaveLength(1)
+    expect(qa('[data-testid="turn-answered"]')).toHaveLength(1) // the one in reading order
+    await click(tid('turn-tool-answered-toggle'))
+    expect(qa('[data-testid="turn-answered"]')).toHaveLength(2)
+    expect(tid('turn-tool-answered-toggle').getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('an older turn and a denied question show their view', async () => {
+    turns[2] = turn(2, { answered_questions: [entry({ tool_use_id: 'old' })] })
+    turns[3] = turn(3, { answered_questions: [entry({ tool_use_id: 'den', outcome: 'denied', reason: 'User denied permission', answers: null, answers_source: null, annotations: null })] })
+    await setup({ sessions: sessions('active') })
+    await openRow('a')
+    expect(tid('turn-answered')).toBe(null)
+    await click(tid('turn-older'))
+    await vi.waitFor(() => expect(tid('turn-answered-heading')?.textContent).toBe('Not answered'))
+    expect(tid('turn-answered-reason').textContent).toContain('User denied permission')
+    await click(tid('turn-older'))
+    await vi.waitFor(() => expect(tid('turn-answered-heading')?.textContent).toBe('You answered'))
+  })
+
+  it('a waiting question stays the interactive block; its `waiting` entry is not rendered as answered', async () => {
+    await openWaiting([ask()])
+    turns[4].answered_questions = [entry({ outcome: 'waiting', answers: null, annotations: null })]
+    expect(tid('turn-question-answer')).not.toBe(null)
+    expect(tid('turn-answered')).toBe(null)
   })
 })

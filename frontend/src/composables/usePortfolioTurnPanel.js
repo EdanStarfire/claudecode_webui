@@ -7,6 +7,7 @@ import { panelIsModal } from './usePortfolioPanelMode'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { findStartedTurn, openQuery, parseTurnQuery, promptModels, runUnavailableText, sinceList, stepTarget } from '@/utils/portfolioTurns'
 import { outcomeOf } from '@/utils/portfolioAnswer'
+import { entryFromBody, isShownEntry } from '@/utils/portfolioAnswered'
 import { replyState } from '@/utils/portfolioReply'
 
 // Issue #2460 (Portfolio P11): the turn panel controller. Created by createPortfolioActions (so rows, the row menu
@@ -52,6 +53,8 @@ export function createPortfolioTurnPanel({
   const kept = reactive({})
   const locks = new Set()
   const remembered = reactive({})
+  // issue #2568: the answered view of a question this panel just answered, until the refetched turn carries `answered_questions` for it
+  const optimistic = reactive({})
   let opener = null
   let pushedEntry = false
   let unregisterSource = null
@@ -309,6 +312,7 @@ export function createPortfolioTurnPanel({
     for (const k of Object.keys(answers)) delete answers[k]
     for (const k of Object.keys(kept)) delete kept[k]
     for (const k of Object.keys(remembered)) delete remembered[k]
+    for (const k of Object.keys(optimistic)) delete optimistic[k]
     locks.clear()
   }
   /** Per-prompt drafts (note + checked suggestions / question selections, own words, notes) live in the shared draft store (issue #2520). */
@@ -339,11 +343,20 @@ export function createPortfolioTurnPanel({
     if (text.length) kept[rid] = text
     drafts.dropRequest(id, rid)
   }
+  /** Persisted entries (`answered_questions`) that are settled, i.e. not the interactive prompt and not in flight. */
+  const persistedAnswered = computed(() => (Array.isArray(turn.value?.answered_questions) ? turn.value.answered_questions : []).filter(isShownEntry))
+  /** What the panel renders as answered questions: persisted entries plus the optimistic ones the refetch has not replaced yet. */
+  const answeredEntries = computed(() => {
+    const ids = new Set(persistedAnswered.value.map((e) => e.tool_use_id))
+    const mine = isLatest.value && !state.run ? Object.values(optimistic).filter((e) => e.turn === state.number && !ids.has(e.tool_use_id)) : []
+    return [...persistedAnswered.value, ...mine]
+  })
   const shownPrompts = computed(() => {
-    const live = livePrompts()
+    // an answered question is the answered view now (issue #2568); a prompt that resolved elsewhere keeps its notice until the turn carries its entry
+    const settled = new Set(persistedAnswered.value.map((e) => e.tool_use_id))
+    const live = livePrompts().filter((p) => answers[p.requestId]?.phase !== 'answered' && !(p.toolUseId && settled.has(p.toolUseId)))
     const ids = new Set(live.map((p) => p.requestId))
-    // an answered one is dropped once a new live prompt appears (issue 2484)
-    const extra = isLatest.value ? Object.values(remembered).filter((p) => !ids.has(p.requestId) && !(live.length && answers[p.requestId]?.phase === 'answered')) : []
+    const extra = isLatest.value ? Object.values(remembered).filter((p) => !ids.has(p.requestId) && !(p.toolUseId && settled.has(p.toolUseId))) : []
     return [...live, ...extra]
   })
   /** The first prompt still open (API order, oldest first): the only one that can be answered. */
@@ -385,14 +398,12 @@ export function createPortfolioTurnPanel({
       const outcome = outcomeOf(result)
       if (state.sessionId !== id || !state.open) return outcome === 'ok' ? 'ok' : outcome
       if (outcome === 'ok') {
+        if (prompt.kind === 'question') optimistic[prompt.toolUseId || rid] = { ...entryFromBody(prompt, body), turn: state.number }
         answers[rid] = { phase: 'answered', error: null }
         drafts.dropRequest(id, rid)
         await refetchLatest()
         if (state.sessionId === id && state.open) {
-          if (!activePrompt() && !livePrompts().some((p) => p.kind === 'relay')) {
-            remember(prompt) // the last prompt stays on screen as "Answer sent" (issue 2484); earlier ones vanish as before
-            finishAnswered(id)
-          }
+          if (!activePrompt() && !livePrompts().some((p) => p.kind === 'relay')) finishAnswered(id)
         }
         return 'ok'
       }
@@ -664,7 +675,7 @@ export function createPortfolioTurnPanel({
   return {
     state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
     open, close, step, go, showNew, retry, markRead, openSession, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
-    answers, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
+    answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued,
     getOpener: () => opener,
     /** Selector of the row the panel returns focus to when the opener is gone. */
