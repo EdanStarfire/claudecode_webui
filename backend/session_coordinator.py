@@ -1876,16 +1876,13 @@ class SessionCoordinator:
         )
 
     async def record_reset_audit(self, session_id: str, kind: str, source: str) -> None:
-        """Issue #2537: audit row for a reset / clear, written at the clear commit point
-        (right after the transcript was cleared). ``source`` is ``owner`` (REST: modal, batch,
-        API), ``queue`` (queue / schedule / comm ``reset_first``) or ``clear``
-        (``archive_and_clear_session``). Never raises."""
-        writer = self._audit_writer
-        if writer is None:
+        """Issue #2537: audit row of a reset / clear (source owner | queue | clear), never raises."""
+        if self._audit_writer is None:
             return
         try:
             info = await self.session_manager.get_session_info(session_id)
-            writer.record_reset(session_id, getattr(info, "project_id", None), kind, source)
+            project = getattr(info, "project_id", None)
+            self._audit_writer.record_reset(session_id, project, kind, source)
         except Exception:
             coord_logger.exception(f"Reset audit row failed for {session_id} (non-fatal)")
 

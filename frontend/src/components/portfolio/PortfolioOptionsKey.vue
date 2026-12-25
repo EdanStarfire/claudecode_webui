@@ -35,7 +35,7 @@
       </li>
       <li>
         <svg class="pf-key-sw" viewBox="0 0 28 12" aria-hidden="true"><rect width="28" height="12" style="fill:var(--pf-run-past)" /></svg>
-        <span>Earlier runs: grey bar before the current run (click a part to show its stints)</span>
+        <span>Earlier runs: muted bar before the current run (click a part to show its stints)</span>
       </li>
       <li data-testid="portfolio-key-reset">
         <svg class="pf-key-sw" viewBox="0 0 28 12" aria-hidden="true"><line x1="14" y1="3" x2="14" y2="12" style="stroke:var(--pf-run-tick)" stroke-width="2" /><path d="M14 0L16.5 2.5L14 5L11.5 2.5Z" style="fill:var(--pf-run-tick)" /></svg>
