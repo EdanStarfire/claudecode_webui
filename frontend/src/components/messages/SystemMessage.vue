@@ -332,16 +332,16 @@ function toggleExpand() {
 }
 
 .pill-hook .pill-text {
-  color: #1e40af;
+  color: var(--bs-link-color);
 }
 
 .pill-hook-error .pill-text {
-  color: #991b1b;
+  color: var(--tool-error-text);
 }
 
 .pill-stderr .pill-text {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  color: #991b1b;
+  color: var(--tool-error-text);
   white-space: normal;
   word-break: break-word;
 }
@@ -352,23 +352,23 @@ function toggleExpand() {
 
 /* Task icon colors */
 .task-icon-started {
-  color: #16a34a;
+  color: var(--tool-success-text);
 }
 
 .task-icon-progress {
-  color: #2563eb;
+  color: var(--bs-link-color);
 }
 
 .task-icon-completed {
-  color: #16a34a;
+  color: var(--tool-success-text);
 }
 
 .task-icon-failed {
-  color: #dc2626;
+  color: var(--tool-error-text);
 }
 
 .task-icon-stopped {
-  color: #ca8a04;
+  color: var(--hook-pending-text);
 }
 
 .pill-text {
@@ -393,27 +393,27 @@ function toggleExpand() {
 }
 
 .pill-badge-muted {
-  background: #e2e8f0;
-  color: #64748b;
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-secondary-color);
 }
 
 .pill-badge-session {
-  background: #dbeafe;
-  color: #1e40af;
+  background: color-mix(in srgb, var(--bs-link-color) 14%, var(--bs-body-bg));
+  color: var(--bs-body-color);
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }
 
 .pill-badge-retry {
-  background: #fef9c3;
-  color: #713f12;
+  background: var(--hook-pending-bg);
+  color: var(--hook-pending-text);
 }
 
 .pill-retry .pill-text {
-  color: #713f12;
+  color: var(--hook-pending-text);
 }
 
 .retry-icon {
-  color: #ca8a04;
+  color: var(--hook-pending-text);
   animation: spin 1.2s linear infinite;
 }
 
@@ -443,12 +443,12 @@ function toggleExpand() {
 }
 
 .result-error-item {
-  background: var(--tool-error-bg, #fef2f2);
-  border: 1px solid var(--tool-error-border, #fecaca);
+  background: var(--tool-error-bg);
+  border: 1px solid var(--tool-error-border);
   border-radius: 6px;
   padding: 4px 10px;
   font-size: 12px;
-  color: #991b1b;
+  color: var(--tool-error-text);
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   word-break: break-word;
   white-space: pre-wrap;
@@ -460,9 +460,9 @@ function toggleExpand() {
 }
 
 .hook-json {
-  background: #1e293b;
-  color: #e2e8f0;
-  border: 1px solid #334155;
+  background: var(--tool-bg-header);
+  color: var(--tool-text);
+  border: 1px solid var(--tool-border);
   border-radius: 8px;
   padding: 10px 14px;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
@@ -481,9 +481,9 @@ function toggleExpand() {
 }
 
 .raw-json {
-  background: #1e293b;
-  color: #cbd5e1;
-  border: 1px solid #334155;
+  background: var(--tool-bg-header);
+  color: var(--tool-text);
+  border: 1px solid var(--tool-border);
   border-radius: 8px;
   padding: 10px 14px;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
@@ -498,7 +498,7 @@ function toggleExpand() {
 
 .pill-session-failed .pill-text {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  color: #991b1b;
+  color: var(--tool-error-text);
   white-space: normal;
   word-break: break-word;
 }
@@ -508,8 +508,8 @@ function toggleExpand() {
 }
 
 .pill-badge-error-reason {
-  background: var(--tool-error-bg, #fef2f2);
-  color: #991b1b;
+  background: var(--tool-error-bg);
+  color: var(--tool-error-text);
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }
 
@@ -520,7 +520,7 @@ function toggleExpand() {
 .details-toggle-btn {
   background: none;
   border: none;
-  color: #991b1b;
+  color: var(--tool-error-text);
   font-size: 11px;
   cursor: pointer;
   padding: 0;
@@ -528,7 +528,7 @@ function toggleExpand() {
 }
 
 .details-toggle-btn:hover {
-  color: #7f1d1d;
+  color: var(--bs-body-color);
 }
 
 .session-failed-detail {
@@ -537,9 +537,9 @@ function toggleExpand() {
 }
 
 .error-detail-pre {
-  background: #1e293b;
-  color: #fca5a5;
-  border: 1px solid #7f1d1d;
+  background: var(--tool-error-bg);
+  color: var(--tool-error-text);
+  border: 1px solid var(--tool-error-border);
   border-radius: 8px;
   padding: 10px 14px;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
