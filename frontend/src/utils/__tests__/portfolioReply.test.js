@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { replyState, isSendChord, isQueueChord } from '../portfolioReply'
+import { replyState, isSendChord, isQueueChord, isPlainEnter } from '../portfolioReply'
 
 const S = (state, is_processing = false) => ({ name: 'Alpha', state, is_processing })
 
@@ -78,5 +78,18 @@ describe('isQueueChord', () => {
     expect(isQueueChord({ key: 'Enter', ctrlKey: true, altKey: true, shiftKey: true })).toBe(false)
     expect(isQueueChord({ key: 'Enter', ctrlKey: true, altKey: true, isComposing: true })).toBe(false)
     expect(isSendChord({ key: 'Enter', ctrlKey: true, altKey: true })).toBe(false)
+  })
+})
+
+describe('isPlainEnter (#2583)', () => {
+  it('only a bare Enter outside an IME composition', () => {
+    expect(isPlainEnter({ key: 'Enter' })).toBe(true)
+    expect(isPlainEnter({ key: 'Enter', shiftKey: true })).toBe(false)
+    expect(isPlainEnter({ key: 'Enter', ctrlKey: true })).toBe(false)
+    expect(isPlainEnter({ key: 'Enter', metaKey: true })).toBe(false)
+    expect(isPlainEnter({ key: 'Enter', altKey: true })).toBe(false)
+    expect(isPlainEnter({ key: 'Enter', isComposing: true })).toBe(false)
+    expect(isPlainEnter({ key: 'Enter', keyCode: 229 })).toBe(false)
+    expect(isPlainEnter({ key: 'a' })).toBe(false)
   })
 })
