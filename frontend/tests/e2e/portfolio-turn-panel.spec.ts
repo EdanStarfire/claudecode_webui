@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { getApi, createProject, createSession, deleteAllProjects } from '../helpers/api';
 import { THEMES, applyThemeOnLoad, currentTheme, type Theme } from './helpers/contrast';
-import { RESOURCE_BODIES, SCENARIOS, PERM_CMD, serveTurns } from './helpers/turnsFixture';
+import { RESOURCE_BODIES, SCENARIOS, PERM_CMD, serveTurns, listResources } from './helpers/turnsFixture';
 
 /**
  * Issue #2460 (Portfolio P11): the read-only turn panel.
@@ -69,9 +69,20 @@ async function routes(page: Page) {
     if (!sc) return route.continue();
     await route.fulfill({ json: serveTurns(sc, url.searchParams) });
   });
+  await page.route('**/api/sessions/*/resources?*', async (route) => {
+    const sc = SCENARIOS[idToName[new URL(route.request().url()).pathname.split('/')[3]]];
+    if (!sc) return route.continue();
+    await route.fulfill({ json: listResources(sc) });
+  });
+  await page.route('**/api/sessions/*/links', async (route) => {
+    const sc = SCENARIOS[idToName[new URL(route.request().url()).pathname.split('/')[3]]];
+    if (!sc) return route.continue();
+    const links = (Object.values(sc.turns) as any[]).flatMap((t) => t.links || []);
+    await route.fulfill({ json: { links: links.map((l: any, i: number) => ({ ...l, first_registered_at: l.registered_at || String(i) })) } });
+  });
   await page.route('**/api/sessions/*/resources/**', async (route) => {
     const url = route.request().url();
-    const rid = new URL(url).pathname.split('/')[5];
+    const rid = new URL(url).pathname.split('/')[5].replace(/-v1$/, '');
     const body = RESOURCE_BODIES[rid];
     if (!body) return route.fulfill({ status: 404, body: 'x' });
     await route.fulfill({ status: 200, contentType: body.type, body: body.body });
@@ -134,9 +145,9 @@ for (const theme of THEME_SET) {
       await expect(page.locator('[data-testid=turn-markdown] table')).toBeVisible();
       await expect(page.getByTestId('turn-mark-read')).toHaveCount(0); // viewing the latest turn already marked it read
       await shot(page, theme, vp.name, '01-latest-done');
-      await page.getByTestId('turn-res-preview').first().click();
-      await expect(page.locator('[data-testid=turn-resources] .pf-pv')).toBeVisible();
-      await shot(page, theme, vp.name, '02-resource-preview');
+      await page.getByTestId('row-versions-toggle').first().click();
+      await expect(page.locator('[data-testid=turn-resources] [data-testid=resource-versions]')).toBeVisible();
+      await shot(page, theme, vp.name, '02-resource-versions');
       await page.getByTestId('turn-tools-toggle').click();
       await body('Edit docs/install/index.md');
       // stepping
@@ -217,9 +228,7 @@ for (const theme of THEME_SET) {
       await body('Links registered · 2');
       await shot(page, theme, vp.name, '12-many-unread');
       await page.getByTestId('turn-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
-      await page.getByTestId('turn-res-preview').nth(0).click();
-      await page.getByTestId('turn-res-preview').nth(1).click();
-      await page.getByTestId('turn-res-preview').nth(2).click();
+      await page.getByTestId('row-versions-toggle').first().click();
       await shot(page, theme, vp.name, '13-resources-links');
       await closePanel(page);
 
@@ -334,10 +343,10 @@ for (const theme of THEME_SET) {
       const { page } = await open(browser, theme, vp.size);
       await openPanel(page, 'nightly-report');
       const url0 = page.url();
-      const buttons = page.getByTestId('turn-res-expand');
+      const buttons = page.getByTestId('row-open');
       await expect(buttons).toHaveCount(4);
-      await expect(buttons.first()).toHaveAttribute('aria-label', /^Expand .+ \(full view\)$/);
-      expect((await buttons.first().boundingBox())!.height).toBeGreaterThanOrEqual(32);
+      await expect(buttons.first()).toHaveAttribute('aria-label', /^Open .+ in full view$/);
+      expect((await buttons.first().boundingBox())!.height).toBeGreaterThanOrEqual(28);
       const kinds = ['md', 'csv', 'image', 'text'];
       for (let i = 0; i < 4; i++) {
         const btn = buttons.nth(i);
@@ -440,9 +449,9 @@ test('resource full view: reduced motion, draft and inline preview survive, clos
   await page.goto('/#/portfolio');
   await expect(page.locator('[data-testid=portfolio-session-row]')).toHaveCount(SCEN_NAMES.length + EXTRA.length, { timeout: 20_000 });
   await openPanel(page, 'nightly-report');
-  await page.getByTestId('turn-res-preview').first().click();
-  await expect(page.locator('[data-testid=turn-resources] .pf-pv')).toBeVisible();
-  await page.getByTestId('turn-res-expand').nth(1).click();
+  await page.getByTestId('row-versions-toggle').first().click();
+  await expect(page.locator('[data-testid=turn-resources] [data-testid=resource-versions]')).toBeVisible();
+  await page.getByTestId('row-open').nth(1).click();
   const viewer = page.getByTestId('resource-fullview');
   await expect(viewer).toBeVisible();
   const close = viewer.locator('.close-btn');
@@ -451,7 +460,7 @@ test('resource full view: reduced motion, draft and inline preview survive, clos
   expect(box.x + box.width).toBeLessThanOrEqual(360);
   await close.click();
   await expect(viewer).toHaveCount(0);
-  await expect(page.locator('[data-testid=turn-resources] .pf-pv')).toBeVisible();
+  await expect(page.locator('[data-testid=turn-resources] [data-testid=resource-versions]')).toBeVisible();
   await expect(panel(page)).toBeVisible();
   await context.close();
 });

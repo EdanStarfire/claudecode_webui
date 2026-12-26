@@ -118,7 +118,7 @@ const isFullWidthRoute = computed(() =>
 const isSettingsRoute = computed(() => route.path.startsWith('/settings/'))
 
 // Standalone resource viewer (issue #1896) — chrome-free popped-out tab, no app shell
-const isStandaloneViewerRoute = computed(() => route.name === 'resource-view')
+const isStandaloneViewerRoute = computed(() => route.name === 'resource-view' || route.name === 'resource-diff')
 
 // KeepAlive config: only SessionView benefits from DOM preservation.
 // All other views (ProjectOverview, NoSessionSelected, analytics, settings) pass through uncached.

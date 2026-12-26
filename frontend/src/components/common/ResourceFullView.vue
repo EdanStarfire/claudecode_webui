@@ -31,6 +31,12 @@
           A newer version is available &mdash; click to view
         </button>
 
+        <!-- Viewing vX of N (a pinned version of a file that has several) -->
+        <div v-if="versionInfo" class="version-bar" data-testid="viewer-version" role="status" @click.stop>
+          <span>Viewing v{{ versionInfo.number }} of {{ versionInfo.count }}</span>
+          <button v-if="versionInfo.latest" type="button" class="version-back" data-testid="viewer-back-latest" @click.stop="backToLatest">Back to latest</button>
+        </div>
+
         <!-- Navigation - Previous -->
         <button
           v-if="!isDirectContent && !isDirectImage && totalResources > 1"
@@ -342,7 +348,9 @@
 <script setup>
 import { computed, watch, ref, nextTick, onUnmounted } from 'vue'
 import { useResourceStore } from '@/stores/resource'
-import { getAuthToken } from '@/utils/api'
+import { usePortfolioTrayStore, trayKey } from '@/stores/portfolioTray'
+import { findGroupFor, versionNumberIn } from '@/utils/portfolioTray'
+import { popoutResource as popoutResourceTab } from '@/utils/resourcePopout'
 import MarkdownView from './MarkdownView.vue'
 import CopyButton from './CopyButton.vue'
 import ExportPdfButton from './ExportPdfButton.vue'
@@ -477,6 +485,25 @@ function goToResource(index) {
   resourceStore.goToResource(index)
 }
 
+// Issue #2593: "Viewing vX of N" for a pinned version, from the session's tray list (numbers shift on removals);
+// the entry's own numbers apply while that list is not loaded. `latest` is set only when an older version is shown.
+const trayStore = usePortfolioTrayStore()
+const versionInfo = computed(() => {
+  const cur = resourceStore.fullViewPinnedResource
+  const sid = resourceStore.fullViewSessionId
+  if (!isOpen.value || !cur || !sid) return null
+  const entry = trayStore.entryOf(trayKey(sid))
+  const group = entry?.status === 'ready' ? findGroupFor(entry.groups, cur.resource_id) : null
+  const count = group?.version_count ?? cur.version_count ?? 1
+  if (count < 2) return null
+  const number = versionNumberIn(group, cur)
+  return { number, count, latest: group && group.resource_id !== cur.resource_id ? group : null }
+})
+function backToLatest() {
+  const g = versionInfo.value?.latest
+  if (g) resourceStore.openFullViewForResource(resourceStore.fullViewSessionId, g)
+}
+
 function jumpToNewerVersion() {
   const newer = resourceStore.fullViewNewerVersionAvailable
   if (!newer) return
@@ -519,23 +546,11 @@ function handleKeydown(event) {
 function popoutResource() {
   if (!currentResource.value) return
   const id = currentResource.value.resource_id || currentResource.value.image_id
-  const url = getResourceUrl(id)
-  if (isCurrentHtml.value || isCurrentImage.value) {
-    window.open(url, '_blank', 'noopener,noreferrer')
-    return
-  }
   const title = currentResource.value.title
     || currentResource.value.original_filename
     || currentResource.value.original_name
     || 'Resource'
-  const hashParams = new URLSearchParams({ src: url, title })
-  const token = getAuthToken()
-  const tokenQuery = token ? `?token=${encodeURIComponent(token)}` : ''
-  window.open(
-    `${window.location.pathname}${tokenQuery}#/resource-view?${hashParams.toString()}`,
-    '_blank',
-    'noopener,noreferrer'
-  )
+  popoutResourceTab({ url: getResourceUrl(id), title, direct: isCurrentHtml.value || isCurrentImage.value })
 }
 
 async function copyDirectContent() {
@@ -1200,6 +1215,41 @@ function handleImageError(event) {
   border: none;
   background: white;
   min-height: 0;
+}
+
+.version-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: white;
+  font-size: 0.85rem;
+}
+
+.version-bar span { white-space: nowrap; }
+
+.version-back {
+  white-space: nowrap;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.version-back:hover,
+.version-back:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .popout-btn {

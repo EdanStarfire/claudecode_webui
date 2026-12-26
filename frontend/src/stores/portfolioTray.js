@@ -22,6 +22,7 @@ export const usePortfolioTrayStore = defineStore('portfolioTray', () => {
   const entries = shallowRef(new Map()) // key -> entry (replaced wholesale on every change)
   const targets = new Map() // key -> {sessionId, archive}
   const loads = new Map() // key -> in-flight load token
+  const inflight = new Map() // key -> in-flight load promise
 
   const entryOf = (key) => entries.value.get(key) || null
   function put(key, entry) {
@@ -42,9 +43,17 @@ export const usePortfolioTrayStore = defineStore('portfolioTray', () => {
     : `/api/sessions/${t.sessionId}/resources`)
 
   /** Load resources and links in parallel (links are live sessions only). A later load supersedes an earlier one. */
-  async function load(sessionId, archive = null) {
+  async function load(sessionId, archive = null, { reuse = false } = {}) {
     if (!sessionId) return null
     const key = trayKey(sessionId, archive)
+    // `reuse`: join a load already running for this key (several blocks of one panel ask at once)
+    if (reuse && inflight.has(key)) return inflight.get(key)
+    const p = run(sessionId, archive, key)
+    inflight.set(key, p)
+    p.finally(() => { if (inflight.get(key) === p) inflight.delete(key) })
+    return p
+  }
+  async function run(sessionId, archive, key) {
     const target = { sessionId, archive }
     targets.set(key, target)
     const token = {}

@@ -43,6 +43,8 @@ const turn = (n, extra = {}) => ({
 })
 function installApi() {
   apiGet.mockImplementation(async (url, { params } = {}) => {
+    if (url.endsWith('/links')) return { links: [] }
+    if (url.endsWith('/resources')) { const rs = Object.values(turns).flatMap((t) => t.resources || []); return { resources: rs, total: rs.length, has_more: false } }
     if (!url.includes('/turns')) return { server_time: Date.now() / 1000, since: 1, until: 2, sessions: [] }
     const base = { history_id: 'h', total_turns: latest, latest_turn: latest, has_more_before: false, next_before: null }
     if (params.view === 'headlines') {
@@ -216,24 +218,25 @@ describe('content', () => {
   it('resources: Download link, Add to chat writes the attachment cache and toasts', async () => {
     turns[4] = turn(4, { resources: [{ resource_id: 'r1', title: 'Report', original_name: 'report.md', format: 'md', mime_type: 'text/markdown', size_bytes: 10, marker: 'new', version_number: 1, version_count: 1, download_url: '/x' }] })
     const r = await setup(); await openRow('a')
-    expect(tid('turn-res-download').getAttribute('href')).toContain('/api/sessions/a/resources/r1/download')
-    await click(tid('turn-res-add'))
+    expect(tid('row-download').getAttribute('href')).toContain('/api/sessions/a/resources/r1/download')
+    await click(tid('row-add'))
     expect(r.sStore.getAttachments('a')).toHaveLength(1)
     expect(r.sStore.getAttachments('a')[0]).toMatchObject({ resourceId: 'r1', name: 'report.md' })
-    await click(tid('turn-res-add'))
+    await click(tid('row-add'))
     expect(r.sStore.getAttachments('a')).toHaveLength(1)
     expect(qa('[data-testid="portfolio-toast"]').map((t) => t.textContent).join(' ')).toContain('Added report.md to a')
   })
-  it('Expand (#2486): only previewable types; opens the viewer pinned to the shown version; Esc closes viewer, then panel; focus returns', async () => {
+  it('Open (#2486/#2593): every row opens the viewer pinned to the shown version; Esc closes viewer, then panel; focus returns', async () => {
     const res = (id, name, marker, extra = {}) => ({ resource_id: id, title: name, original_name: name, format: name.split('.').pop(), size_bytes: 10, marker, version_number: 1, version_count: 2, download_url: '/x', ...extra })
     turns[4] = turn(4, { resources: [res('r1', 'old.md', 'v1'), res('r2', 'data.bin', 'new'), res('r3', 'pic.png', 'new', { mime_type: 'image/png' })] })
     api.get.mockResolvedValue({ stopped_session_ids: [], processing_session_ids: [] })
     const r = await setup({ withViewer: true }); await openRow('a')
     const rs = useResourceStore(r.pinia)
     vi.spyOn(rs, 'fetchTextContent').mockResolvedValue('# text')
-    const btns = qa('[data-testid="turn-res-expand"]')
-    expect(btns).toHaveLength(2)
-    expect(btns[0].getAttribute('aria-label')).toBe('Expand old.md (full view)')
+    const btns = qa('[data-testid="row-open"]')
+    expect(btns).toHaveLength(3)
+    expect(btns[0].getAttribute('aria-label')).toBe('Open old.md in full view')
+    expect(qa('[data-testid="turn-res-preview"]')).toHaveLength(0)
     btns[0].focus()
     await click(btns[0])
     expect(rs.fullViewOpen).toBe(true)

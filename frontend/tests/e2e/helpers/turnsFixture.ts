@@ -230,3 +230,18 @@ export function serveTurns(sc: Scenario, params: URLSearchParams) {
     turns: nums.map((n) => (view === 'headlines' ? headlineOf(sc.turns[n]) : sc.turns[n])),
   };
 }
+
+/**
+ * Issue #2593: what GET /api/sessions/{id}/resources answers for a scenario: the resources its turns registered, grouped by
+ * filename, newest first; an item with version_count 2 gets a synthetic older version `<id>-v1` (same body).
+ */
+export function listResources(sc: Scenario) {
+  const seen = new Map<string, any>();
+  for (const t of Object.values(sc.turns) as any[]) for (const r of t.resources || []) seen.set(r.resource_id, r);
+  const groups = [...seen.values()].map((r) => {
+    if ((r.version_count ?? 1) < 2) return { ...r, version_count: 1 };
+    const older = { ...r, resource_id: `${r.resource_id}-v1`, version_number: 1, version_count: 2, timestamp: r.timestamp - 7200 };
+    return { ...r, version_number: 2, version_count: 2, versions: [{ ...r, version_number: 2 }, older] };
+  });
+  return { resources: groups, total: groups.length, limit: 500, offset: 0, has_more: false };
+}

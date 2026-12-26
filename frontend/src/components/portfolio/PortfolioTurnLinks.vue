@@ -1,28 +1,41 @@
 <template>
   <section aria-labelledby="pf-lnk-h" data-testid="turn-links">
-    <h4 id="pf-lnk-h">Links registered · {{ links.length }}</h4>
+    <h4 id="pf-lnk-h">Links registered · {{ shown.length }}</h4>
     <ul class="pf-list">
-      <li v-for="(l, i) in links" :key="i" class="pf-lnk">
-        <b>{{ l.label }}</b>
-        <a v-if="safeHttpUrl(l.url)" :href="safeHttpUrl(l.url)" target="_blank" rel="noopener noreferrer">{{ l.url }}</a>
-        <span v-else class="pf-plain">{{ l.url }}</span>
+      <li v-for="l in shown" :key="l.label">
+        <PortfolioLinkRow :link="l" :read-only="readOnly" @delete="remove" />
       </li>
     </ul>
+    <p v-if="error" class="pf-err" role="alert">{{ error }}</p>
   </section>
 </template>
 
 <script setup>
-import { safeHttpUrl } from '@/utils/portfolioTurns'
+import { computed, ref, watch } from 'vue'
+import PortfolioLinkRow from './PortfolioLinkRow.vue'
+import { usePortfolioTrayStore, trayKey } from '@/stores/portfolioTray'
 
-// Issue #2460: links the agent registered during the turn (label + URL, registration order). Only http(s) URLs are links.
-defineProps({ links: { type: Array, required: true } })
+// Issue #2460 / #2593: links the agent registered during the turn, one shared row each. Once the session's list is loaded a
+// link deleted since the (cached) turn was read disappears from here, and the URL shown is the current one.
+const props = defineProps({ links: { type: Array, required: true }, sessionId: { type: String, default: "" }, readOnly: { type: Boolean, default: false } })
+const tray = usePortfolioTrayStore()
+const error = ref('')
+const mountedAt = Date.now() // a list kept from an earlier visit may predate a registration: only a fresh one filters
+watch(() => props.sessionId, (id) => { if (id) tray.load(id, null, { reuse: true }) }, { immediate: true })
+const entry = computed(() => (props.sessionId ? tray.entryOf(trayKey(props.sessionId)) : null))
+const shown = computed(() => {
+  if (entry.value?.status !== 'ready' || entry.value.loadedAt < mountedAt) return props.links
+  const current = new Map(entry.value.links.map((l) => [l.label, l]))
+  return props.links.filter((l) => current.has(l.label)).map((l) => current.get(l.label))
+})
+async function remove(l) {
+  error.value = ''
+  try { await tray.removeLink(props.sessionId, l.label) } catch { error.value = `Could not delete ${l.label}.` }
+}
 </script>
 
 <style scoped>
 h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-muted); }
 .pf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.pf-lnk { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; border: 1px solid var(--pf-line); border-radius: 6px; padding: 7px 10px; background: var(--pf-card); }
-.pf-lnk b { min-width: 0; overflow-wrap: anywhere; }
-.pf-lnk a { color: var(--pf-accent); overflow-wrap: anywhere; font-size: 12.5px; }
-.pf-plain { overflow-wrap: anywhere; font-size: 12.5px; color: var(--pf-muted); }
+.pf-err { margin: 6px 0 0; color: var(--pf-st-error); font-size: 12px; }
 </style>

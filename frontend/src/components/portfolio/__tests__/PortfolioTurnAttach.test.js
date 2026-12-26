@@ -42,6 +42,8 @@ const turn = (n, extra = {}) => ({
 })
 function installApi() {
   apiGet.mockImplementation(async (url, { params } = {}) => {
+    if (url.endsWith('/links')) return { links: [] }
+    if (url.endsWith('/resources')) { const rs = Object.values(turns).flatMap((t) => t.resources || []); return { resources: rs, total: rs.length, has_more: false } }
     if (!url.includes('/turns')) return { server_time: Date.now() / 1000, since: 1, until: 2, sessions: [] }
     const base = { history_id: 'h', total_turns: latest, latest_turn: latest, has_more_before: false, next_before: null }
     if (params.view === 'headlines') {
@@ -213,7 +215,7 @@ describe('reply bar attachments (issue #2532)', () => {
   it('T5/AC6/AC7: attachments added from the session side show in the bar; "Add to chat" lands in the same list; both survive closing the panel', async () => {
     turns[4] = turn(4, { resources: [{ resource_id: 'r1', title: 'Report', original_name: 'report.md', format: 'md', mime_type: 'text/markdown', size_bytes: 10, marker: 'new', version_number: 1, version_count: 1, download_url: '/x' }] })
     const r = await setup(); await openRow('a')
-    await click(tid('turn-res-add'))
+    await click(tid('row-add'))
     await click(bar())
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringContaining('report.md')])
     await pick(png('b.png'))
