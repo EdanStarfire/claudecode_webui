@@ -4,7 +4,7 @@
       <PortfolioStatusDot :status="visual" :unread="unread" />
       <h2 :id="titleId" class="pf-tp-name" data-testid="turn-name">{{ name }}</h2>
       <span v-if="project" class="pf-tp-proj pf-hide-sm">in {{ project }}</span>
-      <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newTurn ? 'A newer turn is available' : '' }}</span>
+      <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newerText }}</span>
       <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-action-live">{{ actionNeeded > 0 ? 'Action needed: this turn is waiting on you' : '' }}</span>
       <div class="pf-tp-tools" role="group" aria-label="Turn actions">
         <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
@@ -41,11 +41,22 @@
         <span v-if="layoutToggle?.show && layoutToggle.disabled" :id="reasonId" class="pf-sr">{{ layoutToggle.reason }}</span>
         <span class="pf-vsep" aria-hidden="true" />
         <button type="button" class="pf-ib" data-testid="turn-older" aria-label="Previous turn (older)" title="Older turn (←)" aria-keyshortcuts="ArrowLeft" :disabled="!turn || turn.number <= 1" @click="$emit('step', -1)">‹</button>
-        <button type="button" class="pf-ib" data-testid="turn-newer" aria-label="Next turn (newer)" title="Newer turn (→)" aria-keyshortcuts="ArrowRight" :disabled="!turn || turn.number >= latest" @click="$emit('step', 1)">›</button>
+        <button
+          type="button"
+          class="pf-ib pf-next"
+          :class="{ 'pf-attn': attn }"
+          :data-attention="attn ? 'true' : null"
+          data-testid="turn-newer"
+          :aria-label="attn ? `Next turn (newer): ${newerText}` : 'Next turn (newer)'"
+          :title="attn ? `${newerText}. Shift+click or End: newest turn` : 'Newer turn (→)'"
+          aria-keyshortcuts="ArrowRight End"
+          :disabled="!turn || turn.number >= latest"
+          @click="onNewer"
+        >›</button>
         <button type="button" class="pf-ib" data-testid="turn-close" aria-label="Close turn panel" title="Close (Esc)" @click="$emit('close')">×</button>
       </div>
     </div>
-    <div v-if="turn || modeLabel" class="pf-tp-meta" :class="{ 'pf-has-new': !!newTurn, 'pf-has-action': actionNeeded > 0 }" data-testid="turn-meta">
+    <div v-if="turn || modeLabel" class="pf-tp-meta" :class="{ 'pf-has-action': actionNeeded > 0 }" data-testid="turn-meta">
       <template v-if="turn">
         <!-- issue #2544: on a turn waiting on the owner the status word becomes the "Action needed" control (it takes the status's place,
              so the header does not grow); activating it scrolls to the prompt block and focuses its heading -->
@@ -80,15 +91,6 @@
         :disabled="!!modeBlocked"
         @click="$emit('mode-picker', modeBtn)"
       >Mode: <b>{{ modeLabel }}</b> <span aria-hidden="true">▾</span></button>
-      <button
-        v-if="newTurn"
-        type="button"
-        class="pf-newturn"
-        data-testid="turn-new"
-        :aria-label="`New turn ${newTurn} arrived${newCount > 1 ? ` (${newCount} new)` : ''}, show`"
-        :title="`Show new turn ${newTurn}`"
-        @click="$emit('show-new')"
-      ><span class="pf-nt-label">New turn </span><b>{{ newTurn }}</b><span v-if="newCount > 1" class="pf-nt-count" data-testid="turn-new-count">{{ newCount }}</span><span aria-hidden="true">▸</span></button>
     </div>
     <!-- issue #2543: a finished turn does not restate its headline (the list entry and the final message carry it); the text stays in the
          DOM, visually hidden, as the dialog's accessible description -->
@@ -134,8 +136,17 @@ const props = defineProps({
   // issue #2548: label of the open-session button in an archived run ("View in archive at this turn"); empty = the live label
   openLabel: { type: String, default: '' },
 })
-defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout', 'jump-action'])
+const emit = defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'jump-newest', 'toggle-layout', 'jump-action'])
 const modeBtn = ref(null)
+// issue #2585: the Next button itself signals newer turns (count and newest number come from the "New turn" notice); never on a disabled button
+const attn = computed(() => !!props.turn && !!props.newTurn && props.turn.number < props.latest)
+const newerText = computed(() => {
+  if (!attn.value) return ''
+  const n = Math.max(1, props.newCount)
+  return n > 1 ? `${n} newer turns available (newest: turn ${props.newTurn})` : `1 newer turn available (turn ${props.newTurn})`
+})
+// Shift+click jumps to the newest turn; a plain click steps one turn
+function onNewer(e) { emit(e.shiftKey ? 'jump-newest' : 'step', ...(e.shiftKey ? [] : [1])) }
 const reasonId = `${props.titleId}-layout-reason`
 
 const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
@@ -155,8 +166,6 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pf-newturn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 1px solid var(--pf-accent); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
-.pf-newturn:hover { background: var(--pf-card); }
 .pf-nt-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--pf-accent); color: var(--pf-card); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pf-tp-tools { margin-left: auto; display: flex; gap: 4px; flex: none; align-items: center; }
@@ -180,8 +189,10 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
 .pf-show-sm { display: none; }
-/* issues #2514 / #2525: at every width the new-turn control replaces the lower-priority meta items (who / time / duration), so it never wraps under the mode chip and the header keeps its height */
-.pf-has-new .pf-lowprio { display: none; }
+/* issue #2585: newer turns exist: the Next button takes the accent fill / border plus a dot (not colour alone), one subtle attention pulse */
+.pf-ib.pf-attn:not(:disabled) { background: var(--pf-accent-soft); border-color: var(--pf-accent); }
+.pf-ib.pf-attn::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--pf-accent); border: 1px solid var(--pf-card); }
+@media (prefers-reduced-motion: no-preference) { .pf-ib.pf-attn { animation: pf-next-attn 0.9s ease-out 1; } @keyframes pf-next-attn { 0% { box-shadow: 0 0 0 0 var(--pf-accent); } 100% { box-shadow: 0 0 0 8px transparent; } } }
 /* issue #2544: the Action needed pill takes the status word's place and follows the same rule */
 .pf-has-action .pf-lowprio { display: none; }
 .pf-action { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 2px solid var(--pf-st-paused); border-radius: 999px; background: color-mix(in srgb, var(--pf-st-paused) 14%, var(--pf-card)); color: var(--pf-text); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
@@ -200,7 +211,7 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 @media (pointer: coarse) {
   .pf-tp-tools { gap: 6px; }
   .pf-ib::before { content: ''; position: absolute; inset: -9px -4px; }
-  .pf-modechip, .pf-btn.pf-sm, .pf-newturn, .pf-action { position: relative; }
-  .pf-modechip::before, .pf-btn.pf-sm::before, .pf-newturn::before, .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
+  .pf-modechip, .pf-btn.pf-sm, .pf-action { position: relative; }
+  .pf-modechip::before, .pf-btn.pf-sm::before, .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
 }
 </style>
