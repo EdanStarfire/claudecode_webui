@@ -26,6 +26,8 @@ from .timestamp_utils import get_unix_timestamp
 pending_logger = get_logger('queue_manager', category='PENDING')
 logger = logging.getLogger(__name__)
 
+MAX_QUEUE_ATTACHMENT_NAMES = 20  # per queue row; the full count is `attachments_count`
+
 _TERMINAL_STATUSES: frozenset[str] = frozenset({"delivered", "failed", "cancelled"})
 
 
@@ -84,6 +86,17 @@ class PendingItem:
             "sent_at": self.delivered_at,
             "error": self.error,
             "inject_timestamp": self.inject_timestamp if self.inject_timestamp is not None else True,
+            # Additive row-description fields (issue #2433); no paths or resource ids.
+            "summary": self.comm.summary,
+            "comm_type": self.comm.comm_type.value,
+            "from_minion_name": self.comm.from_minion_name,
+            "from_user": self.comm.from_user,
+            "sender_type": self.comm.sender_type.value if self.comm.sender_type else None,
+            "attachments_count": len(self.comm.attachments),
+            "attachments": [
+                {"name": a.get("name"), "size": a.get("size"), "mime_type": a.get("mime_type")}
+                for a in self.comm.attachments[:MAX_QUEUE_ATTACHMENT_NAMES]
+            ],
         }
 
     @classmethod

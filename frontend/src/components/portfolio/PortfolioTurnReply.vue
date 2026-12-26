@@ -80,12 +80,13 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import PortfolioReplyAttachments from './PortfolioReplyAttachments.vue'
 import { clipboardFiles } from '@/composables/useAttachments'
-import { isQueueChord, isSendChord } from '@/utils/portfolioReply'
+import { useUIStore } from '@/stores/ui'
+import { isPlainEnter, isQueueChord, isSendChord } from '@/utils/portfolioReply'
 import { OPEN_SESSION_LABEL } from '@/utils/portfolioTurns'
 
 // Issue #2461 (P12, PR-B): the docked reply bar. Collapsed it is one thin line; expanded it is one row (growing
 // textarea up to 120 px, compact Send, ×). Pure view: the controller owns draft / sending / error and the send.
-// Ctrl/Cmd+Enter sends; Enter inserts a newline (no keystroke sends by accident). Expanding focuses the textarea,
+// Desktop (>= 768 px, the session box's rule): Enter sends, Shift+Enter inserts a newline; phones: Enter inserts a newline. Ctrl/Cmd+Enter also sends. Expanding focuses the textarea,
 // collapsing returns focus to the bar.
 const props = defineProps({
   name: { type: String, default: '' },
@@ -101,6 +102,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-later', 'attach', 'remove-attachment', 'open-queue', 'open-session'])
 
+const uiStore = useUIStore()
 const barEl = ref(null)
 const fileEl = ref(null)
 // issue 2532: a message may be attachments only; nothing sends while an upload is in flight or when every attachment failed and there is no text
@@ -133,12 +135,17 @@ const pendingText = computed(() => {
 })
 // AC9 (issue 2521): one sentence that tells the two actions apart
 const hint = computed(() => {
-  if (props.state.kind === 'queue') return 'Send now reaches the running session immediately; Send when idle waits until its work is done and does not interrupt it.'
-  if (props.state.kind === 'later') return 'The session is stopped: Send when idle queues the message and starts the session to deliver it.'
-  return ''
+  const keys = uiStore.isMobile ? '' : 'Enter to send, Shift+Enter for a new line. '
+  if (props.state.kind === 'queue') return `${keys}Send now reaches the running session immediately; Send when idle waits until its work is done and does not interrupt it.`
+  if (props.state.kind === 'later') return `${keys}The session is stopped: Send when idle queues the message and starts the session to deliver it.`
+  return keys.trim()
 })
 const laterKeys = 'Ctrl/Cmd+Alt+Enter'
-const shortcuts = computed(() => (props.state.delayed ? 'Control+Enter Meta+Enter Control+Alt+Enter Meta+Alt+Enter' : 'Control+Enter Meta+Enter'))
+const shortcuts = computed(() => {
+  const keys = ['Control+Enter', 'Meta+Enter']
+  if (props.state.delayed) keys.push('Control+Alt+Enter', 'Meta+Alt+Enter')
+  return (uiStore.isMobile ? keys : ['Enter', ...keys]).join(' ')
+})
 const laterShortcuts = 'Control+Alt+Enter Meta+Alt+Enter'
 const queuedTitle = computed(() => `${props.queued?.count} queued message${props.queued?.count === 1 ? '' : 's'}${props.queued?.paused ? ', queue paused' : ''}: open the session's Queue panel`)
 const describedBy = computed(() => [hint.value ? 'pf-reply-hint' : null, props.error ? 'pf-reply-err' : null].filter(Boolean).join(' ') || null)
@@ -150,9 +157,10 @@ function autosize() {
   el.style.height = `${Math.min(el.scrollHeight, 120)}px`
 }
 function onInput(e) { emit('update:draft', e.target.value); autosize() }
-// Ctrl/Cmd+Enter keeps its meaning (immediate); where there is no immediate action (stopped session) it queues. Ctrl/Cmd+Alt+Enter always queues.
+// Enter and Ctrl/Cmd+Enter run the primary action (immediate; where there is none (stopped session) it queues). Ctrl/Cmd+Alt+Enter always queues.
+// Enter with nothing to send is a no-op that keeps the text as it is.
 function onKeydown(e) {
-  if (isQueueChord(e)) { e.preventDefault(); if (props.state.delayed) submitLater() } else if (isSendChord(e)) { e.preventDefault(); submit() }
+  if (isQueueChord(e)) { e.preventDefault(); if (props.state.delayed) submitLater() } else if (isSendChord(e) || (!uiStore.isMobile && isPlainEnter(e))) { e.preventDefault(); submit() }
 }
 function submit() {
   if (props.sending || !canSend.value) return

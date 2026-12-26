@@ -282,7 +282,7 @@ test('success reaches the real backend, marks read and updates the row; Esc laye
   // Esc sequence: composer open -> Esc collapses (panel stays, draft kept) -> Esc closes the panel
   await bar(page).click();
   await input(page).fill('draft only');
-  await page.keyboard.press('Enter');             // newline, no send
+  await page.keyboard.press('Shift+Enter');       // newline, no send (#2583)
   await input(page).type('line two');
   expect(sent).toHaveLength(0);
   await page.keyboard.press('Escape');
@@ -309,7 +309,7 @@ test('success reaches the real backend, marks read and updates the row; Esc laye
   await bar(page).click();
   await expect(input(page)).toHaveValue('');
   await input(page).fill('and a follow-up');
-  await page.keyboard.press('Control+Enter');
+  await page.keyboard.press('Enter');             // #2583: desktop Enter sends
   await expect.poll(() => sent.length).toBe(2);
   await expect(panel(page)).toBeVisible();
   // T5: Esc, the close button and the backdrop still close
@@ -357,6 +357,22 @@ async function sendFromBar(page: Page, text: string) {
   await input(page).fill(text);
   await page.keyboard.press('Control+Enter');
 }
+
+test('#2583 phone width: Enter inserts a newline and never sends; the Send button sends', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await open(browser, 'light', VIEWPORTS[1].size);
+  const sent = sentTo(page);
+  await openPanel(page, 'idle-one');
+  await bar(page).click();
+  await input(page).fill('line one');
+  await page.keyboard.press('Enter');
+  await input(page).type('line two');
+  await expect(input(page)).toHaveValue('line one\nline two');
+  expect(sent).toHaveLength(0);
+  await page.getByTestId('turn-reply-send').click();
+  await expect.poll(() => sent.length).toBe(1);
+  await context.close();
+});
 
 test('idle send: pending, then the panel moves to the new running turn in place', async ({ browser }) => {
   test.setTimeout(90_000);
