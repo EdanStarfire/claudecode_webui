@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { placeMenu } from '@/utils/menuPlacement'
-import { settingsTimingNote } from '@/utils/sessionRules'
+import { settingsTimingNote, STUCK_STOPPING_MS } from '@/utils/sessionRules'
 import { captureStopTargets } from '@/utils/fleetEngine'
 
 const mk = (state, extra = {}) => ({ session_id: 's1', state, is_processing: false, ...extra })
@@ -117,6 +117,29 @@ describe('groupMenuItems', () => {
     expect(groupMenuItems({ group: g({ groupId: '__none__' }) })).toBeNull()
     expect(groupMenuItems({ group: g({ synthetic: true }) })).toBeNull()
     expect(groupMenuItems({})).toBeNull()
+  })
+})
+
+describe('stuck stopping (issue #2584)', () => {
+  const NOW = Date.parse('2026-12-26T12:00:00Z')
+  const since = (ms) => new Date(NOW - ms).toISOString()
+  const stuckGrid = [
+    // label, session, expected [start disabled?, force-stop present?]
+    ['terminating, fresh', mk('terminating', { state_changed_at: since(5_000) }), true, false],
+    ['terminating, just under the threshold', mk('terminating', { state_changed_at: since(STUCK_STOPPING_MS - 1) }), true, false],
+    ['terminating, at the threshold', mk('terminating', { state_changed_at: since(STUCK_STOPPING_MS) }), false, true],
+    ['terminating, old file: falls back to updated_at', mk('terminating', { updated_at: since(120_000) }), false, true],
+    ['terminating, state_changed_at wins over a fresh updated_at', mk('terminating', { state_changed_at: since(120_000), updated_at: since(1_000) }), false, true],
+    ['terminating, no timestamp at all', mk('terminating'), true, false],
+    ['terminated, old', mk('terminated', { state_changed_at: since(999_000) }), false, false],
+    ['created, old', mk('created', { state_changed_at: since(999_000) }), false, false],
+    ['active, old', mk('active', { state_changed_at: since(999_000) }), null, false],
+  ]
+  it.each(stuckGrid)('%s', (_l, s, startDisabled, force) => {
+    const items = sessionMenuItems(s, { nowMs: NOW })
+    expect(!!by(items, 'force-stop')).toBe(force)
+    if (startDisabled !== null) expect(!!by(items, 'start')?.disabled).toBe(startDisabled)
+    if (force) expect(by(items, 'force-stop')).toMatchObject({ danger: true })
   })
 })
 

@@ -1,7 +1,7 @@
 // Portfolio action menus (issue #2441, P8): pure rule tables. Plain objects in, item descriptors out;
 // the caller maps `key` to an action. Item: {key, label, disabled?, hint?, danger?, divider?, heading?}.
 import { displayStatus } from '@/utils/portfolioStatus'
-import { hasFinishedTurn, isRestartable, settingsTimingNote } from '@/utils/sessionRules'
+import { hasFinishedTurn, isRestartable, isStuckStopping, settingsTimingNote } from '@/utils/sessionRules'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 import { earlierRuns, isExpandable, runLabel } from '@/utils/portfolioRuns'
 
@@ -46,16 +46,17 @@ export function permissionModeItems(session) {
 
 /**
  * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
- * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop; Edit, Manage, New
+ * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop (Force stop for a session stuck stopping, issue #2584); Edit, Manage, New
  * from configuration; Move to. `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
  * count of the row (Select with children (N) only when > 0, N includes the session itself). `panel` (issue #2485, the turn
  * panel's session menu) drops Show last turn and the Select entries and adds Permission mode.
  */
-export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0, panel = false } = {}) {
+export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now() } = {}) {
   if (!session) return []
   const state = stateOf(session)
   const status = displayStatus(session).key
   const stopping = state === 'terminating'
+  const stuck = isStuckStopping(session, nowMs)
   const out = [item('open', 'Open session')]
   if (!panel) out.push(item('show-turn', 'Show last turn'))
   if (selectable && !panel) {
@@ -70,7 +71,9 @@ export function sessionMenuItems(session, { unread = false, project = null, sele
   }
 
   if (status === 'stopped') {
-    out.push(item('start', 'Start', stopping ? { disabled: true, hint: 'Stopping…' } : {}))
+    // issue #2584: a session stuck stopping can be started (the backend recovers it) and force-stopped
+    out.push(item('start', 'Start', stopping && !stuck ? { disabled: true, hint: 'Stopping…' } : {}))
+    if (stuck) out.push(item('force-stop', 'Force stop', { danger: true, hint: 'Stuck stopping' }))
   }
   // Restart: the backend rule (isRestartable) applies to live sessions (active, error); a stopped one uses Start.
   if (status !== 'stopped' && (isRestartable(state) || status === 'starting')) {
