@@ -63,7 +63,9 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/api/sessions/{id}/resources` | Get resource gallery metadata |
+| `GET` | `/api/sessions/{id}/resources` | Get resource gallery metadata, grouped by filename (`version_count`, `versions[]` newest first; `original_path` is never returned). `limit` is clamped to 1..500 (default 50) |
+| `GET` | `/api/sessions/{id}/links` | Registered links `[{label, url, registered_at (last update), first_registered_at (first registration; legacy links fall back to `registered_at`, so their order is approximate)}]` |
+| `DELETE` | `/api/sessions/{id}/links?label=` | Remove a link by exact label (query param, free text); `404` unknown session or label; emits `link_removed {label}` (issue #2593). An agent re-registering the label recreates it |
 | `GET` | `/api/sessions/{id}/resources/{resource_id}` | Get single resource |
 | `GET` | `/api/sessions/{id}/resources/{resource_id}/download` | Download resource file |
 | `DELETE` | `/api/sessions/{id}/resources/{resource_id}` | Soft-remove resource |
@@ -447,6 +449,7 @@ into the delivered envelope.
 | `session_restart_error` | ui | `data` |
 | `resource_registered` | session | `resource` |
 | `link_registered` | session | `link` |
+| `link_removed` | session | `label` |
 | `queue_update` | session | `action`, `item` |
 | `usage_updated` | session | `session_id`, `usage` |
 | `assistant_delta` | session | `session_id`, `data` |

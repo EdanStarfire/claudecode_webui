@@ -13,6 +13,7 @@ import { useMcpStore } from './mcp'
 import { useMcpConfigStore } from './mcpConfig'
 import { useSecretsStore } from './secrets'
 import { useScheduleStore } from './schedule'
+import { usePortfolioTrayStore } from './portfolioTray'
 import { useLinksStore } from './links'
 import { usePortfolioStintsStore } from './portfolioStints'
 import { usePortfolioRunsStore } from './portfolioRuns'
@@ -1313,12 +1314,21 @@ export const usePollingStore = defineStore('polling', () => {
       if (payload.data?.resource) {
         const resourceStore = useResourceStore()
         resourceStore.addResource(sessionId, payload.data.resource)
+        usePortfolioTrayStore().onResourceRegistered(sessionId, payload.data.resource)
       }
     },
 
     link_registered: (payload, sessionId) => {
       if (payload.data?.link) {
         useLinksStore().addLink(sessionId, payload.data.link)
+        usePortfolioTrayStore().onLinkRegistered(sessionId, payload.data.link)
+      }
+    },
+
+    link_removed: (payload, sessionId) => {
+      if (payload.data?.label) {
+        useLinksStore().removeLink(sessionId, payload.data.label)
+        usePortfolioTrayStore().onLinkRemoved(sessionId, payload.data.label)
       }
     },
 
@@ -1326,6 +1336,7 @@ export const usePollingStore = defineStore('polling', () => {
       if (payload.data?.resource_id) {
         const resourceStore = useResourceStore()
         resourceStore.handleResourceRemoved(sessionId, payload.data.resource_id)
+        usePortfolioTrayStore().onResourceRemoved(sessionId)
       }
     },
 

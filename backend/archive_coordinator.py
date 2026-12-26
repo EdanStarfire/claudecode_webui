@@ -57,7 +57,11 @@ from .data_storage import DataStorageManager
 from .distillation_trigger import schedule_history_distillation
 from .message_history_reader import build_budget
 from .models.messages import LegacyMessageFormatError
-from .session_resources import _apply_resource_filters, _group_resources_by_filename
+from .session_resources import (
+    _apply_resource_filters,
+    _group_resources_by_filename,
+    _strip_original_path,
+)
 
 # Get specialized logger for coordinator actions (same category as the
 # coordinator's own coord_logger — this is still "coordinator actions" from
@@ -174,6 +178,7 @@ class ArchiveCoordinator:
 
         all_resources = _group_resources_by_filename(all_resources)
         all_resources = _apply_resource_filters(all_resources, search, format_filter, sort)
+        all_resources = [_strip_original_path(r) for r in all_resources]
 
         total = len(all_resources)
         sliced = all_resources[offset : offset + limit]

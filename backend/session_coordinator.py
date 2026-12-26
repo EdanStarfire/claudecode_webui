@@ -1073,6 +1073,9 @@ class SessionCoordinator:
     async def get_session_links(self, session_id: str) -> list[dict]:
         return await self._session_resources.get_session_links(session_id)
 
+    async def remove_session_link(self, session_id: str, label: str) -> bool:
+        return await self._session_resources.remove_session_link(session_id, label)
+
     # Issue #2189 (coordinator-split PR 1): session launch moved to
     # SessionLauncher — one-line delegate.
     async def start_session(
