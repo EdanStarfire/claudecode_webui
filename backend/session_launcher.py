@@ -97,6 +97,10 @@ _SECRET_REF_RE = re.compile(r"\$\{secret:([^}]+)\}")
 # still succeed in time for the session's first tool call.
 STARTUP_ATTACH_TIMEOUT_SECONDS = 8.0
 
+# Upper bound on the SDK teardown inside terminate_session(); past it the SDK is abandoned and
+# the session still reaches TERMINATED.
+TERMINATE_TEARDOWN_TIMEOUT_SECONDS = 30.0
+
 # Issue #2410: CLI env var (internal codename) controlling whether earlier thinking blocks of
 # another model are kept in the request. Routed Docker sessions set it to "none" so a switch
 # to a non-Anthropic model does not fail on preserved thinking. Guarded by the AC7 test.
@@ -496,6 +500,10 @@ class SessionLauncher:
         from .session_coordinator import _all_tier_fields_set, _build_model_map, _render_inject_file
 
         try:
+            if not await self.recover_stale_terminating(session_id):
+                logger.warning(f"Cannot start session {session_id}: still stopping")
+                return False
+
             # Start session through session manager — fires the "start"/"restart"/
             # "reset" lifecycle-record callback itself now (issue #2184), replacing
             # the manual recorder.record_lifecycle(_lifecycle_action) call this method
@@ -1479,6 +1487,32 @@ class SessionLauncher:
 
     async def terminate_session(self, session_id: str) -> bool:
         """Terminate a session and cleanup resources"""
+        owns_mark = self.session_manager.begin_terminate(session_id)
+        try:
+            return await self._terminate_session_inner(session_id)
+        finally:
+            if owns_mark:
+                self.session_manager.end_terminate(session_id)
+
+    async def _teardown_for_terminate(self, session_id: str, *, settle_seconds: float = 0.0) -> None:
+        """SDK teardown bounded by ``TERMINATE_TEARDOWN_TIMEOUT_SECONDS``: a hung teardown is
+        abandoned so the session still reaches TERMINATED."""
+        try:
+            await asyncio.wait_for(
+                self.teardown_active_sdk(session_id, graceful=False, settle_seconds=settle_seconds),
+                timeout=TERMINATE_TEARDOWN_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            logger.error(f"SDK teardown for session {session_id} timed out; abandoning it")
+            self._active_sdks.pop(session_id, None)
+            self._launch_snapshots.pop(session_id, None)
+            await self._reap_docker_sidecars(session_id)
+
+    async def recover_stale_terminating(self, session_id: str) -> bool:
+        """False if a termination is really in flight (caller refuses with a retry hint)."""
+        return await self.session_manager.recover_stale_terminating(session_id)
+
+    async def _terminate_session_inner(self, session_id: str) -> bool:
         try:
             # Issue #976: Release per-server OAuth refresh ref counts for this session
             _term_info = await self.session_manager.get_session_info(session_id)
@@ -1506,9 +1540,9 @@ class SessionLauncher:
             # being removed by `docker --rm`. Non-Docker sessions keep the fast path
             # with no settle, since there's no container-removal latency to guard.
             if _term_info and _term_info.config.get("docker_enabled"):
-                await self.teardown_active_sdk(session_id, graceful=False, settle_seconds=1.0)
+                await self._teardown_for_terminate(session_id, settle_seconds=1.0)
             else:
-                await self.teardown_active_sdk(session_id, graceful=False)
+                await self._teardown_for_terminate(session_id)
 
             _litellm_proxy_manager = self.litellm_proxy_manager
             if _litellm_proxy_manager is not None:
@@ -1691,6 +1725,9 @@ class SessionLauncher:
             return False
         self._restarting.add(session_id)
         try:
+            if not await self.recover_stale_terminating(session_id):
+                logger.warning(f"Cannot restart session {session_id}: still stopping")
+                return False
             session_info = await self.session_manager.get_session_info(session_id)
             if not session_info or not is_restartable(session_info.state):
                 logger.warning(
@@ -1763,6 +1800,9 @@ class SessionLauncher:
             source: Who reset (issue #2537): ``owner`` (REST) or ``queue`` (queue / schedule).
         """
         try:
+            if not await self.recover_stale_terminating(session_id):
+                logger.warning(f"Cannot reset session {session_id}: still stopping")
+                return False
             coord_logger.info(f"Resetting session {session_id}")
 
             # Issue #976: Release per-server OAuth refresh ref counts for this session

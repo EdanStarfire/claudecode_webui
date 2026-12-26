@@ -207,6 +207,11 @@ def build_router(webui) -> APIRouter:
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
 
+        if not await webui.service.recover_stale_terminating(session_id):
+            raise HTTPException(
+                status_code=409, detail="Session is still stopping; retry in a few seconds"
+            )
+
         success = await webui.service.start_session_with_fresh_callback(session_id)
         return {"success": success}
 

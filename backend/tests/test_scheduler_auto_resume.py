@@ -56,6 +56,8 @@ def _make_system(session_info=None, start_session_result: bool = True, enqueue_r
     session_manager = MagicMock()
     session_manager.get_session_info = AsyncMock(return_value=session_info)
     session_manager.recover_session = AsyncMock(return_value=True)
+    # A TERMINATING session is a live in-flight termination unless a test says otherwise.
+    session_manager.recover_stale_terminating = AsyncMock(return_value=False)
 
     coordinator = MagicMock()
     coordinator.session_manager = session_manager
@@ -301,6 +303,25 @@ async def test_fire_in_transition_session_defers_without_consuming_fire_count(st
     system.session_port.enqueue_message.assert_not_awaited()
     assert schedule.fire_count == 0
     assert schedule.schedule_id in svc._schedules
+
+
+@pytest.mark.asyncio
+async def test_issue_2584_stale_terminating_is_recovered_then_fires():
+    """A TERMINATING session with no termination in flight is recovered, not skipped forever."""
+    stale = _make_session_info(state=SessionState.TERMINATING)
+    recovered = _make_session_info(state=SessionState.TERMINATED)
+    system = _make_system(session_info=stale)
+    sm = system.session_port.session_manager
+    sm.get_session_info = AsyncMock(side_effect=[stale, recovered, recovered, recovered])
+    sm.recover_stale_terminating = AsyncMock(return_value=True)
+    svc = _make_svc(system)
+    schedule = _make_auto_resume_schedule(next_run=1000.0)
+    svc._schedules[schedule.schedule_id] = schedule
+
+    await svc._fire_auto_resume_schedule(schedule, 1000.0)
+
+    sm.recover_stale_terminating.assert_awaited_once()
+    assert schedule.fire_count == 1
 
 
 @pytest.mark.asyncio
