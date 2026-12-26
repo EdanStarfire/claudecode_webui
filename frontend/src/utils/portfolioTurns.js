@@ -280,6 +280,14 @@ export function formatClock(v, nowMs = Date.now()) {
   return same ? time : `${MONTHS[d.getMonth()]} ${d.getDate()} ${time}`
 }
 
+/** "Dec 25 23:56" (local time, always with the date); '' when unusable. Same format as formatClock for a day other than today. */
+export function formatDateTime(v) {
+  const ms = toMs(v)
+  if (ms === null) return ''
+  const d = new Date(ms)
+  return `${MONTHS[d.getMonth()]} ${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 /** Only http(s) URLs become links (a registered link is untrusted text). */
 export const safeHttpUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null)
 

@@ -3,8 +3,8 @@
     <div class="pf-tp-r1">
       <PortfolioStatusDot :status="visual" :unread="unread" />
       <h2 :id="titleId" class="pf-tp-name" data-testid="turn-name">{{ name }}</h2>
-      <span v-if="project" class="pf-tp-proj pf-hide-sm">in {{ project }}</span>
-      <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newTurn ? 'A newer turn is available' : '' }}</span>
+      <span v-if="project" class="pf-tp-proj pf-hide-sm">{{ project }}</span>
+      <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newerText }}</span>
       <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-action-live">{{ actionNeeded > 0 ? 'Action needed: this turn is waiting on you' : '' }}</span>
       <div class="pf-tp-tools" role="group" aria-label="Turn actions">
         <button v-if="canMarkRead" type="button" class="pf-ib" data-testid="turn-mark-read" aria-label="Mark read" title="Mark as read" @click="$emit('mark-read')">
@@ -41,11 +41,22 @@
         <span v-if="layoutToggle?.show && layoutToggle.disabled" :id="reasonId" class="pf-sr">{{ layoutToggle.reason }}</span>
         <span class="pf-vsep" aria-hidden="true" />
         <button type="button" class="pf-ib" data-testid="turn-older" aria-label="Previous turn (older)" title="Older turn (←)" aria-keyshortcuts="ArrowLeft" :disabled="!turn || turn.number <= 1" @click="$emit('step', -1)">‹</button>
-        <button type="button" class="pf-ib" data-testid="turn-newer" aria-label="Next turn (newer)" title="Newer turn (→)" aria-keyshortcuts="ArrowRight" :disabled="!turn || turn.number >= latest" @click="$emit('step', 1)">›</button>
+        <button
+          type="button"
+          class="pf-ib pf-next"
+          :class="{ 'pf-attn': attn }"
+          :data-attention="attn ? 'true' : null"
+          data-testid="turn-newer"
+          :aria-label="attn ? `Next turn (newer): ${newerText}` : 'Next turn (newer)'"
+          :title="attn ? `${newerText}. Shift+click or End: newest turn` : 'Newer turn (→)'"
+          aria-keyshortcuts="ArrowRight End"
+          :disabled="!turn || turn.number >= latest"
+          @click="onNewer"
+        >›</button>
         <button type="button" class="pf-ib" data-testid="turn-close" aria-label="Close turn panel" title="Close (Esc)" @click="$emit('close')">×</button>
       </div>
     </div>
-    <div v-if="turn || modeLabel" class="pf-tp-meta" :class="{ 'pf-has-new': !!newTurn, 'pf-has-action': actionNeeded > 0 }" data-testid="turn-meta">
+    <div v-if="turn || modeLabel" class="pf-tp-meta" data-testid="turn-meta">
       <template v-if="turn">
         <!-- issue #2544: on a turn waiting on the owner the status word becomes the "Action needed" control (it takes the status's place,
              so the header does not grow); activating it scrolls to the prompt block and focuses its heading -->
@@ -58,37 +69,40 @@
           title="Go to what needs your answer"
           @click="$emit('jump-action')"
         ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5" /><path d="M12 18.2v.01" /></svg><span class="pf-act-label">Action needed</span><span v-if="actionNeeded > 1" class="pf-nt-count" data-testid="turn-action-count">{{ actionNeeded }}</span></button>
-        <b v-else>{{ statusText }}</b>
+        <b v-else-if="showStatus" class="pf-mi" data-testid="turn-status">{{ statusText }}</b>
+        <span v-else class="pf-sr" data-testid="turn-status-sr">{{ statusText }}</span>
         <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
-        <span class="pf-sep">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}{{ runText ? ' in this run' : '' }}</span>
-        <span v-if="runText" class="pf-sep" data-testid="turn-run">{{ runText }}</span>
-        <span class="pf-sep pf-lowprio">Started by {{ by }}</span>
-        <span v-if="at" class="pf-sep pf-lowprio">{{ at }}</span>
-        <span v-if="dur" class="pf-sep pf-lowprio">{{ dur }}</span>
-        <span v-if="project" class="pf-sep pf-show-sm">in {{ project }}</span>
+        <!-- issue #2596: turn number and who started it are not shown, they stay for screen readers -->
+        <span class="pf-sr">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}{{ runText ? ' in this run' : '' }}</span>
+        <span v-if="runText" class="pf-runchip" data-testid="turn-run">{{ runText }}</span>
+        <span class="pf-sr">Started by {{ by }}</span>
+        <span v-if="dur" class="pf-mi pf-durwrap">
+          <button
+            type="button"
+            class="pf-dur"
+            data-testid="turn-duration"
+            :aria-label="`${dur}. ${timeTip}`"
+            :aria-describedby="durTipId"
+            :title="timeTip"
+            @click="durOpen = !durOpen"
+            @blur="durOpen = false"
+          >{{ dur }}</button>
+          <span v-show="durOpen" :id="durTipId" class="pf-durtip" role="tooltip" data-testid="turn-duration-tip">{{ timeTip }}</span>
+        </span>
+        <span v-if="project" class="pf-mi pf-show-sm" data-testid="turn-project">{{ project }}</span>
       </template>
       <button
         v-if="modeLabel"
         ref="modeBtn"
         type="button"
-        class="pf-modechip"
-        :class="{ 'pf-sep': !!turn }"
+        class="pf-modechip pf-mi"
         data-testid="turn-mode"
         aria-haspopup="menu"
         :aria-label="`Permission mode: ${modeLabel}. Change`"
         :title="modeBlocked || 'Change the permission mode'"
         :disabled="!!modeBlocked"
         @click="$emit('mode-picker', modeBtn)"
-      >Mode: <b>{{ modeLabel }}</b> <span aria-hidden="true">▾</span></button>
-      <button
-        v-if="newTurn"
-        type="button"
-        class="pf-newturn"
-        data-testid="turn-new"
-        :aria-label="`New turn ${newTurn} arrived${newCount > 1 ? ` (${newCount} new)` : ''}, show`"
-        :title="`Show new turn ${newTurn}`"
-        @click="$emit('show-new')"
-      ><span class="pf-nt-label">New turn </span><b>{{ newTurn }}</b><span v-if="newCount > 1" class="pf-nt-count" data-testid="turn-new-count">{{ newCount }}</span><span aria-hidden="true">▸</span></button>
+      ><span class="pf-mode-icon" aria-hidden="true">{{ modeIcon }}</span><span class="pf-mode-name">{{ modeLabel }}</span><span class="pf-mode-caret" aria-hidden="true">▾</span></button>
     </div>
     <!-- issue #2543: a finished turn does not restate its headline (the list entry and the final message carry it); the text stays in the
          DOM, visually hidden, as the dialog's accessible description -->
@@ -98,9 +112,10 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import { permissionModeIcon } from '@/utils/permissionModes'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
-import { OPEN_SESSION_LABEL, elapsedSeconds, formatClock, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
+import { OPEN_SESSION_LABEL, elapsedSeconds, formatDateTime, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
 
 // Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
 const props = defineProps({
@@ -119,6 +134,7 @@ const props = defineProps({
   sessionId: { type: String, default: '' },
   menu: { type: Object, default: null },
   modeLabel: { type: String, default: '' },
+  modeValue: { type: String, default: '' },
   modeBlocked: { type: String, default: '' },
   // issue #2514: newest turn that arrived while reading (null = none) and how many turns that is ahead of the shown one
   newTurn: { type: Number, default: null },
@@ -134,19 +150,38 @@ const props = defineProps({
   // issue #2548: label of the open-session button in an archived run ("View in archive at this turn"); empty = the live label
   openLabel: { type: String, default: '' },
 })
-defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'show-new', 'toggle-layout', 'jump-action'])
+const emit = defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'jump-newest', 'toggle-layout', 'jump-action'])
 const modeBtn = ref(null)
+// issue #2585: the Next button itself signals newer turns (count and newest number come from the "New turn" notice); never on a disabled button
+const attn = computed(() => !!props.turn && !!props.newTurn && props.turn.number < props.latest)
+const newerText = computed(() => {
+  if (!attn.value) return ''
+  const n = Math.max(1, props.newCount)
+  return n > 1 ? `${n} newer turns available (newest: turn ${props.newTurn})` : `1 newer turn available (turn ${props.newTurn})`
+})
+// Shift+click jumps to the newest turn; a plain click steps one turn
+function onNewer(e) { emit(e.shiftKey ? 'jump-newest' : 'step', ...(e.shiftKey ? [] : [1])) }
 const reasonId = `${props.titleId}-layout-reason`
 
 const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
 const statusText = computed(() => turnStatusLabel(props.turn))
 const by = computed(() => startedBy(props.turn))
-const at = computed(() => formatClock(props.turn?.started_at))
 const dur = computed(() => {
   const s = elapsedSeconds(props.turn, props.nowMs)
   const d = formatDuration(s)
   return d && props.turn?.ended_at == null ? `${d} so far` : d
 })
+const durOpen = ref(false)
+const durTipId = `${props.titleId}-time`
+// issue #2596: the date and time live in the duration's tooltip: start, and for a finished turn the end
+const timeTip = computed(() => {
+  const start = formatDateTime(props.turn?.started_at)
+  const end = props.turn?.ended_at != null ? formatDateTime(props.turn.ended_at) : ''
+  return [start && `Started ${start}`, end && `Ended ${end}`].filter(Boolean).join(', ')
+})
+// the status word only where the title's status icon does not say it (done / running / waiting are the icon's and the Action needed control's)
+const showStatus = computed(() => !!props.turn && !['done', 'running', 'waiting_on_you'].includes(props.turn.status))
+const modeIcon = computed(() => permissionModeIcon(props.modeValue))
 const headline = computed(() => props.headlineText || (props.turn ? headlineFor(props.turn) : ''))
 </script>
 
@@ -155,8 +190,6 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pf-newturn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 1px solid var(--pf-accent); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
-.pf-newturn:hover { background: var(--pf-card); }
 .pf-nt-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--pf-accent); color: var(--pf-card); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pf-tp-tools { margin-left: auto; display: flex; gap: 4px; flex: none; align-items: center; }
@@ -168,22 +201,26 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-ib:not(:disabled):not([aria-disabled='true']):hover { background: var(--pf-accent-soft); }
 .pf-tp-meta { margin: 2px 0 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12.5px; color: var(--pf-muted); }
 .pf-tp-meta b { color: var(--pf-text); }
-.pf-sep::before { content: '·'; margin-right: 6px; }
+.pf-mi ~ .pf-mi:not(.pf-modechip)::before { content: '·'; margin-right: 6px; }
+.pf-runchip { padding: 0 8px; border: 1px solid var(--pf-line); border-radius: 999px; line-height: 18px; color: var(--pf-text); white-space: nowrap; }
+.pf-durwrap { position: relative; display: inline-flex; align-items: center; }
+.pf-dur { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.pf-durtip { position: absolute; top: 100%; left: 0; z-index: 3; margin-top: 4px; padding: 4px 8px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 12.5px; white-space: nowrap; box-shadow: 0 2px 8px color-mix(in srgb, var(--pf-text) 20%, transparent); }
+.pf-mode-icon { font-size: 14px; }
+.pf-mode-name { margin-left: 5px; color: var(--pf-text); font-weight: 700; }
+.pf-mode-caret { margin-left: 4px; }
 .pf-modechip { min-height: var(--hdr-btn-size, 28px); padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--pf-muted); font-size: 12.5px; cursor: pointer; }
-.pf-modechip b { color: var(--pf-text); }
 .pf-modechip:not(:disabled):hover { background: var(--pf-accent-soft); }
 .pf-modechip:disabled { cursor: default; opacity: 0.7; }
-.pf-modechip.pf-sep::before { margin-right: 6px; }
 .pf-tp-title { margin: 4px 0 0; font-size: 15px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
 .pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
 .pf-btn.pf-sm { min-height: var(--hdr-btn-size, 28px); padding: 0 10px; font-size: 12.5px; }
 .pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
 .pf-show-sm { display: none; }
-/* issues #2514 / #2525: at every width the new-turn control replaces the lower-priority meta items (who / time / duration), so it never wraps under the mode chip and the header keeps its height */
-.pf-has-new .pf-lowprio { display: none; }
-/* issue #2544: the Action needed pill takes the status word's place and follows the same rule */
-.pf-has-action .pf-lowprio { display: none; }
+/* issue #2585: newer turns exist: the whole Next button takes the solid accent fill (--pf-on-accent arrow, contrast-gated pair) and one attention pulse */
+.pf-ib.pf-attn:not(:disabled), .pf-ib.pf-attn:not(:disabled):hover { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) { .pf-ib.pf-attn { animation: pf-next-attn 0.9s ease-out 1; } @keyframes pf-next-attn { 0% { box-shadow: 0 0 0 0 var(--pf-accent-btn); } 100% { box-shadow: 0 0 0 8px transparent; } } }
 .pf-action { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 2px solid var(--pf-st-paused); border-radius: 999px; background: color-mix(in srgb, var(--pf-st-paused) 14%, var(--pf-card)); color: var(--pf-text); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .pf-action svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .pf-action:hover { background: var(--pf-card); }
@@ -191,8 +228,12 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
   .pf-tp-head { padding: 8px 10px 6px; }
   .pf-hide-sm { display: none; }
   .pf-show-sm { display: inline; }
-  .pf-tp-meta { margin-left: 0; }
+  .pf-tp-meta { margin-left: 0; gap: 0 8px; }
+  /* the dot separators give way to the gap so the fewer items always fit one row at 360 px */
+  .pf-mi ~ .pf-mi:not(.pf-modechip)::before { content: none; }
 }
+/* issue #2596: phones (< 768 px) show the mode as its icon only */
+@media (max-width: 767.98px) { .pf-mode-name, .pf-mode-caret { display: none; } .pf-modechip { padding: 0 4px; } }
 /* Issue #2549: on a coarse pointer the VISUAL boxes stay at the chrome size (28 px) and the hit area grows through a transparent ::before (same
    technique as the Overview / Portfolio switch), so the header does not get taller. Icon buttons: 34 x 44 px (the 6 px gap keeps neighbours from
    overlapping; 44 px wide is not available in a 360 px row, documented compromise: >= 34 px wide, 44 px tall). Pills and chips in the wrapping meta
@@ -200,7 +241,9 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 @media (pointer: coarse) {
   .pf-tp-tools { gap: 6px; }
   .pf-ib::before { content: ''; position: absolute; inset: -9px -4px; }
-  .pf-modechip, .pf-btn.pf-sm, .pf-newturn, .pf-action { position: relative; }
-  .pf-modechip::before, .pf-btn.pf-sm::before, .pf-newturn::before, .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
+  .pf-modechip, .pf-dur, .pf-btn.pf-sm, .pf-action { position: relative; }
+  .pf-btn.pf-sm::before, .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
+  /* 44 px hit areas for the icon-only mode control and the duration, overlaying the row's own spacing (the header does not grow) */
+  .pf-modechip::before, .pf-dur::before { content: ''; position: absolute; inset: -8px -6px; margin: 0; }
 }
 </style>

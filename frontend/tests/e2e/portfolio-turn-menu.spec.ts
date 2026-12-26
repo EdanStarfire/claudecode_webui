@@ -109,7 +109,8 @@ for (const theme of THEME_SET) {
       const box = (await btn.boundingBox())!;
       expect(Math.round(box.width)).toBe(28);
       expect(Math.round(box.height)).toBe(28);
-      await expect(page.getByTestId('turn-mode')).toContainText('Mode:');
+      await expect(page.getByTestId('turn-mode')).not.toContainText('Mode:');
+      await expect(page.getByTestId('turn-mode')).toHaveAttribute('aria-label', /^Permission mode: .+\. Change$/);
       await shot(page, theme, vp.name, k('01-header'));
 
       // menu: above the panel, no Show last turn / Select, Open session stays

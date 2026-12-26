@@ -12,17 +12,8 @@ const heading = (key, label) => ({ key, heading: true, label })
 
 const stateOf = (session) => String(session?.state ?? '').toLowerCase()
 
-// Permission modes (issue #2485), same six and labels as the session page's mode button (SessionStatusBar).
-// 'manual' is the canonical new-write value of the legacy 'default'.
-export const PERMISSION_MODES = Object.freeze([
-  { value: 'default', label: 'Manual', icon: '🔒' },
-  { value: 'acceptEdits', label: 'Accept Edits', icon: '✏️' },
-  { value: 'plan', label: 'Plan', icon: '📋' },
-  { value: 'dontAsk', label: "Don't Ask", icon: '🚫' },
-  { value: 'auto', label: 'Auto', icon: '🤖' },
-  { value: 'bypassPermissions', label: 'Bypass', icon: '☢️' },
-])
-export const normalizeMode = (mode) => (!mode || mode === 'manual' ? 'default' : mode)
+import { PERMISSION_MODES, normalizeMode, permissionModeIcon } from '@/utils/permissionModes'
+export { PERMISSION_MODES, normalizeMode, permissionModeIcon }
 export const permissionModeLabel = (mode) => PERMISSION_MODES.find((m) => m.value === normalizeMode(mode))?.label ?? String(mode)
 // The backend rejects a mode change only while the session is starting or stopping (active: live; any stopped state:
 // persisted for the next start). Mirrors SessionCoordinator.set_permission_mode.

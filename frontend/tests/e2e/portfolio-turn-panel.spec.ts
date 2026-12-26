@@ -414,7 +414,8 @@ for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
     const pill = page.getByTestId('turn-action-needed');
     await expect(pill).toBeVisible();
     await expect(pill).toContainText('Action needed');
-    expect(await headerH()).toBeLessThanOrEqual(running); // the pill takes the status word's place: the header does not grow
+    // the pill takes the status word's place; a running turn shows no status word, so its meta row may be empty (no duration / mode): the pill adds at most that one 28 px row
+    expect(await headerH()).toBeLessThanOrEqual(running + 28);
     // reading order: the agent's message block comes before the prompt, and the prompt is the last block of the body
     const order = await page.evaluate(() => {
       const body = document.querySelector('[data-testid=turn-body]')!;
@@ -490,15 +491,14 @@ for (const theme of THEME_SET) {
         expect(await bodyEl.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
         const head = page.getByTestId('turn-header');
         const h0 = (await head.boundingBox())!.height;
-        const ctl = page.getByTestId('turn-new');
-        await expect(ctl).toHaveCount(0);
+        const ctl = page.getByTestId('turn-newer');
+        await expect(ctl).not.toHaveAttribute('data-attention', 'true');
 
         await arrive(startLatest + 1);
-        await expect(ctl).toBeVisible({ timeout: 10_000 });
-        await expect(ctl).toContainText(String(startLatest + 1));
-        await expect(page.getByTestId('turn-new-count')).toHaveCount(0);
+        await expect(ctl).toHaveAttribute('data-attention', 'true', { timeout: 10_000 });
+        await expect(ctl).toHaveAttribute('title', new RegExp(`1 newer turn available \\(turn ${startLatest + 1}\\)`));
         expect(await bodyEl.evaluate((el) => el.scrollTop)).toBeGreaterThan(0); // the view did not move
-        // the control never grows the header; on a phone it replaces the lower-priority meta items, so it may become one line shorter
+        // the signal lives on the Next button and adds nothing to the header; on a phone "(latest)" leaves the meta text, so it may lose a line
         const h1 = (await head.boundingBox())!.height;
         if (vp.size.width >= 600) expect(h1).toBe(h0); else expect(h1).toBeLessThanOrEqual(h0);
         await expect(page.getByTestId('turn-notice')).toHaveCount(0);
@@ -513,17 +513,18 @@ for (const theme of THEME_SET) {
         await shot(page, theme, vp.name, '40-new-turn-1');
 
         await arrive(startLatest + 2); await arrive(startLatest + 3);
-        await expect(page.getByTestId('turn-new-count')).toHaveText('3', { timeout: 10_000 });
-        await expect(ctl).toHaveCount(1);
-        await expect(ctl).toContainText(String(startLatest + 3));
+        await expect(ctl).toHaveAttribute('title', new RegExp(`3 newer turns available \\(newest: turn ${startLatest + 3}\\)`), { timeout: 10_000 });
         expect((await head.boundingBox())!.height).toBe(h1);
         await shot(page, theme, vp.name, '41-new-turn-3-scrolled');
 
-        // keyboard: reachable in the header's tab order, Enter goes to the newest turn
+        // keyboard: reachable in the header's tab order, Enter steps one turn (signal stays), End goes to the newest turn
         await ctl.focus();
         await page.keyboard.press('Enter');
+        await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${startLatest + 1} of ${startLatest + 3}`);
+        await expect(ctl).toHaveAttribute('data-attention', 'true');
+        await page.keyboard.press('End');
         await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${startLatest + 3} of ${startLatest + 3}`);
-        await expect(ctl).toHaveCount(0);
+        await expect(ctl).not.toHaveAttribute('data-attention', 'true');
         expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid=turn-panel]'))).toBe(true);
         await context.close();
       } finally {
@@ -557,7 +558,7 @@ for (const theme of THEME_SET) {
           const s = store.sessions.get(id);
           store.sessions.set(id, { ...s, is_processing: true, latest_message: 'y', finished_turn_count: (s.finished_turn_count || 0) + 1 });
         }, ids['docs-rewrite']);
-        await page.getByTestId('turn-new').click({ timeout: 10_000 });
+        await page.getByTestId('turn-newer').click({ modifiers: ['Shift'], timeout: 10_000 });
         await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${n} of ${n}`);
         const live = page.getByTestId('turn-notes');
         await expect(live).toContainText(`Continued from turn ${startLatest}`);
