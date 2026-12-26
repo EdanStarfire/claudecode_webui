@@ -112,10 +112,14 @@
                 </svg>{{ describe(item).attachmentsCount }}
               </span>
             </span>
-            <span class="item-label">{{ describe(item).label }}</span>
+            <span v-if="describe(item).kind === 'comm'" class="item-line2">
+              <span class="item-label">{{ describe(item).label }}</span>
+              <span class="item-timestamp text-muted">{{ displayTimestamp(item) }}</span>
+            </span>
+            <span v-else class="item-label">{{ describe(item).label }}</span>
           </span>
 
-          <span class="item-timestamp text-muted">{{ displayTimestamp(item) }}</span>
+          <span v-if="describe(item).kind !== 'comm'" class="item-timestamp text-muted">{{ displayTimestamp(item) }}</span>
 
           <button
             v-if="item.status === 'pending'"
@@ -336,6 +340,7 @@ async function doLoadMore() {
 .item-sender {
   font-weight: 600;
   min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -358,6 +363,18 @@ async function doLoadMore() {
   align-items: center;
   gap: 2px;
   color: var(--bs-secondary-color);
+}
+
+.item-line2 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.item-line2 .item-label {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .item-label {

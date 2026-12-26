@@ -89,14 +89,21 @@ test('narrow layout keeps the description to one truncated line without overlapp
     const row = rows.nth(i);
     const box = await row.boundingBox();
     expect(box!.height).toBeLessThan((await row.locator('.item-meta').count()) ? 60 : 40);
-    const content = await row.locator('.item-content').boundingBox();
-    const ts = await row.locator('.item-timestamp').boundingBox();
-    expect(content!.x + content!.width).toBeLessThanOrEqual(ts!.x + 0.5);
+    const content = (await row.locator('.item-content').boundingBox())!;
+    const ts = (await row.locator('.item-timestamp').boundingBox())!;
+    const inside = ts.x >= content.x && ts.x + ts.width <= content.x + content.width + 0.5;
+    // comm rows carry the timestamp on their second line; other rows keep it beside the text
+    expect(inside || content.x + content.width <= ts.x + 0.5).toBe(true);
+    const sender = row.locator('.item-sender');
+    if (await sender.count() && (await sender.innerText()).startsWith('Builder-')) {
+      expect(await sender.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    }
     const cancel = row.locator('button[title="Cancel"]');
     if (await cancel.count()) {
-      const c = await cancel.boundingBox();
-      expect(ts!.x + ts!.width).toBeLessThanOrEqual(c!.x + 0.5);
-      expect(c!.x + c!.width).toBeLessThanOrEqual(360);
+      const c = (await cancel.boundingBox())!;
+      expect(content.x + content.width).toBeLessThanOrEqual(c.x + 0.5);
+      expect(ts.x + ts.width).toBeLessThanOrEqual(c.x + 0.5);
+      expect(c.x + c.width).toBeLessThanOrEqual(360);
     }
   }
 });
