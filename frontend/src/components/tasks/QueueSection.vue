@@ -91,8 +91,28 @@
             </svg>
           </span>
 
-          <span class="item-content flex-grow-1" :title="item.content">
-            {{ displayLabel(item) }}
+          <span
+            class="item-content flex-grow-1"
+            :class="{ 'item-comm': describe(item).kind === 'comm' }"
+            :title="describe(item).title"
+            :aria-label="describe(item).ariaLabel"
+          >
+            <span v-if="describe(item).kind === 'comm' || describe(item).attachmentsCount > 0" class="item-meta">
+              <template v-if="describe(item).kind === 'comm'">
+                <span class="item-sender">{{ describe(item).sender }}</span>
+                <span class="item-type">{{ describe(item).type }}</span>
+              </template>
+              <span
+                v-if="describe(item).attachmentsCount > 0"
+                class="item-attachments"
+                :aria-label="`${describe(item).attachmentsCount} attachments`"
+              >
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M4.5 3a2.5 2.5 0 0 1 5 0v9a1.5 1.5 0 0 1-3 0V5a.5.5 0 0 1 1 0v7a.5.5 0 0 0 1 0V3a1.5 1.5 0 1 0-3 0v9a2.5 2.5 0 0 0 5 0V5a.5.5 0 0 1 1 0v7a3.5 3.5 0 1 1-7 0V3z"/>
+                </svg>{{ describe(item).attachmentsCount }}
+              </span>
+            </span>
+            <span class="item-label">{{ describe(item).label }}</span>
           </span>
 
           <span class="item-timestamp text-muted">{{ displayTimestamp(item) }}</span>
@@ -140,6 +160,7 @@ import { ref, computed, watch } from 'vue'
 import { useQueueStore } from '@/stores/queue'
 import { useSessionStore } from '@/stores/session'
 import { formatQueueTimestamp } from '@/utils/time'
+import { describeQueueItem } from '@/utils/queueLabel'
 import CollapsiblePanel from '@/components/layout/CollapsiblePanel.vue'
 
 const props = defineProps({
@@ -193,18 +214,8 @@ const isPaused = computed(() => {
   return sessionStore.sessions.get(sessionId.value)?.queue_paused || false
 })
 
-function truncate(text, maxLen) {
-  if (!text) return ''
-  return text.length > maxLen ? text.slice(0, maxLen) + '...' : text
-}
-
-function displayLabel(item) {
-  if (item.metadata?.schedule_name) return item.metadata.schedule_name
-  // Slack self-DM instruction (relay inbound, issue #2103): quiet source prefix, short preview
-  // Slack monitor envelope (3b-i): the ledger text is already "Slack monitor: N messages" (counts only)
-  if (item.metadata?.relay_inbound?.kind === 'monitor') return truncate(item.content, 60)
-  if (item.metadata?.relay_inbound) return `Slack: ${truncate(item.content, 52)}`
-  return truncate(item.content, 60)
+function describe(item) {
+  return describeQueueItem(item)
 }
 
 function displayTimestamp(item) {
@@ -305,6 +316,53 @@ async function doLoadMore() {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--bs-body-color);
+}
+
+.item-content.item-comm {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+  padding: 1px 0;
+}
+
+.item-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.item-sender {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-type {
+  flex-shrink: 0;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--bs-secondary-color);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 8px;
+  padding: 0 0.4rem;
+}
+
+.item-attachments {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--bs-secondary-color);
+}
+
+.item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-sent .item-content { color: var(--bs-secondary-color); }
