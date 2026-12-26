@@ -1654,3 +1654,75 @@ class TestWaitForNotProcessing:
         )
 
         assert result is False
+
+
+class TestStaleTerminatingTarget:
+    """Issue #2589 — a TERMINATING target with no termination in flight is recovered
+    and auto-started; an in-flight termination keeps the bounded wait."""
+
+    @staticmethod
+    def _coord(tmp_path, *, in_flight):
+        info = _make_session_info(state=SessionState.TERMINATING)
+        coord = _make_coordinator(info, tmp_path)
+
+        async def recover(session_id):
+            if in_flight:
+                return False
+            info.state = SessionState.TERMINATED
+            return True
+
+        coord.session_manager.recover_stale_terminating = AsyncMock(side_effect=recover)
+        return coord, info
+
+    @pytest.mark.asyncio
+    async def test_ensure_session_active_stale_recovers_and_starts(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("backend.delivery_gate.READINESS_SETTLE_SECONDS", 0.01)
+        coord, _ = self._coord(tmp_path, in_flight=False)
+        gate = DeliveryGate(coord)
+
+        result = await gate.ensure_session_active("s1", auto_start=True)
+
+        assert result.success is True
+        coord.session_manager.recover_stale_terminating.assert_awaited_once_with("s1")
+        coord.start_session.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_ensure_session_active_in_flight_waits_without_starting(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr("backend.delivery_gate.READINESS_SETTLE_SECONDS", 0.01)
+        coord, _ = self._coord(tmp_path, in_flight=True)
+        gate = DeliveryGate(coord)
+
+        result = await gate.ensure_session_active("s1", auto_start=True)
+
+        assert result.success is True
+        coord.start_session.assert_not_awaited()
+        coord.wait_for_session_ready.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_prepare_for_send_stale_auto_starts_without_wait(self, tmp_path):
+        coord, info = self._coord(tmp_path, in_flight=False)
+        coord.start_session = AsyncMock(
+            side_effect=lambda *a, **k: setattr(info, "state", SessionState.ACTIVE) or True
+        )
+        gate = DeliveryGate(coord)
+
+        with patch("backend.delivery_gate.asyncio.sleep", new=AsyncMock(side_effect=_fast_sleep)):
+            result = await gate.prepare_for_send(make_comm("s1"))
+
+        assert result.success is True
+        coord.start_session.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_prepare_for_send_in_flight_keeps_bounded_wait(self, tmp_path):
+        coord, _ = self._coord(tmp_path, in_flight=True)
+        gate = DeliveryGate(coord)
+        gate._wait_for_active = AsyncMock(return_value=False)
+
+        result = await gate.prepare_for_send(make_comm("s1"))
+
+        assert result.success is False
+        assert result.error == "Session did not become active"
+        coord.start_session.assert_not_awaited()
+        gate._wait_for_active.assert_awaited_once_with("s1", timeout=120)
