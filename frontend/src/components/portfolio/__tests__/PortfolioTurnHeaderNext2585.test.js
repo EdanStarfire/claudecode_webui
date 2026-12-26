@@ -38,6 +38,10 @@ describe('PortfolioTurnHeader Next button signal (issue #2585)', () => {
     expect(b.disabled).toBe(true)
     expect(b.dataset.attention).toBeUndefined()
   })
+  it('shades the whole button with the accent tokens and has no dot', () => {
+    expect(source).toMatch(/\.pf-ib\.pf-attn:not\(:disabled\)[^{]*\{ background: var\(--pf-accent-btn\); border-color: var\(--pf-accent-btn\); color: var\(--pf-on-accent\)/)
+    expect(source).not.toContain('.pf-attn::after')
+  })
   it('the attention pulse is gated on no-preference and runs once', () => {
     expect(source).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{ \.pf-ib\.pf-attn \{ animation: pf-next-attn [^;]* 1; \}/)
   })

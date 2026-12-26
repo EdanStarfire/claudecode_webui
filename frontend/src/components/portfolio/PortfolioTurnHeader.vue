@@ -189,10 +189,9 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
 .pf-btn:hover { background: var(--pf-accent-soft); }
 .pf-show-sm { display: none; }
-/* issue #2585: newer turns exist: the Next button takes the accent fill / border plus a dot (not colour alone), one subtle attention pulse */
-.pf-ib.pf-attn:not(:disabled) { background: var(--pf-accent-soft); border-color: var(--pf-accent); }
-.pf-ib.pf-attn::after { content: ''; position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--pf-accent); border: 1px solid var(--pf-card); }
-@media (prefers-reduced-motion: no-preference) { .pf-ib.pf-attn { animation: pf-next-attn 0.9s ease-out 1; } @keyframes pf-next-attn { 0% { box-shadow: 0 0 0 0 var(--pf-accent); } 100% { box-shadow: 0 0 0 8px transparent; } } }
+/* issue #2585: newer turns exist: the whole Next button takes the solid accent fill (--pf-on-accent arrow, contrast-gated pair) and one attention pulse */
+.pf-ib.pf-attn:not(:disabled), .pf-ib.pf-attn:not(:disabled):hover { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) { .pf-ib.pf-attn { animation: pf-next-attn 0.9s ease-out 1; } @keyframes pf-next-attn { 0% { box-shadow: 0 0 0 0 var(--pf-accent-btn); } 100% { box-shadow: 0 0 0 8px transparent; } } }
 /* issue #2544: the Action needed pill takes the status word's place and follows the same rule */
 .pf-has-action .pf-lowprio { display: none; }
 .pf-action { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: var(--hdr-btn-size, 28px); padding: 0 10px; border: 2px solid var(--pf-st-paused); border-radius: 999px; background: color-mix(in srgb, var(--pf-st-paused) 14%, var(--pf-card)); color: var(--pf-text); font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
