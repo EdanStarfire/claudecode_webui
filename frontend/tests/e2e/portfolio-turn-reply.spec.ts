@@ -387,7 +387,7 @@ test('idle send: pending, then the panel moves to the new running turn in place'
   await expect(meta(page)).toContainText('Turn 8 of 8', { timeout: 15_000 });
   await expect(meta(page)).toContainText('Processing');
   await expect(pending(page)).toHaveCount(0);
-  await expect(page.getByTestId('turn-new')).toHaveCount(0);
+  await expect(page.getByTestId('turn-newer')).not.toHaveAttribute('data-attention', 'true');
   await expect(page).toHaveURL(new RegExp(`panel=${ids['idle-one']}$`)); // latest: no ?turn=
   await expect(panel(page)).toBeVisible();
   await context.close();
@@ -403,7 +403,7 @@ test('the owner steps away: no move, the notice is used', async ({ browser }) =>
   await page.getByTestId('turn-older').click();
   await expect(meta(page)).toContainText('Turn 6 of 7');
   live.grow('user');
-  await expect(page.getByTestId('turn-new')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('turn-newer')).toHaveAttribute('data-attention', 'true', { timeout: 15_000 });
   await expect(meta(page)).toContainText('Turn 6 of 8');
   await page.waitForTimeout(2500);
   await expect(meta(page)).toContainText('Turn 6 of 8');
@@ -417,7 +417,7 @@ test('an unrelated new turn (comm / schedule) never moves the view', async ({ br
   await openPanel(page, 'idle-one');
   await sendFromBar(page, 'please continue');
   live.grow('comm');
-  await expect(page.getByTestId('turn-new')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('turn-newer')).toHaveAttribute('data-attention', 'true', { timeout: 15_000 });
   await expect(meta(page)).toContainText('Turn 7 of 8');
   // the reply dock exists only on the latest turn, so the wait is invisible here but still armed
   live.grow('user');
@@ -435,7 +435,7 @@ test('no turn within 30 s: the wait ends without a stale pending state', async (
   await expect(pending(page)).toHaveCount(0, { timeout: 40_000 });
   await expect(meta(page)).toContainText('Turn 7 of 7');
   live.grow('comm');
-  await expect(page.getByTestId('turn-new')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('turn-newer')).toHaveAttribute('data-attention', 'true', { timeout: 15_000 });
   await context.close();
 });
 

@@ -10,7 +10,7 @@
         :aria-labelledby="titleId"
         :aria-describedby="headlineId"
         :aria-busy="busy ? 'true' : null"
-        aria-keyshortcuts="ArrowLeft ArrowRight Escape"
+        aria-keyshortcuts="ArrowLeft ArrowRight End Escape"
         tabindex="-1"
         data-testid="turn-panel"
         :data-state="viewState"
@@ -46,7 +46,7 @@
           @toggle-layout="onToggleLayout"
           :new-turn="ctl.state.notice || null"
           :new-count="ctl.state.notice && ctl.state.number ? ctl.state.notice - ctl.state.number : 0"
-          @show-new="onShowNew"
+          @jump-newest="onJumpNewest"
           @mark-read="ctl.markRead()"
           @open-session="ctl.openSession()"
           @step="ctl.step"
@@ -336,10 +336,10 @@ function onDrop(e) {
   ctl.attachFiles(Array.from(e.dataTransfer.files || []))
 }
 
-// issue #2514: the header control disappears when activated; keep focus inside the panel
-function onShowNew() {
-  ctl.showNew()
-  nextTick(() => { if (!panelEl.value?.contains(document.activeElement)) panelEl.value?.focus?.() })
+// issue #2585: Shift+click on Next / End goes to the newest turn; keep focus inside the panel (the button may become disabled)
+function onJumpNewest() {
+  if (entry.value?.latest) ctl.go(entry.value.latest)
+  nextTick(() => { const a = document.activeElement; if (!panelEl.value?.contains(a) || a.disabled) panelEl.value?.focus?.() })
 }
 function onScrimClick() {
   const was = scrimDown.value
@@ -347,10 +347,12 @@ function onScrimClick() {
   if (was) ctl.close()
 }
 function onKey(e) {
-  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'End') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (!showTurn.value || e.target.closest?.('input,textarea,select,[contenteditable],[data-no-step],summary')) return
+  if (e.key === 'End' && !(ctl.state.number < (entry.value?.latest || 0))) return // on the latest turn End keeps scrolling the body
   e.preventDefault()
-  ctl.step(e.key === 'ArrowLeft' ? -1 : 1)
+  if (e.key === 'End') onJumpNewest()
+  else ctl.step(e.key === 'ArrowLeft' ? -1 : 1)
 }
 watch(() => ctl.state.number, () => nextTick(() => { if (bodyEl.value) bodyEl.value.scrollTop = 0 }))
 
