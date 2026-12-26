@@ -107,18 +107,33 @@ describe('reply bar', () => {
     expect(input()).toBe(null)
     expect(document.activeElement).toBe(bar())
   })
-  it('Enter inserts a newline (never sends); Ctrl+Enter sends, marks read, patches the row and stays open (#2484)', async () => {
+  it('#2583 desktop: Shift+Enter and composing Enter never send; Enter sends, marks read, patches the row and stays open (#2484)', async () => {
     const r = await setup(); await openRow('a')
     await click(bar()); await type('hello there')
-    await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
+    await fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true }); await flushPromises()
+    await fireEvent.keyDown(input(), { key: 'Enter', isComposing: true }); await flushPromises()
+    await fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229 }); await flushPromises()
     expect(posts('/messages')).toHaveLength(0)
-    await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); await flushPromises()
+    await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
     expect(posts('/messages')).toEqual([['/api/sessions/a/messages', { message: 'hello there' }]])
     expect(posts('/mark-read')).toHaveLength(1)
     expect(r.sStore.getSession('a').is_processing).toBe(true)
     expect(panel()).not.toBe(null)
     expect(input()).toBe(null)
     expect(document.activeElement).toBe(bar())
+  })
+  it('#2583 empty Enter is a no-op; phone width: Enter never sends, Ctrl+Enter still does', async () => {
+    const r = await setup(); await openRow('a')
+    await click(bar())
+    await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
+    expect(posts('/messages')).toHaveLength(0)
+    r.ui.windowWidth = 500
+    await type('phone text'); await flushPromises()
+    expect(input().getAttribute('aria-keyshortcuts')).not.toMatch(/(^|\s)Enter(\s|$)/)
+    await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
+    expect(posts('/messages')).toHaveLength(0)
+    await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); await flushPromises()
+    expect(posts('/messages')).toHaveLength(1)
   })
   it('#2520: the draft is the session message text, shows a Draft badge on the collapsed bar and survives Esc / another session (T1, T2, T6)', async () => {
     const r = await setup(); await openRow('a')
@@ -275,6 +290,11 @@ describe('Send when idle (issue #2521)', () => {
     await ask('later'); await fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true, altKey: true }); await flushPromises()
     expect(posts('/queue-message')).toHaveLength(1); expect(posts('/messages')).toHaveLength(1)
   })
+  it('#2583 processing session: Enter does the primary action (Send now), not the queue', async () => {
+    await setup({ sessions: [busy()] }); await openRow('a')
+    await ask('steer'); await fireEvent.keyDown(input(), { key: 'Enter' }); await flushPromises()
+    expect(posts('/messages')).toHaveLength(1); expect(posts('/queue-message')).toHaveLength(0)
+  })
   it('failure keeps the draft and shows the error inline', async () => {
     const spy = errorSpy
     await setup({ sessions: [busy()] }); await openRow('a')
@@ -299,7 +319,7 @@ describe('Send when idle (issue #2521)', () => {
   })
   it('idle session keeps the single Send (no delayed action, no help line)', async () => {
     await setup(); await openRow('a'); await click(bar())
-    expect(later()).toBe(null); expect(tid('turn-reply-hint')).toBe(null)
+    expect(later()).toBe(null); expect(tid('turn-reply-hint').textContent.trim()).toBe('Enter to send, Shift+Enter for a new line.')
   })
   it('the "N queued" chip links to the session with the Queue panel expanded; paused queue is labelled', async () => {
     queueMock([{ queue_id: 'q1', status: 'pending', content: 'a' }, { queue_id: 'q2', status: 'pending', content: 'b' }])
