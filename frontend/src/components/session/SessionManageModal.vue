@@ -119,6 +119,12 @@
               <button type="button" class="btn-close" @click="errorMessage = ''"></button>
             </div>
 
+            <!-- Issue #2584: a TERMINATING session is transient; after the threshold it is "stuck" and can be force-stopped -->
+            <div v-if="liveState === 'terminating'" class="alert mb-3" :class="stuckStopping ? 'alert-warning' : 'alert-secondary'" role="status" data-testid="stopping-notice">
+              <strong>{{ stuckStopping ? 'Stuck stopping' : 'Stopping…' }}</strong>
+              <div class="small" v-if="stuckStopping">This session has been stopping for over {{ STUCK_STOPPING_MS / 1000 }} s. Force stop finishes the termination; Restart also recovers it.</div>
+            </div>
+
             <p class="text-muted">Choose how to manage this session:</p>
 
             <div class="d-grid gap-2">
@@ -133,8 +139,19 @@
               </button>
 
               <button
+                v-if="stuckStopping"
+                class="btn btn-outline-danger text-start"
+                data-testid="force-stop"
+                @click="handleEndSession(true)"
+                :disabled="isPerformingAction"
+              >
+                <strong>⛔ Force stop</strong>
+                <div class="small text-muted">Finish the stuck termination and return the session to Stopped</div>
+              </button>
+
+              <button
                 class="btn btn-outline-secondary text-start"
-                @click="handleEndSession"
+                @click="handleEndSession()"
                 :disabled="isPerformingAction"
               >
                 <strong>🚪 End Session</strong>
@@ -308,6 +325,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { STUCK_STOPPING_MS, isStuckStopping } from '@/utils/sessionRules'
 import { useRouter } from 'vue-router'
 import { useSessionStore, buildSeedSessionRoute } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -355,6 +373,13 @@ const reparentTargets = ref([])
 const isLoadingReparentTargets = ref(false)
 const reparentError = ref('')
 const selectedReparentTargetId = ref(undefined)
+
+// Issue #2584: live state (the modal's `session` is a snapshot) + a clock so "Stuck stopping" appears while open
+const liveSession = computed(() => sessionStore.getSession(session.value?.session_id) ?? session.value)
+const liveState = computed(() => String(liveSession.value?.state ?? '').toLowerCase())
+const nowMs = ref(Date.now())
+let clockTimer = null
+const stuckStopping = computed(() => isStuckStopping(liveSession.value, nowMs.value))
 
 // Computed
 const canMarkUnread = computed(() =>
@@ -558,7 +583,7 @@ async function handleRestart() {
 }
 
 // Handle end session (terminates and navigates away, except when opened from the Portfolio)
-async function handleEndSession() {
+async function handleEndSession(force = false) {
   if (!session.value) return
 
   const fromPortfolio = openedFromPortfolio.value
@@ -580,7 +605,7 @@ async function handleEndSession() {
 
     if (fromPortfolio) {
       // Issue #2471: stay on the Portfolio; the row updates through the live session update
-      if (notify) notify({ kind: 'success', text: `Ended ${name}` })
+      if (notify) notify({ kind: 'success', text: `${force === true ? 'Force stopped' : 'Ended'} ${name}` })
       return
     }
 
@@ -792,6 +817,7 @@ watch(
 
 // Initialize Bootstrap modal
 onMounted(() => {
+  clockTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
   if (modalElement.value) {
     import('bootstrap/js/dist/modal').then(({ default: Modal }) => {
       modalInstance = new Modal(modalElement.value)
@@ -802,6 +828,7 @@ onMounted(() => {
 
 // Cleanup
 onUnmounted(() => {
+  if (clockTimer) clearInterval(clockTimer)
   if (modalElement.value) {
     modalElement.value.removeEventListener('hidden.bs.modal', onModalHidden)
   }

@@ -225,3 +225,44 @@ async def test_routes_return_409_while_termination_in_flight(tmp_path, action):
             response = await client.post(f"/api/sessions/{sid}/{action}")
     assert response.status_code == 409
     assert "still stopping" in response.json()["detail"]
+
+
+class TestStateChangedAt:
+    async def test_set_only_on_a_real_state_change(self, manager):
+        sid = await _active_session(manager)
+        info = await manager.get_session_info(sid)
+        first = info.state_changed_at
+        assert first is not None
+        await manager._update_session_state(sid, SessionState.ACTIVE)  # same state: not a change
+        assert (await manager.get_session_info(sid)).state_changed_at == first
+        await manager._update_session_state(sid, SessionState.TERMINATING)
+        changed = (await manager.get_session_info(sid)).state_changed_at
+        assert changed > first
+        await manager.update_claude_code_session_id(sid, "unrelated-write")  # bumps updated_at
+        assert (await manager.get_session_info(sid)).state_changed_at == changed
+
+    async def test_round_trips_and_is_in_the_payload(self, tmp_path):
+        first = SessionManager(tmp_path)
+        await first.initialize()
+        sid = await _active_session(first)
+        await first._update_session_state(sid, SessionState.TERMINATING)
+        stamp = (await first.get_session_info(sid)).state_changed_at
+        second = SessionManager(tmp_path)
+        await second.initialize()  # boot normalizes TERMINATING -> TERMINATED, a real change
+        info = await second.get_session_info(sid)
+        assert info.state_changed_at >= stamp
+        assert info.to_dict()["state_changed_at"] == info.state_changed_at.isoformat()
+
+    async def test_old_state_file_without_the_field_loads(self, tmp_path):
+        first = SessionManager(tmp_path)
+        await first.initialize()
+        sid = await _active_session(first)
+        await first.terminate_session(sid)  # TERMINATED: boot leaves it alone
+        path = first.sessions_dir / sid / "state.json"
+        data = json.loads(path.read_text())
+        data.pop("state_changed_at", None)
+        path.write_text(json.dumps(data))
+        second = SessionManager(tmp_path)
+        await second.initialize()
+        info = await second.get_session_info(sid)
+        assert info.state_changed_at is None and info.to_dict()["state_changed_at"] is None

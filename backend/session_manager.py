@@ -75,6 +75,9 @@ class SessionInfo:
     # Issue #2259: set when the session transitions to TERMINATED, so the
     # hierarchy view can show "Disposed Xm ago" instead of "No activity yet".
     disposed_at: datetime | None = None
+    # Issue #2584: when `state` last really changed (unrelated writes bump updated_at, so it
+    # cannot tell how long a session has been TERMINATING). None in old files: use updated_at.
+    state_changed_at: datetime | None = None
     working_directory: str | None = None
     # Live runtime permission mode (distinct from config["permission_mode"])
     current_permission_mode: str = "acceptEdits"
@@ -242,6 +245,7 @@ class SessionInfo:
             "session_id": self.session_id,
             "slug": self.slug,
             "state": self.state.value,
+            "state_changed_at": self.state_changed_at.isoformat() if self.state_changed_at else None,
             "template_id": self.template_id,
             "unread": is_unread(self.finished_turn_count, self.read_up_to),  # derived, never persisted
             "updated_at": self.updated_at.isoformat(),
@@ -284,6 +288,8 @@ class SessionInfo:
         data["updated_at"] = datetime.fromisoformat(data["updated_at"])
         if data.get("disposed_at"):
             data["disposed_at"] = datetime.fromisoformat(data["disposed_at"])
+        if data.get("state_changed_at"):
+            data["state_changed_at"] = datetime.fromisoformat(data["state_changed_at"])
         if data.get("latest_message_time"):
             data["latest_message_time"] = datetime.fromisoformat(data["latest_message_time"])
         if data.get("last_activity_at"):
@@ -302,6 +308,7 @@ class SessionInfo:
                 data["slug"] = slugify_name(name)
 
         data.setdefault("disposed_at", None)
+        data.setdefault("state_changed_at", None)
         data.setdefault("initial_permission_mode", data.get("current_permission_mode", "acceptEdits"))
         data.setdefault("current_model", data.get("config", {}).get("model"))
         data.setdefault("initial_model", data.get("current_model"))
@@ -341,7 +348,7 @@ class SessionInfo:
         # Drop any keys not in the post-#1230 schema (legacy flat CONFIG_FIELDS
         # and session_overrides are removed by migration before from_dict is called).
         known = {
-            "session_id", "state", "created_at", "updated_at", "disposed_at", "working_directory",
+            "session_id", "state", "created_at", "updated_at", "disposed_at", "state_changed_at", "working_directory",
             "current_permission_mode", "initial_permission_mode",
             "current_model", "initial_model", "error_message",
             "error_subtype", "error_terminal_reason", "error_api_error_status", "error_list",
@@ -593,6 +600,7 @@ class SessionManager:
                             if _boot_state != session_info.state:
                                 session_info.state = _boot_state
                                 session_info.updated_at = datetime.now(UTC)
+                                session_info.state_changed_at = session_info.updated_at
                                 state_changed = True
                                 self._sessions_needing_tool_repair_scan.append(session_info.session_id)
                                 session_logger.info(f"Reset session {session_info.session_id} from {original_state.value} to {session_info.state.value} on startup")
@@ -1257,8 +1265,11 @@ class SessionManager:
         if not session:
             raise ValueError(f"Session {session_id} not found")
 
+        state_changed = session.state != new_state
         session.state = new_state
         session.updated_at = datetime.now(UTC)
+        if state_changed:
+            session.state_changed_at = session.updated_at
         # disposed_at tracks "is currently disposed", not "was ever disposed" —
         # restart_session()/reset_session() route back through TERMINATED before
         # reactivating (recover_session()), so it must clear on any transition

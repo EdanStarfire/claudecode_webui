@@ -32,3 +32,20 @@ export function settingsTimingNote(state) {
       return null
   }
 }
+
+// Issue #2584: a session TERMINATING for longer than this is "stuck stopping": the row menu and the Manage
+// modal then offer Force stop (the backend finishes the termination; Start / Restart also recover it).
+export const STUCK_STOPPING_MS = 30_000
+
+/** Timestamp (ms) of the last real state change: `state_changed_at`, `updated_at` for older state files. */
+export function stateSinceMs(session) {
+  const ms = Date.parse(session?.state_changed_at ?? session?.updated_at ?? '')
+  return Number.isFinite(ms) ? ms : null
+}
+
+/** True for a `terminating` session whose state is older than STUCK_STOPPING_MS (never for other states). */
+export function isStuckStopping(session, nowMs = Date.now()) {
+  if (String(session?.state ?? '').toLowerCase() !== 'terminating') return false
+  const since = stateSinceMs(session)
+  return since !== null && nowMs - since >= STUCK_STOPPING_MS
+}

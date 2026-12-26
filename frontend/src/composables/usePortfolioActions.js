@@ -161,6 +161,11 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
         return withPending(sessionId, async () => {
           try { await sessionStore.terminateSession(sessionId); toast.push({ kind: 'success', text: `Stopped ${name}` }) } catch (e) { fail('stop', e) }
         })
+      case 'force-stop':
+        // issue #2584: terminate on a stuck TERMINATING session finishes the termination (idempotent)
+        return withPending(sessionId, async () => {
+          try { await sessionStore.terminateSession(sessionId); toast.push({ kind: 'success', text: `Force stopped ${name}` }) } catch (e) { fail('force stop', e) }
+        })
       case 'restart':
         return withPending(sessionId, async () => {
           try {
