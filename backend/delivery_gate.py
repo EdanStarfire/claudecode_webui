@@ -349,6 +349,7 @@ class DeliveryGate:
         session_info = await coordinator.session_manager.get_session_info(session_id)
         if not session_info:
             return DeliveryResult(success=False, error="Target minion not found")
+        session_info = await self._recover_stale_terminating(session_info)
         if is_errored(session_info.state):
             return DeliveryResult(success=False, error="Target minion is in ERROR state")
 
@@ -377,6 +378,17 @@ class DeliveryGate:
             self._readiness_deadlines[session_id] = asyncio.get_event_loop().time() + READINESS_SETTLE_SECONDS
 
         return DeliveryResult(success=True)
+
+    async def _recover_stale_terminating(self, session_info):
+        """A TERMINATING target with no termination in flight is stale: recover it to
+        TERMINATED so it auto-starts like any stopped session instead of waiting out the
+        readiness timeout. An in-flight termination is left alone (bounded wait)."""
+        if session_info.state is not SessionState.TERMINATING:
+            return session_info
+        manager = self._coordinator.session_manager
+        if not await manager.recover_stale_terminating(session_info.session_id):
+            return session_info
+        return await manager.get_session_info(session_info.session_id) or session_info
 
     async def _ensure_session_ready(
         self, comm: Comm, *, timeout: float = UNIFIED_READINESS_TIMEOUT_SECONDS,
@@ -922,6 +934,7 @@ class DeliveryGate:
             session_info = await coordinator.session_manager.get_session_info(session_id)
             if not session_info:
                 return DeliveryResult(success=False, error="Session not found")
+            session_info = await self._recover_stale_terminating(session_info)
 
             queue_config = getattr(session_info, 'queue_config', None) or {}
 
