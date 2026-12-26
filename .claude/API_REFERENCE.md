@@ -91,7 +91,7 @@ payloads. Archived sessions keep their recorded `working_directory`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/sessions/{id}/enqueue` | Add message to queue (`content`, `reset_session`, `metadata`) |
-| `GET` | `/api/sessions/{id}/queue` | Get queue status and items |
+| `GET` | `/api/sessions/{id}/queue` | Get queue status and items. Each item (additive, issue #2433) also carries `summary`, `comm_type`, `from_minion_name`, `from_user`, `sender_type`, `attachments_count` and `attachments[<= 20: name, size, mime_type]` (no resource ids or paths) so a row identifies a comm that has no body |
 | `POST` | `/api/sessions/{id}/queue/{queue_id}/cancel` | Cancel queued item |
 | `POST` | `/api/sessions/{id}/queue/{queue_id}/requeue` | Re-queue item at front |
 | `POST` | `/api/sessions/{id}/queue/clear` | Clear all pending items |
