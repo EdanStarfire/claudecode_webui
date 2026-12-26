@@ -39,6 +39,7 @@
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
           :menu="session && !archivedRun ? actions.panelMenuProps(ctl.state.sessionId) : null"
+          :mode-value="session && !archivedRun ? session.current_permission_mode || '' : ''"
           :mode-label="session && !archivedRun ? permissionModeLabel(session.current_permission_mode) : ''"
           :mode-blocked="session && !archivedRun ? permissionModeBlocked(session) || '' : ''"
           @mode-picker="(el) => actions.openModePicker(ctl.state.sessionId, el)"

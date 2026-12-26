@@ -405,7 +405,8 @@ for (const vp of [VIEWPORTS[0], VIEWPORTS[2]]) {
     const pill = page.getByTestId('turn-action-needed');
     await expect(pill).toBeVisible();
     await expect(pill).toContainText('Action needed');
-    expect(await headerH()).toBeLessThanOrEqual(running); // the pill takes the status word's place: the header does not grow
+    // the pill takes the status word's place; a running turn shows no status word, so its meta row may be empty (no duration / mode): the pill adds at most that one 28 px row
+    expect(await headerH()).toBeLessThanOrEqual(running + 28);
     // reading order: the agent's message block comes before the prompt, and the prompt is the last block of the body
     const order = await page.evaluate(() => {
       const body = document.querySelector('[data-testid=turn-body]')!;
