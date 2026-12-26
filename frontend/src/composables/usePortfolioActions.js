@@ -16,6 +16,7 @@ import { PHONE_QUERY } from '@/utils/portfolioColumns'
 import { INERT_TURN_PANEL, createPortfolioTurnPanel } from './usePortfolioTurnPanel'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 import { usePollingStore } from '@/stores/polling'
+import { usePortfolioTrayStore } from '@/stores/portfolioTray'
 import { createAttachments } from './useAttachments'
 
 // Portfolio actions (issue #2441, P8): the controllers (menu, toasts, confirm bar, fleet) and thin
@@ -29,6 +30,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const router = useRouter()
   const route = useRoute()
   const projectStore = useProjectStore()
+  const tray = usePortfolioTrayStore()
   const sessionStore = useSessionStore()
   const uiStore = useUIStore()
   const legionStore = useLegionStore()
@@ -81,8 +83,11 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   function sessionItems(sessionId, { panel = false } = {}) {
     const s = sessionStore.getSession(sessionId)
     if (!s) return []
+    // issue #2593: the menu asks for the (cached 5 s) resource / link count on every open; the item appears once it is known
+    if (!panel) queueMicrotask(() => tray.ensureFresh(sessionId))
     const items = sessionMenuItems(s, {
       unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s), panel,
+      ...(panel ? {} : { resourceCount: tray.countOf(sessionId) }),
       ...(selection && !panel ? { selectable: true, descendants: Math.max(0, selection.subtreeOf(sessionId).length - 1) } : {}),
     })
     if (!pending.value.has(sessionId)) return items
@@ -135,6 +140,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     switch (key) {
       case 'open': router.push({ name: 'session', params: { sessionId } }); return
       case 'show-turn': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null }); return
+      case 'resources-links': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null, tray: 'resources', focusFilter: true }); return
       case 'permission-mode': openModePicker(sessionId, ctx?.returnFocus ?? ctx?.opener ?? null); return
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return

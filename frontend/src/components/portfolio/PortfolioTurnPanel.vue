@@ -58,6 +58,16 @@
           <span class="pf-runbar-text"><span aria-hidden="true">▤</span> <b data-testid="turn-run-banner-text">{{ bannerText }}</b> <span class="pf-runbar-ro">read-only</span></span>
           <button type="button" class="pf-btn pf-sm" data-testid="turn-run-back" @click="ctl.backToCurrent()">Back to current run</button>
         </div>
+        <PortfolioTurnTray
+          ref="trayRowEl" v-model:open="trayOpen" :resources="trayCounts.resources" :links="trayCounts.links" :dialog-id="trayDialogId"
+        />
+        <div class="pf-tp-bodywrap">
+        <PortfolioTrayDropdown
+          v-if="trayOpen && trayEntry && trayCounts.resources + trayCounts.links > 0"
+          :key="trayEntryKey + trayOpen" :kind="trayOpen" :entry-key="trayEntryKey" :session-id="ctl.state.sessionId" :archive="trayArchive"
+          :turn-resource-ids="turnResourceIds" :focus-token="trayFocusToken" :dialog-id="trayDialogId"
+          @close="closeTray(true)" @add="addToChat" @retry="loadTray"
+        />
         <div ref="bodyEl" class="pf-tp-body" tabindex="-1" role="region" :aria-label="bodyLabel" data-testid="turn-body">
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-live">{{ liveText }}</div>
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-answer-sent">{{ answeredCount > 0 ? 'Answer sent.' : '' }}</div>
@@ -89,6 +99,10 @@
               <PortfolioTurnStart :turn="turn" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
               <PortfolioTurnMessage :turn="turn" :now-ms="now" />
+              <p v-if="trayHint" class="pf-tray-hint" data-testid="turn-tray-hint">
+                Nothing registered in this turn.
+                <button type="button" class="pf-link-btn" data-testid="turn-tray-hint-open" @click="trayOpen = trayCounts.resources ? 'resources' : 'links'">Open resources and links</button>
+              </p>
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
               <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" :detail-base="ctl.detailBase.value" @open-session="(id) => ctl.openSession({ msg: id })" />
@@ -120,6 +134,7 @@
             </div>
           </template>
           <PortfolioTurnRuns v-if="runsShown" :entry="runList" :now="now" @open="(r) => ctl.openRun(r)" @retry="ctl.loadRuns({ force: true })" />
+        </div>
         </div>
         <p v-if="dropActive" class="pf-tp-drop" data-testid="turn-drop" aria-hidden="true">Drop files to attach to the reply</p>
         <PortfolioTurnReply
@@ -168,6 +183,9 @@ import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { runHeaderText } from '@/utils/portfolioRuns'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
+import PortfolioTurnTray from './PortfolioTurnTray.vue'
+import PortfolioTrayDropdown from './PortfolioTrayDropdown.vue'
+import { usePortfolioTrayStore, trayKey } from '@/stores/portfolioTray'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'
 import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
 import PortfolioTurnAnswer from './PortfolioTurnAnswer.vue'
@@ -361,6 +379,53 @@ watch(() => ctl.state.number, () => nextTick(() => { if (bodyEl.value) bodyEl.va
 // Issue #2486: the full-view resource viewer (teleported to body, z-index 9999) sits above the panel: Esc
 // closes it first, and the panel's focus trap steps aside while it is open.
 usePortfolioEscLayer({ id: 'resourceViewer', priority: ESC_PRIORITY.resourceViewer, isOpen: () => resourceStore.fullViewOpen, close: () => resourceStore.closeFullView() })
+// Issue #2593: the resource / link tray. Data = the tray store entry of the viewed session (or archived run), reloaded when the panel
+// opens or the session / run changes and cleared when it closes; the dropdown lives in the body wrapper (never over header or reply bar).
+const trayStore = usePortfolioTrayStore()
+const trayRowEl = ref(null)
+const trayOpen = ref(null)
+const trayFocusToken = ref(0)
+const trayDialogId = `pf-tray-${Math.random().toString(36).slice(2, 8)}`
+const trayArchive = computed(() => (archivedRun.value && ctl.state.run?.archiveId && session.value?.project_id ? { projectId: session.value.project_id, archiveId: ctl.state.run.archiveId } : null))
+const trayEntryKey = computed(() => (ctl.state.sessionId ? trayKey(ctl.state.sessionId, trayArchive.value) : ''))
+const trayEntry = computed(() => (trayEntryKey.value ? trayStore.entryOf(trayEntryKey.value) : null))
+const trayCounts = computed(() => {
+  const e = trayEntry.value
+  if (!e || e.status !== 'ready') return { resources: 0, links: 0 }
+  return { resources: e.hasMore ? e.total : e.groups.length, links: archivedRun.value ? 0 : e.links.length }
+})
+const turnResourceIds = computed(() => new Set((turn.value?.resources || []).map((r) => r.resource_id)))
+// a turn with nothing of its own says so and offers the tray (a live session only: archived turns carry no resources)
+const trayHint = computed(() => !archivedRun.value && showTurn.value && turn.value && !turn.value.resources?.length && !turn.value.links?.length && trayCounts.value.resources + trayCounts.value.links > 0)
+const loadTray = () => (ctl.state.sessionId ? trayStore.load(ctl.state.sessionId, trayArchive.value) : null)
+let loadedTrayKey = '' // the controller already cleared its session by the time the panel unmounts, so remember it here
+watch(trayEntryKey, (key) => {
+  if (loadedTrayKey) trayStore.clear(loadedTrayKey)
+  loadedTrayKey = key
+  trayOpen.value = null
+  if (key) loadTray()
+}, { immediate: true })
+onBeforeUnmount(() => { if (loadedTrayKey) trayStore.clear(loadedTrayKey) })
+function closeTray(focusBack = false) {
+  const kind = trayOpen.value
+  trayOpen.value = null
+  if (focusBack && kind) nextTick(() => trayRowEl.value?.focusButton(kind))
+}
+// a row-menu request (also while the panel is already open): open the tray with the filter focused, once the list is known
+watch(() => ctl.state.trayRequest?.token, () => {
+  const req = ctl.state.trayRequest
+  if (!req) return
+  const apply = () => {
+    const c = trayCounts.value
+    if (c.resources + c.links === 0) return false
+    trayOpen.value = req.kind === 'links' && c.links ? 'links' : c.resources ? 'resources' : 'links'
+    if (req.focusFilter) trayFocusToken.value++
+    return true
+  }
+  if (!apply()) { const stop = watch(trayCounts, () => { if (apply()) stop() }); setTimeout(stop, 5000) }
+}, { immediate: true })
+usePortfolioEscLayer({ id: 'resourceTray', priority: ESC_PRIORITY.resourceTray, isOpen: () => !!trayOpen.value, close: () => closeTray(true) })
+
 // Issue #2593: the version diff popup (same app-wide DiffFullView) closes before the viewer it may have been opened from.
 const diffStore = useDiffStore()
 const diffOpen = () => diffStore.fullViewOpen && String(diffStore.fullViewRef || '').startsWith('resource-diff:')
@@ -424,6 +489,10 @@ const onToggleLayout = () => mode.toggle()
 }
 @keyframes pf-tp-in { from { transform: translateX(100%); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pf-tp-panel { animation: none; } }
+.pf-tp-bodywrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pf-tray-hint { margin: 0; font-size: 13px; color: var(--pf-muted); }
+.pf-link-btn { padding: 0; border: 0; background: none; color: var(--pf-accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.pf-link-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 .pf-tp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
 .pf-tp-body:focus { outline: 0; }
 .pf-runbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 7px 14px; border-bottom: 1px solid var(--pf-line); background: color-mix(in srgb, var(--pf-run-past) 70%, var(--pf-card)); border-left: 4px solid var(--pf-run-tick); }

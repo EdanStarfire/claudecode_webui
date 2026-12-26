@@ -8,7 +8,7 @@ import { popoutResource, popoutResourceDiff } from '@/utils/resourcePopout'
 
 // Issue #2593: the actions of a resource row (open the viewer, pop out, download, delete, diff), shared by the tray,
 // the per-turn block and the version rows so every surface behaves the same. `sessionId` is a getter.
-export function usePortfolioResourceActions(sessionId) {
+export function usePortfolioResourceActions(sessionId, archive = () => null) {
   const resources = useResourceStore()
   const tray = usePortfolioTrayStore()
   const diffs = useDiffStore()
@@ -25,13 +25,14 @@ export function usePortfolioResourceActions(sessionId) {
 
   const isHtml = (r) => resources.isHtmlResource(r)
   const isImage = (r) => resources.isImageResource(r)
-  const viewUrl = (r) => resources.getResourceUrl(sessionId(), r.resource_id)
-  const downloadUrl = (r) => resources.getDownloadUrl(sessionId(), r.resource_id)
+  const viewUrl = (r) => resources.getResourceUrl(sessionId(), r.resource_id, archive())
+  // an archived run has no download route: the serving URL with the download attribute saves the file
+  const downloadUrl = (r) => (archive() ? viewUrl(r) : resources.getDownloadUrl(sessionId(), r.resource_id))
   const isText = (r) => resources.isTextResource(r)
 
   function open(r, e) {
     opener = e?.currentTarget || null
-    resources.openFullViewForResource(sessionId(), r)
+    resources.openFullViewForResource(sessionId(), r, archive())
   }
   function popout(r) {
     popoutResource({ url: viewUrl(r), title: r.title || r.original_name, direct: isHtml(r) || isImage(r) })
@@ -54,8 +55,8 @@ export function usePortfolioResourceActions(sessionId) {
     if (!pair) return
     const sid = sessionId()
     const [oldText, newText] = await Promise.all([
-      resources.fetchTextContent(sid, pair.oldResourceId),
-      resources.fetchTextContent(sid, pair.newResourceId),
+      resources.fetchTextContent(sid, pair.oldResourceId, archive()),
+      resources.fetchTextContent(sid, pair.newResourceId, archive()),
     ])
     if (resources.getTextContent(pair.oldResourceId)?.error || resources.getTextContent(pair.newResourceId)?.error) return false
     opener = e?.currentTarget || null
@@ -64,7 +65,7 @@ export function usePortfolioResourceActions(sessionId) {
     diffs.openFullViewForResourceDiff(sid, pair.label, text, {
       oldResourceId: pair.oldResourceId, newResourceId: pair.newResourceId, added, removed,
       oldTimestamp: byId(pair.oldResourceId)?.timestamp, newTimestamp: byId(pair.newResourceId)?.timestamp,
-      oldUrl: resources.getResourceUrl(sid, pair.oldResourceId), newUrl: resources.getResourceUrl(sid, pair.newResourceId),
+      oldUrl: resources.getResourceUrl(sid, pair.oldResourceId, archive()), newUrl: resources.getResourceUrl(sid, pair.newResourceId, archive()),
     })
     return true
   }

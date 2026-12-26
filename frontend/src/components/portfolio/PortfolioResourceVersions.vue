@@ -1,7 +1,7 @@
 <template>
   <ul class="pf-vers" data-testid="resource-versions" :aria-label="`Versions of ${group?.title || group?.original_name || 'resource'}, newest first`">
     <li v-for="v in versions" :key="v.resource_id">
-      <PortfolioResourceRow compact :resource="v" :group="group" :session-id="sessionId" :read-only="readOnly" :show-add="showAdd" @add="(r) => $emit('add', r)" />
+      <PortfolioResourceRow compact :resource="v" :group="group" :session-id="sessionId" :archive="archive" :read-only="readOnly" :show-add="showAdd" @add="(r) => $emit('add', r)" />
     </li>
   </ul>
 </template>
@@ -14,6 +14,7 @@ defineProps({
   group: { type: Object, default: null },
   versions: { type: Array, required: true },
   sessionId: { type: String, required: true },
+  archive: { type: Object, default: null },
   readOnly: { type: Boolean, default: false },
   showAdd: { type: Boolean, default: false },
 })

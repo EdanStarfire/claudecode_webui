@@ -450,7 +450,7 @@ watch([currentIndex, isOpen, currentResourceId], () => {
     const rid = currentResource.value.resource_id
     const cached = resourceStore.getTextContent(rid)
     if (!cached || cached.error) {
-      resourceStore.fetchTextContent(resourceStore.fullViewSessionId, rid)
+      resourceStore.fetchTextContent(resourceStore.fullViewSessionId, rid, resourceStore.fullViewArchive)
     }
   }
 }, { immediate: true })
@@ -466,7 +466,7 @@ onUnmounted(() => {
 })
 
 function getResourceUrl(resourceId) {
-  return resourceStore.getResourceUrl(resourceStore.fullViewSessionId, resourceId)
+  return resourceStore.getResourceUrl(resourceStore.fullViewSessionId, resourceId, resourceStore.fullViewArchive)
 }
 
 function closeFullView() {
