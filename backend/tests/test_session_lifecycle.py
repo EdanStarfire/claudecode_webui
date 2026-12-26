@@ -83,7 +83,8 @@ def _fill_expected_transitions() -> None:
         EXPECTED_TRANSITIONS[(state, LifecycleEvent.RECOVERY_REQUESTED)] = SessionState.TERMINATED
         # BOOT_NORMALIZED
         EXPECTED_TRANSITIONS[(state, LifecycleEvent.BOOT_NORMALIZED)] = (
-            SessionState.CREATED if state in RUNNABLE_STATES else state
+            SessionState.CREATED if state in RUNNABLE_STATES
+            else SessionState.TERMINATED if state is SessionState.TERMINATING else state
         )
         # TURN_STARTED/TURN_ENDED don't affect SessionState, only is_processing.
         EXPECTED_TRANSITIONS[(state, LifecycleEvent.TURN_STARTED)] = state

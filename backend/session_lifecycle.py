@@ -57,7 +57,7 @@ class LifecycleEvent(Enum):
     TURN_STARTED = "turn_started"                # processing: False -> True
     TURN_ENDED = "turn_ended"                    # processing: True -> False
     RECOVERY_REQUESTED = "recovery_requested"    # any -> TERMINATED (unguarded)
-    BOOT_NORMALIZED = "boot_normalized"          # RUNNABLE_STATES -> CREATED
+    BOOT_NORMALIZED = "boot_normalized"          # RUNNABLE -> CREATED, TERMINATING -> TERMINATED
 
 
 def transition(
@@ -119,6 +119,12 @@ def transition(
     if event is LifecycleEvent.BOOT_NORMALIZED:
         if current_state in RUNNABLE_STATES:
             return SessionState.CREATED
+        if current_state is SessionState.TERMINATING:
+            # A transient state must never outlive the process: the termination was
+            # requested and its teardown died with the process, so finish it. TERMINATED
+            # (not CREATED) because the session was started before and is startable and
+            # restartable from there with its claude_code_session_id and history intact.
+            return SessionState.TERMINATED
         return current_state
 
     return current_state
@@ -210,6 +216,11 @@ def is_active(state: SessionState) -> bool:
 def is_paused(state: SessionState) -> bool:
     """True if the session is paused on an open permission decision."""
     return state is SessionState.PAUSED
+
+
+def is_terminating(state: SessionState) -> bool:
+    """True if the session is in the transient TERMINATING state (never persists past boot)."""
+    return state is SessionState.TERMINATING
 
 
 def is_errored(state: SessionState) -> bool:
