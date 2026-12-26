@@ -32,17 +32,17 @@ function base(sessionId: string, ts: number) {
   };
 }
 
-function system(sessionId: string, ts: number, subtype: string, initData: Record<string, unknown>, content = 'System message') {
+export function system(sessionId: string, ts: number, subtype: string, initData: Record<string, unknown>, content = 'System message', extraMetadata: Record<string, unknown> = {}) {
   return {
     type: 'system',
     ...base(sessionId, ts),
     content,
     subtype,
-    metadata: { subtype, session_id: sessionId, init_data: { type: 'system', subtype, ...initData } },
+    metadata: { subtype, session_id: sessionId, init_data: { type: 'system', subtype, ...initData }, ...extraMetadata },
   };
 }
 
-function chat(sessionId: string, ts: number, type: 'user' | 'assistant', content: string) {
+export function chat(sessionId: string, ts: number, type: 'user' | 'assistant', content: string) {
   return {
     type,
     ...base(sessionId, ts),
@@ -51,7 +51,7 @@ function chat(sessionId: string, ts: number, type: 'user' | 'assistant', content
   };
 }
 
-function hook(sessionId: string, ts: number, name: string, event: string, outcome: 'success' | 'error') {
+export function hook(sessionId: string, ts: number, name: string, event: string, outcome: 'success' | 'error') {
   const id = randomUUID();
   return [
     system(sessionId, ts, 'hook_started', { hook_id: id, hook_name: name, hook_event: event }, `Hook: ${name} (${event})`),
@@ -65,7 +65,7 @@ function hook(sessionId: string, ts: number, name: string, event: string, outcom
   ];
 }
 
-function compacting(sessionId: string, ts: number) {
+export function compacting(sessionId: string, ts: number) {
   return system(sessionId, ts, 'status', { status: 'compacting' });
 }
 
@@ -90,7 +90,7 @@ export interface SeededCompaction {
   disabledSessionId: string;
 }
 
-async function writeSession(sessionId: string, records: unknown[]) {
+export async function writeSession(sessionId: string, records: unknown[]) {
   const dir = path.join(DATA_DIR, 'sessions', sessionId);
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'messages.jsonl'), records.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -119,7 +119,7 @@ async function seedSummaryResource(sessionDir: string, sessionId: string, bounda
   );
 }
 
-async function createSession(api: APIRequestContext, projectId: string, name: string, extra: Record<string, unknown> = {}) {
+export async function createSession(api: APIRequestContext, projectId: string, name: string, extra: Record<string, unknown> = {}) {
   const res = await api.post('/api/sessions', {
     data: { project_id: projectId, name, working_directory: MISSING_DIR, ...extra },
   });
