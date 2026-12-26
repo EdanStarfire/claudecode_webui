@@ -139,6 +139,8 @@ def build_router(webui) -> APIRouter:
         sort: str = "newest",
     ):
         """Get resource metadata for a session, paginated with optional filter/sort"""
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
         return await webui.service.get_session_resources(
@@ -244,6 +246,23 @@ def build_router(webui) -> APIRouter:
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
         return {"links": await webui.service.get_session_links(session_id)}
+
+    @router.delete("/api/sessions/{session_id}/links")
+    @handle_exceptions("remove session link")
+    async def remove_session_link(session_id: str, label: str):
+        """Remove a registered link by exact label (query param: labels are free text)."""
+        if not await webui.service.get_session_exists(session_id):
+            raise HTTPException(status_code=404, detail="Session not found")
+        if not await webui.service.remove_session_link(session_id, label):
+            raise HTTPException(status_code=404, detail="Link not found")
+        queue = webui.service.get_session_queue(session_id)
+        if queue is not None:
+            emit(
+                queue, QUEUE_SESSION, "link_removed",
+                {"label": label},
+                scope=session_id, backend_id=webui.tenant_context.backend_id,
+            )
+        return {"status": "ok", "label": label}
 
     # Issue #423: Remove resource from session display (soft-remove)
     @router.delete("/api/sessions/{session_id}/resources/{resource_id}")

@@ -30,6 +30,7 @@ GET .../attachments/{filename}, GET .../history, GET .../history/{filename}, GET
 (the dead timeline.jsonl reader, retired along with its only writer). Issue #2103 stage 3a
 added 1 route: GET /api/relays/{relay_id}/inbound/status (live Socket Mode status).
 Issue #2472 added 1 route: POST /api/sessions/{session_id}/viewed (displayed-session viewed signal).
+Issue #2593 added 1 route: DELETE /api/sessions/{session_id}/links (remove a registered link).
 """
 
 
@@ -57,7 +58,7 @@ def test_route_count_unchanged():
     from backend.web_server import create_app
     app = create_app()
     api_routes_count = _count_api_routes(app)
-    assert api_routes_count == 220, (
+    assert api_routes_count == 221, (
         f"Expected 164 Backend routes post-#498 split (core.py's 3 browser routes "
         f"stayed Frontend-side only; config.py now has its own 2 backend-owned routes "
         f"here PLUS 2 more on the Frontend side doing merged-read/split-write; poll.py's "

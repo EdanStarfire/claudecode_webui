@@ -10,7 +10,8 @@ import { useSessionStore } from './session'
  * that appear in the Links panel of the right sidebar. Links survive page
  * refresh, compaction, session reset, and server restart.
  *
- * Link shape: { label: string, url: string, registered_at: string (ISO) }
+ * Link shape: { label: string, url: string, registered_at: string (ISO, last update),
+ * first_registered_at?: string (ISO; absent on legacy links) }
  */
 export const useLinksStore = defineStore('links', () => {
   // ========== STATE ==========
@@ -68,6 +69,15 @@ export const useLinksStore = defineStore('links', () => {
     linksBySession.value.set(sessionId, updated)
   }
 
+  /** Drop a link client-side (from a link_removed poll event). */
+  function removeLink(sessionId, label) {
+    if (!sessionId) return
+    const existing = linksBySession.value.get(sessionId)
+    if (!existing || !existing.some(l => l.label === label)) return
+    linksBySession.value = new Map(linksBySession.value)
+    linksBySession.value.set(sessionId, existing.filter(l => l.label !== label))
+  }
+
   function clearLinks(sessionId) {
     if (!sessionId) return
     linksBySession.value = new Map(linksBySession.value)
@@ -85,6 +95,7 @@ export const useLinksStore = defineStore('links', () => {
     // actions
     loadLinks,
     addLink,
+    removeLink,
     clearLinks,
   }
 })

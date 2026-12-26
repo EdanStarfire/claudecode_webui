@@ -1626,15 +1626,31 @@ class SessionManager:
             for entry in session.links:
                 if entry["label"] == label:
                     entry["url"] = url
+                    # Legacy entries lack the first time; their previous update is the best estimate.
+                    entry.setdefault("first_registered_at", entry.get("registered_at") or now)
                     entry["registered_at"] = now
                     session.updated_at = datetime.now(UTC)
                     await self._persist_session_state(session_id)
                     return dict(entry)
-            entry = {"label": label, "url": url, "registered_at": now}
+            entry = {"label": label, "url": url, "registered_at": now, "first_registered_at": now}
             session.links.append(entry)
             session.updated_at = datetime.now(UTC)
             await self._persist_session_state(session_id)
             return dict(entry)
+
+    async def remove_link(self, session_id: str, label: str) -> bool:
+        """Remove a named link by exact label. Returns False when no such link exists."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if not session:
+                raise ValueError(f"Session {session_id} not found")
+            remaining = [e for e in session.links if e["label"] != label]
+            if len(remaining) == len(session.links):
+                return False
+            session.links = remaining
+            session.updated_at = datetime.now(UTC)
+            await self._persist_session_state(session_id)
+            return True
 
     async def update_additional_directories(self, session_id: str, dirs_to_add: list[str]) -> bool:
         """Add directories to session's config["additional_directories"] list (deduplicated).
