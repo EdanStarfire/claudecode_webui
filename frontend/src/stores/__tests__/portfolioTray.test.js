@@ -119,6 +119,14 @@ describe('portfolioTray store', () => {
     expect(store.entryOf('session:s1')).toMatchObject({ status: 'error', error: 'boom' })
   })
 
+  it('reuse joins a load already running for the key; without it a later load supersedes', async () => {
+    apiGet.mockResolvedValue({ resources: [], links: [], total: 0 })
+    const a = store.load('s1', null, { reuse: true })
+    const b = store.load('s1', null, { reuse: true })
+    await Promise.all([a, b])
+    expect(apiGet).toHaveBeenCalledTimes(2) // one resources + one links call, not four
+  })
+
   it('server search stores results for lists beyond the loaded page', async () => {
     apiGet.mockResolvedValue({ resources: [], links: [], total: 600, has_more: true })
     await store.load('s1')

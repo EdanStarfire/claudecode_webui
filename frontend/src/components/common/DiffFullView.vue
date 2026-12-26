@@ -54,8 +54,22 @@
                   /
                   <span class="text-danger">-{{ currentFileInfo.deletions }}</span>
                 </span>
+                <span v-if="versionStamps" class="meta-item" data-testid="diff-stamps">{{ versionStamps }}</span>
               </div>
             </div>
+            <button
+              v-if="popoutMeta"
+              class="copy-btn"
+              data-testid="diff-popout"
+              :title="`Open ${diffStore.currentFilePath} in a new tab`"
+              :aria-label="`Open ${diffStore.currentFilePath} in a new tab`"
+              @click.stop="popoutDiff"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path>
+              </svg>
+              <span class="copy-label">Pop out</span>
+            </button>
             <button
               class="copy-btn"
               @click.stop="copyDiff"
@@ -138,6 +152,8 @@
 <script setup>
 import { computed, watch, ref, nextTick, onUnmounted } from 'vue'
 import { useDiffStore } from '@/stores/diff'
+import { formatStamp } from '@/utils/portfolioTray'
+import { popoutResourceDiff } from '@/utils/resourcePopout'
 
 const diffStore = useDiffStore()
 const overlayRef = ref(null)
@@ -179,6 +195,20 @@ const currentFileInfo = computed(() => {
   }
   return null
 })
+
+// Issue #2593: a version diff carries both versions' registration times and the URLs its pop-out re-reads.
+const versionStamps = computed(() => {
+  const m = fileDiffEntry.value?.meta
+  if (!m?.oldTimestamp || !m?.newTimestamp) return ''
+  return `${formatStamp(m.oldTimestamp)} \u2192 ${formatStamp(m.newTimestamp)}`
+})
+const popoutMeta = computed(() => {
+  const m = fileDiffEntry.value?.meta
+  return m?.oldUrl && m?.newUrl ? m : null
+})
+function popoutDiff() {
+  if (popoutMeta.value) popoutResourceDiff({ oldUrl: popoutMeta.value.oldUrl, newUrl: popoutMeta.value.newUrl, label: diffStore.currentFilePath, oldTs: popoutMeta.value.oldTimestamp, newTs: popoutMeta.value.newTimestamp })
+}
 
 const statusBadgeClass = computed(() => {
   const map = { added: 'text-bg-success', deleted: 'text-bg-danger',
@@ -418,7 +448,8 @@ onUnmounted(() => {
 
 .diff-meta {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   align-items: center;
   margin-top: 2px;
   font-size: 0.8rem;

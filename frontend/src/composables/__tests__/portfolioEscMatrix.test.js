@@ -51,7 +51,7 @@ const press = (init = {}) => {
 describe('Esc layer matrix (#2487)', () => {
   it('priorities are unique, so every pair has one defined winner', () => {
     expect(new Set(Object.values(ESC_PRIORITY)).size).toBe(Object.keys(ESC_PRIORITY).length)
-    expect(byPriority).toEqual(['resourceViewer', 'panelMenu', 'turnReply', 'turnPanel', 'menu', 'confirm', 'projectSelect', 'optionsPanel', 'select'])
+    expect(byPriority).toEqual(['rowConfirm', 'resourceDiff', 'resourceViewer', 'panelMenu', 'turnReply', 'turnPanel', 'menu', 'confirm', 'projectSelect', 'optionsPanel', 'select'])
   })
 
   for (const combo of subsets(IDS, 2, 4)) {

@@ -3,6 +3,8 @@ import { ref, computed } from 'vue'
 import { useSessionStore } from './session'
 import { apiGet, apiDelete, getAuthToken, triggerReauth } from '../utils/api'
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, FILE_TYPE_ICONS } from '../utils/fileTypes'
+import { usePortfolioTrayStore, trayKey } from './portfolioTray'
+import { fallbackAfterRemoval } from '../utils/portfolioTray'
 
 /**
  * Resource Store - Manages resources (images, files) displayed via MCP tool per session
@@ -803,7 +805,10 @@ export const useResourceStore = defineStore('resource', () => {
     // Adjust full view state if viewing this session
     if (fullViewOpen.value && fullViewSessionId.value === sessionId) {
       if (fullViewPinnedResource.value?.resource_id === resourceId) {
-        closeFullView()
+        // Issue #2593: the pinned version was deleted, re-pin to the newest remaining version of its file (the tray
+        // list still has the group at this point) instead of closing the viewer.
+        const entry = usePortfolioTrayStore().entryOf(trayKey(sessionId))
+        repinPinned(sessionId, resourceId, fallbackAfterRemoval(entry?.groups, resourceId))
       } else if (groupRemoved) {
         if (resources.length === 0) {
           closeFullView()
@@ -924,6 +929,19 @@ export const useResourceStore = defineStore('resource', () => {
   }
 
   /**
+   * Issue #2593: the pinned version `removedId` was deleted: show `fallback` (a resource record) instead, or close.
+   */
+  function repinPinned(sessionId, removedId, fallback) {
+    if (!fullViewOpen.value || fullViewPinnedResource.value?.resource_id !== removedId) return
+    if (fallback) {
+      fullViewPinnedResource.value = fallback
+      fullViewNewerVersionAvailable.value = null
+    } else {
+      closeFullView()
+    }
+  }
+
+  /**
    * Issue #2486: open the full view for one exact resource record (a specific version) that need not
    * be in the gallery list, e.g. a Portfolio turn resource. Pinned, so there is no gallery navigation.
    */
@@ -1030,6 +1048,8 @@ export const useResourceStore = defineStore('resource', () => {
     addResource,
     removeResource,
     handleResourceRemoved,
+    repinPinned,
+    fullViewPinnedResource,
     openFullView,
     openFullViewForResource,
     openWithDirectContent,

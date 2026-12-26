@@ -89,7 +89,7 @@
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
               <PortfolioTurnMessage :turn="turn" :now-ms="now" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
-              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" />
+              <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
               <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" :detail-base="ctl.detailBase.value" @open-session="(id) => ctl.openSession({ msg: id })" />
               <PortfolioAnsweredQuestions v-for="e in answered.after" :key="e.tool_use_id" :view="viewOf(e)" />
               <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
@@ -153,6 +153,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
 import { useResourceStore } from '@/stores/resource'
+import { useDiffStore } from '@/stores/diff'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
@@ -357,12 +358,16 @@ watch(() => ctl.state.number, () => nextTick(() => { if (bodyEl.value) bodyEl.va
 // Issue #2486: the full-view resource viewer (teleported to body, z-index 9999) sits above the panel: Esc
 // closes it first, and the panel's focus trap steps aside while it is open.
 usePortfolioEscLayer({ id: 'resourceViewer', priority: ESC_PRIORITY.resourceViewer, isOpen: () => resourceStore.fullViewOpen, close: () => resourceStore.closeFullView() })
+// Issue #2593: the version diff popup (same app-wide DiffFullView) closes before the viewer it may have been opened from.
+const diffStore = useDiffStore()
+const diffOpen = () => diffStore.fullViewOpen && String(diffStore.fullViewRef || '').startsWith('resource-diff:')
+usePortfolioEscLayer({ id: 'resourceDiff', priority: ESC_PRIORITY.resourceDiff, isOpen: diffOpen, close: () => diffStore.closeFullView() })
 
 // Issue #2538: only the modal panel (below 1100 px / phones) traps focus and makes the page inert; the non-blocking fly-in and the
 // split view keep the timeline live. Focus still moves into the panel on open and returns to the opener row (the row last clicked,
 // `ctl.getOpener()` follows an in-place session switch) on close.
 useFocusTrap({
-  paused: () => resourceStore.fullViewOpen,
+  paused: () => resourceStore.fullViewOpen || diffOpen(),
   modal: () => mode.modal.value,
   container: panelEl,
   opener: () => ctl.getOpener(),

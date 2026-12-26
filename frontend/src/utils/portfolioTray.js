@@ -73,3 +73,31 @@ export function mergeRegisteredResource(groups, resource) {
   const merged = { ...res, version_count: versions.length, versions }
   return [merged, ...groups.slice(0, idx), ...groups.slice(idx + 1)]
 }
+
+/** The tray group that holds a resource version (latest entry or any older version), else null. */
+export function findGroupFor(groups, resourceId) {
+  if (!resourceId) return null
+  return (groups || []).find((g) => g.resource_id === resourceId || (g.versions || []).some((v) => v.resource_id === resourceId)) || null
+}
+
+/** A version's number inside its group (the live list renumbers after a removal), else the entry's own number. */
+export function versionNumberIn(group, resource) {
+  const v = (group?.versions || []).find((x) => x.resource_id === resource?.resource_id)
+  return v?.version_number ?? resource?.version_number ?? 1
+}
+
+/** Short local timestamp "Dec 24 16:40" of a unix-seconds value; '' when unknown. */
+export function formatStamp(ts) {
+  if (!ts) return ''
+  const d = new Date(ts * 1000)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })}`
+}
+
+/** Next item to show when the pinned version was deleted: the newest remaining version of its group, else null. */
+export function fallbackAfterRemoval(groups, removedId) {
+  const g = findGroupFor(groups, removedId)
+  if (!g) return null
+  const all = g.versions?.length ? g.versions : [g]
+  return all.find((v) => v.resource_id !== removedId) || null
+}

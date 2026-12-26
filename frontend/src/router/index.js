@@ -9,6 +9,7 @@ import AuditView from '../components/audit/AuditView.vue'
 import AnalyticsView from '../components/analytics/AnalyticsView.vue'
 import SettingsLayout from '../components/settings/SettingsLayout.vue'
 import ResourceStandaloneView from '../components/common/ResourceStandaloneView.vue'
+import ResourceDiffStandaloneView from '../components/common/ResourceDiffStandaloneView.vue'
 
 const routes = [
   {
@@ -30,6 +31,11 @@ const routes = [
     path: '/resource-view',
     name: 'resource-view',
     component: ResourceStandaloneView
+  },
+  {
+    path: '/resource-diff',
+    name: 'resource-diff',
+    component: ResourceDiffStandaloneView
   },
   {
     path: '/project/:projectId',
