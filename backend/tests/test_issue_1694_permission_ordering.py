@@ -61,6 +61,15 @@ def _make_tool_call(
     )
 
 
+async def _wait_until(predicate, cap: float = 5.0) -> None:
+    """Poll until ``predicate()`` is true (issue #2577); never a fixed sleep. The cap only bounds a
+    hang: the caller's following assertions fail if the condition never became true."""
+    loop = asyncio.get_event_loop()
+    deadline = loop.time() + cap
+    while not predicate() and loop.time() < deadline:
+        await asyncio.sleep(0.01)
+
+
 def _make_coordinator(session_id: str) -> MagicMock:
     """Build a minimal mock SessionCoordinator backed by real asyncio.Events,
     mirroring both the #858 tool-call-existence barrier and the #1694
@@ -696,7 +705,7 @@ async def test_permission_barrier_skipped_when_turn_id_absent():
 
         cb = svc.create_permission_callback(session_id)
         task = asyncio.create_task(cb("Read", {"file_path": "/foo.txt"}, ctx))
-        await asyncio.sleep(0.05)
+        await _wait_until(lambda: coord.update_tool_call_permission_request.called)
         task.cancel()
         try:
             await task

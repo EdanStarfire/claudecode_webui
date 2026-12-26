@@ -38,6 +38,15 @@ def _make_tool_call(session_id: str, name: str, input_params: dict) -> ToolCall:
     )
 
 
+async def _wait_until(predicate, cap: float = 5.0) -> None:
+    """Poll until ``predicate()`` is true (issue #2577); never a fixed sleep. The cap only bounds a
+    hang: the caller's following assertions fail if the condition never became true."""
+    loop = asyncio.get_event_loop()
+    deadline = loop.time() + cap
+    while not predicate() and loop.time() < deadline:
+        await asyncio.sleep(0.01)
+
+
 def _make_coordinator(session_id: str) -> MagicMock:
     """Build a minimal mock SessionCoordinator backed by a real asyncio.Event."""
     coord = MagicMock()
@@ -99,7 +108,7 @@ async def test_issue_858_immediate_find():
 
         # Run callback; cancel after it reaches the future-await point
         task = asyncio.create_task(cb("Read", {"file_path": "/foo.txt"}, ctx))
-        await asyncio.sleep(0.05)
+        await _wait_until(lambda: coord.get_tool_call_by_id.called)
         task.cancel()
         try:
             await task
@@ -167,7 +176,7 @@ async def test_issue_858_race_condition_resolved():
         cb = svc.create_permission_callback(session_id)
 
         task = asyncio.create_task(cb("Edit", {"file_path": "/bar.py"}, ctx))
-        await asyncio.sleep(0.3)
+        await _wait_until(lambda: call_count >= 2)
         task.cancel()
         try:
             await task
@@ -177,7 +186,8 @@ async def test_issue_858_race_condition_resolved():
         elapsed = asyncio.get_event_loop().time() - start
 
         assert call_count >= 2, "Expected a retry after event signal"
-        assert elapsed < 1.0, "Should resolve well under 1 second"
+        # Below the 2.0 s event-wait timeout, so the retry came from the event, not the timeout.
+        assert elapsed < 1.9, "Should resolve via the event, not the 2 s wait timeout"
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +229,7 @@ async def test_issue_858_multiple_concurrent_permissions():
         svc = PermissionService(coordinator=coord, session_queues={})
         cb = svc.create_permission_callback(session_id)
         task = asyncio.create_task(cb(name, params, None))
-        await asyncio.sleep(0.5)
+        await _wait_until(lambda: coord._tool_calls.get(name) is not None)
         task.cancel()
         try:
             await task
@@ -399,7 +409,7 @@ async def test_issue_953_direct_lookup_skips_signature_matching():
 
         cb = svc.create_permission_callback(session_id)
         task = asyncio.create_task(cb("Write", {"file_path": "/x.txt"}, ctx))
-        await asyncio.sleep(0.1)
+        await _wait_until(lambda: coord.get_tool_call_by_id.called)
         task.cancel()
         try:
             await task
