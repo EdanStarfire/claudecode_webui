@@ -555,8 +555,8 @@ describe('compatibility matrix', () => {
 
   it('history rebuild, stints notice and window loading are unaffected: no console error, no extra request', async () => {
     await setup(three())
+    await enter('a') // opening the row menu asks for the resource / link count (#2593)
     const calls = apiGet.mock.calls.length
-    await enter('a')
     await click(row('b'))
     expect(apiGet.mock.calls.length).toBe(calls)
     expect(api.post).not.toHaveBeenCalled()

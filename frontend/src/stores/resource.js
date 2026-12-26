@@ -59,6 +59,8 @@ export const useResourceStore = defineStore('resource', () => {
   // located inside a group's `versions` array, it's pinned here instead of being
   // addressed by index into the top-level (grouped) resources array.
   const fullViewPinnedResource = ref(null)
+  // Issue #2593: archived run ({projectId, archiveId}) the pinned resource belongs to, else null
+  const fullViewArchive = ref(null)
 
   // Issue #1708: set to the new top-level resource metadata when a newer version
   // is registered for the group currently pinned (fullViewPinnedResource) as an
@@ -567,8 +569,9 @@ export const useResourceStore = defineStore('resource', () => {
    * Get the resource URL for displaying/downloading a resource.
    * Returns archive endpoint URL when viewing an archived session.
    */
-  function getResourceUrl(sessionId, resourceId) {
-    const ctx = archiveContext.value.get(sessionId)
+  // Issue #2593: `archive` ({projectId, archiveId}) builds the archived-run URL from explicit ids (never archiveContext)
+  function getResourceUrl(sessionId, resourceId, archive = null) {
+    const ctx = archive || archiveContext.value.get(sessionId)
     let url
     if (ctx) {
       url = `/api/projects/${ctx.projectId}/archives/${sessionId}/${ctx.archiveId}/resources/${resourceId}`
@@ -601,6 +604,7 @@ export const useResourceStore = defineStore('resource', () => {
    * Open full view modal for a resource (primarily for images)
    */
   function openFullView(sessionId, index = 0) {
+    fullViewArchive.value = null
     fullViewPinnedResource.value = null
     fullViewNewerVersionAvailable.value = null
     fullViewSessionId.value = sessionId
@@ -613,6 +617,7 @@ export const useResourceStore = defineStore('resource', () => {
    */
   function closeFullView() {
     fullViewOpen.value = false
+    fullViewArchive.value = null
     fullViewPinnedResource.value = null
     fullViewNewerVersionAvailable.value = null
     directContent.value = null
@@ -826,7 +831,7 @@ export const useResourceStore = defineStore('resource', () => {
   /**
    * Fetch text content for a resource and cache it
    */
-  async function fetchTextContent(sessionId, resourceId) {
+  async function fetchTextContent(sessionId, resourceId, archive = null) {
     if (!sessionId || !resourceId) return null
 
     // Return cached content if available
@@ -838,7 +843,7 @@ export const useResourceStore = defineStore('resource', () => {
     textContentCache.value = new Map(textContentCache.value)
 
     try {
-      const url = getResourceUrl(sessionId, resourceId)
+      const url = getResourceUrl(sessionId, resourceId, archive)
       const headers = {}
       const token = getAuthToken()
       if (token) {
@@ -945,8 +950,9 @@ export const useResourceStore = defineStore('resource', () => {
    * Issue #2486: open the full view for one exact resource record (a specific version) that need not
    * be in the gallery list, e.g. a Portfolio turn resource. Pinned, so there is no gallery navigation.
    */
-  function openFullViewForResource(sessionId, resource) {
+  function openFullViewForResource(sessionId, resource, archive = null) {
     if (!sessionId || !resource?.resource_id) return
+    fullViewArchive.value = archive
     directContent.value = null
     directTitle.value = null
     directImageData.value = null
@@ -1049,6 +1055,7 @@ export const useResourceStore = defineStore('resource', () => {
     removeResource,
     handleResourceRemoved,
     repinPinned,
+    fullViewArchive,
     fullViewPinnedResource,
     openFullView,
     openFullViewForResource,

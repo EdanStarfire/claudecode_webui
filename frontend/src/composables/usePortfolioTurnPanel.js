@@ -42,7 +42,11 @@ export function createPortfolioTurnPanel({
     replyOpen: false, replySending: false, replyError: '', pending: null,
     // issue #2548: the archived run being read ({archiveId, number, startedMs, endedMs, key}) or null = the current run
     run: null,
+    // issue #2593: {token, kind, focusFilter}: a request to open the resource / link tray (the row menu); the token makes a repeat count
+    trayRequest: null,
   })
+  let trayToken = 0
+  const requestTray = (tray, focusFilter) => { state.trayRequest = tray ? { token: ++trayToken, kind: tray, focusFilter: !!focusFilter } : null }
   const runs = runsStore || usePortfolioRunsStore()
   let runPushed = false
   // issue #2461 (P12): per request id, what became of the owner's answer in this panel:
@@ -154,9 +158,10 @@ export function createPortfolioTurnPanel({
   }
 
   // ---- open / close ----------------------------------------------------------------------------------
-  function open(sessionId, { opener: el = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null } = {}) {
+  function open(sessionId, { opener: el = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null, tray = null, focusFilter = false } = {}) {
     if (!sessionId || !sessionStore.getSession(sessionId)) return
-    if (state.open && state.sessionId === sessionId) return
+    // already open for this session: a tray request (row menu) still opens the tray
+    if (state.open && state.sessionId === sessionId) { if (tray) requestTray(tray, focusFilter); return }
     clearTimers()
     resetAnswers()
     opener = el
@@ -172,6 +177,7 @@ export function createPortfolioTurnPanel({
       else { router.push({ query: queryWith(sessionId, null) }); pushedEntry = true }
     }
     runPushed = false
+    requestTray(tray, focusFilter)
     if (wantRun) openRunFromUrl(wantRun, wantTurn)
     else startLoad(sessionId, wantTurn)
   }
@@ -183,7 +189,7 @@ export function createPortfolioTurnPanel({
     unregisterSource?.()
     unregisterSource = null
     runPushed = false
-    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, run: null, replyOpen: false, replySending: false, replyError: '', pending: null })
+    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, run: null, trayRequest: null, replyOpen: false, replySending: false, replyError: '', pending: null })
   }
   /** Close from the panel (Esc, ×, backdrop): history.back when the panel pushed its own entry, else drop the params. */
   function close() {

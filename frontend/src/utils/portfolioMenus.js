@@ -40,9 +40,9 @@ export function permissionModeItems(session) {
  * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop (Force stop for a session stuck stopping, issue #2584); Edit, Manage, New
  * from configuration; Move to. `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
  * count of the row (Select with children (N) only when > 0, N includes the session itself). `panel` (issue #2485, the turn
- * panel's session menu) drops Show last turn and the Select entries and adds Permission mode.
+ * panel's session menu) drops Show last turn, Resources and links and the Select entries and adds Permission mode.
  */
-export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now() } = {}) {
+export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now(), resourceCount } = {}) {
   if (!session) return []
   const state = stateOf(session)
   const status = displayStatus(session).key
@@ -50,6 +50,8 @@ export function sessionMenuItems(session, { unread = false, project = null, sele
   const stuck = isStuckStopping(session, nowMs)
   const out = [item('open', 'Open session')]
   if (!panel) out.push(item('show-turn', 'Show last turn'))
+  // issue #2593: opens the panel with the resource / link tray; N = files + links (null until the count is known, hidden at 0)
+  if (!panel && resourceCount !== undefined && resourceCount !== 0) out.push(item('resources-links', resourceCount === null ? 'Resources and links…' : `Resources and links (${resourceCount})`))
   if (selectable && !panel) {
     out.push(item('select', 'Select'))
     if (descendants > 0) out.push(item('select-subtree', `Select with children (${descendants + 1})`))

@@ -29,7 +29,7 @@
     <p v-if="error" class="pf-rrow-err" role="alert">{{ error }}</p>
     <PortfolioResourceVersions
       v-if="showVersions && versions.length" :id="`pf-vers-${resource.resource_id}`"
-      :group="group" :versions="versions" :session-id="sessionId" :read-only="readOnly" :show-add="showAdd" @add="(r) => $emit('add', r)"
+      :group="group" :versions="versions" :session-id="sessionId" :archive="archive" :read-only="readOnly" :show-add="showAdd" @add="(r) => $emit('add', r)"
     />
   </div>
 </template>
@@ -49,13 +49,14 @@ const props = defineProps({
   resource: { type: Object, required: true },
   group: { type: Object, default: null },
   sessionId: { type: String, required: true },
+  archive: { type: Object, default: null },
   thisTurn: { type: Boolean, default: false },
   compact: { type: Boolean, default: false },
   readOnly: { type: Boolean, default: false },
   showAdd: { type: Boolean, default: false },
 })
 defineEmits(['add'])
-const actions = usePortfolioResourceActions(() => props.sessionId)
+const actions = usePortfolioResourceActions(() => props.sessionId, () => props.archive)
 const showVersions = ref(false)
 const error = ref('')
 

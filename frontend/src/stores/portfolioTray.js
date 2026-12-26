@@ -14,7 +14,7 @@ export function trayKey(sessionId, archive = null) {
 }
 
 const blank = () => ({
-  status: 'idle', error: null, groups: [], total: 0, hasMore: false, links: [], loadedAt: 0,
+  status: 'idle', error: null, groups: [], total: 0, hasMore: false, links: [], loadedAt: 0, tried: 0,
   resourceKeys: new Map(), linkKeys: new Map(), readOnly: false, search: null,
 })
 
@@ -59,7 +59,7 @@ export const usePortfolioTrayStore = defineStore('portfolioTray', () => {
     const token = {}
     loads.set(key, token)
     const prev = entryOf(key) || blank()
-    put(key, { ...prev, status: prev.loadedAt ? prev.status : 'loading', error: null, readOnly: !!archive })
+    put(key, { ...prev, status: prev.loadedAt ? prev.status : 'loading', error: null, readOnly: !!archive, tried: Date.now() })
     try {
       const [res, links] = await Promise.all([
         apiGet(resourcesUrl(target), { params: { limit: RESOURCE_LIMIT, sort: 'newest' } }),
@@ -69,7 +69,7 @@ export const usePortfolioTrayStore = defineStore('portfolioTray', () => {
       const groups = res.resources || []
       put(key, withKeys({
         ...blank(), status: 'ready', readOnly: !!archive, groups, total: res.total ?? groups.length,
-        hasMore: !!res.has_more, links: sortLinksNewestFirst(links?.links || []), loadedAt: Date.now(),
+        hasMore: !!res.has_more, links: sortLinksNewestFirst(links?.links || []), loadedAt: Date.now(), tried: Date.now(),
       }))
     } catch (e) {
       if (loads.get(key) !== token) return key
@@ -82,6 +82,21 @@ export const usePortfolioTrayStore = defineStore('portfolioTray', () => {
   function refresh(key) {
     const t = targets.get(key)
     return t ? load(t.sessionId, t.archive) : Promise.resolve(null)
+  }
+
+  /** Count shown by the row menu: files + links of a loaded live session, else null (unknown). */
+  function countOf(sessionId) {
+    const e = entryOf(trayKey(sessionId))
+    return e?.status === 'ready' ? (e.hasMore ? e.total : e.groups.length) + e.links.length : null
+  }
+  /** Reload unless a load is running or the entry is younger than `maxAgeMs` (menus ask on every open). */
+  function ensureFresh(sessionId, maxAgeMs = 5000) {
+    const key = trayKey(sessionId)
+    if (inflight.has(key)) return inflight.get(key)
+    const e = entryOf(key)
+    // a failed load counts too (`tried`): a failing endpoint must not be hammered by every menu recompute
+    if (e && Date.now() - e.tried < maxAgeMs) return Promise.resolve(key)
+    return load(sessionId, null, { reuse: true })
   }
 
   function clear(key) {
@@ -149,7 +164,7 @@ export const usePortfolioTrayStore = defineStore('portfolioTray', () => {
   }
 
   return {
-    entries, entryOf, load, refresh, clear, searchRemote,
+    entries, entryOf, load, refresh, clear, searchRemote, countOf, ensureFresh,
     onResourceRegistered, onResourceRemoved, onLinkRegistered, onLinkRemoved,
     removeResource, removeLink,
   }
