@@ -65,10 +65,10 @@ export function describeQueueItem(item) {
     label = item.metadata.schedule_name
   } else if (item.metadata?.relay_inbound?.kind === 'monitor') {
     kind = 'slack'
-    label = clip(body, PREVIEW_MAX)
+    label = clip(body, 60)
   } else if (item.metadata?.relay_inbound) {
     kind = 'slack'
-    label = `Slack: ${clip(body, PREVIEW_MAX)}`
+    label = `Slack: ${clip(body, 52)}`
   } else {
     // A queued user message is a SYSTEM-type comm from the user with no summary or attachments.
     const isCommRow = !!commType && !(
@@ -83,7 +83,7 @@ export function describeQueueItem(item) {
       label = clip((dup ? body : summary) || body, PREVIEW_MAX)
       if (!label) label = `${type} from ${sender || 'unknown sender'}`
     } else {
-      label = clip(body, PREVIEW_MAX)
+      label = clip(body, 60)
     }
   }
   if (!label) label = attachmentsCount > 0 ? 'Attachment only' : 'Empty message'
