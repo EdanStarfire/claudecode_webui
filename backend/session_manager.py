@@ -34,6 +34,7 @@ from .session_lifecycle import (  # noqa: F401 — re-exported; see module docst
     LifecycleEvent,
     SessionState,
     is_not_terminated,
+    is_terminating,
     transition,
     transition_processing,
 )
@@ -461,6 +462,9 @@ class SessionManager:
         # sessions created from a template: their first config replacement is the create-time
         # override pass, audited as source=config with nothing before it
         self._awaiting_override_pass: set[str] = set()
+        # Sessions whose terminate sequence is running in this process (the launcher's SDK
+        # teardown included). A TERMINATING session not in this set is stale (interrupted).
+        self._terminate_in_flight: set[str] = set()
         # Issue #2184 (epic #1990 stage 6 residuals): is_processing-only updates fire
         # this SEPARATE callback list instead of _state_change_callbacks — the
         # SessionState itself never changes for a turn start/end, so it no longer
@@ -899,43 +903,95 @@ class SessionManager:
                 logger.error(f"Failed to resolve permission-closed for session {session_id}: {e}")
                 return False
 
-    async def terminate_session(self, session_id: str) -> bool:
-        """Terminate a session and cleanup resources"""
-        async with self._get_session_lock(session_id):
-            try:
-                session = self._active_sessions.get(session_id)
-                if not session:
-                    session_logger.warning(f"Session {session_id} not found for termination")
-                    return False
+    def begin_terminate(self, session_id: str) -> bool:
+        """Mark a terminate sequence in flight; True if this call owns the mark (and must
+        call ``end_terminate``), False if one is already marked by an outer caller."""
+        if session_id in self._terminate_in_flight:
+            return False
+        self._terminate_in_flight.add(session_id)
+        return True
 
-                terminating_state = transition(session.state, LifecycleEvent.TERMINATE_REQUESTED)
-                if terminating_state == session.state:
-                    session_logger.info(f"Session {session_id} already terminated")
+    def end_terminate(self, session_id: str) -> None:
+        self._terminate_in_flight.discard(session_id)
+
+    def is_terminate_in_flight(self, session_id: str) -> bool:
+        return session_id in self._terminate_in_flight
+
+    async def recover_stale_terminating(self, session_id: str) -> bool:
+        """Force a stale TERMINATING session to TERMINATED (no data loss).
+
+        Returns False only when a termination is genuinely in flight (the caller must
+        refuse with a retry hint); True otherwise (nothing to do, or recovered).
+        """
+        session = self._active_sessions.get(session_id)
+        if session is None or session.state is not SessionState.TERMINATING:
+            return True
+        if self.is_terminate_in_flight(session_id):
+            return False
+        session_logger.warning(
+            f"Session {session_id} found in stale TERMINATING state; recovering to TERMINATED"
+        )
+        return await self.recover_session(session_id)
+
+    async def recover_all_terminating(self) -> None:
+        """Shutdown sweep: no session may keep TERMINATING on disk (boot normalization is the
+        fallback)."""
+        for info in await self.list_sessions():
+            if is_terminating(info.state):
+                await self.recover_session(info.session_id)
+
+    async def terminate_session(self, session_id: str) -> bool:
+        """Terminate a session and cleanup resources.
+
+        Always ends in TERMINATED (or ERROR with a message): the TERMINATING write is
+        UI feedback only and cannot outlive this call, even on cancellation. Calling it
+        on a TERMINATING session completes the termination; on TERMINATED it is a no-op.
+        """
+        owns_mark = self.begin_terminate(session_id)
+        try:
+            async with self._get_session_lock(session_id):
+                try:
+                    session = self._active_sessions.get(session_id)
+                    if not session:
+                        session_logger.warning(f"Session {session_id} not found for termination")
+                        return False
+
+                    if session.state is SessionState.TERMINATED:
+                        session_logger.info(f"Session {session_id} already terminated")
+                        return True
+
+                    terminating_state = transition(session.state, LifecycleEvent.TERMINATE_REQUESTED)
+                    if session.state is not SessionState.TERMINATING:
+                        await self._update_session_state(session_id, terminating_state)
+
+                    try:
+                        # Issue #827: Clear per-session secrets token on termination.
+                        if hasattr(session, "secret_fetch_token") and session.secret_fetch_token:
+                            session.secret_fetch_token = None
+
+                        # Perform cleanup tasks
+                        await asyncio.sleep(0.1)  # Placeholder for cleanup logic
+                    finally:
+                        # Never leave TERMINATING on disk (error and cancellation included).
+                        if session.state is SessionState.TERMINATING:
+                            await self._update_session_state(
+                                session_id, transition(terminating_state, LifecycleEvent.TERMINATED)
+                            )
+                    # Issue #2184: one lifecycle record for the whole logical "terminate"
+                    # action, covering both the TERMINATING and TERMINATED sub-transitions
+                    # above — preserves the pre-existing one-record-per-logical-action
+                    # granularity the committed raw_log.jsonl fixtures depend on (AC7).
+                    await self._notify_lifecycle_record_callbacks(session_id, "terminate")
+                    session_logger.info(f"Terminated session {session_id}")
                     return True
 
-                await self._update_session_state(session_id, terminating_state)
-
-                # Issue #827: Clear per-session secrets token on termination.
-                if hasattr(session, "secret_fetch_token") and session.secret_fetch_token:
-                    session.secret_fetch_token = None
-
-                # Perform cleanup tasks
-                await asyncio.sleep(0.1)  # Placeholder for cleanup logic
-
-                terminated_state = transition(terminating_state, LifecycleEvent.TERMINATED)
-                await self._update_session_state(session_id, terminated_state)
-                # Issue #2184: one lifecycle record for the whole logical "terminate"
-                # action, covering both the TERMINATING and TERMINATED sub-transitions
-                # above — preserves the pre-existing one-record-per-logical-action
-                # granularity the committed raw_log.jsonl fixtures depend on (AC7).
-                await self._notify_lifecycle_record_callbacks(session_id, "terminate")
-                session_logger.info(f"Terminated session {session_id}")
-                return True
-
-            except Exception as e:
-                logger.error(f"Failed to terminate session {session_id}: {e}")
-                await self._update_session_state(session_id, SessionState.ERROR, str(e))
-                return False
+                except Exception as e:
+                    logger.error(f"Failed to terminate session {session_id}: {e}")
+                    await self._update_session_state(session_id, SessionState.ERROR, str(e))
+                    return False
+        finally:
+            if owns_mark:
+                self.end_terminate(session_id)
 
     async def recover_session(self, session_id: str) -> bool:
         """Force a session back to TERMINATED regardless of its current state

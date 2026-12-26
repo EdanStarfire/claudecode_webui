@@ -114,6 +114,8 @@ SDK message -> `ClaudeSDK` builds one canonical `MessageRecord` -> display metad
 
 `SessionState`: `CREATED`, `STARTING`, `ACTIVE`, `PAUSED`, `TERMINATING`, `TERMINATED`, `ERROR`.
 
+`TERMINATING` is transient and must never persist: `terminate_session` always ends in `TERMINATED`/`ERROR` (SDK teardown bounded), boot normalizes it to `TERMINATED`, and start/restart/reset/scheduler recover a stale one (`SessionManager.recover_stale_terminating`; refused with 409 "still stopping" only while a termination is in flight, `begin_terminate`).
+
 ## Data directory (`--data-dir`)
 `logs/`, `projects/{id}/`, `sessions/{id}/` (`state.json`, `messages.jsonl`, `queue.jsonl`, `resources/`), `templates/`, `profiles/`, `archives/minions/{id}/{ts}/`, `relays/` (`{slug}.json`, `{id}/audit.jsonl`, `subscriptions.json`, `inbound_state.json`), `legions/{id}/`.
 

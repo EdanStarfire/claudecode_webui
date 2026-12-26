@@ -180,7 +180,8 @@ def build_router(webui) -> APIRouter:
         """Restart a session (disconnect and resume).
 
         Issue #2293: allowed from ACTIVE, ERROR and TERMINATED (is_restartable());
-        PAUSED/STARTING/TERMINATING/CREATED are rejected with 409. The Legion
+        PAUSED/STARTING/CREATED are rejected with 409, as is TERMINATING while a termination
+        is really in flight (a stale TERMINATING is recovered first). The Legion
         restart_session MCP tool stays ACTIVE-only (its own check). Checked here too
         for a specific 409 instead of a generic {"success": false}. On failure the
         session's new error_message is returned as "error".
@@ -188,6 +189,11 @@ def build_router(webui) -> APIRouter:
         state = await webui.service.get_session_state(session_id)
         if state is None:
             raise HTTPException(status_code=404, detail="Session not found")
+        if not await webui.service.recover_stale_terminating(session_id):
+            raise HTTPException(
+                status_code=409, detail="Session is still stopping; retry in a few seconds"
+            )
+        state = await webui.service.get_session_state(session_id)
         if not is_restartable(state):
             raise HTTPException(
                 status_code=409, detail=f"Session cannot be restarted from state {state.value}"
@@ -208,6 +214,10 @@ def build_router(webui) -> APIRouter:
         """Reset a session (clear messages and start fresh)"""
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
+        if not await webui.service.recover_stale_terminating(session_id):
+            raise HTTPException(
+                status_code=409, detail="Session is still stopping; retry in a few seconds"
+            )
 
         success = await webui.service.reset_session_with_fresh_callback(session_id)
         return {"success": success}
