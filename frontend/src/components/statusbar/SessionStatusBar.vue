@@ -131,6 +131,7 @@ import { useScheduleStore } from '@/stores/schedule'
 import { historyBackfill } from '@/composables/useHistoryBackfill'
 import { formatJumpSize, jumpNeedsConfirm } from '@/utils/turnNavigation'
 import { AROUND_WINDOW_FILE_BYTES } from '@/utils/historyIntervals'
+import { PERMISSION_MODES, permissionModeIcon } from '@/utils/permissionModes'
 import RateLimitBadge from './RateLimitBadge.vue'
 import AutoResumeBadge from './AutoResumeBadge.vue'
 
@@ -158,26 +159,9 @@ const currentMode = computed(() => {
   return mode === 'manual' ? 'default' : mode
 })
 
-// Mode icon mapping
-const modeIcons = {
-  default: '🔒',
-  acceptEdits: '✏️',
-  plan: '📋',
-  dontAsk: '🚫',
-  auto: '🤖',
-  bypassPermissions: '☢️'
-}
+const modeLabels = Object.fromEntries(PERMISSION_MODES.map((m) => [m.value, m.label]))
 
-const modeLabels = {
-  default: 'Manual',
-  acceptEdits: 'Accept Edits',
-  plan: 'Plan',
-  dontAsk: "Don't Ask",
-  auto: 'Auto',
-  bypassPermissions: 'Bypass'
-}
-
-const modeIcon = computed(() => modeIcons[currentMode.value] || '🔒')
+const modeIcon = computed(() => permissionModeIcon(currentMode.value))
 const modeName = computed(() => modeLabels[currentMode.value] || currentMode.value)
 
 // Mode cycling order: all 6 modes
