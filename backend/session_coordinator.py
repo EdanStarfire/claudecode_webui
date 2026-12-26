@@ -2719,6 +2719,12 @@ class SessionCoordinator:
             session_id, file_path, title, description
         )
 
+    async def _terminate_all_sessions(self):
+        """Shutdown: terminate every live session, then ensure none persists as TERMINATING."""
+        for session_id in list(self._active_sdks.keys()):
+            await self.terminate_session(session_id)
+        await self.session_manager.recover_all_terminating()
+
     async def cleanup(self):
         """Cleanup all resources"""
         try:
@@ -2729,10 +2735,7 @@ class SessionCoordinator:
                 await self.legion_system.history_rotator.stop()
                 await self.legion_system.scheduler_service.stop()
 
-            # Terminate all active sessions
-            session_ids = list(self._active_sdks.keys())
-            for session_id in session_ids:
-                await self.terminate_session(session_id)
+            await self._terminate_all_sessions()
 
             # Issue #1484: close shared MCP upstream connections
             try:

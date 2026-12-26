@@ -47,13 +47,15 @@ async def test_issue_2293_non_restartable_states_rejected(api_integration_env, s
     sid = await _new_session(env)
     sm = env["coordinator"].session_manager
     await sm._update_session_state(sid, state)
+    if state is SessionState.TERMINATING:
+        sm.begin_terminate(sid)  # a stale TERMINATING is recovered (#2584); a live one refuses
     launcher = env["coordinator"]._session_launcher
     launcher.start_session = AsyncMock(return_value=True)
 
     resp = await env["client"].post(f"/api/sessions/{sid}/restart")
 
     assert resp.status_code == 409
-    assert state.value in resp.json()["detail"]
+    assert state.value in resp.json()["detail"] or "still stopping" in resp.json()["detail"]
     launcher.start_session.assert_not_called()
     # The launcher guard holds independent of the endpoint
     assert await env["coordinator"].restart_session(sid) is False
