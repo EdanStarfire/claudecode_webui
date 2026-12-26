@@ -18,12 +18,27 @@ from backend.session_config import CONFIG_FIELDS, SessionConfig
 from backend.session_coordinator import SessionCoordinator
 
 
+async def _drain_distillation_tasks(timeout: float = 10.0) -> None:
+    """Await the fire-and-forget history-distillation tasks (issue #2575): they write into
+    the session's history/ directory after the reset step returns, so a tmp dir removed first
+    races the write ("Directory not empty")."""
+    pending = [
+        t for t in asyncio.all_tasks()
+        if t is not asyncio.current_task() and not t.done()
+        and getattr(t.get_coro(), "__qualname__", "").split(".")[-1]
+        in ("_distill_and_cleanup", "distill_session_history", "slow_distill")
+    ]
+    if pending:
+        await asyncio.wait(pending, timeout=timeout)
+
+
 @pytest.fixture
 async def coordinator():
     with tempfile.TemporaryDirectory() as temp_dir:
         c = SessionCoordinator(Path(temp_dir))
         await c.initialize()
         yield c
+        await _drain_distillation_tasks()
         await c.cleanup()
 
 
@@ -149,6 +164,32 @@ class TestResetClearDelete:
         with patch.object(session_launcher.coord_logger, "info") as info:
             await coordinator._archive_session_for_reset(sid)
         assert any("Archiving skipped" in str(c.args[0]) for c in info.call_args_list)
+
+    @pytest.mark.asyncio
+    async def test_issue_2575_background_distillation_finishes_before_teardown(
+        self, monkeypatch, coordinator
+    ):
+        """Issue #2575: the fire-and-forget distillation writes into history/ after the reset
+        step returns; the fixture drains it so the tmp dir is never removed under a live write."""
+        pid = await _project(coordinator)
+        sid = await _make(coordinator, pid, SessionConfig(archive_on_reset_delete=False))
+        _write_messages(coordinator, sid)
+        written = []
+
+        async def slow_distill(source, output, session_id, archive_ts):
+            await asyncio.sleep(0.2)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text("distilled")
+            written.append(output)
+            return True
+
+        # `monkeypatch` is requested before `coordinator`, so it is undone after the fixture's
+        # drain, and the patched distiller is the one the background task runs.
+        monkeypatch.setattr("backend.history_distiller.distill_session_history", slow_distill)
+        await coordinator._archive_session_for_reset(sid)
+        assert written == []  # still running; the fixture teardown drains it
+        await _drain_distillation_tasks()
+        assert [p.read_text() for p in written] == ["distilled"]
 
     @pytest.mark.asyncio
     async def test_delete_off_and_on(self, coordinator):
