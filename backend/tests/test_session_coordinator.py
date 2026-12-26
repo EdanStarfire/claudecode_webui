@@ -325,6 +325,9 @@ class TestSessionCoordinator:
         coordinator = temp_coordinator
         session_id = await coordinator.create_session(**sample_session_config)
         await coordinator.session_manager._update_session_state(session_id, state)
+        if state is SessionState.TERMINATING:
+            # a stale TERMINATING is recovered (#2584); only a live termination refuses
+            coordinator.session_manager.begin_terminate(session_id)
 
         with patch.object(coordinator, 'start_session', AsyncMock(return_value=True)):
             success = await coordinator.restart_session(session_id)

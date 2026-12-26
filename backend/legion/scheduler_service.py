@@ -32,7 +32,14 @@ from backend.models.schedule_models import (
     is_error_status,
     validate_cron_expression,
 )
-from backend.session_lifecycle import is_auto_startable, is_deliverable, is_live, is_terminal
+from backend.session_lifecycle import (
+    is_auto_startable,
+    is_deliverable,
+    is_errored,
+    is_live,
+    is_terminal,
+    is_terminating,
+)
 from backend.session_manager import SessionState
 from backend.task_utils import task_done_log_exception
 from shared.logging_config import get_logger
@@ -759,12 +766,16 @@ class SchedulerService:
                 pass  # already deleted
             return
 
-        if session_info.state == SessionState.ERROR:
+        if is_terminating(session_info.state):
+            # A stale TERMINATING (no termination in flight) is recovered; a live one defers.
+            await session_manager.recover_stale_terminating(session_id)
+            session_info = await session_manager.get_session_info(session_id)
+        elif is_errored(session_info.state):
             await session_manager.recover_session(session_id)
             session_info = await session_manager.get_session_info(session_id)
 
         if not (session_info.state == SessionState.ACTIVE or is_auto_startable(session_info.state)):
-            # PAUSED (mid-permission-wait) or an in-flight STARTING/TERMINATING —
+            # PAUSED (mid-permission-wait) or an in-flight STARTING/live TERMINATING —
             # don't force anything. Defer to the next tick; deferred indefinitely is
             # the correct behavior if the session stays stuck, not a failure.
             legion_logger.debug(

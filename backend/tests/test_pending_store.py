@@ -618,7 +618,29 @@ class TestToLegacyQueueDict:
             "sent_at": None,
             "error": None,
             "inject_timestamp": False,
+            "summary": comm.summary,
+            "comm_type": comm.comm_type.value,
+            "from_minion_name": comm.from_minion_name,
+            "from_user": comm.from_user,
+            "sender_type": comm.sender_type.value if comm.sender_type else None,
+            "attachments_count": 0,
+            "attachments": [],
         }
+
+    def test_issue_2433_summary_type_sender_attachments_exposed(self):
+        comm = make_comm(
+            "s1", content="", summary="shot", from_minion_name="Builder-1",
+            comm_type=CommType.INFO,
+            attachments=[{"name": f"a{i}.png", "size": 5, "mime_type": "image/png",
+                          "resource_id": "r", "session_id": "x"} for i in range(25)],
+        )
+        d = PendingItem(comm=comm, session_id="s1").to_legacy_queue_dict()
+        assert d["summary"] == "shot"
+        assert d["comm_type"] == "info"
+        assert d["from_minion_name"] == "Builder-1"
+        assert d["attachments_count"] == 25
+        assert len(d["attachments"]) == 20
+        assert d["attachments"][0] == {"name": "a0.png", "size": 5, "mime_type": "image/png"}
 
     def test_delivered_status_renamed_to_sent(self):
         comm = make_comm("s1")

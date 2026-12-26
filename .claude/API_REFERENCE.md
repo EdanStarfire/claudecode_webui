@@ -36,9 +36,9 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | `GET` | `/api/projects/{pid}/archives/{sid}/{archive_id}/search` | Same contract for an archive |
 | `GET` | `/api/sessions/{id}/descendants` | Get all descendant sessions (minion tree) |
 | `PATCH` | `/api/sessions/{id}` | Update session fields (model, tools, permissions, cli_path, etc.). Issue #2333: a full `config` replace on a running session recomputes the runtime `restart_required` reasons (session payload field; cleared on (re)start, never persisted) |
-| `POST` | `/api/sessions/{id}/start` | Start or resume session |
+| `POST` | `/api/sessions/{id}/start` | Start or resume session. A stale `terminating` session is recovered to `terminated` first; `409` "still stopping" only while a termination is really in flight (issue #2584; same for `restart` and `reset`) |
 | `POST` | `/api/sessions/{id}/terminate` | Terminate session |
-| `POST` | `/api/sessions/{id}/restart` | Restart session (keep message history); allowed from ACTIVE/ERROR/TERMINATED, else 409; on failure returns `{success:false, error}` (issue #2293) |
+| `POST` | `/api/sessions/{id}/restart` | Restart session (keep message history); allowed from ACTIVE/ERROR/TERMINATED (a stale `terminating` is recovered first), else 409; on failure returns `{success:false, error}` (issue #2293) |
 | `POST` | `/api/sessions/{id}/viewed` | Owner is displaying this session (issues #2472, #2488). Optional JSON body `{turn: N}` = finished-turn count the browser displayed: `read_up_to = max(read_up_to, min(N, finished_turn_count))`, never lowered; `turn` must be a non-negative integer (bool / string / negative -> 422). No body, empty body, invalid JSON or `{}` = old tab: everything finished counts as read (counted in `viewed_without_turn_total` and logged; retired by #2489). 404 unknown session. Browser sends it for the DISPLAYED session in a visible document only; `POST /api/poll` never marks viewed. Session payloads carry `finished_turn_count`, `read_up_to` and derived `unread` (`count > read_up_to`; absent counters = not migrated, never unread); `last_completion_at` / `last_viewed_at` stay dual-written for rollback |
 | `POST` | `/api/sessions/{id}/reset` | Clear messages and fresh start. Archives the session first unless its live effective `archive_on_reset_delete` is false (issue #2512; no archive written, response unchanged) |
 | `POST` | `/api/sessions/{id}/disconnect` | End SDK session, keep state |
@@ -91,7 +91,7 @@ payloads. Archived sessions keep their recorded `working_directory`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/sessions/{id}/enqueue` | Add message to queue (`content`, `reset_session`, `metadata`) |
-| `GET` | `/api/sessions/{id}/queue` | Get queue status and items |
+| `GET` | `/api/sessions/{id}/queue` | Get queue status and items. Each item (additive, issue #2433) also carries `summary`, `comm_type`, `from_minion_name`, `from_user`, `sender_type`, `attachments_count` and `attachments[<= 20: name, size, mime_type]` (no resource ids or paths) so a row identifies a comm that has no body |
 | `POST` | `/api/sessions/{id}/queue/{queue_id}/cancel` | Cancel queued item |
 | `POST` | `/api/sessions/{id}/queue/{queue_id}/requeue` | Re-queue item at front |
 | `POST` | `/api/sessions/{id}/queue/clear` | Clear all pending items |

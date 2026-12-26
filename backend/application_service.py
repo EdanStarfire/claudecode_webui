@@ -419,6 +419,10 @@ class ApplicationService:
         session = await self.coordinator.session_manager.get_session_info(session_id)
         return session.state if session else None
 
+    async def recover_stale_terminating(self, session_id: str) -> bool:
+        """Recover a TERMINATING session no live termination owns; False if one is in flight."""
+        return await self.coordinator.session_manager.recover_stale_terminating(session_id)
+
     async def get_session_exists(self, session_id: str) -> bool:
         session = await self.coordinator.session_manager.get_session_info(session_id)
         return session is not None

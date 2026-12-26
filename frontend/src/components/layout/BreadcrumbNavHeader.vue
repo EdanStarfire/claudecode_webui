@@ -111,7 +111,7 @@
 
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore, ATTENTION_REASON_ORDER } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useScheduleStore } from '@/stores/schedule'
@@ -122,6 +122,7 @@ import BreadcrumbSessionDropdown from './BreadcrumbSessionDropdown.vue'
 const MAX_CRUMB_LENGTH = 100
 
 const router = useRouter()
+const route = useRoute()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const scheduleStore = useScheduleStore()
@@ -138,10 +139,17 @@ const browsingProject = computed(() => browsingProjectId.value ? projectStore.ge
 
 const activeProjectId = computed(() => sessionStore.currentSession?.project_id || null)
 
-// Keep the browsing project in step with the current session; default to the first project.
+// A project overview page names its own project (Portfolio redirects /project/<id> before this route resolves).
+const routeProjectId = computed(() => (route.name === 'project' ? route.params.projectId || null : null))
+
+// Keep the browsing project in step with the project overview route, else the current session; default to the first project.
 watch(activeProjectId, (newId) => {
-  if (newId) uiStore.setBrowsingProject(newId)
+  if (newId && !routeProjectId.value) uiStore.setBrowsingProject(newId)
 })
+watch(routeProjectId, (newId, oldId) => {
+  if (newId) uiStore.setBrowsingProject(newId)
+  else if (oldId && activeProjectId.value) uiStore.setBrowsingProject(activeProjectId.value) // left the overview
+}, { immediate: true })
 
 watch(orderedProjects, (projects) => {
   if (!browsingProjectId.value && projects.length > 0) {
@@ -231,8 +239,9 @@ function handleDocumentClick(e) {
   if (headerEl.value && headerEl.value.contains(e.target)) return
   projectDropdownOpen.value = false
   sessionDropdownOpen.value = false
-  if (activeProjectId.value && uiStore.browsingProjectId !== activeProjectId.value) {
-    uiStore.setBrowsingProject(activeProjectId.value)
+  const anchorId = routeProjectId.value || activeProjectId.value
+  if (anchorId && uiStore.browsingProjectId !== anchorId) {
+    uiStore.setBrowsingProject(anchorId)
   }
 }
 

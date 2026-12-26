@@ -55,8 +55,11 @@ export function replyState(session, { connected = true, backendBlocking = false,
   }
 }
 
-/** Ctrl/Cmd+Enter sends; plain Enter (and Shift+Enter) inserts a newline. */
+/** Ctrl/Cmd+Enter sends (alias of Enter; also the only send key below the desktop breakpoint). */
 export const isSendChord = (e) => !!(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing)
 
 /** Ctrl/Cmd+Alt+Enter queues for later ("Send when idle"). */
 export const isQueueChord = (e) => !!(e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && !e.isComposing)
+
+/** Issue #2583: plain Enter (no Shift/Ctrl/Meta/Alt, not confirming an IME composition) sends on desktop, like the session message box; Shift+Enter and phones insert a newline. */
+export const isPlainEnter = (e) => !!(e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing && e.keyCode !== 229)
