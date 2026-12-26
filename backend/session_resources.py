@@ -93,6 +93,15 @@ def _apply_resource_filters(
     return result
 
 
+def _strip_original_path(resource: dict) -> dict:
+    """Drop the host path of the registered file from a (grouped) list entry and its versions."""
+    out = {k: v for k, v in resource.items() if k != "original_path"}
+    if "versions" in out:
+        out["versions"] = [{k: v for k, v in ver.items() if k != "original_path"}
+                           for ver in out["versions"]]
+    return out
+
+
 def _group_resources_by_filename(resources: list[dict]) -> list[dict]:
     """Group resources into versions by original_name (case-insensitive).
 
@@ -220,6 +229,7 @@ class SessionResources:
 
         all_resources = _group_resources_by_filename(all_resources)
         all_resources = _apply_resource_filters(all_resources, search, format_filter, sort)
+        all_resources = [_strip_original_path(r) for r in all_resources]
 
         total = len(all_resources)
         sliced = all_resources[offset : offset + limit]
@@ -466,7 +476,15 @@ class SessionResources:
         session_info = await self.session_manager.get_session_info(session_id)
         if not session_info:
             return []
-        return session_info.links or []
+        # Legacy entries have only the last-update time: order for them is approximate.
+        return [
+            {**link, "first_registered_at": link.get("first_registered_at") or link.get("registered_at")}
+            for link in session_info.links or []
+        ]
+
+    async def remove_session_link(self, session_id: str, label: str) -> bool:
+        """Remove a registered link by exact label (False when absent)."""
+        return await self.session_manager.remove_link(session_id, label)
 
     # ==================== UPLOADED FILE TRACKING (Issue #403) ====================
 

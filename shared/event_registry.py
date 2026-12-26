@@ -84,6 +84,7 @@ TOP_LEVEL_EVENT_TYPES: dict[str, EventTypeSpec] = {
     ),
     "resource_registered": EventTypeSpec(frozenset({QUEUE_SESSION}), frozenset({"resource"})),
     "link_registered": EventTypeSpec(frozenset({QUEUE_SESSION}), frozenset({"link"})),
+    "link_removed": EventTypeSpec(frozenset({QUEUE_SESSION}), frozenset({"label"})),
     "queue_update": EventTypeSpec(frozenset({QUEUE_SESSION}), frozenset({"action", "item"})),
     "usage_updated": EventTypeSpec(frozenset({QUEUE_SESSION}), frozenset({"session_id", "usage"})),
     "assistant_delta": EventTypeSpec(

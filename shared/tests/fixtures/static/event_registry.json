@@ -95,6 +95,15 @@
       ],
       "required_keys_by_queue": {}
     },
+    "link_removed": {
+      "queues": [
+        "session"
+      ],
+      "required_keys": [
+        "label"
+      ],
+      "required_keys_by_queue": {}
+    },
     "mcp_oauth_complete": {
       "queues": [
         "ui"

@@ -196,6 +196,8 @@ def build_router(webui) -> APIRouter:
         sort: str = "newest",
     ):
         """List resource metadata from an archive, paginated with optional filter/sort."""
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
         if not await webui.service.validate_project_exists(project_id):
             raise HTTPException(status_code=404, detail="Project not found")
         return await webui.service.get_archive_resources(

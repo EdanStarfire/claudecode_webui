@@ -110,6 +110,7 @@ Returns a JSON array of link objects, each with:
   label          — Display name
   url            — Destination URL
   registered_at  — ISO timestamp when last registered/updated
+  first_registered_at — ISO timestamp of the first registration (absent on old links)
 
 Use this to check what links are already registered before deciding to upsert.""",
             {},
