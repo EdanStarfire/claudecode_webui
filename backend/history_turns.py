@@ -178,7 +178,8 @@ def _prompt_from_record(rec: dict) -> dict:
 
 def scan_tail(reader: Any, start: int, end: int, *, is_latest: bool, cancel: Any = None) -> Tail:
     """Backward scan of ``[start, end)``: newest terminal record, boundary, final assistant text
-    and (latest turn only) unresolved permission prompts. Stops as soon as the answers are
+    and unresolved permission prompts (of a non-latest turn they are only candidates: the
+    service layer keeps those still open in the session's live state, ``apply_live_prompts``). Stops as soon as the answers are
     settled or ``TAIL_SCAN_BYTES`` were read."""
     tail = Tail()
     stats = [0]
@@ -192,7 +193,7 @@ def scan_tail(reader: Any, start: int, end: int, *, is_latest: bool, cancel: Any
             rec = _decode(reader, line, tail)  # unknown layout: decode, then dispatch
             rtype = rec.get("type") if rec is not None else None
         if rtype == "tool_call":
-            if is_latest and tail.terminal is None and not tail.boundary:
+            if tail.terminal is None and not tail.boundary:
                 m = _TID_RE.search(line, 0, 1500)
                 tid = m.group(1) if m else None
                 if tid is not None and tid in seen_calls:
@@ -549,6 +550,7 @@ class TurnRead:
     skipped_lines: int
     truncated: bool
     next_started_at: float | None = None  # start time of the following turn (resource ranges)
+    candidates: list[dict] = field(default_factory=list)  # non-latest turn: unresolved-in-range prompts
 
 
 def read_turn(
@@ -574,6 +576,7 @@ def read_turn(
     tail = scan_tail(reader, start, end, is_latest=is_latest, cancel=cancel)
     skipped += tail.skipped
     status, ended_by = decide_status(tail, is_latest)
+    candidates = [] if (is_latest or archived) else tail.pending
     if archived and status in ("running", "waiting_on_you"):
         status, ended_by = "interrupted", "archive"
         tail.pending = []
@@ -612,8 +615,8 @@ def read_turn(
         nxt = next(iter(reader.read_range(end, latest_end)), None)
         next_start = coerce_timestamp(nxt[2].get("timestamp")) if nxt else None
     if view == "headlines":
-        turn["pending_kinds"] = [p["kind"] for p in tail.pending]
-        return TurnRead(turn, bytes_read, skipped, truncated)
+        turn["pending_kinds"] = [p["kind"] for p in tail.pending] if is_latest else []
+        return TurnRead(turn, bytes_read, skipped, truncated, candidates=candidates)
     forward = scan_forward(
         reader, start, end, opening, opening_end, byte_budget=byte_budget, cancel=cancel
     )
@@ -641,7 +644,36 @@ def read_turn(
         "skipped_lines": skipped,
         "tail_truncated": tail.truncated,
     })
-    return TurnRead(turn, bytes_read, skipped, truncated, next_start)
+    return TurnRead(turn, bytes_read, skipped, truncated, next_start, candidates)
+
+
+def live_candidates(candidates: list[dict], live_ids: Any) -> list[dict]:
+    """The candidate prompts whose request is still open in the session's live state (relay
+    prompts are never kept: they are not answerable here)."""
+    return [
+        c for c in candidates
+        if c.get("kind") != "relay" and c.get("request_id") and c["request_id"] in live_ids
+    ]
+
+
+def apply_live_prompts(turn: dict, candidates: list[dict], live_ids: Any) -> dict:
+    """A non-latest ``continued`` turn that still owns a request open in the session's live state
+    reads ``waiting_on_you`` and lists it in ``pending_prompts`` (answerable: the request is live).
+    Returns a new turn dict; the cached one is never mutated."""
+    live = live_candidates(candidates, live_ids) if turn.get("status") == "continued" else []
+    if not live:
+        return turn
+    out = dict(turn)
+    out.update({
+        "status": "waiting_on_you", "ended_by": None, "continued_in": None, "ended_at": None,
+        "headline": compute_headline("waiting_on_you", live, "", None),
+    })
+    if "pending_kinds" in out or "pending_prompts" not in out:
+        out["pending_kinds"] = [p["kind"] for p in live]
+    if "pending_prompts" in out:
+        out["pending_prompts"] = [{**p, "answerable": True} for p in live]
+        out["duration_s"] = None
+    return out
 
 
 def select_numbers(

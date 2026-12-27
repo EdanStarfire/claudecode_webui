@@ -3,16 +3,19 @@
 // Issue #2521 extends the table with a second, delayed action ("Send when idle": the session queue, delivered only once the session
 // has been idle; `POST /api/sessions/{id}/queue-message`). Fields:
 //   kind: 'send'  = ACTIVE and idle: the message is delivered now (immediate only).
-//         'queue' = ACTIVE and processing (steer: the existing SDK queue, it does NOT interrupt), or PAUSED with no prompt block on
-//                   screen: immediate "Send now" AND delayed "Send when idle".
+//         'queue' = ACTIVE and processing (steer: the existing SDK queue, it does NOT interrupt), or PAUSED (with or without an open
+//                   request): immediate "Send now" AND delayed "Send when idle".
 //         'later' = CREATED / TERMINATED (stopped): no immediate action (the session is not started by a plain send), the delayed one
 //                   queues the message and the queue auto-starts the session.
 //         'disabled' = nothing can be sent; `reason` says why, `openSession` offers the session link (never auto-start).
+//   note: short text under the bar while a paused session waits on an open request (both actions stay; the request is answered on its own turn).
 //   enabled = any action is available (kind !== 'disabled'); immediate / delayed say which ones.
 export const DELAYED_LABEL = 'Send when idle'
 
+export const WAITING_NOTE = 'Waiting on a request: the session will act on your message after you answer it.'
+
 export const REPLY_REASONS = Object.freeze({
-  waiting: 'Answer the waiting request first.',
+  waiting: 'Answer the waiting request first.', // legacy wording, no longer produced: a paused session with a request open still takes messages (issue 2599)
   starting: 'The session is starting. Replies work once it is running.',
   offline: 'Not connected to the backend. Replies work once it is back.',
   gone: 'The session is no longer available.',
@@ -36,8 +39,7 @@ export function replyState(session, { connected = true, backendBlocking = false,
       kind = session.is_processing ? 'queue' : 'send'
       break
     case 'paused':
-      if (promptShown) return DISABLED('waiting', REPLY_REASONS.waiting)
-      kind = 'queue'
+      kind = 'queue' // issue 2599: Send now AND Send when idle stay, also while a request is open (the SDK holds the message until it is answered)
       break
     case 'starting':
       return DISABLED('starting', REPLY_REASONS.starting)
@@ -52,6 +54,7 @@ export function replyState(session, { connected = true, backendBlocking = false,
   return {
     kind, enabled: true, immediate: kind !== 'later', delayed: kind === 'queue' || kind === 'later',
     label: kind === 'queue' ? 'Send now' : 'Send', delayedLabel: DELAYED_LABEL, reason: null, text: '', openSession: false,
+    note: session.state === 'paused' && promptShown ? WAITING_NOTE : '',
   }
 }
 

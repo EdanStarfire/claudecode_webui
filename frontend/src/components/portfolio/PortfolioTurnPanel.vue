@@ -256,7 +256,7 @@ const busy = computed(() => viewState.value === 'loading' || (viewState.value ==
 const stateHeadline = computed(() => ({ loading: 'Loading…', empty: 'No turns yet', error: 'Could not load turns', unsupported: 'History format not supported', archive_missing: 'Archive not found' }[viewState.value] || ''))
 const bodyLabel = computed(() => (ctl.state.number ? `Turn ${ctl.state.number} contents` : 'Turn contents'))
 const unreadRing = computed(() => ctl.isLatest.value && ctl.canMarkRead.value)
-const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn) : []))
+const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn, ctl.waitingOn.value) : []))
 const lookupTurn = (n) => entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
 const prompts = ctl.shownPrompts
 // the one prompt that can be answered now (API order, oldest first); the others are read-only until it is answered

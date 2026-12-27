@@ -30,7 +30,7 @@ const isAbort = (e) => e?.name === 'AbortError' || /abort/i.test(e?.message || '
 function blank() {
   return {
     historyId: null, latest: 0, total: 0, headlines: new Map(), turns: new Map(), status: 'idle', error: null,
-    hasMoreBefore: false, nextBefore: null, moreLoading: false,
+    hasMoreBefore: false, nextBefore: null, moreLoading: false, waitingOn: null,
   }
 }
 
@@ -132,12 +132,15 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
         if (full && !FINAL.has(full.status) && (full.status !== t.status || (full.continued_in ?? null) !== (t.continued_in ?? null))) turns.delete(t.number)
       } else {
         turns.set(t.number, t)
-        hl.set(t.number, { ...(hl.get(t.number) || {}), number: t.number, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in })
+        hl.set(t.number, { ...(hl.get(t.number) || {}), number: t.number, message_id: t.message_id, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in, waiting_on_turn: t.waiting_on_turn ?? null })
       }
     }
     return {
       ...base, historyId: page.history_id ?? base.historyId, latest: page.latest_turn ?? base.latest, total: page.total_turns ?? base.total,
       headlines: hl, turns, status: 'ready', error: null,
+      // issue 2599: a page that reaches the latest turn is authoritative; an older headlines page only adds a find
+      waitingOn: Number.isFinite(page.waiting_on_turn) ? page.waiting_on_turn
+        : (page.turns || []).some((t) => t.number === page.latest_turn) ? null : base.waitingOn ?? null,
     }
   }
 

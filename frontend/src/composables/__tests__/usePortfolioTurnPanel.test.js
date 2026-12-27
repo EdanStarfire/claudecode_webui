@@ -325,7 +325,7 @@ describe('reply / steer (issue #2461 PR-B)', () => {
   it('a waiting latest turn hides the bar (PR-A owns the answer)', async () => {
     statusOf = 'waiting_on_you'; sessions.sessions.set('s1', sess({ state: 'paused' })); await openIt()
     expect(panel.replyVisible.value).toBe(false)
-    expect(panel.reply.value.reason).toBe('waiting')
+    expect(panel.reply.value).toMatchObject({ enabled: true, immediate: true, delayed: true }) // issue 2599: both actions stay while a request is open
   })
 })
 
