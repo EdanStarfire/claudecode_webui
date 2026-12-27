@@ -63,17 +63,21 @@ export const statusFilterLabel = (key) => STATUS_FILTERS.find((f) => f.key === k
  * Search: trimmed, case-insensitive substring (never a regex) on session name, role and the group's
  * display name; the synthetic "No project" group is not matched by name. Status AND query AND custom groups
  * (`customGroups`: Set of `cg:` keys; `customGroupKeyOf(session, project)` gives a session's key, null = none, so
- * sessions without a project never match an active group filter).
+ * sessions without a project never match an active group filter) AND global groups (`globalGroups`: Set of `gg:` keys,
+ * `globalGroupKeyOf(session)`: `gg:<id>` or `gg:none`).
  * @returns {null | ((session: object, group: {id: string, name: string}) => boolean)}
  */
-export function makeSessionFilter({ status = null, query = '', nowMs, isUnread = () => false, customGroups = null, customGroupKeyOf = () => null }) {
+export function makeSessionFilter({ status = null, query = '', nowMs, isUnread = () => false, customGroups = null, customGroupKeyOf = () => null, globalGroups = null, globalGroupKeyOf = () => null }) {
   const q = String(query ?? '').trim().toLowerCase()
   const cg = customGroups && customGroups.size ? customGroups : null
-  if (!status && !q && !cg) return null
+  const gg = globalGroups && globalGroups.size ? globalGroups : null
+  if (!status && !q && !cg && !gg) return null
   const groupLower = new Map()
   return (session, group) => {
     // Issue #2507: custom group (any selected (project, group) pair), AND with status and search.
     if (cg && !cg.has(customGroupKeyOf(session, group))) return false
+    // Issue #2553: global group (any selected key), AND with the other kinds; sessions without a group are `gg:none`.
+    if (gg && !gg.has(globalGroupKeyOf(session))) return false
     if (status && !matchesStatus({ session, key: status, unread: !!isUnread(session?.session_id), nowMs })) return false
     if (!q) return true
     if (String(session?.name ?? '').toLowerCase().includes(q)) return true
@@ -95,17 +99,19 @@ export function truncateQuery(query) {
 
 /**
  * Parts of the scope summary line. `flat` is the "flat while filtering" note.
- * @returns {{grouping: string, groups: string|null, groupsFull: string|null, search: string|null, searchFull: string|null, status: string|null, flat: boolean}}
+ * @returns {{grouping: string, groups: string|null, groupsFull: string|null, global: string|null, globalFull: string|null, search: string|null, searchFull: string|null, status: string|null, flat: boolean}}
  */
-export function scopeSummaryParts({ groupingLabel = 'by project', query = '', status = null, groupLabels = [] }) {
+export function scopeSummaryParts({ groupingLabel = 'by project', query = '', status = null, groupLabels = [], globalLabels = [] }) {
   const q = String(query ?? '').trim()
   return {
     groups: groupLabels.length === 0 ? null : groupLabels.length <= 2 ? `Group: ${groupLabels.join(', ')}` : `${groupLabels.length} groups`,
     groupsFull: groupLabels.length ? groupLabels.join(', ') : null,
+    global: globalLabels.length === 0 ? null : globalLabels.length <= 2 ? `Global: ${globalLabels.join(', ')}` : `${globalLabels.length} global groups`,
+    globalFull: globalLabels.length ? globalLabels.join(', ') : null,
     grouping: groupingLabel,
     search: q ? truncateQuery(q) : null,
     searchFull: q || null,
     status: status ? statusFilterLabel(status) : null,
-    flat: !!(q || status || groupLabels.length),
+    flat: !!(q || status || groupLabels.length || globalLabels.length),
   }
 }
