@@ -3,6 +3,7 @@
     <PortfolioOptionsSearch />
     <PortfolioOptionsStatus :counts="counts" />
     <PortfolioOptionsGroups />
+    <PortfolioOptionsGlobalGroups />
     <PortfolioOptionsView />
     <PortfolioOptionsTimeRange />
     <PortfolioOptionsActions />
@@ -15,6 +16,7 @@ import PortfolioOptionsSearch from './PortfolioOptionsSearch.vue'
 import PortfolioOptionsStatus from './PortfolioOptionsStatus.vue'
 import PortfolioOptionsKey from './PortfolioOptionsKey.vue'
 import PortfolioOptionsGroups from './PortfolioOptionsGroups.vue'
+import PortfolioOptionsGlobalGroups from './PortfolioOptionsGlobalGroups.vue'
 import PortfolioOptionsView from './PortfolioOptionsView.vue'
 import PortfolioOptionsTimeRange from './PortfolioOptionsTimeRange.vue'
 import PortfolioOptionsActions from './PortfolioOptionsActions.vue'

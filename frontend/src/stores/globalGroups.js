@@ -59,5 +59,61 @@ export const useGlobalGroupsStore = defineStore('globalGroups', () => {
     }
   }
 
-  return { groups, status, loaded, byId, fetchGroups, setGroups, applyAssignments }
+  // ---- writes (issue #2552). Every call throws the APIError (callers toast it and `fetchGroups()`); the
+  // local state is patched from the response so the UI does not wait for the events (which then agree). ----
+  const MAX_MEMBERS_PER_REQUEST = 200 // backend cap of PUT /members
+  const nameKey = (v) => String(v ?? '').trim().toLowerCase()
+  /** The group whose name equals `name` (trimmed, case-insensitive), optionally ignoring one id. */
+  const findByName = (name, exceptId = null) => groups.value.find((g) => g.group_id !== exceptId && nameKey(g.name) === nameKey(name)) || null
+
+  /** Create a group; resolves the new `{group_id, name, ...}` (also the create path of promote). */
+  async function createGroup(name) {
+    const data = await api.post('/api/global-groups', { name })
+    if (Array.isArray(data?.groups)) setGroups(data.groups)
+    else if (data?.group) setGroups([...groups.value, data.group])
+    return byId.value.get(data.group.group_id) || normalize([data.group])[0]
+  }
+  async function renameGroup(groupId, name) {
+    const data = await api.put(`/api/global-groups/${encodeURIComponent(groupId)}`, { name })
+    const next = typeof data?.group?.name === 'string' ? data.group.name : name
+    setGroups(groups.value.map((g) => (g.group_id === groupId ? { ...g, name: next } : g)))
+    return next
+  }
+  /** Move a group one step (`delta` -1 / +1) in the display order. */
+  async function moveGroup(groupId, delta) {
+    const ids = groups.value.map((g) => g.group_id)
+    const from = ids.indexOf(groupId)
+    const to = from + delta
+    if (from < 0 || to < 0 || to >= ids.length) return false
+    ids.splice(to, 0, ids.splice(from, 1)[0])
+    const data = await api.put('/api/global-groups/reorder', { group_ids: ids })
+    setGroups(Array.isArray(data?.groups) ? data.groups : ids.map((id) => byId.value.get(id)))
+    return true
+  }
+  /** Delete a group; its members lose it (sessions are never deleted). */
+  async function deleteGroup(groupId) {
+    const data = await api.delete(`/api/global-groups/${encodeURIComponent(groupId)}`)
+    const sessions = useSessionStore().sessions
+    applyAssignments([...sessions.values()].filter((s) => s.global_group_id === groupId).map((s) => ({ session_id: s.session_id, group_id: null })))
+    setGroups(groups.value.filter((g) => g.group_id !== groupId))
+    return data?.cleared ?? 0
+  }
+  /**
+   * Assign sessions (`groupId` null = remove) with ONE request per 200 ids. Resolves the merged
+   * `{updated, unchanged, missing, rejected}` (partial success is a normal result, not an error).
+   */
+  async function assignMembers(sessionIds, groupId) {
+    const out = { updated: [], unchanged: [], missing: [], rejected: [] }
+    for (let i = 0; i < sessionIds.length; i += MAX_MEMBERS_PER_REQUEST) {
+      const r = await api.put('/api/global-groups/members', { session_ids: sessionIds.slice(i, i + MAX_MEMBERS_PER_REQUEST), group_id: groupId })
+      for (const k of Object.keys(out)) if (Array.isArray(r?.[k])) out[k].push(...r[k])
+    }
+    applyAssignments(out.updated.map((id) => ({ session_id: id, group_id: groupId })))
+    return out
+  }
+
+  return {
+    groups, status, loaded, byId, fetchGroups, setGroups, applyAssignments,
+    findByName, createGroup, renameGroup, moveGroup, deleteGroup, assignMembers,
+  }
 })

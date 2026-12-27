@@ -33,6 +33,9 @@
         @toggle="toggle"
       />
     </template>
+    <div v-if="viewOptions.grouping.value === 'global' && actions.enabled" class="pf-new-group">
+      <button type="button" class="pf-new-group-btn" data-testid="portfolio-new-global-group" @click="actions.newGlobalGroup({ returnFocus: $event.currentTarget })">+ New global group…</button>
+    </div>
     <div class="pf-track-overlay" aria-hidden="true" data-testid="portfolio-track-overlay">
       <span v-for="t in ticks" :key="t.t" class="pf-ov-line" :style="{ left: `${t.x}px` }" />
       <PortfolioWindowStatus :scale="scale" :loading="stints.loadingRanges" :failed="stints.failedRanges" :too-large="stints.tooLargeRanges" />
@@ -61,6 +64,7 @@ import { usePortfolioWindowLoader } from '@/composables/usePortfolioWindowLoader
 import { usePortfolioTimeGestures } from '@/composables/usePortfolioTimeGestures'
 import { formatRangeText } from '@/utils/portfolioView'
 import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
+import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { usePortfolioStatusSince } from '@/composables/usePortfolioStatusSince'
 import { usePollingStore } from '@/stores/polling'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
@@ -94,6 +98,7 @@ const collapse = usePortfolioCollapse()
 const collapsed = computed(() => collapse.collapsedFor(viewOptions.grouping.value))
 const toggle = (key) => collapse.toggle(viewOptions.grouping.value, key)
 const selection = usePortfolioSelection()
+const actions = usePortfolioActionsInject()
 
 const grid = ref(null)
 // Issue #2470: Session column width (`--pf-name-w`: the header, group / session rows and the overlay all read it,
@@ -385,6 +390,18 @@ const nav = createPortfolioGridNav({
   color: var(--pf-text);
   cursor: pointer;
 }
+.pf-grid .pf-new-group { position: sticky; left: 0; width: max-content; max-width: 100%; padding: 8px 12px; }
+.pf-grid .pf-new-group-btn {
+  position: relative;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px dashed var(--pf-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pf-accent-btn);
+  cursor: pointer;
+}
+.pf-grid .pf-new-group-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .pf-grid .pf-empty-clear:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
 .pf-grid .pf-check {
   flex: none;
@@ -432,6 +449,7 @@ const nav = createPortfolioGridNav({
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
   .pf-grid .pf-empty-clear { min-height: 44px; }
+  .pf-grid .pf-new-group-btn::before { content: ''; position: absolute; inset: -6px -4px; }
   .pf-grid .pf-caret, .pf-grid .pf-check { width: 44px; }
   .pf-grid .pf-caret { margin: 0 -14px 0 -14px; }
   .pf-grid .pf-check { margin: 0 -10px; }

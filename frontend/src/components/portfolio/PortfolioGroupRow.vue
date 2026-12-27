@@ -113,10 +113,10 @@ const menuBtn = ref(null)
 const nav = usePortfolioGridNavInject()
 // Issue #2487: the roving tab stop; inner controls are Tab stops only on the active row.
 const isActive = computed(() => nav.isActive(props.row.key))
-// Issue #2441 (P8): project rows get the project menu, custom groups the group menu; status groups and the
+// Issue #2441 (P8): project rows get the project menu, custom and global groups the group menu (#2552); status groups and the
 // synthetic "No project" group have none.
 const isProject = computed(() => (props.row.kind || 'project') === 'project' && !props.row.synthetic && props.row.id !== NO_PROJECT_ID)
-const isCustom = computed(() => props.row.kind === 'custom')
+const isCustom = computed(() => props.row.kind === 'custom' || props.row.kind === 'global')
 const hasMenu = computed(() => actions.enabled && (isProject.value || (isCustom.value && !!actions.groupItems(props.row)?.length)))
 const getItems = () => (isProject.value ? actions.projectItems(props.row.id) : actions.groupItems(props.row))
 const onSelect = (key, ctx) => (isProject.value ? actions.runProject(key, props.row.id, ctx) : actions.runGroup(key, props.row, ctx))

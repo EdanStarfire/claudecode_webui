@@ -54,10 +54,22 @@
         data-pf-no-open
         data-testid="portfolio-selection-move"
         @click="openMove"
-      >Move to group</button>
+      >Move to project group</button>
+      <button
+        v-if="selection.shownCount > 0"
+        ref="moveGlobalBtn"
+        type="button"
+        class="pf-selbar-btn"
+        aria-haspopup="menu"
+        :aria-expanded="moveGlobalOpen ? 'true' : 'false'"
+        :disabled="busy"
+        data-pf-no-open
+        data-testid="portfolio-selection-move-global"
+        @click="openMoveGlobal"
+      >Move to global group</button>
       <button type="button" class="pf-selbar-btn pf-selbar-done" data-testid="portfolio-selection-done" @click="selection.done()">Done</button>
     </div>
-    <p v-if="selection.shownCount > 0 && !move.enabled" id="pf-selbar-move-reason" class="pf-selbar-reason" data-testid="portfolio-selection-move-reason">Move to group is off: {{ move.reason.toLowerCase() }}.</p>
+    <p v-if="selection.shownCount > 0 && !move.enabled" id="pf-selbar-move-reason" class="pf-selbar-reason" data-testid="portfolio-selection-move-reason">Move to project group is off: {{ move.reason.toLowerCase() }}.</p>
   </section>
 </template>
 
@@ -73,6 +85,7 @@ import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 const actions = usePortfolioActionsInject()
 const selection = usePortfolioSelection()
 const moveBtn = ref(null)
+const moveGlobalBtn = ref(null)
 const busy = computed(() => !!actions.batchBusy?.value)
 
 const visible = computed(() => selection.active && (actions.confirm?.state.value ?? 'closed') === 'closed')
@@ -94,12 +107,26 @@ const batchButtons = computed(() => {
 const MOVE_MENU_ID = 'selection-move'
 const moveOpen = computed(() => actions.menus?.current.value?.id === MOVE_MENU_ID)
 
+const MOVE_GLOBAL_MENU_ID = 'selection-move-global'
+const moveGlobalOpen = computed(() => actions.menus?.current.value?.id === MOVE_GLOBAL_MENU_ID)
+// Issue #2552: any selection (mixed projects, project-less included), ONE request.
+function openMoveGlobal(e) {
+  if (!moveGlobalBtn.value) return
+  actions.menus.open({
+    id: MOVE_GLOBAL_MENU_ID,
+    anchorEl: moveGlobalBtn.value,
+    label: 'Move selected sessions to global group',
+    getItems: () => actions.moveGlobalItems(),
+    onSelect: (key, ctx) => actions.moveGlobalSelected(key, ctx),
+  })
+}
+
 function openMove() {
   if (!moveBtn.value || !move.value.enabled) return
   actions.menus.open({
     id: MOVE_MENU_ID,
     anchorEl: moveBtn.value,
-    label: 'Move selected sessions to group',
+    label: 'Move selected sessions to project group',
     getItems: () => actions.moveItems(),
     onSelect: (key) => actions.moveSelected(key.slice('move:'.length)),
   })
