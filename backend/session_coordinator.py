@@ -266,6 +266,7 @@ class SessionCoordinator:
         self.session_manager = core.session_manager
         self.template_manager = core.template_manager
         self.project_manager = core.project_manager
+        self.global_group_manager = core.global_group_manager
         self.message_parser = core.message_parser
         self.message_processor = core.message_processor
         self.credential_vault = core.credential_vault

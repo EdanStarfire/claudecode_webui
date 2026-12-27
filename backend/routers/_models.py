@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from ..global_group_manager import validate_group_name
 from ..mcp_config_manager import McpServerType
 from ..relay.validation import validate_assigned_secrets
 from ..session_config import SessionConfig
@@ -768,3 +769,23 @@ class RelayHandleRequest(BaseModel):
 
 class RelayPolicyRequest(BaseModel):
     policy: str
+
+
+class GlobalGroupNameRequest(BaseModel):
+    """Create/rename a global group (issue #2550): trimmed, 1-100 chars."""
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v):
+        return validate_group_name(v)
+
+
+class GlobalGroupReorderRequest(BaseModel):
+    group_ids: list[str]
+
+
+class GlobalGroupMembersRequest(BaseModel):
+    """Batch assign sessions to a global group; ``group_id`` null removes (issue #2550)."""
+    session_ids: list[str] = Field(max_length=200)
+    group_id: str | None = None

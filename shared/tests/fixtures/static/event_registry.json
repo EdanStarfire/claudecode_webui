@@ -86,6 +86,24 @@
       ],
       "required_keys_by_queue": {}
     },
+    "global_group_assignment": {
+      "queues": [
+        "ui"
+      ],
+      "required_keys": [
+        "data"
+      ],
+      "required_keys_by_queue": {}
+    },
+    "global_groups_updated": {
+      "queues": [
+        "ui"
+      ],
+      "required_keys": [
+        "data"
+      ],
+      "required_keys_by_queue": {}
+    },
     "link_registered": {
       "queues": [
         "session"

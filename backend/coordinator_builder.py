@@ -35,6 +35,7 @@ from backend.provider_catalog import ProviderCatalogStore
 from backend.template_manager import TemplateManager
 
 from .data_storage import DataStorageManager
+from .global_group_manager import GlobalGroupManager
 from .legion_system import LegionSystem
 from .mcp.relay_mcp_tools import RelayMCPTools
 from .mcp.user_agent import user_agent_for
@@ -86,6 +87,7 @@ class CoreManagers:
     session_manager: SessionManager
     template_manager: TemplateManager
     project_manager: ProjectManager
+    global_group_manager: GlobalGroupManager
     message_parser: MessageParser
     message_processor: MessageProcessor
     credential_vault: CredentialVault
@@ -126,6 +128,7 @@ def build_core_managers(
     session_manager = session_manager or SessionManager(data_dir)
     template_manager = template_manager or TemplateManager(data_dir)
     project_manager = ProjectManager(data_dir)
+    global_group_manager = GlobalGroupManager(data_dir)
     message_parser = MessageParser()
     message_processor = MessageProcessor(message_parser)
 
@@ -227,6 +230,7 @@ def build_core_managers(
         session_manager=session_manager,
         template_manager=template_manager,
         project_manager=project_manager,
+        global_group_manager=global_group_manager,
         message_parser=message_parser,
         message_processor=message_processor,
         credential_vault=credential_vault,
