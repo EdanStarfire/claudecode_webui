@@ -112,8 +112,25 @@ export const useGlobalGroupsStore = defineStore('globalGroups', () => {
     return out
   }
 
+  /**
+   * Issue #2554: promote a project group. `mode` 'create' (reuses the group promoted from it; `name` overrides the name) or
+   * 'merge' into `groupId`. Resolves `{created, group, added, skipped, alreadyMembers, missing}`; a name collision rejects
+   * with the APIError (status 409, `data.detail.code === 'name_taken'`, `existing_group_id`). Project data is never written.
+   */
+  async function promote({ projectId, projectGroupId, mode, groupId = null, name = null }) {
+    const body = { project_id: projectId, project_group_id: projectGroupId, mode, ...(name ? { name } : {}) }
+    const path = mode === 'merge' ? `/api/global-groups/${encodeURIComponent(groupId)}/promote` : '/api/global-groups/promote'
+    const data = await api.post(path, body)
+    if (Array.isArray(data?.groups)) setGroups(data.groups)
+    applyAssignments((data?.added_session_ids || []).map((id) => ({ session_id: id, group_id: data.group.group_id })))
+    return {
+      created: !!data?.created, group: data?.group ?? null, added: data?.added ?? 0, skipped: data?.skipped ?? 0,
+      alreadyMembers: data?.already_members ?? 0, missing: data?.missing ?? 0,
+    }
+  }
+
   return {
-    groups, status, loaded, byId, fetchGroups, setGroups, applyAssignments,
+    promote, groups, status, loaded, byId, fetchGroups, setGroups, applyAssignments,
     findByName, createGroup, renameGroup, moveGroup, deleteGroup, assignMembers,
   }
 })

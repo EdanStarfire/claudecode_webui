@@ -16,6 +16,7 @@ from shared.git_restart import run_git_command as _run_git_command_impl
 
 from . import docker_utils
 from .fixture_export import export_fixture
+from .global_group_manager import DuplicateGroupNameError, PromoteError
 from .mcp_config_manager import McpServerType, validate_mcp_server_url
 from .principal import Principal, get_current_principal
 
@@ -891,6 +892,87 @@ class ApplicationService:
         if changes:
             self.coordinator.broadcast_global_group_assignment(changes)
         return result
+
+    async def promote_project_group(
+        self,
+        project_id: str,
+        project_group_id: str,
+        mode: str,
+        *,
+        group_id: str | None = None,
+        name: str | None = None,
+    ) -> dict:
+        """Issue #2554: copy a project group's members into a global group (project data is
+        never written). ``create`` reuses the group promoted from this project group, else
+        creates one (``name`` defaults to the project group's name). ``merge`` adds to the
+        existing ``group_id``. Sessions that already have a global group are never touched.
+        Raises ``PromoteError`` (code: project_not_found, project_group_not_found,
+        group_not_found, name_taken)."""
+        mgr = self.coordinator.global_group_manager
+        project = await self.coordinator.project_manager.get_project(project_id)
+        if project is None:
+            raise PromoteError("project_not_found", "Project not found")
+        pgroup = next(
+            (g for g in project.kanban_groups if g["group_id"] == project_group_id), None
+        )
+        if pgroup is None:
+            raise PromoteError("project_group_not_found", "Project group not found")
+        created = False
+        if mode == "merge":
+            if group_id is None or not mgr.has_group(group_id):
+                raise PromoteError("group_not_found", "Global group not found")
+        else:
+            marker = {"project_id": project_id, "group_id": project_group_id}
+            existing = next((g for g in mgr.list_groups() if g.get("promoted_from") == marker), None)
+            if existing is not None:
+                group_id = existing["group_id"]
+            else:
+                try:
+                    group = await mgr.create_group(name or pgroup["name"], promoted_from=marker)
+                except DuplicateGroupNameError as e:
+                    taken = mgr.find_by_name(name or pgroup["name"])
+                    raise PromoteError(
+                        "name_taken", str(e), existing_group_id=taken["group_id"] if taken else None
+                    ) from e
+                group_id, created = group["group_id"], True
+                self._emit_global_groups_updated()
+        sm = self.coordinator.session_manager
+        result: dict[str, list] = {"added": [], "skipped": [], "already": [], "missing": []}
+        changes = []
+        member_ids = [
+            sid for sid, gid in project.kanban_group_assignments.items() if gid == project_group_id
+        ]
+        for sid in member_ids:
+            session = await sm.get_session_info(sid)
+            if session is None:
+                result["missing"].append(sid)
+            elif session.global_group_id == group_id:
+                result["already"].append(sid)
+            elif session.global_group_id:
+                result["skipped"].append(sid)
+            else:
+                outcome = await sm.set_global_group_id(sid, group_id, only_if_unset=True)
+                if outcome == "updated":
+                    result["added"].append(sid)
+                    changes.append({"session_id": sid, "group_id": group_id})
+                elif outcome == "missing":
+                    result["missing"].append(sid)
+                else:
+                    result["skipped"].append(sid)
+        if changes:
+            self.coordinator.broadcast_global_group_assignment(changes)
+        groups = await self.list_global_groups()
+        return {
+            "success": True,
+            "created": created,
+            "group": next(g for g in groups if g["group_id"] == group_id),
+            "groups": groups,
+            "added": len(result["added"]),
+            "added_session_ids": result["added"],
+            "skipped": len(result["skipped"]),
+            "already_members": len(result["already"]),
+            "missing": len(result["missing"]),
+        }
 
     def broadcast_project_updated(self, project: dict) -> None:
         self.coordinator.broadcast_project_updated(project)

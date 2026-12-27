@@ -104,7 +104,7 @@ describe('projectMenuItems', () => {
 describe('groupMenuItems', () => {
   const g = (extra) => ({ kind: 'custom', groupId: 'g1', projectId: 'p1', ...extra })
   it('custom groups: rename, move up / down with edge disabling', () => {
-    expect(keys(groupMenuItems({ group: g(), index: 1, count: 3 }))).toEqual(['rename-group', 'move-up', 'move-down'])
+    expect(keys(groupMenuItems({ group: g(), index: 1, count: 3 }))).toEqual(['rename-group', 'move-up', 'move-down', 'promote-group'])
     expect(by(groupMenuItems({ group: g(), index: 0, count: 3 }), 'move-up').disabled).toBe(true)
     expect(by(groupMenuItems({ group: g(), index: 2, count: 3 }), 'move-down').disabled).toBe(true)
     expect(by(groupMenuItems({ group: g(), index: 1, count: 3 }), 'move-up').disabled).toBeFalsy()

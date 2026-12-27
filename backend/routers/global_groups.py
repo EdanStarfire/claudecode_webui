@@ -4,10 +4,11 @@ from fastapi import APIRouter, HTTPException
 
 from shared.exception_handlers import handle_exceptions
 
-from ..global_group_manager import DuplicateGroupNameError, GroupIdsMismatchError
+from ..global_group_manager import DuplicateGroupNameError, GroupIdsMismatchError, PromoteError
 from ._models import (
     GlobalGroupMembersRequest,
     GlobalGroupNameRequest,
+    GlobalGroupPromoteRequest,
     GlobalGroupReorderRequest,
 )
 
@@ -71,5 +72,36 @@ def build_router(webui) -> APIRouter:
         if cleared is None:
             raise HTTPException(status_code=404, detail=NOT_FOUND)
         return {"success": True, "cleared": cleared}
+
+    async def _promote(request: GlobalGroupPromoteRequest, group_id: str | None):
+        try:
+            return await webui.service.promote_project_group(
+                request.project_id,
+                request.project_group_id,
+                request.mode,
+                group_id=group_id,
+                name=request.name,
+            )
+        except PromoteError as e:
+            status = 409 if e.code == "name_taken" else 404
+            raise HTTPException(
+                status_code=status, detail={"code": e.code, "message": str(e), **e.extra}
+            ) from e
+
+    # Create variant: reuses the group promoted from this project group, else creates one.
+    @router.post("/api/global-groups/promote")
+    @handle_exceptions("promote project group (create)")
+    async def promote_create(request: GlobalGroupPromoteRequest):
+        if request.mode != "create":
+            raise HTTPException(status_code=400, detail="mode must be 'create'")
+        return await _promote(request, None)
+
+    # Merge variant: adds the project group's members to the existing group.
+    @router.post("/api/global-groups/{group_id}/promote")
+    @handle_exceptions("promote project group (merge)")
+    async def promote_merge(group_id: str, request: GlobalGroupPromoteRequest):
+        if request.mode != "merge":
+            raise HTTPException(status_code=400, detail="mode must be 'merge'")
+        return await _promote(request, group_id)
 
     return router

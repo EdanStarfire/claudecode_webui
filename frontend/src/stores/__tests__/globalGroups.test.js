@@ -42,3 +42,20 @@ describe('globalGroups store (#2551)', () => {
     expect(store.groups.map((g) => g.group_id)).toEqual(['g1'])
   })
 })
+
+describe('promote (#2554)', () => {
+  it('posts the create / merge variant and patches only the added sessions', async () => {
+    const store = useGlobalGroupsStore()
+    const sessions = useSessionStore()
+    sessions.sessions = new Map([['s1', { session_id: 's1', global_group_id: null }], ['s2', { session_id: 's2', global_group_id: 'x' }]])
+    api.post.mockResolvedValueOnce({ created: true, group: { group_id: 'g1', name: 'A' }, groups: [{ group_id: 'g1', name: 'A' }], added: 1, added_session_ids: ['s1'], skipped: 1, already_members: 0 })
+    const r = await store.promote({ projectId: 'p', projectGroupId: 'k', mode: 'create' })
+    expect(api.post).toHaveBeenLastCalledWith('/api/global-groups/promote', { project_id: 'p', project_group_id: 'k', mode: 'create' })
+    expect(r).toMatchObject({ created: true, added: 1, skipped: 1 })
+    expect(sessions.sessions.get('s1').global_group_id).toBe('g1')
+    expect(sessions.sessions.get('s2').global_group_id).toBe('x')
+    api.post.mockResolvedValueOnce({ created: false, group: { group_id: 'g1', name: 'A' }, groups: [{ group_id: 'g1', name: 'A' }], added: 0, skipped: 0 })
+    await store.promote({ projectId: 'p', projectGroupId: 'k', mode: 'merge', groupId: 'g 1' })
+    expect(api.post).toHaveBeenLastCalledWith('/api/global-groups/g%201/promote', { project_id: 'p', project_group_id: 'k', mode: 'merge' })
+  })
+})

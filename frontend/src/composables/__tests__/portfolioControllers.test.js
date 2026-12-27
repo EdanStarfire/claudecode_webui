@@ -173,3 +173,17 @@ describe('menu controller', () => {
     a.remove(); b.remove()
   })
 })
+
+describe('confirm secondary action (#2554)', () => {
+  it('runs onSecondary once and closes; absent handler is a no-op', async () => {
+    const c = createPortfolioConfirm()
+    const s = { id: 'a', kind: 'custom', text: 't', confirmLabel: 'Go', secondaryLabel: 'Alt', onConfirm: vi.fn(), onSecondary: vi.fn() }
+    c.ask(s)
+    await c.confirmSecondary()
+    expect(s.onSecondary).toHaveBeenCalledTimes(1)
+    expect(s.onConfirm).not.toHaveBeenCalled()
+    expect(c.state.value).toBe('closed')
+    c.ask({ id: 'b', kind: 'custom', text: 't', confirmLabel: 'Go', onConfirm: vi.fn() })
+    expect(await c.confirmSecondary()).toBe(false)
+  })
+})
