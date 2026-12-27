@@ -26,6 +26,15 @@ class DuplicateGroupNameError(ValueError):
     """A global group with the same (case-insensitive) name already exists."""
 
 
+class PromoteError(Exception):
+    """A promote request cannot proceed (issue #2554); ``code`` is machine-readable."""
+
+    def __init__(self, code: str, message: str, **extra: Any):
+        super().__init__(message)
+        self.code = code
+        self.extra = extra
+
+
 class GroupIdsMismatchError(ValueError):
     """Reorder ids do not equal the current set of group ids."""
 
@@ -102,6 +111,10 @@ class GlobalGroupManager:
 
     def group_ids(self) -> set[str]:
         return {g["group_id"] for g in self._groups}
+
+    def find_by_name(self, name: str) -> dict[str, Any] | None:
+        key = name.strip().casefold()
+        return next((dict(g) for g in self._groups if g["name"].casefold() == key), None)
 
     def has_group(self, group_id: str) -> bool:
         return any(g["group_id"] == group_id for g in self._groups)

@@ -789,3 +789,17 @@ class GlobalGroupMembersRequest(BaseModel):
     """Batch assign sessions to a global group; ``group_id`` null removes (issue #2550)."""
     session_ids: list[str] = Field(max_length=200)
     group_id: str | None = None
+
+
+class GlobalGroupPromoteRequest(BaseModel):
+    """Promote a project group to a global group (issue #2554). ``name`` (create only)
+    overrides the project group's name, e.g. ``X (Project)`` after a name collision."""
+    project_id: str
+    project_group_id: str
+    mode: Literal["create", "merge"]
+    name: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v):
+        return None if v is None else validate_group_name(v)

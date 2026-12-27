@@ -1868,9 +1868,13 @@ class SessionManager:
                 logger.error(f"Failed to mark viewed for session {session_id}: {e}")
                 return False
 
-    async def set_global_group_id(self, session_id: str, group_id: str | None) -> str:
+    async def set_global_group_id(
+        self, session_id: str, group_id: str | None, *, only_if_unset: bool = False
+    ) -> str:
         """Issue #2550: set a session's global group. Returns ``updated``, ``unchanged``,
-        ``missing`` or ``rejected`` (ephemeral; removing a membership is always allowed). Persists only; the caller emits the one
+        ``missing`` or ``rejected`` (ephemeral; removing a membership is always allowed).
+        ``only_if_unset`` (promote, #2554) never overwrites another group: a session that
+        already has one returns ``unchanged``. Persists only; the caller emits the one
         ``global_group_assignment`` event, so no per-session metadata notification here."""
         async with self._get_session_lock(session_id):
             session = self._active_sessions.get(session_id)
@@ -1878,7 +1882,9 @@ class SessionManager:
                 return "missing"
             if group_id is not None and session.is_ephemeral:
                 return "rejected"
-            if session.global_group_id == group_id:
+            if session.global_group_id == group_id or (
+                only_if_unset and session.global_group_id
+            ):
                 return "unchanged"
             session.global_group_id = group_id
             await self._persist_session_state(session_id)

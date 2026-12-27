@@ -160,7 +160,7 @@ describe('menu entry points (rule tables)', () => {
   })
   it('custom group menu: Select all (N); status / synthetic groups still have none', () => {
     const group = { kind: 'custom', groupId: 'g1' }
-    expect(groupMenuItems({ group, index: 0, count: 2 }).map((i) => i.key)).toEqual(['rename-group', 'move-up', 'move-down'])
+    expect(groupMenuItems({ group, index: 0, count: 2 }).map((i) => i.key)).toEqual(['rename-group', 'move-up', 'move-down', 'd2', 'promote-group'])
     expect(groupMenuItems({ group, index: 0, count: 2, selectCount: 2 })[0]).toMatchObject({ key: 'select-all', label: 'Select all (2)' })
     expect(groupMenuItems({ group: { kind: 'status', groupId: 'x' }, selectCount: 1 })).toBeNull()
   })
