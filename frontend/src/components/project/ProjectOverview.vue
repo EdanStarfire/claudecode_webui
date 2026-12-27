@@ -472,7 +472,8 @@
                 v-if="globalFilterOptions.length"
                 multiple
                 class="form-select form-select-sm"
-                style="max-width: 200px; height: 2rem;"
+                style="max-width: 200px;"
+                :size="Math.min(globalFilterOptions.length, 4)"
                 aria-label="Filter by global group"
                 data-testid="filter-global-group"
                 v-model="filterGlobalKeysArray"

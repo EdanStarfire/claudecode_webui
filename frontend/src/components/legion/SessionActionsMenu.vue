@@ -345,7 +345,7 @@ onUnmounted(() => {
 }
 
 .session-actions-new { padding: 0.25rem 0.75rem; }
-.session-actions-error { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--bs-danger-text-emphasis, var(--bs-danger)); }
+.session-actions-error { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--bs-danger); }
 
 .session-actions-item:disabled {
   opacity: 0.5;

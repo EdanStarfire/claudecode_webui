@@ -121,6 +121,7 @@ test.describe('Project overview Global mode (#2556)', () => {
         await frame(page, theme, `${tag}: filter by Billing relaunch`, frames);
         await page.getByRole('button', { name: 'Clear filters' }).click();
         await rowMenu(page, 'alpha-docs').click();
+        await page.getByTestId('global-move-new').scrollIntoViewIfNeeded();
         await frame(page, theme, `${tag}: session actions menu, Global group items`, frames);
         await page.getByTestId('global-move-new').click();
         await page.getByTestId('global-new-name').fill('billing relaunch');
