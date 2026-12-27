@@ -689,6 +689,20 @@ describe('polling store - loadAppData / appDataStatus (issue #1977)', () => {
     expect(uiStore.appDataStatus).toBe('loaded')
   })
 
+  it('a failing global groups fetch never fails the app data (#2551)', async () => {
+    const { usePollingStore } = await import('@/stores/polling')
+    const { useUIStore } = await import('@/stores/ui')
+    const { useGlobalGroupsStore } = await import('@/stores/globalGroups')
+    apiMock.get.mockImplementation((url) => {
+      if (url === '/api/global-groups') return Promise.reject(new Error('404'))
+      return Promise.resolve(url === '/api/projects' ? { projects: [] } : { sessions: [] })
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await usePollingStore().loadAppData()
+    expect(useUIStore().appDataStatus).toBe('loaded')
+    expect(useGlobalGroupsStore().status).toBe('failed')
+  })
+
   it('overlapping loadAppData calls collapse into a single in-flight load (T3)', async () => {
     const { usePollingStore } = await import('@/stores/polling')
     const pollingStore = usePollingStore()
@@ -703,7 +717,7 @@ describe('polling store - loadAppData / appDataStatus (issue #1977)', () => {
     const first = pollingStore.loadAppData()
     pollingStore.loadAppData()
 
-    expect(apiMock.get).toHaveBeenCalledTimes(2)
+    expect(apiMock.get).toHaveBeenCalledTimes(3) // projects, sessions, global groups
 
     resolveProjects({ projects: [] })
     await first

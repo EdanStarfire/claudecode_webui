@@ -53,6 +53,8 @@
       <PortfolioStatusDot :status="status" :unread="row.unread" />
       <span v-if="row.hasChildren" class="pf-crown" title="Has child sessions" aria-hidden="true">&#9819;</span>
       <span class="pf-name" data-pf-name :data-name-tip="name" :data-name-desc="tooltip">{{ name }}</span>
+      <span v-if="row.projectName" class="pf-chip pf-chip-project" :title="`Project: ${row.projectName}`" data-testid="portfolio-project-chip">{{ row.projectName }}</span>
+      <span v-if="row.globalGroupName" class="pf-chip pf-chip-global" :title="`Global group: ${row.globalGroupName}`" data-testid="portfolio-global-chip">{{ row.globalGroupName }}</span>
       <span v-if="role" class="pf-role" :title="role">— {{ role }}</span>
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
@@ -238,6 +240,22 @@ function onClick(e) {
   color: var(--pf-muted);
 }
 .pf-role { flex: 0 1 auto; }
+/* Issue #2551: project chip (global grouping) and global group chip (project / status grouping). */
+.pf-chip {
+  min-width: 4ch;
+  flex: 0 100 auto;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px;
+  border: 1px solid var(--pf-line);
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--pf-muted);
+}
+.pf-chip-global { border-style: dashed; }
 .pf-children { flex: none; }
 .pf-crown { flex: none; font-size: 13px; color: var(--pf-muted); }
 .pf-label { font-size: 12px; color: var(--pf-muted); white-space: nowrap; }
@@ -245,6 +263,8 @@ function onClick(e) {
 @media (max-width: 767.98px) {
   .pf-role,
   .pf-crown,
-  .pf-children-word { display: none; }
+  .pf-children-word,
+  .pf-chip-global { display: none; }
+  .pf-chip-project { max-width: 9ch; }
 }
 </style>

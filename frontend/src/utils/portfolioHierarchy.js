@@ -3,7 +3,7 @@
 import { NO_PROJECT_ID, assignSessions, isProcessing } from '@/utils/portfolioScope'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { activityMs } from '@/utils/portfolioLabels'
-import { NO_PROJECT_NAME, groupByCustom, groupByProject, groupByStatus, isHierarchical } from '@/utils/portfolioGrouping'
+import { NO_PROJECT_NAME, groupByCustom, groupByGlobal, groupByProject, groupByStatus, isHierarchical, sessionGlobalGroup } from '@/utils/portfolioGrouping'
 
 export { NO_PROJECT_ID, assignSessions }
 export { NO_PROJECT_NAME }
@@ -81,7 +81,8 @@ function layout(lists, hier, compare) {
  *   groups are dropped, group items / counts cover the SHOWN sessions only (`totalCount` = unfiltered).
  *   Group collapse is honoured, `s:` keys are neither read nor written; `collapsed` is never mutated.
  *   The predicate gets the session's PROJECT whatever the grouping.
- * @param {'project'|'status'|'custom'|'none'} [p.grouping] issue #2440. Hierarchy (parents, carets, `s:`
+ * @param {{group_id: string, name: string}[]} [p.globalGroups] issue #2551: ordered global group definitions (`global` grouping and the row chips)
+ * @param {'project'|'status'|'custom'|'global'|'none'} [p.grouping] issue #2440. Hierarchy (parents, carets, `s:`
  *   collapse) exists in project and none only; status and custom are always flat; none emits no group rows
  *   (per-project parent trees, roots of all projects sorted together).
  * @returns {{rows: object[], counts: {sessions: number, processing: number},
@@ -90,15 +91,26 @@ function layout(lists, hier, compare) {
  *   issue #2458: `shownIds` = every session passing scope + filter + search whatever the collapse state
  *   (`shownIds.length === shown`); `projectOf` = session id -> project id (NO_PROJECT_ID for none).
  */
-export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null, grouping = 'project' }) {
+export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null, grouping = 'project', globalGroups = [] }) {
   const assigned = assignSessions(projects, sessions)
   const projGroups = groupByProject(projects, assigned, scope)
   const projectOf = new Map()
   for (const g of projGroups) for (const s of g.list) projectOf.set(s.session_id, { id: g.id, name: g.name })
   const hierarchical = isHierarchical(grouping)
+  const globalById = new Map(globalGroups.map((g) => [g.group_id, g]))
+  // Issue #2551: a session row names its project in the global grouping and its global group in project / status.
+  const chips = (s) => {
+    if (grouping === 'global') return { projectName: projectOf.get(s.session_id)?.name ?? null }
+    if (grouping === 'project' || grouping === 'status') {
+      const gg = sessionGlobalGroup(s, globalById)
+      return gg ? { globalGroupName: gg.name } : {}
+    }
+    return {}
+  }
   let groups
   if (grouping === 'status') groups = groupByStatus(projGroups.flatMap((g) => g.list), isUnread)
   else if (grouping === 'custom') groups = groupByCustom(projects, assigned, scope)
+  else if (grouping === 'global') groups = groupByGlobal(globalGroups, assigned, projGroups.flatMap((g) => g.list))
   else groups = projGroups
 
   const rows = []
@@ -116,7 +128,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
         ...(g ? {} : { level: depth }),
         hasChildren: children.length > 0, childCount: children.length,
         descendantCount: children.length ? descendants(s.session_id) : 0,
-        expanded: open, unread: !!isUnread(s.session_id),
+        expanded: open, unread: !!isUnread(s.session_id), ...chips(s),
       })
       if (open) for (const c of children) walk(c, depth + 1)
     }
@@ -140,15 +152,19 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
   for (const g of groups) {
     g.totalCount = g.list.length
     if (filter) g.list = g.list.filter((s) => filter(s, projectOf.get(s.session_id)))
-    if (!g.list.length && (filter || grouping !== 'project')) continue
+    // Global: an empty defined group stays visible under All without a filter (user-managed); "No global group" never.
+    const keepEmpty = grouping === 'global' ? scope === 'all' && !filter && !g.synthetic : !filter && grouping === 'project'
+    if (!g.list.length && !keepEmpty) continue
     shown += g.list.length
     byProject.set(g.id, countOf(g.list))
     all.push(...g.list)
+    const unreadCount = g.list.reduce((n, s) => n + (isUnread(s.session_id) ? 1 : 0), 0)
     const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
     const expanded = !collapsed.has(g.key)
     rows.push({
       type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, qualifier: g.qualifier ?? null, cwd: g.cwd, projectId: g.projectId, ...(g.groupId ? { groupId: g.groupId } : {}), depth: 0,
-      synthetic: !!g.synthetic, expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items,
+      synthetic: !!g.synthetic, expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items, unreadCount,
+      ...(g.kind === 'global' ? { programTotal: g.programTotal } : {}),
     })
     if (expanded) emit([g.list], 1, g)
   }

@@ -8,6 +8,7 @@ export const GROUPINGS = Object.freeze([
   { key: 'project', label: 'Project', summary: 'by project' },
   { key: 'status', label: 'Status', summary: 'by status' },
   { key: 'custom', label: 'Custom group', summary: 'custom groups' },
+  { key: 'global', label: 'Global group', summary: 'global groups' },
   { key: 'none', label: 'None', summary: 'no grouping' },
 ])
 export const GROUPING_KEYS = GROUPINGS.map((g) => g.key)
@@ -28,6 +29,15 @@ export const STATUS_GROUPS = Object.freeze([
 
 export const statusGroupKey = (key) => `st:${key}`
 export const customGroupKey = (projectId, groupId) => `cg:${projectId}:${groupId}`
+export const GLOBAL_NONE_ID = 'none'
+export const NO_GLOBAL_GROUP_NAME = 'No global group'
+export const globalGroupKey = (groupId) => `gg:${groupId}`
+
+/** The known global group of a session (by id), or null: a missing or dangling id reads as ungrouped. */
+export const sessionGlobalGroup = (session, byId) => {
+  const id = session?.global_group_id
+  return typeof id === 'string' && id ? byId.get(id) || null : null
+}
 
 /** Bucket of one session: the shared `labelKind` order (no quiet), starting folds into Idle. */
 export function statusBucket(session, unread) {
@@ -125,4 +135,37 @@ export function sessionCustomGroupKey(project, sessionId) {
   const gid = project.kanban_group_assignments?.[sessionId]
   const known = gid && Array.isArray(project.kanban_groups) && project.kanban_groups.some((d) => d.group_id === gid)
   return customGroupKey(project.project_id, known ? gid : 'unassigned')
+}
+
+/**
+ * Issue #2551: global groups (they span projects). `inScope` = the sessions of the scope (project-less ones included
+ * under All), `assigned` = every non-ephemeral session by project (program-wide totals for the tooltip). Groups in
+ * definition order, then "No global group"; a dangling id lands in the last bucket. `programTotal` = members in ALL
+ * projects. Empty buckets are returned; the row builder decides what to hide.
+ */
+export function groupByGlobal(globalGroups, assigned, inScope) {
+  const known = new Map(globalGroups.map((g) => [g.group_id, g]))
+  const lists = new Map(globalGroups.map((g) => [g.group_id, []]))
+  const none = []
+  for (const s of inScope) {
+    const g = sessionGlobalGroup(s, known)
+    if (g) lists.get(g.group_id).push(s)
+    else none.push(s)
+  }
+  const totals = new Map()
+  let noneTotal = 0
+  for (const list of assigned.values()) {
+    for (const s of list) {
+      const g = sessionGlobalGroup(s, known)
+      if (g) totals.set(g.group_id, (totals.get(g.group_id) || 0) + 1)
+      else noneTotal++
+    }
+  }
+  const mk = (id, name, list, programTotal) => ({
+    kind: 'global', id, key: globalGroupKey(id), name, label: name, cwd: '', projectId: null, groupId: id, list, programTotal,
+  })
+  return [
+    ...globalGroups.map((g) => mk(g.group_id, g.name, lists.get(g.group_id), totals.get(g.group_id) || 0)),
+    { ...mk(GLOBAL_NONE_ID, NO_GLOBAL_GROUP_NAME, none, noneTotal), synthetic: true },
+  ]
 }
