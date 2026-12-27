@@ -19,7 +19,7 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 
 ### Global Group Endpoints (issue #2550)
 
-Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Per-project kanban groups are unchanged.
+Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Per-project kanban groups are unchanged. `member_count` counts sessions that carry the id (dangling ids excluded); `create`/`rename` return the group with its `member_count`. Deleting removes the definition first, then clears the members; a project delete leaves the groups. `reorder` and `members` are registered before `/{group_id}` (route order matters). Dev seed: `backend/tests/global_groups_demo.py`.
 
 | Method | Path | Body | Result |
 |--------|------|------|--------|

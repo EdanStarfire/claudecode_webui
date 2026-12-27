@@ -117,7 +117,7 @@ SDK message -> `ClaudeSDK` builds one canonical `MessageRecord` -> display metad
 `TERMINATING` is transient and must never persist: `terminate_session` always ends in `TERMINATED`/`ERROR` (SDK teardown bounded), boot normalizes it to `TERMINATED`, and start/restart/reset/scheduler recover a stale one (`SessionManager.recover_stale_terminating`; refused with 409 "still stopping" only while a termination is in flight, `begin_terminate`).
 
 ## Data directory (`--data-dir`)
-`logs/`, `projects/{id}/`, `sessions/{id}/` (`state.json`, `messages.jsonl`, `queue.jsonl`, `resources/`), `templates/`, `profiles/`, `archives/minions/{id}/{ts}/`, `relays/` (`{slug}.json`, `{id}/audit.jsonl`, `subscriptions.json`, `inbound_state.json`), `legions/{id}/`.
+`global_groups.json`, `logs/`, `projects/{id}/`, `sessions/{id}/` (`state.json`, `messages.jsonl`, `queue.jsonl`, `resources/`), `templates/`, `profiles/`, `archives/minions/{id}/{ts}/`, `relays/` (`{slug}.json`, `{id}/audit.jsonl`, `subscriptions.json`, `inbound_state.json`), `legions/{id}/`.
 
 # Legion Multi-Agent System (`backend/legion/`)
 `legion_coordinator.py` (create/delete, fleet halt/resume), `overseer_controller.py` (minion lifecycle; only the parent may dispose its children), `comm_router.py` (Comm <-> SDK message, HALT/PIVOT priority), `scheduler_service.py` (cron every 30 s), `archive_manager.py`, `mcp/legion_mcp_tools.py` (`LegionMCPTools`: `send_comm`, `spawn_minion`, `dispose_minion`, `list_minions`, `get_minion_info`, `search_capability`, schedule tools; one per legion, attached to every minion). `backend/models/legion_models.py`: `Comm` (exactly one source: a minion or the user), `CommType` (TASK, QUESTION, REPORT, INFO, HALT, PIVOT, THOUGHT, SPAWN, DISPOSE, REPARENT, SYSTEM). Session-scoped MCP servers live in `backend/mcp/` (`resource_mcp_tools.py`: file must exist, 10 MB max; `links_mcp_tools.py`; `relay_mcp_tools.py`).
@@ -249,6 +249,16 @@ Credentials are **references to vault secrets by name** (`user_token_secret` `xo
 - **Tool call detail** (`GET /api/sessions/{id}/turns/{n}/tool-calls/{tool_use_id}` + archive twin, `history_tool_calls.read_call`): one turn range, regex prefilter on the id, `fold_call` over every record of the call, text/input/image caps with flags, a call continuing past its turn is followed up to 8 MiB; never cached (`no-store`), content never logged, shares the turns concurrency.
 - **Read state** (counter, not clock): `SessionInfo.finished_turn_count` (idempotent `mark_completion(..., result_id=)`) vs `read_up_to` (`0 <= read_up_to <= count`, `clamp_read_state`); `unread` is derived (`is_unread`), never persisted; `mark_viewed` raises `read_up_to` to `min(turn, count)`; `last_completion_at` / `last_viewed_at` are dual-written for the legacy predicate. Dry run: `uv run python -m backend.session_read_state_dryrun --data-dir DIR`.
 - Browser-side loaded-history budget and window loading: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
+
+# Global groups (issue #2539)
+
+Named groups that span projects, next to the per-project kanban groups (which are unchanged). Code: `backend/global_group_manager.py` (`GlobalGroupManager`: `data/global_groups.json`, list order = display order, atomic write, corrupt file moved aside), `backend/routers/global_groups.py`, `ApplicationService` wrappers, REST/events in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md).
+- **Membership lives on the session**: `SessionInfo.global_group_id` (`state.json`, delivered in the session payload; old builds ignore the key). A session is in at most one group; a dangling id (deleted group, restored archive) always reads as ungrouped and readers check it against the definitions.
+- **Names**: trimmed, 1-100 chars, unique case-insensitively (409). No colors, no MCP tools: owner-only (REST + UI).
+- **Eligibility**: any non-ephemeral session, including sessions without a project; ephemeral sessions are `rejected` by the batch assign (removing a membership is always allowed). Assigning never touches `project_id`, `ProjectInfo.session_ids`, config, queue, schedules or the Legion hierarchy.
+- **Batch assign** `PUT /api/global-groups/members` (<= 200 ids) reports `updated / unchanged / missing / rejected` (partial success is a result, not an error) and emits ONE `global_group_assignment` event. Never reuse `project_updated` for groups (its handler refetches every session).
+- **Deletion**: deleting a group removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted. Deleting a session needs no hook (the field goes with it); deleting a project leaves the groups.
+- **Dev data**: `uv run python backend/tests/global_groups_demo.py --data-dir DIR` (app stopped, empty dir) seeds three projects, a project-less session and three groups through the real managers. Frontend: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
 
 # Docker Proxy (`backend/docker/`)
 
