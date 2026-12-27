@@ -190,3 +190,56 @@ describe('SessionActionsMenu', () => {
     expect(screen.queryByText('Move to')).toBeFalsy()
   })
 })
+
+// Issue #2556: Global group items.
+describe('SessionActionsMenu - Global group (issue #2556)', () => {
+  const GG = [{ group_id: 'g1', name: 'Billing' }, { group_id: 'g2', name: 'Onboarding' }]
+  async function mount(sessionExtra = {}, projectId = null) {
+    const { pinia } = renderWithStores(SessionActionsMenu, { props: { sessionId: 'sess-1', projectId } })
+    const { useSessionStore } = await import('@/stores/session')
+    const { useGlobalGroupsStore } = await import('@/stores/globalGroups')
+    const sessionStore = useSessionStore(pinia)
+    sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1', ...sessionExtra }))
+    const gStore = useGlobalGroupsStore(pinia)
+    gStore.setGroups(GG)
+    await openMenu()
+    return { sessionStore, gStore }
+  }
+
+  it('lists the global groups (the current one omitted, No global group when assigned) and New global group…, also without a project', async () => {
+    await mount({ global_group_id: 'g1' })
+    expect(screen.getByText('Global group')).toBeTruthy()
+    expect(screen.getByText('No global group')).toBeTruthy()
+    expect(screen.getByText('Onboarding')).toBeTruthy()
+    expect(screen.queryByText('Billing')).toBeFalsy()
+    expect(screen.getByText('New global group…')).toBeTruthy()
+  })
+
+  it('moves the session with one PUT and patches it locally', async () => {
+    const { sessionStore } = await mount()
+    apiMock.put.mockResolvedValueOnce({ updated: ['sess-1'], unchanged: [], missing: [], rejected: [] })
+    await fireEvent.click(screen.getByText('Billing'))
+    expect(apiMock.put).toHaveBeenCalledWith('/api/global-groups/members', { session_ids: ['sess-1'], group_id: 'g1' })
+    await vi.waitFor(() => expect(sessionStore.sessions.get('sess-1').global_group_id).toBe('g1'))
+  })
+
+  it('New global group… validates inline (duplicate), then creates and moves', async () => {
+    await mount()
+    await fireEvent.click(screen.getByText('New global group…'))
+    const input = screen.getByLabelText('New global group name')
+    await fireEvent.update(input, ' billing ')
+    expect(screen.getByTestId('global-new-error').textContent).toMatch(/already exists/)
+    expect(screen.getByTestId('global-new-create').disabled).toBe(true)
+    await fireEvent.update(input, 'Fresh')
+    apiMock.post.mockResolvedValueOnce({ success: true, group: { group_id: 'g9', name: 'Fresh' }, groups: [...GG, { group_id: 'g9', name: 'Fresh' }] })
+    apiMock.put.mockResolvedValueOnce({ updated: ['sess-1'], unchanged: [], missing: [], rejected: [] })
+    await fireEvent.click(screen.getByTestId('global-new-create'))
+    await vi.waitFor(() => expect(apiMock.put).toHaveBeenCalledWith('/api/global-groups/members', { session_ids: ['sess-1'], group_id: 'g9' }))
+    expect(apiMock.post).toHaveBeenCalledWith('/api/global-groups', { name: 'Fresh' })
+  })
+
+  it('is not offered for an ephemeral session', async () => {
+    await mount({ is_ephemeral: true })
+    expect(screen.queryByText('Global group')).toBeFalsy()
+  })
+})

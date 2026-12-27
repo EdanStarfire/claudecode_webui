@@ -354,10 +354,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       confirmLabel: assignIds.length ? 'Create and move' : 'Create',
       fields: [{ key: 'name', label: 'name', type: 'text', initial: '', maxLength: 100 }],
       validate: (v) => {
-        const next = String(v.name ?? '').trim()
-        if (!next) return 'Name cannot be empty.'
-        if (globalStore.findByName(next)) return `A global group named "${globalStore.findByName(next).name}" already exists.`
-        return null
+        return globalStore.nameError(v.name)
       },
       onConfirm: async (v) => {
         const next = String(v.name).trim()
@@ -404,10 +401,8 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
         fields: [{ key: 'name', label: 'name', type: 'text', initial: group.name || '', maxLength: 100 }],
         validate: (v) => {
           const next = String(v.name ?? '').trim()
-          if (!next) return 'Name cannot be empty.'
-          if (next === group.name) return 'Enter a different name.'
-          if (globalStore.findByName(next, groupId)) return `A global group named "${globalStore.findByName(next, groupId).name}" already exists.`
-          return null
+          if (next && next === group.name) return 'Enter a different name.'
+          return globalStore.nameError(next, groupId)
         },
         onConfirm: async (v) => {
           const next = String(v.name).trim()

@@ -422,6 +422,14 @@
                   @click="uiStore.setFlatGroupMode('custom')"
                   title="Group by custom priority groups"
                 >Custom</button>
+                <button
+                  type="button"
+                  class="btn"
+                  :class="uiStore.flatGroupMode === 'global' ? 'btn-primary' : 'btn-outline-secondary'"
+                  data-testid="group-mode-global"
+                  @click="uiStore.setFlatGroupMode('global')"
+                  title="Group by global group (read and assign; groups are managed in the Portfolio)"
+                >Global</button>
               </div>
             </div>
 
@@ -458,6 +466,19 @@
                 <option v-for="group in project.kanban_groups || []" :key="group.group_id" :value="group.group_id">
                   {{ group.name }}
                 </option>
+              </select>
+
+              <select
+                v-if="globalFilterOptions.length"
+                multiple
+                class="form-select form-select-sm"
+                style="max-width: 200px;"
+                :size="Math.min(globalFilterOptions.length, 4)"
+                aria-label="Filter by global group"
+                data-testid="filter-global-group"
+                v-model="filterGlobalKeysArray"
+              >
+                <option v-for="o in globalFilterOptions" :key="o.key" :value="o.key">{{ o.label }}</option>
               </select>
 
               <button v-if="hasActiveFilters" type="button" class="btn btn-sm btn-outline-secondary" @click="resetFilters">
@@ -535,6 +556,25 @@
                     @minion-click="navigateToSession"
                   />
                 </div>
+              </div>
+
+              <!-- Global (issue #2556): this project's sessions by global group; read / assign only -->
+              <div v-else-if="uiStore.flatGroupMode === 'global'" data-testid="global-grouped-list">
+                <template v-if="!allSessionsFilteredOut">
+                  <div v-for="group in globalGroupedFlatNodes" :key="group.key" class="flat-group mb-3" :data-global-group="group.key">
+                    <h6 class="flat-group-heading text-muted">
+                      {{ group.label }}
+                      <span class="badge bg-secondary ms-2" :title="group.title">{{ group.nodes.length }}</span>
+                    </h6>
+                    <MinionTreeNode
+                      v-for="node in group.nodes"
+                      :key="node.id"
+                      :minion-data="node"
+                      :level="0"
+                      @minion-click="navigateToSession"
+                    />
+                  </div>
+                </template>
               </div>
 
               <!-- Custom (user-managed priority groups, issue #1722) -->
@@ -692,6 +732,8 @@ import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { useLegionStore } from '@/stores/legion'
 import { useQueueStore } from '@/stores/queue'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
+import { GLOBAL_NONE_ID, NO_GLOBAL_GROUP_NAME, globalGroupOptions, sessionGlobalGroup, sessionGlobalGroupKey } from '@/utils/portfolioGrouping'
 import { compareAgents, normalizeLastActive } from '@/utils/agentSort'
 import { getDisplayState } from '@/composables/useSessionState'
 import { api } from '@/utils/api'
@@ -710,6 +752,7 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 const uiStore = useUIStore()
+const globalGroupsStore = useGlobalGroupsStore()
 const legionStore = useLegionStore()
 const queueStore = useQueueStore()
 const fleetDeps = { legionStore, sessionStore, queueStore }
@@ -1179,11 +1222,14 @@ function classifyNode(node) {
 const filterSearchQuery = ref('')
 const filterStatuses = ref(new Set())
 const filterGroupIds = ref(new Set())
+// Issue #2556: global group filter (`gg:<id>` / `gg:none`); keys no longer offered are ignored (see `filterGlobalKeys`).
+const selectedGlobalKeys = ref(new Set())
 
 function resetFilters() {
   filterSearchQuery.value = ''
   filterStatuses.value = new Set()
   filterGroupIds.value = new Set()
+  selectedGlobalKeys.value = new Set()
 }
 
 function toggleFilterStatus(key) {
@@ -1197,6 +1243,17 @@ function toggleFilterStatus(key) {
 const filterGroupIdsArray = computed({
   get: () => [...filterGroupIds.value],
   set: (arr) => { filterGroupIds.value = new Set(arr) },
+})
+
+// Issue #2556: options = global groups with a session in THIS project (+ No global group while one is ungrouped).
+const globalFilterOptions = computed(() => globalGroupOptions(globalGroupsStore.groups, projectSessions.value, props.projectId))
+const filterGlobalKeys = computed(() => {
+  const offered = new Set(globalFilterOptions.value.map(o => o.key))
+  return new Set([...selectedGlobalKeys.value].filter(k => offered.has(k)))
+})
+const filterGlobalKeysArray = computed({
+  get: () => [...filterGlobalKeys.value],
+  set: (arr) => { selectedGlobalKeys.value = new Set(arr) },
 })
 
 // Drop any selected group filter whose group was deleted out from under it — otherwise
@@ -1226,11 +1283,14 @@ function sessionMatchesFilter(id) {
     const groupId = project.value?.kanban_group_assignments?.[id] || 'unassigned'
     if (!filterGroupIds.value.has(groupId)) return false
   }
+  if (filterGlobalKeys.value.size > 0) {
+    if (!filterGlobalKeys.value.has(sessionGlobalGroupKey(sessionStore.getSession(id), globalGroupsStore.byId))) return false
+  }
   return true
 }
 
 const hasActiveFilters = computed(() =>
-  !!filterSearchQuery.value.trim() || filterStatuses.value.size > 0 || filterGroupIds.value.size > 0
+  !!filterSearchQuery.value.trim() || filterStatuses.value.size > 0 || filterGroupIds.value.size > 0 || filterGlobalKeys.value.size > 0
 )
 
 // Identity passthrough when inactive — guarantees "no behavior change when no
@@ -1284,6 +1344,28 @@ const customGroupedFlatNodes = computed(() => {
     ;(byKey[groupId] || byKey.unassigned).nodes.push(node)
   }
   return buckets
+})
+
+// Issue #2556: global group buckets of THIS project's sessions (read / assign only). Definition order, then No global
+// group; buckets with nothing to show (other projects' groups, filtered out) are not rendered, a dangling id reads as
+// ungrouped. `title` gives the program-wide total of a group.
+const globalGroupedFlatNodes = computed(() => {
+  const known = globalGroupsStore.byId
+  const buckets = globalGroupsStore.groups.map(g => ({ key: `gg:${g.group_id}`, groupId: g.group_id, label: g.name, nodes: [], total: 0 }))
+  const none = { key: `gg:${GLOBAL_NONE_ID}`, groupId: null, label: NO_GLOBAL_GROUP_NAME, nodes: [], total: 0 }
+  buckets.push(none)
+  const byKey = Object.fromEntries(buckets.map(b => [b.key, b]))
+  const keyOf = (node) => sessionGlobalGroupKey(sessionStore.getSession(node.id), known)
+  for (const node of sortedFlatNodes.value) byKey[keyOf(node)].total++
+  for (const node of filteredFlatNodes.value) byKey[keyOf(node)].nodes.push(node)
+  const programTotals = new Map()
+  for (const s of sessionStore.sessions.values()) {
+    const g = !s.is_ephemeral && sessionGlobalGroup(s, known)
+    if (g) programTotals.set(g.group_id, (programTotals.get(g.group_id) || 0) + 1)
+  }
+  return buckets
+    .filter(b => b.nodes.length > 0)
+    .map(b => ({ ...b, title: b.groupId ? `${b.total} here, ${programTotals.get(b.groupId) || 0} in all projects` : undefined }))
 })
 
 // --- Custom group management (issue #1722): rename, reorder, delete, create ---

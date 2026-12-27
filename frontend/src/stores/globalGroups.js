@@ -66,6 +66,14 @@ export const useGlobalGroupsStore = defineStore('globalGroups', () => {
   /** The group whose name equals `name` (trimmed, case-insensitive), optionally ignoring one id. */
   const findByName = (name, exceptId = null) => groups.value.find((g) => g.group_id !== exceptId && nameKey(g.name) === nameKey(name)) || null
 
+  /** Inline validation text of a name (create / rename), or null: non-empty and not taken (case-insensitive). */
+  function nameError(name, exceptId = null) {
+    const next = String(name ?? '').trim()
+    if (!next) return 'Name cannot be empty.'
+    const taken = findByName(next, exceptId)
+    return taken ? `A global group named "${taken.name}" already exists.` : null
+  }
+
   /** Create a group; resolves the new `{group_id, name, ...}` (also the create path of promote). */
   async function createGroup(name) {
     const data = await api.post('/api/global-groups', { name })
@@ -131,6 +139,6 @@ export const useGlobalGroupsStore = defineStore('globalGroups', () => {
 
   return {
     promote, groups, status, loaded, byId, fetchGroups, setGroups, applyAssignments,
-    findByName, createGroup, renameGroup, moveGroup, deleteGroup, assignMembers,
+    findByName, nameError, createGroup, renameGroup, moveGroup, deleteGroup, assignMembers,
   }
 })

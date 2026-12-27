@@ -64,6 +64,23 @@ describe('ui store', () => {
       expect(localStorage.getItem('webui-sidebar-flatGroupMode')).toBe(JSON.stringify('status'))
     })
 
+    it('accepts "global" (persisted) and falls back to none for an invalid stored value (issue #2556)', async () => {
+      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('global'))
+      vi.resetModules()
+      let { useUIStore } = await import('@/stores/ui')
+      expect(useUIStore().flatGroupMode).toBe('global')
+      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('bogus'))
+      vi.resetModules()
+      ;({ useUIStore } = await import('@/stores/ui'))
+      setActivePinia(createPinia())
+      const store = useUIStore()
+      expect(store.flatGroupMode).toBe('none')
+      store.setFlatGroupMode('nope')
+      expect(store.flatGroupMode).toBe('none')
+      store.setFlatGroupMode('global')
+      expect(localStorage.getItem('webui-sidebar-flatGroupMode')).toBe(JSON.stringify('global'))
+    })
+
     it('migrates legacy groupByState=false to flatGroupMode="none"', async () => {
       localStorage.setItem('webui-sidebar-groupByState', JSON.stringify(false))
       vi.resetModules()
