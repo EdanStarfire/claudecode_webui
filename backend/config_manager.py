@@ -274,6 +274,19 @@ class AnalyticsConfig:
     # Automatic rebuild of Portfolio lifecycle history from messages.jsonl. When false the
     # service does not run and the stints API reports state idle / coverage unknown.
     history_backfill: bool = True
+    # Issue #2619: age limit for time-series analytics rows (audit events, per-turn usage).
+    retention_days: int = 365
+
+
+MIN_ANALYTICS_RETENTION_DAYS = 30
+DEFAULT_ANALYTICS_RETENTION_DAYS = 365
+
+
+def normalize_retention_days(value) -> int:
+    """Stored value -> days: invalid types fall back to the default, below-minimum is raised."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return DEFAULT_ANALYTICS_RETENTION_DAYS
+    return max(value, MIN_ANALYTICS_RETENTION_DAYS)
 
 
 @dataclass
@@ -384,6 +397,9 @@ class AppConfig:
         analytics_data = data.get("analytics", {})
         analytics = AnalyticsConfig(
             history_backfill=bool(analytics_data.get("history_backfill", True)),
+            retention_days=normalize_retention_days(
+                analytics_data.get("retention_days", DEFAULT_ANALYTICS_RETENTION_DAYS)
+            ),
         )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
@@ -496,9 +512,12 @@ class AppConfig:
             "analytics": {
                 "_comment": (
                     "Issue #2437: history_backfill = rebuild Portfolio timeline history from "
-                    "messages.jsonl in the background (false = off; stints API reports idle)."
+                    "messages.jsonl in the background (false = off; stints API reports idle). "
+                    "Issue #2619: retention_days = age limit for audit events and per-turn "
+                    "usage (default 365, minimum 30)."
                 ),
                 "history_backfill": self.analytics.history_backfill,
+                "retention_days": self.analytics.retention_days,
             },
         }
 

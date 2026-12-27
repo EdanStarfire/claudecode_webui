@@ -499,8 +499,11 @@ async def _create_started_session(env):
 
     token = None
     for _ in range(50):
+        # Issue #2615: the API never returns the token; read it from the Backend.
         info_resp = await client.get(f"/api/sessions/{sid}")
-        token = info_resp.json()["session"].get("secret_fetch_token")
+        assert "secret_fetch_token" not in info_resp.json()["session"]
+        info = await env["coordinator"].session_manager.get_session_info(sid)
+        token = info.secret_fetch_token
         if token:
             break
         await asyncio.sleep(0.2)
