@@ -147,6 +147,7 @@
           :error="ctl.state.replyError"
           :pending="ctl.state.pending"
           :queued="ctl.queued.value"
+          :waiting="ctl.queuedWaiting.value"
           :attachments="ctl.attachmentState.value"
           @expand="ctl.expandReply()"
           @collapse="ctl.collapseReply()"
@@ -156,6 +157,7 @@
           @attach="ctl.attachFiles"
           @remove-attachment="ctl.removeAttachment"
           @open-queue="ctl.openQueue()"
+          @dismiss-waiting="ctl.dismissQueuedWait()"
           @open-session="ctl.openSession()"
         />
         <PortfolioTurnResizer />

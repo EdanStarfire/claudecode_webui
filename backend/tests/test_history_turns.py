@@ -293,6 +293,21 @@ async def test_trigger_per_source_from_stored_metadata(tmp_path):
                    4: ("queue", None), 5: ("comm", "relay:monitor")}
 
 
+@pytest.mark.asyncio
+async def test_issue_2613_turn_carries_queue_id(tmp_path):
+    c = Clock()
+    metas = [{}, {"queue": {"queue_id": "q-own"}},
+             {"queue": {"queue_id": "q-sched", "schedule_id": "s", "schedule_name": "N"}}]
+    records = []
+    for i, m in enumerate(metas, 1):
+        records += [user(i, c, **m), assistant(i, c, "ok"), result(i, c)]
+    coordinator, _ = await build(tmp_path, records)
+    for view in ("full", "headlines"):
+        page = await turns(coordinator, limit=10, view=view)
+        got = {t["number"]: t["queue_id"] for t in page["turns"]}
+        assert got == {1: None, 2: "q-own", 3: "q-sched"}
+
+
 # ------------------------------------------------------------------ starting message (issue #2511)
 
 
@@ -550,7 +565,7 @@ async def test_headlines_view_is_slim_and_reads_only_tails(tmp_path):
     assert len(page["turns"]) == 20
     assert set(page["turns"][0]) == {
         "number", "message_id", "cursor", "started_at", "ended_at", "status", "trigger",
-        "headline", "ended_by", "continued_in", "pending_kinds"}
+        "headline", "ended_by", "continued_in", "pending_kinds", "queue_id"}
 
 
 @pytest.mark.asyncio

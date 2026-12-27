@@ -136,7 +136,7 @@ describe('misc', () => {
   })
 })
 
-import { headerShowsHeadline, formatClock, safeHttpUrl, resourceKind, parseCsv } from '../portfolioTurns'
+import { headerShowsHeadline, formatClock, safeHttpUrl, resourceKind, parseCsv, findQueuedTurn } from '../portfolioTurns'
 describe('format helpers', () => {
   it('formatClock same day vs other day', () => {
     const now = new Date(2026, 11, 22, 15, 0).getTime()
@@ -167,5 +167,22 @@ describe('headerShowsHeadline (issue #2543)', () => {
     for (const r of ['permission', 'question', 'error']) expect(headerShowsHeadline(t('done', r))).toBe(true)
     expect(headerShowsHeadline(null)).toBe(true)
     expect(headerShowsHeadline({ status: 'done', headline: 'plain string' })).toBe(false)
+  })
+})
+
+describe('findQueuedTurn (issue #2613)', () => {
+  const entry = {
+    headlines: new Map([[6, { trigger: 'schedule', queue_id: 'sched' }], [7, { trigger: 'queue', queue_id: 'other' }], [8, { trigger: 'queue', queue_id: 'mine' }]]),
+    turns: new Map([[9, { trigger: 'queue', queue_id: 'mine2' }]]),
+  }
+  it('matches the exact queue id only, lowest turn first, headlines and full turns', () => {
+    expect(findQueuedTurn(entry, ['mine'])).toEqual({ number: 8, queueId: 'mine' })
+    expect(findQueuedTurn(entry, ['mine2', 'mine'])).toEqual({ number: 8, queueId: 'mine' })
+    expect(findQueuedTurn(entry, ['mine2'])).toEqual({ number: 9, queueId: 'mine2' })
+  })
+  it('rejects scheduled prompts and other queue items', () => {
+    expect(findQueuedTurn(entry, ['nope'])).toBe(null)
+    expect(findQueuedTurn(entry, [])).toBe(null)
+    expect(findQueuedTurn(null, ['mine'])).toBe(null)
   })
 })

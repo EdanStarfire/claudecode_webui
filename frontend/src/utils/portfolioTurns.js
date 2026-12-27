@@ -356,6 +356,22 @@ export function findStartedTurn(entry, base, after = 0) {
   return best
 }
 
+/**
+ * Issue #2613: the lowest-numbered turn (headlines or full) started by one of the owner's queue items: exact `queue_id` match,
+ * so scheduled prompts, other queue items and comm turns never match. -> {number, queueId} | null
+ */
+export function findQueuedTurn(entry, queueIds) {
+  if (!entry || !queueIds?.length) return null
+  const ids = new Set(queueIds)
+  let best = null
+  for (const m of [entry.headlines, entry.turns]) {
+    for (const [n, t] of m) {
+      if (t?.queue_id && ids.has(t.queue_id) && (best === null || n < best.number)) best = { number: n, queueId: t.queue_id }
+    }
+  }
+  return best
+}
+
 const SLACK_LABELS = { instruction: 'Slack', monitor: 'Slack monitor', digest: 'Slack digest', unread: 'Slack unread' }
 
 /**

@@ -5,7 +5,7 @@ import { usePortfolioRunsStore } from '@/stores/portfolioRuns'
 import { ESC_PRIORITY, ESC_PRIORITY_NONMODAL } from './usePortfolioEsc'
 import { panelIsModal } from './usePortfolioPanelMode'
 import { displayStatus } from '@/utils/portfolioStatus'
-import { findStartedTurn, openQuery, parseTurnQuery, promptModels, runUnavailableText, sinceList, stepTarget, waitsElsewhere } from '@/utils/portfolioTurns'
+import { findQueuedTurn, findStartedTurn, openQuery, parseTurnQuery, promptModels, runUnavailableText, sinceList, stepTarget, waitsElsewhere } from '@/utils/portfolioTurns'
 import { outcomeOf } from '@/utils/portfolioAnswer'
 import { entryFromBody, isShownEntry } from '@/utils/portfolioAnswered'
 import { replyState } from '@/utils/portfolioReply'
@@ -40,6 +40,8 @@ export function createPortfolioTurnPanel({
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
     replyOpen: false, replySending: false, replyError: '', pending: null,
+    // issue #2613: owner's own "Send when idle" items waiting for their turn: {items: [{queueId, sentOn}], count, dismissed} or null
+    queuedWait: null,
     // issue #2548: the archived run being read ({archiveId, number, startedMs, endedMs, key}) or null = the current run
     run: null,
     // issue #2593: {token, kind, focusFilter}: a request to open the resource / link tray (the row menu); the token makes a repeat count
@@ -223,6 +225,10 @@ export function createPortfolioTurnPanel({
     if (!state.open || !e || !Number.isFinite(number) || number < 1 || number > e.latest || number === state.number) return
     // issue 2510: the owner stepping to a turn older than the one they sent from abandons the follow (the notice applies)
     if (state.pending && number < state.pending.sentOn) clearPending()
+    if (state.queuedWait) {
+      const kept = state.queuedWait.items.filter((i) => number >= i.sentOn)
+      state.queuedWait = kept.length ? { ...state.queuedWait, items: kept, count: kept.length } : null
+    }
     state.number = number
     if (state.notice && number === e.latest) state.notice = null
     syncUrl()
@@ -544,8 +550,9 @@ export function createPortfolioTurnPanel({
     state.replyOpen = false
     if (later) {
       // issue 2521: a delayed message starts its turn whenever the queue delivers it (possibly much later), so there is NO 2510 follow
-      // wait (no pending state, no 30 s timer); the "N queued" indicator carries it until it is delivered.
+      // wait (no 30 s timer); issue 2613: it is followed by queue item id (startQueuedWait), with no deadline.
       refetchQueue()
+      if (res.queueId) startQueuedWait({ queueId: res.queueId, sentOn })
       const stopped = rs.kind === 'later'
       const text = queueStore?.isPaused(id)
         ? `Queued for ${name}, the queue is paused: it stays pending until the queue is resumed`
@@ -580,6 +587,58 @@ export function createPortfolioTurnPanel({
     pendingTimer = setTimeout(tick, PENDING_POLL_MS)
     pendingDeadline = setTimeout(() => { clearPending(); scheduleRefresh() }, PENDING_TIMEOUT_MS)
   }
+  // ---- follow the owner's own queued message (issue 2613) ------------------------------------------
+  // The turn a delivered queue item starts carries `queue_id` (turns API); matching is by that exact id, so scheduled prompts, other
+  // queue items and comm turns never match and the wait needs no deadline. It ends on a match, a cancelled / failed / removed item, a
+  // reset, closing the panel or switching session, or the owner stepping to a turn older than the one they sent from. Not restored on reload.
+  function clearQueuedWait() { if (state.queuedWait) state.queuedWait = null }
+  function startQueuedWait({ queueId, sentOn }) {
+    const w = state.queuedWait
+    state.queuedWait = w
+      ? { ...w, items: [...w.items, { queueId, sentOn }], count: w.count + 1, dismissed: false }
+      : { items: [{ queueId, sentOn }], count: 1, dismissed: false }
+  }
+  function dismissQueuedWait() { if (state.queuedWait) state.queuedWait = { ...state.queuedWait, dismissed: true } }
+  function resolveQueuedWait(e, reset) {
+    const w = state.queuedWait
+    if (!w) return
+    if (reset) { clearQueuedWait(); return }
+    const match = findQueuedTurn(e, w.items.map((i) => i.queueId))
+    if (!match) return
+    const item = w.items.find((i) => i.queueId === match.queueId)
+    const eligible = state.number >= item.sentOn && state.number < match.number
+    clearQueuedWait() // the first started item wins; later ones raise the normal newer-turn signal
+    if (eligible) go(match.number)
+  }
+  // an item that was cancelled / failed / removed ends its own wait; a delivered one waits for its turn (refresh now)
+  watch(() => {
+    const w = state.queuedWait
+    if (!w || !queueStore || !state.sessionId) return null
+    const byId = new Map(queueStore.getItems?.(state.sessionId)?.map((i) => [i.queue_id, i.status]) ?? [])
+    return w.items.map((i) => `${i.queueId}:${byId.get(i.queueId) ?? ''}`).join('|')
+  }, (sig) => {
+    const w = state.queuedWait
+    if (!sig || !w) return
+    const byId = new Map(queueStore.getItems(state.sessionId).map((i) => [i.queue_id, i.status]))
+    const more = queueStore.hasMore?.(state.sessionId)
+    // an item not listed yet (the enqueue refetch is in flight) is kept until it has been seen once; seen then gone = removed
+    const live = w.items.map((i) => {
+      const st = byId.get(i.queueId)
+      if (st === 'pending' || st === 'sent') return i.seen ? i : { ...i, seen: true }
+      return st === undefined && (!i.seen || more) ? i : null
+    }).filter(Boolean)
+    if (!live.length) clearQueuedWait()
+    else if (live.length !== w.items.length || live.some((i, k) => i !== w.items[k])) state.queuedWait = { ...w, items: live, count: live.length }
+    if (live.some((i) => byId.get(i.queueId) === 'sent')) scheduleRefresh()
+  })
+  /** What the waiting text says: 'paused' | 'start' (stopped session) | 'idle' (busy session). */
+  const queuedWaiting = computed(() => {
+    const w = state.queuedWait
+    if (!w || !state.open) return null
+    const kind = queueStore?.isPaused(state.sessionId) ? 'paused' : session.value?.state === 'active' ? 'idle' : 'start'
+    return { count: w.count, kind, dismissed: w.dismissed }
+  })
+
   /** Called with a fresh entry: follow the matching turn when the owner is still where they sent from, else drop the wait. */
   function resolvePending(e, reset) {
     const p = state.pending
@@ -593,7 +652,7 @@ export function createPortfolioTurnPanel({
   }
 
   // ---- live refresh ----------------------------------------------------------------------------------
-  function clearTimers() { clearTimeout(stepTimer); clearTimeout(refreshTimer); clearPending(); inflight = false; rerun = false }
+  function clearTimers() { clearTimeout(stepTimer); clearTimeout(refreshTimer); clearPending(); clearQueuedWait(); inflight = false; rerun = false }
   function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
     if (!state.open || state.run || !entry.value || entry.value.status !== 'ready') return
     state.stale = true
@@ -620,6 +679,7 @@ export function createPortfolioTurnPanel({
     if (e.status === 'gone') { goneClose(); return }
     if (state.number > e.latest || r.reset) { state.number = e.latest; syncUrl() }
     resolvePending(e, r.reset)
+    resolveQueuedWait(e, r.reset)
     pruneDrafts(e)
     if (r.newLatest && state.number !== e.latest) state.notice = e.latest
     else if (state.number === e.latest) state.notice = null
@@ -701,7 +761,7 @@ export function createPortfolioTurnPanel({
     state, entry, turn, since, isLatest, waiting, ownsPrompt, waitingOn, pointsElsewhere, goToWaiting, canMarkRead, previousTurn,
     open, close, step, go, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
     answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
-    reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued,
+    reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued, queuedWaiting, dismissQueuedWait,
     getOpener: () => opener,
     /** Selector of the row the panel returns focus to when the opener is gone. */
     fallbackRow: () => (state.sessionId ? `[data-pf-row][data-session-id="${CSS.escape(state.sessionId)}"]` : null),
