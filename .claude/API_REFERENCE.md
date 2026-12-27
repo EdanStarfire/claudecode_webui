@@ -29,8 +29,10 @@ Groups that span projects. Definitions in `data/global_groups.json` (list order 
 | `PUT` | `/api/global-groups/members` | `{session_ids (<=200), group_id: str\|null}` | `{updated[], unchanged[], missing[], rejected[]}` (partial success; `rejected` = ephemeral; sessions without a project are accepted; 404 unknown `group_id`) |
 | `PUT` | `/api/global-groups/{group_id}` | `{name}` | `{success, group}` (404, 409) |
 | `DELETE` | `/api/global-groups/{group_id}` | | `{success, cleared: N}` (members cleared, sessions never deleted; 404) |
+| `POST` | `/api/global-groups/promote` | `{project_id, project_group_id, mode: "create", name?}` | Promote a project group (never writes project data). Reuses the group whose `promoted_from == {project_id, group_id}`, else creates one named `name` or the project group's name. Sets `global_group_id` on its members unless already set. `{success, created, group, groups, added, added_session_ids, skipped (in another group), already_members, missing}`. 409 `{detail: {code: "name_taken", existing_group_id}}` (never auto-merges), 404 `project_not_found` / `project_group_not_found`, 400 wrong mode |
+| `POST` | `/api/global-groups/{group_id}/promote` | `{project_id, project_group_id, mode: "merge"}` | Same, adding to the existing group (`promoted_from` untouched); 404 unknown group |
 
-Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete; `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
+Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete/promote (when it creates); `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
 
 ### Session Endpoints
 

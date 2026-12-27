@@ -250,6 +250,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       } catch (e) { toast.push({ kind: 'danger', text: `Could not move group ${group.name}: ${errText(e)}` }) }
       return
     }
+    if (key === 'promote-group') { promoteProjectGroup(p, group, { returnFocus }); return }
     if (key === 'rename-group') {
       confirm.ask({
         id: `rename:${p.project_id}:${group.group_id}`,
@@ -273,6 +274,50 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
         },
       }, { returnFocus })
     }
+  }
+
+  // ---- promote a project group (issue #2554) ----------------------------------------------------------------
+  /** Result toast with counts; "skipped" = sessions that already have another global group (never overwritten). */
+  function reportPromote(r, groupName) {
+    const parts = [`${plural(r.added, 'session', 'sessions')} added`]
+    if (r.skipped) parts.push(`${r.skipped} skipped (already in another global group)`)
+    if (r.alreadyMembers) parts.push(`${r.alreadyMembers} already in it`)
+    toast.push({ kind: r.added || r.skipped || r.alreadyMembers ? 'success' : 'info', text: `${r.created ? 'Created' : 'Promoted to'} global group ${groupName}: ${parts.join(', ')}` })
+  }
+  /** Collision dialog: never auto-merges. "Add to existing group X" or "Create 'X (Project)'" (name editable). */
+  function askPromoteCollision(p, group, existing, { returnFocus = null } = {}) {
+    const alt = `${group.name} (${p.name})`.slice(0, 100)
+    confirm.ask({
+      id: `promote-collision:${p.project_id}:${group.group_id}`,
+      kind: 'custom',
+      context: 'Promote to global group',
+      text: `A global group named "${existing.name}" already exists.`,
+      confirmLabel: `Add to existing group ${existing.name}`,
+      secondaryLabel: `Create '${alt}'`,
+      onConfirm: () => runPromote(p, group, { mode: 'merge', groupId: existing.group_id }),
+      onSecondary: () => runPromote(p, group, { mode: 'create', name: alt }),
+    }, { returnFocus })
+  }
+  async function runPromote(p, group, { mode, groupId = null, name = null }, { returnFocus = null } = {}) {
+    try {
+      const r = await globalStore.promote({ projectId: p.project_id, projectGroupId: group.group_id, mode, groupId, name })
+      reportPromote(r, r.group?.name || name || group.name)
+    } catch (e) {
+      const d = e?.data?.detail
+      if (e?.status === 409 && d?.code === 'name_taken') {
+        const existing = globalStore.byId.get(d.existing_group_id) || globalStore.findByName(name || group.name)
+        if (existing) { askPromoteCollision(p, group, existing, { returnFocus }); return }
+      }
+      toast.push({ kind: 'danger', text: `Could not promote group ${group.name}: ${d?.message || errText(e)}` })
+      resync()
+    }
+  }
+  /** "Promote to global group…": a group already promoted from this one is reused; a free name creates directly. */
+  function promoteProjectGroup(p, group, { returnFocus = null } = {}) {
+    const reused = globalStore.groups.find((g) => g.promoted_from?.project_id === p.project_id && g.promoted_from?.group_id === group.group_id)
+    const clash = !reused && globalStore.findByName(group.name)
+    if (clash) { askPromoteCollision(p, group, clash, { returnFocus }); return }
+    return runPromote(p, group, { mode: 'create' }, { returnFocus })
   }
 
   // ---- global groups (issue #2552) ------------------------------------------------------------------------

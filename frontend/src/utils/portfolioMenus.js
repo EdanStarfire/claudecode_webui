@@ -160,6 +160,8 @@ export function groupMenuItems({ group, index = -1, count = 0, selectCount = nul
     item('rename-group', 'Rename group…'),
     item('move-up', 'Move up', index <= 0 ? { disabled: true, hint: 'Already first' } : {}),
     item('move-down', 'Move down', index < 0 || index >= count - 1 ? { disabled: true, hint: 'Already last' } : {}),
+    divider('d2'),
+    item('promote-group', 'Promote to global group…'),
   )
   return out
 }

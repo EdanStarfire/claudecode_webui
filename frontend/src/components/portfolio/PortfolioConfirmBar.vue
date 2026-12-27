@@ -34,6 +34,14 @@
     <div class="pf-confirm-actions">
       <button ref="cancelBtn" type="button" class="pf-confirm-btn" :disabled="running" data-testid="portfolio-confirm-cancel" @click="ctl.cancel()">{{ spec.cancelLabel || 'Cancel' }}</button>
       <button
+        v-if="spec.secondaryLabel"
+        type="button"
+        class="pf-confirm-btn"
+        :disabled="!ctl.canConfirm.value"
+        data-testid="portfolio-confirm-secondary"
+        @click="ctl.confirmSecondary()"
+      >{{ spec.secondaryLabel }}</button>
+      <button
         type="button"
         class="pf-confirm-btn pf-confirm-go"
         :class="{ 'pf-confirm-go-danger': spec.danger }"
