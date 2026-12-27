@@ -289,3 +289,37 @@ describe('custom-group filter', () => {
     expect(scopeSummaryParts({ groupLabels: ['A', 'B', 'C'] })).toMatchObject({ groups: '3 groups', groupsFull: 'A, B, C' })
   })
 })
+
+// Issue #2553: global group filter.
+describe('global group filter (#2553)', async () => {
+  const { globalGroupOptions, sessionGlobalGroupKey } = await import('@/utils/portfolioGrouping')
+  const GG = [{ group_id: 'g1', name: 'Billing' }, { group_id: 'g2', name: 'Onboarding' }]
+  const byId = new Map(GG.map((g) => [g.group_id, g]))
+  const S = (id, g, extra = {}) => ({ session_id: id, name: id, state: 'active', is_processing: false, global_group_id: g, ...extra })
+  const keyOf = (s) => sessionGlobalGroupKey(s, byId)
+
+  it('keys: gg:<id>, gg:none for none and dangling', () => {
+    expect([keyOf(S('a', 'g1')), keyOf(S('b', null)), keyOf(S('c', 'gone'))]).toEqual(['gg:g1', 'gg:none', 'gg:none'])
+  })
+  it('options: all groups under All (+ none when ungrouped), only populated groups in a project scope, nothing without groups', () => {
+    const inScope = [S('a', 'g1'), S('b', null)]
+    expect(globalGroupOptions(GG, inScope, 'all').map((o) => o.key)).toEqual(['gg:g1', 'gg:g2', 'gg:none'])
+    expect(globalGroupOptions(GG, inScope, 'p1').map((o) => o.key)).toEqual(['gg:g1', 'gg:none'])
+    expect(globalGroupOptions(GG, [S('a', 'g1')], 'p1').map((o) => o.key)).toEqual(['gg:g1'])
+    expect(globalGroupOptions([], inScope, 'all')).toEqual([])
+  })
+  it('predicate: OR within the kind, AND with status, search and custom groups', () => {
+    const f = makeSessionFilter({ nowMs: NOW, globalGroups: new Set(['gg:g1', 'gg:none']), globalGroupKeyOf: keyOf })
+    expect([S('a', 'g1'), S('b', 'g2'), S('c', null)].map((s) => f(s, null))).toEqual([true, false, true])
+    const both = makeSessionFilter({ status: 'stopped', query: 'a', nowMs: NOW, globalGroups: new Set(['gg:g1']), globalGroupKeyOf: keyOf })
+    expect(both(S('a', 'g1', { state: 'terminated' }), null)).toBe(true)
+    expect(both(S('a', 'g1'), null)).toBe(false)
+    expect(both(S('a', 'g2', { state: 'terminated' }), null)).toBe(false)
+    expect(makeSessionFilter({ nowMs: NOW, globalGroups: new Set() })).toBeNull()
+  })
+  it('summary: "Global: A, B" up to two, then a count; counts as filtering', () => {
+    expect(scopeSummaryParts({ globalLabels: ['A', 'B'] })).toMatchObject({ global: 'Global: A, B', globalFull: 'A, B', flat: true })
+    expect(scopeSummaryParts({ globalLabels: ['A', 'B', 'C'] }).global).toBe('3 global groups')
+    expect(scopeSummaryParts({}).global).toBeNull()
+  })
+})

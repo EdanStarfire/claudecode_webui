@@ -58,7 +58,7 @@ import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
 import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
 import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 import { makeSessionFilter } from '@/utils/portfolioFilter'
-import { sessionCustomGroupKey } from '@/utils/portfolioGrouping'
+import { sessionCustomGroupKey, sessionGlobalGroupKey } from '@/utils/portfolioGrouping'
 import { usePortfolioTimeView } from '@/composables/usePortfolioTimeView'
 import { usePortfolioWindowLoader } from '@/composables/usePortfolioWindowLoader'
 import { usePortfolioTimeGestures } from '@/composables/usePortfolioTimeGestures'
@@ -207,6 +207,8 @@ const rowFilter = computed(() =>
     isUnread: (id) => sessionStore.isUnreviewed(id),
     customGroups: filters.groups.value,
     customGroupKeyOf: (s, g) => sessionCustomGroupKey(projectStore.projects.get(g?.id), s?.session_id),
+    globalGroups: filters.globalGroups.value,
+    globalGroupKeyOf: (s) => sessionGlobalGroupKey(s, globalGroupsStore.byId),
   })
 )
 

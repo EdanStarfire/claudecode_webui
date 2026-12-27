@@ -1,9 +1,10 @@
 <template>
-  <div class="pf-summary" :class="{ 'pf-summary-groups': !!parts.groups }" data-testid="portfolio-scope-summary">
+  <div class="pf-summary" :class="{ 'pf-summary-groups': !!parts.groups || !!parts.global }" data-testid="portfolio-scope-summary">
     <span>{{ parts.grouping }}</span>
     <span v-if="parts.search" :title="parts.searchFull">· “{{ parts.search }}”</span>
     <span v-if="parts.status">· {{ parts.status }}</span>
     <span v-if="parts.groups" :title="parts.groupsFull" data-testid="portfolio-summary-groups">· {{ parts.groups }}</span>
+    <span v-if="parts.global" :title="parts.globalFull" data-testid="portfolio-summary-global">· {{ parts.global }}</span>
     <span v-if="parts.flat">· flat while filtering</span>
     <button v-if="filters.active.value" type="button" class="pf-summary-clear" data-testid="portfolio-summary-clear" @click="filters.clear()">Clear</button>
   </div>
@@ -20,7 +21,7 @@ import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 const props = defineProps({ groupingLabel: { type: String, default: 'by project' } })
 const filters = usePortfolioFiltersInject()
 const parts = computed(() =>
-  scopeSummaryParts({ groupingLabel: props.groupingLabel, query: filters.query.value, status: filters.status.value, groupLabels: filters.groupLabels.value })
+  scopeSummaryParts({ groupingLabel: props.groupingLabel, query: filters.query.value, status: filters.status.value, groupLabels: filters.groupLabels.value, globalLabels: filters.globalLabels.value })
 )
 </script>
 

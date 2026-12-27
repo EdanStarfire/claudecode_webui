@@ -36,7 +36,7 @@ import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { ALL_SCOPE, isProcessing, resolveScope, sessionsInScope } from '@/utils/portfolioScope'
-import { customGroupOptions } from '@/utils/portfolioGrouping'
+import { customGroupOptions, globalGroupOptions } from '@/utils/portfolioGrouping'
 import { countStatuses } from '@/utils/portfolioFilter'
 import { collapseKeyExists } from '@/utils/portfolioPersist'
 import PortfolioScopeBar from './PortfolioScopeBar.vue'
@@ -100,7 +100,6 @@ const resolved = computed(() =>
 )
 // Issue #2439 (P6): status filter + search, instance state (cleared when the page unmounts, kept on scope change).
 // Issue #2507: plus the custom-group filter, whose options follow the scope.
-providePortfolioFilters(computed(() => customGroupOptions(projectStore.orderedProjects, resolved.value.scope)))
 // Issue #2441 (P8): menus, toasts, the confirmation bar and the fleet operations (instance state).
 const projectIdsInScope = computed(() => {
   const all = projectStore.orderedProjects.filter((p) => (p.session_ids || []).length > 0).map((p) => p.project_id)
@@ -109,6 +108,11 @@ const projectIdsInScope = computed(() => {
 // One assignment feeds the footer counts, the rows and the status counts (footer == rows == counts).
 const scopeSessions = computed(() =>
   sessionsInScope(resolved.value.scope, projectStore.projects, sessionStore.sessions)
+)
+// Issue #2553: plus the global group filter; its options follow the scope sessions.
+providePortfolioFilters(
+  computed(() => customGroupOptions(projectStore.orderedProjects, resolved.value.scope)),
+  computed(() => globalGroupOptions(globalGroupsStore.groups, scopeSessions.value, resolved.value.scope)),
 )
 // Issue #2458 (P9): selection (instance state, cleared when the page unmounts). Selected ids that leave the
 // page scope (deleted, other scope) are pruned; ids a filter merely hides stay.

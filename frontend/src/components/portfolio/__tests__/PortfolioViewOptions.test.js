@@ -85,7 +85,7 @@ describe('View section', () => {
     await openPanel(r)
     const order = [...r.getByTestId('portfolio-options-panel').querySelectorAll('section')].map((s) => s.getAttribute('data-testid'))
     expect(order.indexOf('portfolio-options-groups')).toBe(order.indexOf('portfolio-options-status') + 1)
-    expect(order.indexOf('portfolio-options-global-groups')).toBe(order.indexOf('portfolio-options-groups') + 1)
+    expect(order.indexOf('portfolio-options-global-groups')).toBe(order.indexOf('portfolio-options-groups') + 1) // no global groups in this setup: the filter section is hidden
     expect(order.indexOf('portfolio-options-view')).toBe(order.indexOf('portfolio-options-global-groups') + 1)
     expect(order.indexOf('portfolio-options-view')).toBeLessThan(order.indexOf('portfolio-options-key'))
   })
