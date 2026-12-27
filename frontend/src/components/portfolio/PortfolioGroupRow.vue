@@ -7,7 +7,7 @@
     :data-pf-key="row.key"
     :aria-rowindex="nav.rowIndex(row.key)"
     data-testid="portfolio-group-row"
-    :data-project-id="row.kind === 'status' ? null : row.id"
+    :data-project-id="row.kind === 'status' || row.kind === 'global' ? null : row.id"
     :data-group-kind="row.kind || 'project'"
     :data-group-key="row.key"
     :aria-level="1"
@@ -49,7 +49,7 @@
         <template v-if="row.qualifier"><span class="pf-group-qual" data-testid="portfolio-group-qualifier">{{ row.qualifier }}</span><span class="pf-group-sep"> › </span><span class="pf-group-leaf" data-testid="portfolio-group-leaf">{{ row.name }}</span></template>
         <template v-else>{{ shownName }}</template>
       </span>
-      <span class="pf-group-count">{{ row.sessionCount }}</span>
+      <span class="pf-group-count" :title="countTitle" data-testid="portfolio-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
       <PortfolioMenuButton
         v-if="hasMenu"
@@ -65,7 +65,11 @@
       <PortfolioTrack kind="group" :child-entries="childEntries" />
     </div>
     <div class="pf-cell pf-cell-activity" role="gridcell">
-      <template v-if="hasCounts">
+      <template v-if="hasCounts || showUnread">
+        <span v-if="showUnread" class="pf-sum pf-sum-unread" :title="`${row.unreadCount} unread`" data-testid="portfolio-sum-unread">
+          <PortfolioStatusDot :status="idleStatus" unread />
+          <span class="pf-sum-n">{{ row.unreadCount }}</span>
+        </span>
         <span
           v-for="c in counts"
           :key="c.key"
@@ -129,6 +133,16 @@ function onCheck(e) {
 }
 const shownName = computed(() => props.row.label || props.row.name)
 const summary = computed(() => groupSummary(props.row.items, props.nowMs))
+// Issue #2551: global group rows also count the unread sessions of the bucket; the count's tooltip gives the program-wide total.
+const idleStatus = displayStatus({ state: 'active', is_processing: false })
+const showUnread = computed(() => props.row.kind === 'global' && props.row.unreadCount > 0)
+const shownTotal = computed(() => (typeof props.row.totalCount === 'number' ? props.row.totalCount : props.row.sessionCount))
+const countTitle = computed(() => {
+  const r = props.row
+  if (r.kind !== 'global' || typeof r.programTotal !== 'number') return undefined
+  if (r.programTotal === shownTotal.value) return plural(r.programTotal, 'session')
+  return `${shownTotal.value} here, ${r.programTotal} in all projects`
+})
 const hasCounts = computed(() => summary.value.error + summary.value.paused + summary.value.processing > 0)
 const counts = computed(() => {
   const s = summary.value
@@ -145,7 +159,9 @@ const ariaLabel = computed(() => {
   if (s.error) parts.push(`${s.error} in error`)
   if (s.paused) parts.push(`${s.paused} paused on you`)
   if (s.processing) parts.push(`${s.processing} processing`)
-  if (!hasCounts.value) parts.push(`last activity ${s.recent}`)
+  if (showUnread.value) parts.push(`${props.row.unreadCount} unread`)
+  if (countTitle.value && props.row.programTotal !== shownTotal.value) parts.push(countTitle.value)
+  if (!hasCounts.value && !showUnread.value) parts.push(`last activity ${s.recent}`)
   return parts.join(', ')
 })
 </script>

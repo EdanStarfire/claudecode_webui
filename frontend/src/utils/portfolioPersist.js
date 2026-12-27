@@ -1,7 +1,7 @@
 // Per-browser persistence of the Portfolio view state (issue #2462): collapse keys per grouping and the
 // time span. Plain localStorage JSON under `webui-portfolio-*` keys like the P7 options; every read is
 // validated and falls back to the default silently, blocked or full storage never throws.
-import { GROUPING_KEYS, STATUS_GROUPS } from './portfolioGrouping'
+import { GLOBAL_NONE_ID, GROUPING_KEYS, STATUS_GROUPS } from './portfolioGrouping'
 import { NO_PROJECT_ID } from './portfolioScope'
 import { MAX_SPAN_MS, MIN_SPAN_MS, RANGES } from './portfolioView'
 
@@ -32,12 +32,17 @@ export function readCollapse() {
 
 /**
  * Predicate for `prune`: does the entity behind a collapse key still exist? Keys: `p:<project>` (also the
- * synthetic no-project group), `st:<status>`, `cg:<project>:<group>` and `s:<session>`; unknown shapes are dropped.
+ * synthetic no-project group), `st:<status>`, `cg:<project>:<group>`, `gg:<group>` / `gg:none` and `s:<session>`; unknown shapes are dropped.
  */
-export function collapseKeyExists({ projects, sessions }) {
+export function collapseKeyExists({ projects, sessions, globalGroups = null, globalLoaded = false }) {
   return (key) => {
     if (key.startsWith('p:')) { const id = key.slice(2); return id === NO_PROJECT_ID || projects.has(id) }
     if (key.startsWith('st:')) return STATUS_GROUPS.some((g) => g.key === key.slice(3))
+    if (key.startsWith('gg:')) {
+      // Issue #2551: only a LOADED definition list may judge a group id (else every key would be dropped on first load).
+      const id = key.slice(3)
+      return id === GLOBAL_NONE_ID || !globalLoaded || (globalGroups || []).some((g) => g.group_id === id)
+    }
     if (key.startsWith('s:')) return sessions.has(key.slice(2))
     if (key.startsWith('cg:')) {
       const [pid, gid] = [key.slice(3).split(':')[0], key.slice(3).split(':').slice(1).join(':')]

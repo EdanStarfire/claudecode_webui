@@ -17,6 +17,7 @@ import { usePortfolioTrayStore } from './portfolioTray'
 import { useLinksStore } from './links'
 import { usePortfolioStintsStore } from './portfolioStints'
 import { usePortfolioRunsStore } from './portfolioRuns'
+import { useGlobalGroupsStore } from './globalGroups'
 import { useUsageStore } from './usage'
 import router from '@/router'
 import { notify } from '@/composables/useNotifications'
@@ -314,6 +315,8 @@ export const usePollingStore = defineStore('polling', () => {
     appDataLoadPromise = Promise.allSettled([
       projectStore.fetchProjects(),
       sessionStore.fetchSessions(),
+      // Never rejects and never fails the app data (an older Backend without the route just has no groups).
+      useGlobalGroupsStore().fetchGroups(),
     ]).then((results) => {
       const failed = results.some(r => r.status === 'rejected')
       uiStore.setAppDataStatus(failed ? 'failed' : 'loaded')
@@ -332,6 +335,8 @@ export const usePollingStore = defineStore('polling', () => {
     const uiStore = useUIStore()
     if (uiStore.appDataStatus !== 'loaded') {
       loadAppData()
+    } else if (useGlobalGroupsStore().status === 'failed') {
+      useGlobalGroupsStore().fetchGroups()
     }
     const failure = uiStore.deepLinkFailure
     // Only retry if the user is still trying to view the session that failed — if
@@ -1151,10 +1156,13 @@ export const usePollingStore = defineStore('polling', () => {
       }
     },
 
-    // Issue #2550 (G1): the backend emits these; the store that consumes them arrives with G2.
-    // Registered as no-ops so the registry completeness test stays honest.
-    global_groups_updated: () => {},
-    global_group_assignment: () => {},
+    // Issues #2550 / #2551: definitions (full list) and membership changes. `project_updated` is not involved.
+    global_groups_updated: (payload) => {
+      if (Array.isArray(payload.data?.groups)) useGlobalGroupsStore().setGroups(payload.data.groups)
+    },
+    global_group_assignment: (payload) => {
+      useGlobalGroupsStore().applyAssignments(payload.data?.changes)
+    },
 
     session_deleted: (payload) => {
       const sessionStore = useSessionStore()

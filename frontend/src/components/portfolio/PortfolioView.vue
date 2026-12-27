@@ -34,6 +34,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { ALL_SCOPE, isProcessing, resolveScope, sessionsInScope } from '@/utils/portfolioScope'
 import { customGroupOptions } from '@/utils/portfolioGrouping'
 import { countStatuses } from '@/utils/portfolioFilter'
@@ -85,8 +86,14 @@ const esc = providePortfolioEsc({ isDialogOpen: () => !!uiStore.activeModal || !
 const loaded = computed(() => uiStore.appDataStatus === 'loaded')
 // Issue #2462: once per visit, after the app data has loaded (never before, an empty store would wipe the state),
 // forget collapse keys of projects / groups / sessions that no longer exist (checked against ALL of them, not the scope).
-watch(loaded, (ok) => {
-  if (ok) collapse.prune(collapseKeyExists({ projects: projectStore.projects, sessions: sessionStore.sessions }))
+// Issue #2551: `gg:` keys are judged only once the global groups store has loaded too (it prunes again when that lands).
+const globalGroupsStore = useGlobalGroupsStore()
+watch([loaded, () => globalGroupsStore.loaded], ([ok, ggOk]) => {
+  if (ok) {
+    collapse.prune(collapseKeyExists({
+      projects: projectStore.projects, sessions: sessionStore.sessions, globalGroups: globalGroupsStore.groups, globalLoaded: ggOk,
+    }))
+  }
 }, { immediate: true })
 const resolved = computed(() =>
   resolveScope(route.query.project, projectStore.projects, loaded.value)

@@ -48,6 +48,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { makeComparator } from '@/utils/portfolioSort'
 import { usePortfolioViewOptionsInject } from '@/composables/usePortfolioViewOptions'
 import { buildPortfolioRows } from '@/utils/portfolioHierarchy'
@@ -87,6 +88,7 @@ const props = defineProps({
 })
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
+const globalGroupsStore = useGlobalGroupsStore()
 const viewOptions = usePortfolioViewOptionsInject()
 const collapse = usePortfolioCollapse()
 const collapsed = computed(() => collapse.collapsedFor(viewOptions.grouping.value))
@@ -213,6 +215,7 @@ const buildModel = (collapsedSet) =>
     isUnread: (id) => sessionStore.isUnreviewed(id),
     filter: rowFilter.value,
     grouping: viewOptions.grouping.value,
+    globalGroups: globalGroupsStore.groups,
   })
 const model = computed(() => buildModel(collapsed.value))
 collapse.setRowsProvider(() => buildModel(new Set()).rows)

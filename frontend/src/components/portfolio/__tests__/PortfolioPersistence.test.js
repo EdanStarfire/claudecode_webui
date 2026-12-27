@@ -8,6 +8,7 @@ import PortfolioFooter from '@/components/portfolio/PortfolioFooter.vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { apiGet } from '@/utils/api'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 import { createPortfolioTimeView } from '@/composables/usePortfolioTimeView'
@@ -103,6 +104,23 @@ describe('collapse persistence (#2462)', () => {
     await setup({ ...data(), existing: r })
     expect(stored().project).toEqual(['p:p1', 's:a'])
     expect(stored().status).toEqual(['st:idle'])
+  })
+
+  it('gg: keys are pruned only after the global groups store loaded (slow load keeps them) (#2551)', async () => {
+    localStorage.setItem('webui-portfolio-collapse', JSON.stringify({ global: ['gg:g1', 'gg:none', 'gg:gone'] }))
+    const r = await setup(data())
+    expect(stored().global).toEqual(['gg:g1', 'gg:none', 'gg:gone'])
+    useGlobalGroupsStore(r.pinia).setGroups([{ group_id: 'g1', name: 'A' }])
+    await flushPromises()
+    expect(stored().global).toEqual(['gg:g1', 'gg:none'])
+  })
+
+  it('collapseKeyExists handles gg: keys (#2551)', () => {
+    const ctx = { projects: new Map(), sessions: new Map(), globalGroups: [{ group_id: 'g1' }], globalLoaded: true }
+    expect(collapseKeyExists(ctx)('gg:g1')).toBe(true)
+    expect(collapseKeyExists(ctx)('gg:none')).toBe(true)
+    expect(collapseKeyExists(ctx)('gg:x')).toBe(false)
+    expect(collapseKeyExists({ ...ctx, globalLoaded: false })('gg:x')).toBe(true)
   })
 
   it('a corrupt or invalid value falls back to expanded without errors', async () => {
