@@ -169,3 +169,31 @@ export function groupByGlobal(globalGroups, assigned, inScope) {
     { ...mk(GLOBAL_NONE_ID, NO_GLOBAL_GROUP_NAME, none, noneTotal), synthetic: true },
   ]
 }
+
+/**
+ * Issue #2553: the global group filter options for a scope. Keys are `gg:<id>` (the grouping row keys) and `gg:none`
+ * ("No global group"). Under All every defined group is offered (empty ones are shown by the grouping too); in a
+ * single-project scope only groups with members in scope; `gg:none` only when a session in scope has no (known)
+ * group. Nothing is offered while no global group exists.
+ * @param {{group_id: string, name: string}[]} globalGroups ordered definitions
+ * @param {object[]} inScope the sessions of the scope
+ * @returns {{key: string, groupId: string, name: string, label: string}[]}
+ */
+export function globalGroupOptions(globalGroups, inScope, scope) {
+  if (!globalGroups.length) return []
+  const byId = new Map(globalGroups.map((g) => [g.group_id, g]))
+  const used = new Set()
+  let ungrouped = false
+  for (const s of inScope) {
+    const g = sessionGlobalGroup(s, byId)
+    if (g) used.add(g.group_id); else ungrouped = true
+  }
+  const out = globalGroups
+    .filter((g) => scope === 'all' || used.has(g.group_id))
+    .map((g) => ({ key: globalGroupKey(g.group_id), groupId: g.group_id, name: g.name, label: g.name }))
+  if (ungrouped) out.push({ key: globalGroupKey(GLOBAL_NONE_ID), groupId: GLOBAL_NONE_ID, name: NO_GLOBAL_GROUP_NAME, label: NO_GLOBAL_GROUP_NAME })
+  return out
+}
+
+/** Filter key of a session's global group (`gg:<id>`), or `gg:none` for none / a dangling id. */
+export const sessionGlobalGroupKey = (session, byId) => globalGroupKey(sessionGlobalGroup(session, byId)?.group_id ?? GLOBAL_NONE_ID)

@@ -4,7 +4,7 @@
       ref="btn"
       type="button"
       class="pf-options-btn"
-      :aria-label="groupCount ? `Options, ${groupCount} custom ${groupCount === 1 ? 'group' : 'groups'} selected` : 'Options'"
+      :aria-label="groupCount ? `Options, ${groupCount} ${filters.globalGroups.value.size ? '' : 'custom '}${groupCount === 1 ? 'group' : 'groups'} selected` : 'Options'"
       aria-haspopup="true"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="panelId"
@@ -28,7 +28,8 @@ import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEs
 defineProps({ counts: { type: Object, default: () => ({}) } })
 // Issue #2507: a badge with the number of selected custom groups keeps an active group filter visible with the panel closed (phones hide the summary line).
 const filters = usePortfolioFiltersInject()
-const groupCount = computed(() => filters.groups.value.size)
+// Issue #2553: project and global group selections count together.
+const groupCount = computed(() => filters.groups.value.size + filters.globalGroups.value.size)
 let seq = 0
 const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2, 7)}`
 const open = ref(false)
