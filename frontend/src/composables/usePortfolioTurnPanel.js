@@ -5,7 +5,7 @@ import { usePortfolioRunsStore } from '@/stores/portfolioRuns'
 import { ESC_PRIORITY, ESC_PRIORITY_NONMODAL } from './usePortfolioEsc'
 import { panelIsModal } from './usePortfolioPanelMode'
 import { displayStatus } from '@/utils/portfolioStatus'
-import { findStartedTurn, openQuery, parseTurnQuery, promptModels, runUnavailableText, sinceList, stepTarget } from '@/utils/portfolioTurns'
+import { findStartedTurn, openQuery, parseTurnQuery, promptModels, runUnavailableText, sinceList, stepTarget, waitsElsewhere } from '@/utils/portfolioTurns'
 import { outcomeOf } from '@/utils/portfolioAnswer'
 import { entryFromBody, isShownEntry } from '@/utils/portfolioAnswered'
 import { replyState } from '@/utils/portfolioReply'
@@ -57,6 +57,7 @@ export function createPortfolioTurnPanel({
   const kept = reactive({})
   const locks = new Set()
   const remembered = reactive({})
+  const rememberedAt = reactive({}) // request id -> the turn number it was shown on (issue 2599: prompts live on their own turn)
   // issue #2568: the answered view of a question this panel just answered, until the refetched turn carries `answered_questions` for it
   const optimistic = reactive({})
   let opener = null
@@ -79,12 +80,17 @@ export function createPortfolioTurnPanel({
   const since = computed(() => sinceList([...(entry.value?.headlines.values() ?? [])], state.lookedAt, { archived: !!state.run }))
   const isLatest = computed(() => !!entry.value && state.number === entry.value.latest)
   const waiting = computed(() => turn.value?.status === 'waiting_on_you')
-  const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value || answerBlockShown() }))
+  // issue 2599: the turn (any turn of this session) that owns the open request, and whether it is not the viewed one
+  const waitingOn = computed(() => (state.run ? null : entry.value?.waitingOn ?? null))
+  const pointsElsewhere = computed(() => waitingOn.value !== null && waitingOn.value !== state.number)
+  // the viewed turn owns the answer controls (a latest turn that only points at an earlier waiting turn does not)
+  const ownsPrompt = computed(() => waiting.value && !waitsElsewhere(turn.value))
+  const reply = computed(() => replyState(session.value, { ...replyEnv(), promptShown: waiting.value || waitingOn.value !== null || answerBlockShown() }))
   /** The bar shows only on the latest turn that is not waiting on the owner (a waiting turn owns the answer block). */
   // (a prompt kept on screen with its notice, e.g. "Answered elsewhere", also owns the slot: the answer block and the bar never render together)
   // a prompt we answered ourselves stays visible as "Answer sent" (issue 2484) but no longer owns the slot: the bar is usable again
   const answerBlockShown = () => shownPrompts.value.some((p) => answers[p.requestId]?.phase !== 'answered')
-  const replyVisible = computed(() => !state.run && !!turn.value && isLatest.value && !waiting.value && !answerBlockShown())
+  const replyVisible = computed(() => !state.run && !!turn.value && isLatest.value && !ownsPrompt.value && !answerBlockShown())
   const replyExpanded = computed(() => state.replyOpen && replyVisible.value && reply.value.enabled)
   const canMarkRead = computed(() => !state.run && !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
   const previousTurn = computed(() => {
@@ -344,6 +350,7 @@ export function createPortfolioTurnPanel({
   // instead of vanishing with the refetched turn; prompts we answered ourselves are not kept.
   const remember = (prompt, { keep = false } = {}) => {
     remembered[prompt.requestId] = prompt
+    rememberedAt[prompt.requestId] = state.number
     if (keep) keepDraft(prompt)
   }
   // A prompt that is no longer pending loses its draft (AC4); the text stays visible, read-only, until the panel moves on (edge case).
@@ -364,7 +371,7 @@ export function createPortfolioTurnPanel({
   /** What the panel renders as answered questions: persisted entries plus the optimistic ones the refetch has not replaced yet. */
   const answeredEntries = computed(() => {
     const ids = new Set(persistedAnswered.value.map((e) => e.tool_use_id))
-    const mine = isLatest.value && !state.run ? Object.values(optimistic).filter((e) => e.turn === state.number && !ids.has(e.tool_use_id)) : []
+    const mine = !state.run ? Object.values(optimistic).filter((e) => e.turn === state.number && !ids.has(e.tool_use_id)) : []
     return [...persistedAnswered.value, ...mine]
   })
   const shownPrompts = computed(() => {
@@ -372,9 +379,11 @@ export function createPortfolioTurnPanel({
     const settled = new Set(persistedAnswered.value.map((e) => e.tool_use_id))
     const live = livePrompts().filter((p) => answers[p.requestId]?.phase !== 'answered' && !(p.toolUseId && settled.has(p.toolUseId)))
     const ids = new Set(live.map((p) => p.requestId))
-    const extra = isLatest.value ? Object.values(remembered).filter((p) => !ids.has(p.requestId) && !(p.toolUseId && settled.has(p.toolUseId))) : []
+    const extra = !state.run ? Object.values(remembered).filter((p) => rememberedAt[p.requestId] === state.number && !ids.has(p.requestId) && !(p.toolUseId && settled.has(p.toolUseId))) : []
     return [...live, ...extra]
   })
+  /** Issue 2599: go to the turn that owns the open request (the pointer note's link). */
+  const goToWaiting = () => { if (waitingOn.value !== null) go(waitingOn.value) }
   /** The first prompt still open (API order, oldest first): the only one that can be answered. */
   function activePrompt() {
     return livePrompts().find((p) => p.kind !== 'relay' && p.requestId && p.answerable === true && answers[p.requestId]?.phase !== 'answered' && answers[p.requestId]?.phase !== 'gone') || null
@@ -402,7 +411,7 @@ export function createPortfolioTurnPanel({
     locks.add(rid)
     try {
       const active = activePrompt()
-      const live = state.open && isLatest.value && waiting.value && session.value?.state === 'paused' && active?.requestId === rid
+      const live = state.open && !state.run && ownsPrompt.value && session.value?.state === 'paused' && active?.requestId === rid
       if (!live) {
         answers[rid] = { phase: 'gone', error: null }
         remember(prompt, { keep: true })
@@ -450,7 +459,7 @@ export function createPortfolioTurnPanel({
   /** Nothing left to answer: optimistic row patch (the stream corrects it), mark read; the panel stays open (issue 2484). */
   function finishAnswered(id) {
     sessionStore.updateSession(id, { state: 'active', is_processing: true })
-    sessionStore.markRead(id).catch(() => {})  // the server no-ops a session without a completion
+    if (isLatest.value) sessionStore.markRead(id).catch(() => {})  // the server no-ops a session without a completion; an earlier turn never marks anything
   }
 
   // ---- reply / steer (#2461 PR-B) ---------------------------------------------------------------------
@@ -623,9 +632,9 @@ export function createPortfolioTurnPanel({
   /** AC5: a fresh latest turn names the prompts still pending; drafts of any other request of this session are dropped. */
   function pruneDrafts(e) {
     const id = state.sessionId
-    const latest = e?.turns.get(e.latest)
-    if (!id || !latest) return
-    const pending = latest.status === 'waiting_on_you' ? promptModels(latest).map((p) => p.requestId).filter(Boolean) : []
+    if (!id || !e?.turns.get(e.latest)) return
+    // issue 2599: a request is owned by the turn that raised it, not necessarily the latest one
+    const pending = [...e.turns.values()].filter((t) => t.status === 'waiting_on_you').flatMap((t) => promptModels(t).map((p) => p.requestId)).filter(Boolean)
     const keep = new Set([...pending, ...Object.keys(remembered)])
     drafts.pruneRequests(id, keep)
   }
@@ -689,7 +698,7 @@ export function createPortfolioTurnPanel({
   }
 
   return {
-    state, entry, turn, since, isLatest, waiting, canMarkRead, previousTurn,
+    state, entry, turn, since, isLatest, waiting, ownsPrompt, waitingOn, pointsElsewhere, goToWaiting, canMarkRead, previousTurn,
     open, close, step, go, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
     answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued,

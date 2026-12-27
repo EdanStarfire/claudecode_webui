@@ -29,9 +29,12 @@ describe('replyState', () => {
     for (const st of ['error', 'terminating']) expect(replyState(S(st))).toMatchObject({ reason: 'stopped', openSession: true })
     expect(replyState(S('starting'))).toMatchObject({ reason: 'starting', openSession: false })
   })
-  it('paused with a prompt block shown is disabled (answer first)', () => {
+  it('paused with a request open keeps BOTH actions and carries the waiting note (issue 2599)', () => {
     const r = replyState(S('paused'), { promptShown: true })
-    expect(r).toMatchObject({ kind: 'disabled', enabled: false, reason: 'waiting', openSession: false })
+    expect(r).toMatchObject({ kind: 'queue', enabled: true, immediate: true, delayed: true, label: 'Send now', delayedLabel: 'Send when idle' })
+    expect(r.note).toContain('Waiting on a request')
+    expect(replyState(S('paused'), { promptShown: false }).note).toBe('')
+    expect(replyState(S('active', true), { promptShown: true }).note).toBe('')
   })
   it('stopped-like disabled states explain themselves and offer Open session, never auto-start', () => {
     for (const st of ['error', 'terminating']) {
@@ -43,9 +46,6 @@ describe('replyState', () => {
   })
   it('a stopped (created / terminated) session offers only the delayed action: the queue auto-starts it', () => {
     for (const st of ['created', 'terminated']) expect(replyState(S(st))).toMatchObject({ kind: 'later', immediate: false, delayed: true, openSession: false })
-  })
-  it('a paused session with a prompt block offers neither action', () => {
-    expect(replyState(S('paused'), { promptShown: true })).toMatchObject({ immediate: false, delayed: false })
   })
   it('not connected or backend unreachable disables an otherwise sendable session', () => {
     expect(replyState(S('active'), { connected: false })).toMatchObject({ enabled: false, reason: 'offline' })

@@ -82,6 +82,9 @@ export function startedBy(turn) {
  * three turns, still oldest first. `headlines` may come in any order.
  * @returns {{mode: 'unread'|'upToDate', items: object[], unreadCount: number}}
  */
+/** Issue 2599: the latest turn reads waiting_on_you while an EARLIER turn owns the open request (`waiting_on_turn`). */
+export const waitsElsewhere = (t) => !!t && t.status === 'waiting_on_you' && Number.isFinite(t.waiting_on_turn) && t.waiting_on_turn !== t.number
+
 export function sinceList(headlines, readThroughMs = 0, { archived = false } = {}) {
   const sorted = [...(Array.isArray(headlines) ? headlines : [])].filter((h) => h && Number.isFinite(h.number)).sort((a, b) => a.number - b.number)
   const boundary = Number.isFinite(readThroughMs) ? readThroughMs : 0
@@ -93,7 +96,8 @@ export function sinceList(headlines, readThroughMs = 0, { archived = false } = {
   })
   // Issue #2545: the "needs you" state comes from the same turn status the header / answer block use
   // (`waiting_on_you`); the count is the pending prompts of the waiting turns (at least 1 per waiting turn).
-  const waitingTurns = sorted.filter((h) => h.status === 'waiting_on_you')
+  // issue 2599: a later turn that only points at an earlier waiting turn is not a waiting turn of its own
+  const waitingTurns = sorted.filter((h) => h.status === 'waiting_on_you' && !waitsElsewhere(h))
   const waitingCount = waitingTurns.reduce((n, h) => n + Math.max(1, Array.isArray(h.pending_kinds) ? h.pending_kinds.length : 0), 0)
   const running = sorted.some((h) => h.status === 'running')
   const extra = { waitingCount, waitingNumbers: waitingTurns.map((h) => h.number), running }
@@ -200,8 +204,12 @@ export function continuedChainStart(turn, lookup) {
 }
 
 /** Thin one-line notes: continued from / in, and follow-up runs. `lookup(number)` gives a turn or headline. */
-export function turnNotes(turn, previous, lookup = () => null) {
+export function turnNotes(turn, previous, lookup = () => null, waitingOn = null) {
   const notes = []
+  // issue 2599: another turn owns the open request: say where it is and link to it
+  if (Number.isFinite(waitingOn) && waitingOn !== turn?.number) {
+    notes.push({ key: 'waiting', text: `Waiting on you in turn ${waitingOn}`, target: waitingOn })
+  }
   if (previous && previous.status === 'continued' && previous.continued_in === turn.number) {
     notes.push({ key: 'from', text: `Continued from turn ${previous.number}`, target: previous.number })
   }

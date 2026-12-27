@@ -1,5 +1,6 @@
 <template>
   <div class="pf-dock" data-testid="turn-reply" data-no-step :data-mode="mode">
+    <p v-if="state.note" class="pf-note" data-testid="turn-reply-waiting-note">{{ state.note }}</p>
     <template v-if="!state.enabled">
       <button ref="barEl" type="button" class="pf-bar" disabled aria-describedby="pf-reply-why" data-testid="turn-reply-bar">
         <span class="pf-txt" id="pf-reply-why">{{ state.text }}</span>

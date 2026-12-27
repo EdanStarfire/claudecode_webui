@@ -25,7 +25,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MarkdownView from '@/components/common/MarkdownView.vue'
-import { formatClock, startLabel, startText } from '@/utils/portfolioTurns'
+import { formatClock, startLabel, startText, waitsElsewhere } from '@/utils/portfolioTurns'
 import { parseInstruction } from '@/utils/relayInstruction'
 
 // Issue #2511: the question block, the turn's starting message above the response. Text is sanitised markdown (the
@@ -40,7 +40,7 @@ const noLayout = ref(true)
 const sm = computed(() => (props.turn.starting_message && typeof props.turn.starting_message === 'object' ? props.turn.starting_message : null))
 const label = computed(() => startLabel(props.turn))
 const source = computed(() => (sm.value?.slack ? 'slack' : sm.value?.source || 'user'))
-const waiting = computed(() => props.turn.status === 'waiting_on_you')
+const waiting = computed(() => props.turn.status === 'waiting_on_you' && !waitsElsewhere(props.turn))
 const shown = computed(() => startText(sm.value, parseInstruction))
 const body = computed(() => shown.value.text)
 const attachments = computed(() => (Array.isArray(sm.value?.attachments) ? sm.value.attachments : []))

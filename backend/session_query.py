@@ -38,9 +38,11 @@ from .history_tool_calls import approx_bytes, detail_view, read_call
 from .history_turns import (
     CALL_SCAN_MAX_BYTES,
     SCHEMA_VERSION,
+    apply_live_prompts,
     clamp_limit,
     count_leading_segments,
     group_resources,
+    live_candidates,
     read_turn,
     resources_for_turn,
     select_numbers,
@@ -84,6 +86,7 @@ _BACKGROUND_TASK_PREFILTERS = tuple(
 
 TURN_CACHE_MAX = 64
 TURNS_BUSY_WAIT_S = 5.0
+WAITING_SEARCH_TURNS = 40  # earlier turns searched for the owner of an open request
 TURNS_PER_SESSION_CONCURRENCY = 2
 
 
@@ -690,14 +693,20 @@ class SessionQuery:
             reads, budget_bytes, leading = await asyncio.to_thread(
                 self._read_turns_sync, session_id, reader, state, numbers, view, total, latest_end,
             )
+            permission_service = getattr(self._coordinator, "permission_service", None)
+            pending_ids = getattr(permission_service, "pending_permissions", None) or {}
+            waiting_on = None
+            if pending_ids and total:
+                waiting_on = await asyncio.to_thread(
+                    self._find_waiting_turn, session_id, reader, state, total, latest_end,
+                    reads, numbers, pending_ids,
+                )
         finally:
             sem.release()
         turns: list[dict[str, Any]] = []
         versioned: list[dict] = []
         if view == "full" and reads:
             versioned = group_resources(await self._turn_resources(session_id))
-        permission_service = getattr(self._coordinator, "permission_service", None)
-        pending_ids = getattr(permission_service, "pending_permissions", None) or {}
         for number, read in zip(numbers, reads, strict=True):
             turn = dict(read.turn)
             if view == "full":
@@ -710,6 +719,10 @@ class SessionQuery:
                         {**p, "answerable": p.get("request_id") in pending_ids}
                         for p in turn.get("pending_prompts", [])
                     ]
+            if number != total and read.candidates:
+                turn = apply_live_prompts(turn, read.candidates, pending_ids)
+            if number == total and waiting_on is not None and waiting_on < total:
+                turn = self._later_turn_waiting(turn, waiting_on)
             turns.append(turn)
         lowest = numbers[-1] if numbers else None
         has_more = lowest is not None and lowest > 1
@@ -720,6 +733,7 @@ class SessionQuery:
             "history_id": state.history_id,
             "total_turns": total,
             "latest_turn": total,
+            "waiting_on_turn": waiting_on,
             "leading_unprompted_segments": leading,
             "has_more_before": has_more,
             "next_before": lowest if has_more else None,
@@ -732,6 +746,44 @@ class SessionQuery:
             int((time.perf_counter() - started) * 1000), any(r.truncated for r in reads),
         )
         return payload
+
+    @staticmethod
+    def _later_turn_waiting(turn: dict[str, Any], waiting_on: int) -> dict[str, Any]:
+        """The latest turn while an EARLIER turn holds the open request: it does not claim the
+        prompt and does not read as running (the session is paused on that request)."""
+        if turn.get("status") != "running":
+            return {**turn, "waiting_on_turn": waiting_on}
+        return {
+            **turn, "status": "waiting_on_you", "ended_by": None, "waiting_on_turn": waiting_on,
+            "headline": {"text": f"Waiting on you in turn {waiting_on}", "rule": "waiting_elsewhere"},
+        }
+
+    def _find_waiting_turn(
+        self, session_id: str, reader: Any, state: HistoryIndexState, total: int, latest_end: int,
+        reads: list[Any], numbers: list[int], live_ids: Any,
+    ) -> int | None:
+        """Oldest turn that owns a request still open in the session's live state, looking at the
+        page just read first and then at up to ``WAITING_SEARCH_TURNS`` earlier turns (cached
+        reads). ``None`` when no turn of this session owns one."""
+        found: list[int] = []
+        seen = set()
+        for number, read in zip(numbers, reads, strict=True):
+            seen.add(number)
+            if number == total:
+                continue
+            if live_candidates(read.candidates, live_ids):
+                found.append(number)
+        latest = reads[numbers.index(total)] if total in numbers else None
+        if latest is not None and latest.turn.get("status") == "waiting_on_you":
+            found.append(total)  # its own request (not an earlier turn's)
+        todo = [n for n in range(total - 1, max(0, total - 1 - WAITING_SEARCH_TURNS), -1)
+                if n not in seen]
+        if todo:
+            more, _, _ = self._read_turns_sync(session_id, reader, state, todo, "headlines", total, latest_end)
+            for number, read in zip(todo, more, strict=True):
+                if live_candidates(read.candidates, live_ids):
+                    found.append(number)
+        return min(found) if found else None
 
     def _read_turns_sync(
         self, session_id: str, reader: Any, state: HistoryIndexState, numbers: list[int],

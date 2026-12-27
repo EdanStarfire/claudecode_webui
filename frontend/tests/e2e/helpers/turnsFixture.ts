@@ -3,7 +3,7 @@
  * `serveTurns` mirrors the real paging contract (newest first, before=, view=headlines|full, limit). Pure data, no I/O.
  */
 export type Turn = Record<string, any>;
-export interface Scenario { latest: number; turns: Record<number, Turn>; readThroughTurn: number; empty?: boolean }
+export interface Scenario { waitingOn?: number | null; latest: number; turns: Record<number, Turn>; readThroughTurn: number; empty?: boolean }
 
 const DAY = 86_400;
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -212,7 +212,7 @@ export const SCENARIOS: Record<string, Scenario> = {
 };
 
 export function headlineOf(t: Turn) {
-  return { number: t.number, message_id: t.message_id, cursor: t.cursor, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in, pending_kinds: (t.pending_prompts || []).map((p: Turn) => p.kind) };
+  return { number: t.number, message_id: t.message_id, cursor: t.cursor, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in, waiting_on_turn: t.waiting_on_turn ?? null, pending_kinds: (t.pending_prompts || []).map((p: Turn) => p.kind) };
 }
 
 /** The turns page for a request, mirroring the real endpoint's paging. */
@@ -225,7 +225,7 @@ export function serveTurns(sc: Scenario, params: URLSearchParams) {
   for (let n = Math.min(before - 1, sc.latest); n >= 1 && nums.length < limit; n--) nums.push(n);
   const low = nums.length ? nums[nums.length - 1] : 1;
   return {
-    schema_version: 1, session_id: 'x', history_id: 'h-1', total_turns: sc.latest, latest_turn: sc.latest, leading_unprompted_segments: 0,
+    schema_version: 1, session_id: 'x', history_id: 'h-1', total_turns: sc.latest, latest_turn: sc.latest, waiting_on_turn: sc.waitingOn ?? null, leading_unprompted_segments: 0,
     has_more_before: low > 1, next_before: low > 1 ? low : null, warnings: [],
     turns: nums.map((n) => (view === 'headlines' ? headlineOf(sc.turns[n]) : sc.turns[n])),
   };
