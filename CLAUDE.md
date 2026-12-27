@@ -258,6 +258,7 @@ Named groups that span projects, next to the per-project kanban groups (which ar
 - **Eligibility**: any non-ephemeral session, including sessions without a project; ephemeral sessions are `rejected` by the batch assign (removing a membership is always allowed). Assigning never touches `project_id`, `ProjectInfo.session_ids`, config, queue, schedules or the Legion hierarchy.
 - **Batch assign** `PUT /api/global-groups/members` (<= 200 ids) reports `updated / unchanged / missing / rejected` (partial success is a result, not an error) and emits ONE `global_group_assignment` event. Never reuse `project_updated` for groups (its handler refetches every session).
 - **Deletion**: deleting a group removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted. Deleting a session needs no hook (the field goes with it); deleting a project leaves the groups.
+- **Promote** (`POST /api/global-groups[/{id}]/promote`): opt-in, idempotent by `promoted_from`, never overwrites a membership, never writes project data.
 - **Dev data**: `uv run python backend/tests/global_groups_demo.py --data-dir DIR` (app stopped, empty dir) seeds three projects, a project-less session and three groups through the real managers. Frontend: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
 
 # Docker Proxy (`backend/docker/`)
