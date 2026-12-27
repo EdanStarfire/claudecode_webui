@@ -25,6 +25,11 @@ SAMPLE_EVENTS_BY_TYPE = {
     "schedule_execution": {"type": "schedule_execution", "execution": {}, "schedule_id": "s1"},
     "project_updated": {"type": "project_updated", "data": {"project": {}}},
     "project_deleted": {"type": "project_deleted", "data": {"project_id": "p1"}},
+    "global_groups_updated": {"type": "global_groups_updated", "data": {"groups": []}},
+    "global_group_assignment": {
+        "type": "global_group_assignment",
+        "data": {"changes": [{"session_id": "s1", "group_id": None}]},
+    },
     "session_deleted": {"type": "session_deleted", "data": {"session_id": "s1"}},
     "state_change": {"type": "state_change", "data": {"session_id": "s1"}},
     "session_metadata_updated": {

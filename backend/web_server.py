@@ -302,6 +302,8 @@ class BackendApp:
         # each from, without coordinator needing to understand what's inside them.
         self.coordinator.broadcast_project_updated = self._broadcast_project_updated
         self.coordinator.broadcast_project_deleted = self._broadcast_project_deleted
+        self.coordinator.broadcast_global_groups_updated = self._broadcast_global_groups_updated
+        self.coordinator.broadcast_global_group_assignment = self._broadcast_global_group_assignment
         self.coordinator.broadcast_queue_update = self._broadcast_queue_update
         self.coordinator.broadcast_state_change = self._broadcast_state_change
         self.coordinator.broadcast_server_restarting = self._broadcast_server_restarting
@@ -547,6 +549,26 @@ class BackendApp:
             logger.debug("Appended project_updated for project %s", project.get("project_id"))
         except Exception:
             logger.exception("Error appending project_updated")
+
+    def _broadcast_global_groups_updated(self, groups: list[dict]) -> None:
+        """Emit global_groups_updated (issue #2550): the full definition list."""
+        try:
+            emit(
+                self.ui_queue, QUEUE_UI, "global_groups_updated", {"data": {"groups": groups}},
+                backend_id=self.tenant_context.backend_id,
+            )
+        except Exception:
+            logger.exception("Error appending global_groups_updated")
+
+    def _broadcast_global_group_assignment(self, changes: list[dict]) -> None:
+        """Emit global_group_assignment (issue #2550): one event per batch."""
+        try:
+            emit(
+                self.ui_queue, QUEUE_UI, "global_group_assignment", {"data": {"changes": changes}},
+                backend_id=self.tenant_context.backend_id,
+            )
+        except Exception:
+            logger.exception("Error appending global_group_assignment")
 
     def _broadcast_project_deleted(self, project_id: str) -> None:
         """Emit project_deleted to the global UI poll queue."""

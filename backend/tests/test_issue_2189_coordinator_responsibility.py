@@ -59,7 +59,8 @@ ALLOWLIST: dict[str, int] = {
     # build_core_managers(); relay_manager/service/audit/gate/bridge/mcp_tools are properties).
     # Issue #2103 stage 3a: 348->349 — one `self.relay.inbound.bind(self)` line (delivery sink).
     # Issue #2362: 349->350 — one `self._pending_boot = PendingBoot(self)` line.
-    "__init__": 351,
+    # Issue #2550: 351->352 — one `self.global_group_manager = core.global_group_manager` line.
+    "__init__": 352,
     # --- Orchestration ---
     # Issue #2103: 69->70 — one `await self.relay_service.initialize()` line.
     # Issue #2103 stage 3a: 70->71 — one `await self.relay.inbound.start()` line.

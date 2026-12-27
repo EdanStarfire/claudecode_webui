@@ -819,6 +819,79 @@ class ApplicationService:
     async def broadcast_queue_update(self, session_id: str, action: str, item: dict) -> None:
         await self.coordinator.broadcast_queue_update(session_id, action, item)
 
+    # ==================== GLOBAL GROUPS (issue #2550) ====================
+
+    def _emit_global_groups_updated(self) -> list[dict]:
+        groups = self.coordinator.global_group_manager.list_groups()
+        self.coordinator.broadcast_global_groups_updated(groups)
+        return groups
+
+    async def list_global_groups(self) -> list[dict]:
+        """Definitions in display order, each with ``member_count`` (dangling ids not counted)."""
+        counts: dict[str, int] = {}
+        for s in await self.coordinator.session_manager.list_sessions():
+            if s.global_group_id:
+                counts[s.global_group_id] = counts.get(s.global_group_id, 0) + 1
+        return [
+            {**g, "member_count": counts.get(g["group_id"], 0)}
+            for g in self.coordinator.global_group_manager.list_groups()
+        ]
+
+    async def create_global_group(self, name: str) -> tuple[dict, list[dict]]:
+        group = await self.coordinator.global_group_manager.create_group(name)
+        self._emit_global_groups_updated()
+        groups = await self.list_global_groups()
+        return {**group, "member_count": 0}, groups
+
+    async def rename_global_group(self, group_id: str, name: str) -> dict | None:
+        group = await self.coordinator.global_group_manager.rename_group(group_id, name)
+        if group is None:
+            return None
+        self._emit_global_groups_updated()
+        counts = {g["group_id"]: g["member_count"] for g in await self.list_global_groups()}
+        return {**group, "member_count": counts.get(group_id, 0)}
+
+    async def reorder_global_groups(self, group_ids: list[str]) -> list[dict]:
+        await self.coordinator.global_group_manager.reorder_groups(group_ids)
+        self._emit_global_groups_updated()
+        return await self.list_global_groups()
+
+    async def delete_global_group(self, group_id: str) -> int | None:
+        """Delete the definition and clear its members (sessions are never deleted).
+        Returns the number of cleared members, None when the group is unknown."""
+        if not await self.coordinator.global_group_manager.delete_group(group_id):
+            return None
+        sm = self.coordinator.session_manager
+        changes = []
+        for s in await sm.list_sessions():
+            if s.global_group_id == group_id and await sm.set_global_group_id(
+                s.session_id, None
+            ) == "updated":
+                changes.append({"session_id": s.session_id, "group_id": None})
+        self._emit_global_groups_updated()
+        if changes:
+            self.coordinator.broadcast_global_group_assignment(changes)
+        return len(changes)
+
+    async def assign_global_group_members(
+        self, session_ids: list[str], group_id: str | None
+    ) -> dict | None:
+        """Batch assign (``group_id`` None removes). Partial success; None when the target
+        group is unknown."""
+        if group_id is not None and not self.coordinator.global_group_manager.has_group(group_id):
+            return None
+        sm = self.coordinator.session_manager
+        result: dict[str, list] = {"updated": [], "unchanged": [], "missing": [], "rejected": []}
+        changes = []
+        for sid in dict.fromkeys(session_ids):
+            outcome = await sm.set_global_group_id(sid, group_id)
+            result[outcome].append(sid)
+            if outcome == "updated":
+                changes.append({"session_id": sid, "group_id": group_id})
+        if changes:
+            self.coordinator.broadcast_global_group_assignment(changes)
+        return result
+
     def broadcast_project_updated(self, project: dict) -> None:
         self.coordinator.broadcast_project_updated(project)
 

@@ -17,6 +17,21 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | `PUT` | `/api/projects/reorder` | Reorder projects (`project_ids: string[]`) |
 | `PUT` | `/api/projects/{id}/sessions/reorder` | Reorder sessions within project (`session_ids: string[]`) |
 
+### Global Group Endpoints (issue #2550)
+
+Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Per-project kanban groups are unchanged.
+
+| Method | Path | Body | Result |
+|--------|------|------|--------|
+| `GET` | `/api/global-groups` | | `{groups: [{group_id, name, created_at, promoted_from, member_count}]}` |
+| `POST` | `/api/global-groups` | `{name}` | `{success, group, groups}` (409 duplicate, 422 invalid name) |
+| `PUT` | `/api/global-groups/reorder` | `{group_ids}` | `{success, groups}` (400 unless ids equal the current set) |
+| `PUT` | `/api/global-groups/members` | `{session_ids (<=200), group_id: str\|null}` | `{updated[], unchanged[], missing[], rejected[]}` (partial success; `rejected` = ephemeral; sessions without a project are accepted; 404 unknown `group_id`) |
+| `PUT` | `/api/global-groups/{group_id}` | `{name}` | `{success, group}` (404, 409) |
+| `DELETE` | `/api/global-groups/{group_id}` | | `{success, cleared: N}` (members cleared, sessions never deleted; 404) |
+
+Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete; `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
+
 ### Session Endpoints
 
 | Method | Path | Description |
@@ -434,6 +449,8 @@ into the delivered envelope.
 | `schedule_execution` | ui | `execution`, `schedule_id` |
 | `project_updated` | ui | `data` |
 | `project_deleted` | ui | `data` |
+| `global_groups_updated` | ui | `data` (`{groups}`) |
+| `global_group_assignment` | ui | `data` (`{changes: [{session_id, group_id}]}`) |
 | `session_deleted` | ui | `data` |
 | `state_change` | ui | `data` |
 | `server_restarting` | ui | `message` |

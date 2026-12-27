@@ -1151,6 +1151,11 @@ export const usePollingStore = defineStore('polling', () => {
       }
     },
 
+    // Issue #2550 (G1): the backend emits these; the store that consumes them arrives with G2.
+    // Registered as no-ops so the registry completeness test stays honest.
+    global_groups_updated: () => {},
+    global_group_assignment: () => {},
+
     session_deleted: (payload) => {
       const sessionStore = useSessionStore()
       if (payload.data?.session_id) {

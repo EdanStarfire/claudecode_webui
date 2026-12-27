@@ -152,6 +152,9 @@ class SessionInfo:
     # The timestamps above are dual-written for rollback parity (see read-state helpers below).
     finished_turn_count: int | None = None
     read_up_to: int | None = None
+    # Issue #2550: optional global group (definitions in data/global_groups.json). A dangling id
+    # reads as ungrouped. Never feeds notification/unread logic.
+    global_group_id: str | None = None
     last_counted_result_id: str | None = None  # record id of the last counted result (dedupe)
 
     # Per-session token for secrets resolve endpoint (issue #827)
@@ -212,6 +215,7 @@ class SessionInfo:
             "error_list": self.error_list,
             "expertise_score": self.expertise_score,
             "finished_turn_count": self.finished_turn_count,
+            "global_group_id": self.global_group_id,
             "initial_model": self.initial_model,
             "initial_permission_mode": self.initial_permission_mode,
             "is_ephemeral": self.is_ephemeral,
@@ -333,6 +337,7 @@ class SessionInfo:
         data.setdefault("finished_turn_count", None)
         data.setdefault("read_up_to", None)
         data.setdefault("last_counted_result_id", None)
+        data.setdefault("global_group_id", None)
         data.setdefault("secret_fetch_token", None)
         data.setdefault("secret_placeholders", None)
         data.setdefault("config", {})
@@ -361,7 +366,7 @@ class SessionInfo:
             "last_viewed_at", "secret_fetch_token", "secret_placeholders",
             "links", "last_timestamp_injection_date", "message_schema_version",
             "message_migration_status", "finished_turn_count", "read_up_to",
-            "last_counted_result_id",
+            "last_counted_result_id", "global_group_id",
         }
         for k in list(data.keys()):
             if k not in known:
@@ -1862,6 +1867,22 @@ class SessionManager:
             except Exception as e:
                 logger.error(f"Failed to mark viewed for session {session_id}: {e}")
                 return False
+
+    async def set_global_group_id(self, session_id: str, group_id: str | None) -> str:
+        """Issue #2550: set a session's global group. Returns ``updated``, ``unchanged``,
+        ``missing`` or ``rejected`` (ephemeral; removing a membership is always allowed). Persists only; the caller emits the one
+        ``global_group_assignment`` event, so no per-session metadata notification here."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if not session:
+                return "missing"
+            if group_id is not None and session.is_ephemeral:
+                return "rejected"
+            if session.global_group_id == group_id:
+                return "unchanged"
+            session.global_group_id = group_id
+            await self._persist_session_state(session_id)
+            return "updated"
 
     async def mark_unread(self, session_id: str) -> bool:
         """Restore the unread indicator (issues #1597, #2488).

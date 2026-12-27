@@ -39,6 +39,10 @@ TOP_LEVEL_EVENT_TYPES: dict[str, EventTypeSpec] = {
     ),
     "project_updated": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "project_deleted": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
+    # Issue #2550: global groups. Definitions (full list) and batched membership changes get
+    # their own events so the frontend never refetches sessions (project_updated would).
+    "global_groups_updated": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
+    "global_group_assignment": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "session_deleted": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "state_change": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     # Issue #2159 (epic #1990 stage 6a): the 13 session metadata setters (name,
