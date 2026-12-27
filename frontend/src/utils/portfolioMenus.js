@@ -6,6 +6,7 @@ import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 import { earlierRuns, isExpandable, runLabel } from '@/utils/portfolioRuns'
 
 export const UNASSIGNED_ID = 'unassigned'
+export const GLOBAL_NONE_KEY = 'gmove:none'
 const item = (key, label, extra = {}) => ({ key, label, ...extra })
 const divider = (key) => ({ key, divider: true })
 const heading = (key, label) => ({ key, heading: true, label })
@@ -38,11 +39,12 @@ export function permissionModeItems(session) {
 /**
  * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
  * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop (Force stop for a session stuck stopping, issue #2584); Edit, Manage, New
- * from configuration; Move to. `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
+ * from configuration; Move to project group; Global group (issue #2552: `globalGroups` = {groups: [{group_id, name}], current} or null,
+ * offered for every session incl. project-less ones). `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
  * count of the row (Select with children (N) only when > 0, N includes the session itself). `panel` (issue #2485, the turn
  * panel's session menu) drops Show last turn, Resources and links and the Select entries and adds Permission mode.
  */
-export function sessionMenuItems(session, { unread = false, project = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now(), resourceCount } = {}) {
+export function sessionMenuItems(session, { unread = false, project = null, globalGroups = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now(), resourceCount } = {}) {
   if (!session) return []
   const state = stateOf(session)
   const status = displayStatus(session).key
@@ -92,8 +94,42 @@ export function sessionMenuItems(session, { unread = false, project = null, sele
     if (current !== UNASSIGNED_ID && known) options.push(item('move:unassigned', 'Unassigned'))
     else if (!known && current !== UNASSIGNED_ID) { /* stale assignment: treated as Unassigned */ }
     for (const g of project.groups) if (g.group_id !== current) options.push(item(`move:${g.group_id}`, g.name || 'Untitled'))
-    if (options.length > 0) out.push(divider('d2'), heading('move-h', 'Move to group'), ...options)
+    if (options.length > 0) out.push(divider('d2'), heading('move-h', 'Move to project group'), ...options)
   }
+  if (globalGroups) out.push(divider('d3'), heading('gmove-h', 'Global group'), ...globalGroupMoveItems(globalGroups.groups, [globalGroups.current || null]))
+  return out
+}
+
+/**
+ * Issue #2552: targets of "Global group" (session menu) and "Move to global group" (selection bar). `currents` = the current group id of
+ * each session concerned (null / unknown = none): "No global group" only when some session has one, a group is left out when ALL of them
+ * are already in it. Then "New global group…" (creates, then assigns).
+ */
+export function globalGroupMoveItems(groups, currents = []) {
+  const known = new Set(groups.map((g) => g.group_id))
+  const cur = new Set(currents.map((c) => (c && known.has(c) ? c : null)))
+  const common = cur.size === 1 ? [...cur][0] : undefined
+  const out = []
+  if (cur.size === 0 || [...cur].some((c) => c !== null)) out.push(item(GLOBAL_NONE_KEY, 'No global group'))
+  for (const g of groups) if (g.group_id !== common) out.push(item(`gmove:${g.group_id}`, g.name || 'Untitled'))
+  out.push(item('gnew', 'New global group…'))
+  return out
+}
+
+/**
+ * Issue #2552: global group row menu; `null` for "No global group". Select all, Rename, Move up / down, Delete.
+ */
+export function globalGroupMenuItems({ group, index = -1, count = 0, selectCount = null } = {}) {
+  if (!group || group.kind !== 'global' || !group.groupId || group.synthetic) return null
+  const out = []
+  if (selectCount !== null) out.push(item('select-all', `Select all (${selectCount})`, selectCount === 0 ? { disabled: true, hint: 'No sessions shown' } : {}), divider('d1'))
+  out.push(
+    item('rename-group', 'Rename…'),
+    item('move-up', 'Move up', index <= 0 ? { disabled: true, hint: 'Already first' } : {}),
+    item('move-down', 'Move down', index < 0 || index >= count - 1 ? { disabled: true, hint: 'Already last' } : {}),
+    divider('d2'),
+    item('delete-group', 'Delete group…', { danger: true }),
+  )
   return out
 }
 

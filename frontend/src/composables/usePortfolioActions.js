@@ -5,7 +5,8 @@ import { useSessionStore, buildSeedSessionRoute } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { useLegionStore } from '@/stores/legion'
 import { useQueueStore } from '@/stores/queue'
-import { groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
+import { globalGroupMenuItems, globalGroupMoveItems, groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { createPortfolioMenu } from './usePortfolioMenu'
 import { createPortfolioConfirm } from './usePortfolioConfirm'
 import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
@@ -35,6 +36,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const uiStore = useUIStore()
   const legionStore = useLegionStore()
   const queueStore = useQueueStore()
+  const globalStore = useGlobalGroupsStore()
   const pollingStore = usePollingStore()
   const menus = createPortfolioMenu()
   const toast = toasts ?? usePortfolioToastsLifecycle()
@@ -87,6 +89,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     if (!panel) queueMicrotask(() => tray.ensureFresh(sessionId))
     const items = sessionMenuItems(s, {
       unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s), panel,
+      globalGroups: s.is_ephemeral ? null : { groups: globalStore.groups, current: s.global_group_id || null },
       ...(panel ? {} : { resourceCount: tray.countOf(sessionId) }),
       ...(selection && !panel ? { selectable: true, descendants: Math.max(0, selection.subtreeOf(sessionId).length - 1) } : {}),
     })
@@ -122,6 +125,11 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     return items.map((it) => (it.key === 'resume' || it.key === 'stop-all' ? { ...it, disabled: true, hint: 'In progress' } : it))
   }
   function groupItems(row) {
+    if (row.kind === 'global') {
+      const index = globalStore.groups.findIndex((g) => g.group_id === row.groupId)
+      if (index < 0) return null
+      return globalGroupMenuItems({ group: row, index, count: globalStore.groups.length, ...(selection ? { selectCount: row.items.length } : {}) })
+    }
     const p = row.projectId ? projectStore.getProject(row.projectId) : null
     const groups = p?.kanban_groups || []
     const index = groups.findIndex((g) => g.group_id === row.groupId)
@@ -190,6 +198,14 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
             } catch (e) { toast.push({ kind: 'danger', text: `Could not set the permission mode of ${name}: ${errText(e)}` }) }
           })
         }
+        if (key === 'gnew') return newGlobalGroup({ assignIds: [sessionId], returnFocus: ctx?.returnFocus ?? ctx?.opener ?? null })
+        if (key.startsWith('gmove:')) {
+          const gid = key.slice(6)
+          return withPending(sessionId, async () => {
+            const r = await assignGlobal([sessionId], gid === 'none' ? null : gid)
+            if (r) toast.push(r.updated.length ? { kind: 'success', text: gid === 'none' ? `Removed ${name} from its global group` : `Moved ${name} to ${globalStore.byId.get(gid)?.name || 'the global group'}` } : { kind: 'info', text: 'Already there' })
+          })
+        }
         if (key.startsWith('move:')) {
           const gid = key.slice(5)
           const p = s.project_id ? projectStore.getProject(s.project_id) : null
@@ -220,7 +236,9 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   // ---- custom group -------------------------------------------------------------------------------
-  async function runGroup(key, row, { returnFocus = null } = {}) {
+  async function runGroup(key, row, ctx = {}) {
+    if (row.kind === 'global') return runGlobalGroup(key, row.groupId, { ...ctx, row })
+    const { returnFocus = null } = ctx || {}
     const p = projectStore.getProject(row.projectId)
     const group = (p?.kanban_groups || []).find((g) => g.group_id === row.groupId)
     if (!p || !group) return
@@ -255,6 +273,125 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
         },
       }, { returnFocus })
     }
+  }
+
+  // ---- global groups (issue #2552) ------------------------------------------------------------------------
+  /** Refetch the definitions after a failed write (stale list, group gone); never throws. */
+  const resync = () => globalStore.fetchGroups().catch(() => {})
+  const projectCountText = (ids) => {
+    const real = new Set()
+    let none = false
+    for (const id of ids) {
+      const pid = sessionStore.getSession(id)?.project_id
+      if (pid && projectStore.getProject(pid)) real.add(pid); else none = true
+    }
+    const parts = []
+    if (real.size || !none) parts.push(plural(real.size, 'project', 'projects'))
+    if (none) parts.push('no project')
+    return parts.join(' and ')
+  }
+  /** One assign request; the failure toast refetches the list (AC6). Resolves the result or null. */
+  async function assignGlobal(ids, groupId) {
+    try { return await globalStore.assignMembers(ids, groupId) } catch (e) {
+      toast.push({ kind: 'danger', text: `Could not change the global group: ${errText(e)}` })
+      resync()
+      return null
+    }
+  }
+  const membersOf = (groupId) => [...sessionStore.sessions.values()].filter((s) => !s.is_ephemeral && s.global_group_id === groupId).map((s) => s.session_id)
+  /** Name dialog; creates the group, then assigns `assignIds` (if any) in one request. Resolves nothing (toasts the outcome). */
+  function newGlobalGroup({ assignIds = [], returnFocus = null } = {}) {
+    confirm.ask({
+      id: 'new-global-group',
+      kind: 'custom',
+      context: 'Global group',
+      text: assignIds.length ? `New global group for ${plural(assignIds.length, 'session', 'sessions')}` : 'New global group',
+      confirmLabel: assignIds.length ? 'Create and move' : 'Create',
+      fields: [{ key: 'name', label: 'name', type: 'text', initial: '', maxLength: 100 }],
+      validate: (v) => {
+        const next = String(v.name ?? '').trim()
+        if (!next) return 'Name cannot be empty.'
+        if (globalStore.findByName(next)) return `A global group named "${globalStore.findByName(next).name}" already exists.`
+        return null
+      },
+      onConfirm: async (v) => {
+        const next = String(v.name).trim()
+        let group
+        try { group = await globalStore.createGroup(next) } catch (e) {
+          toast.push({ kind: 'danger', text: `Could not create global group ${next}: ${errText(e)}` })
+          resync()
+          return
+        }
+        if (!assignIds.length) { toast.push({ kind: 'success', text: `Created global group ${group.name}` }); return }
+        const r = await assignGlobal(assignIds, group.group_id)
+        if (r) reportMove(r, assignIds, group.name, group.group_id)
+      },
+    }, { returnFocus })
+  }
+  /** Toast of a batch move: success text, or the partial failures listed by session name. */
+  function reportMove(r, ids, label, groupId) {
+    const notMoved = [...r.missing, ...r.rejected]
+    const where = groupId === null ? 'from their global group' : `to ${label}`
+    if (notMoved.length) {
+      toast.push({ kind: 'danger', text: `Moved ${r.updated.length} of ${ids.length} ${where}; ${notMoved.length} not moved: ${names(notMoved)}` })
+      resync()
+    } else if (r.updated.length === 0) toast.push({ kind: 'info', text: groupId === null ? 'None of them had a global group' : `Already in ${label}` })
+    else if (groupId === null) toast.push({ kind: 'success', text: `Removed ${plural(r.updated.length, 'session', 'sessions')} from their global group (${projectCountText(r.updated)})` })
+    else toast.push({ kind: 'success', text: `Moved ${plural(r.updated.length, 'session', 'sessions')} to ${label} (${projectCountText(r.updated)})` })
+  }
+  /** Group management by id: used by the row menu and the Options "Global groups" manager. */
+  async function runGlobalGroup(key, groupId, { returnFocus = null, row = null } = {}) {
+    const group = globalStore.byId.get(groupId)
+    if (!group) { if (key !== 'new') { toast.push({ kind: 'warning', text: 'That global group no longer exists.' }); resync() } }
+    if (key === 'new') return newGlobalGroup({ returnFocus })
+    if (!group) return
+    if (key === 'select-all') { selection?.enter((row ? row.items.map((it) => it.id) : selection.model.shownIds.filter((id) => sessionStore.getSession(id)?.global_group_id === groupId))); return }
+    if (key === 'move-up' || key === 'move-down') {
+      try {
+        await globalStore.moveGroup(groupId, key === 'move-up' ? -1 : 1)
+        toast.push({ kind: 'success', text: `Moved group ${key === 'move-up' ? 'up' : 'down'}` })
+      } catch (e) { toast.push({ kind: 'danger', text: `Could not move group ${group.name}: ${errText(e)}` }); resync() }
+      return
+    }
+    if (key === 'rename-group') {
+      confirm.ask({
+        id: `rename-global:${groupId}`, kind: 'custom', context: 'Global group', text: 'Rename global group', confirmLabel: 'Rename',
+        fields: [{ key: 'name', label: 'name', type: 'text', initial: group.name || '', maxLength: 100 }],
+        validate: (v) => {
+          const next = String(v.name ?? '').trim()
+          if (!next) return 'Name cannot be empty.'
+          if (next === group.name) return 'Enter a different name.'
+          if (globalStore.findByName(next, groupId)) return `A global group named "${globalStore.findByName(next, groupId).name}" already exists.`
+          return null
+        },
+        onConfirm: async (v) => {
+          const next = String(v.name).trim()
+          try { await globalStore.renameGroup(groupId, next); toast.push({ kind: 'success', text: `Renamed global group to ${next}` }) } catch (e) {
+            toast.push({ kind: 'danger', text: `Could not rename global group ${group.name}: ${errText(e)}` })
+            resync()
+          }
+        },
+      }, { returnFocus })
+      return
+    }
+    if (key === 'delete-group') {
+      const ids = membersOf(groupId)
+      confirm.ask({
+        id: `delete-global:${groupId}`, kind: 'custom', context: 'Global group', danger: true, confirmLabel: 'Delete group',
+        text: deleteText(group.name, ids),
+        onConfirm: async () => {
+          try { await globalStore.deleteGroup(groupId); toast.push({ kind: 'success', text: `Deleted global group ${group.name}` }) } catch (e) {
+            toast.push({ kind: 'danger', text: `Could not delete global group ${group.name}: ${errText(e)}` })
+            resync()
+          }
+        },
+      }, { returnFocus })
+    }
+  }
+  /** "Delete 'X'? N sessions in M projects will have no global group. The sessions are not deleted." */
+  function deleteText(name, ids) {
+    if (ids.length === 0) return `Delete '${name}'? It has no sessions.`
+    return `Delete '${name}'? ${plural(ids.length, 'session', 'sessions')} in ${projectCountText(ids)} will have no global group. The sessions are not deleted.`
   }
 
   // ---- selection batch (issue #2458, P9): non-destructive operations on the selected AND shown sessions ----
@@ -295,7 +432,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   function moveItems() {
     if (!moveState().enabled) return []
     const project = projectInfoById(selection.info.projects[0])
-    return [{ key: 'move-h', heading: true, label: 'Move to group' }, ...moveTargetItems(project, selection.selectedShown)]
+    return [{ key: 'move-h', heading: true, label: 'Move to project group' }, ...moveTargetItems(project, selection.selectedShown)]
   }
   /** Move the selected-shown sessions into `gid` ('unassigned' = no group), one request at a time (each rewrites the project map). */
   async function moveSelected(gid) {
@@ -315,8 +452,30 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     else toast.push({ kind: 'danger', text: `Moved ${targets.length - failed.length} of ${targets.length} to ${label}; ${failed.length} failed: ${names(failed)}` })
   }
 
+  /** Move to global group: any selection (mixed projects, project-less included), enabled while something is shown. */
+  const moveGlobalState = () => (selection && selection.shownCount > 0 ? { enabled: true, reason: '' } : { enabled: false, reason: 'Select sessions first' })
+  function moveGlobalItems() {
+    if (!moveGlobalState().enabled) return []
+    return [{ key: 'gmove-h', heading: true, label: 'Move to global group' },
+      ...globalGroupMoveItems(globalStore.groups, selection.selectedShown.map((id) => sessionStore.getSession(id)?.global_group_id || null))]
+  }
+  /** `key` = a `gmove:` / `gnew` menu key: ONE request for the whole selection. */
+  async function moveGlobalSelected(key) {
+    if (!selection || batchBusy.value || !moveGlobalState().enabled) return
+    const ids = [...selection.selectedShown]
+    if (key === 'gnew') return newGlobalGroup({ assignIds: ids })
+    const gid = key.slice('gmove:'.length)
+    const groupId = gid === 'none' ? null : gid
+    batchBusy.value = true
+    try {
+      const r = await assignGlobal(ids, groupId)
+      if (r) reportMove(r, ids, globalStore.byId.get(groupId)?.name || 'the global group', groupId)
+    } finally { batchBusy.value = false }
+  }
+
   return {
     selection, batch, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
+    moveGlobalState, moveGlobalItems, moveGlobalSelected, newGlobalGroup, runGlobalGroup, deleteText, assignGlobal,
     turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, panelMenuProps, openModePicker, projectItems, groupItems, runSession, runProject, runGroup,
   }

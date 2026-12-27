@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { globalGroupMenuItems, globalGroupMoveItems, groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { placeMenu } from '@/utils/menuPlacement'
 import { settingsTimingNote, STUCK_STOPPING_MS } from '@/utils/sessionRules'
 import { captureStopTargets } from '@/utils/fleetEngine'
@@ -62,7 +62,7 @@ describe('sessionMenuItems state grid', () => {
   it('move to group lists the other groups plus Unassigned, hidden without a project or groups', () => {
     const project = { id: 'p1', groups: [{ group_id: 'g1', name: 'A' }, { group_id: 'g2', name: 'B' }], assignments: { s1: 'g1' } }
     const items = sessionMenuItems(mk('active'), { project })
-    expect(items.find((i) => i.heading)?.label).toBe('Move to group')
+    expect(items.find((i) => i.heading)?.label).toBe('Move to project group')
     expect(keys(items).filter((k) => k.startsWith('move:'))).toEqual(['move:unassigned', 'move:g2'])
     const unassigned = sessionMenuItems(mk('active'), { project: { ...project, assignments: {} } })
     expect(keys(unassigned).filter((k) => k.startsWith('move:'))).toEqual(['move:g1', 'move:g2'])
@@ -225,5 +225,37 @@ describe('permissionModeItems', () => {
     const blocked = permissionModeItems(mk('starting')).filter((i) => i.key.startsWith('mode:'))
     expect(blocked.every((i) => i.disabled)).toBe(true)
     expect(permissionModeItems(null)).toEqual([])
+  })
+})
+
+// Issue #2552: global group menus.
+describe('global group menus (#2552)', () => {
+  const GG = [{ group_id: 'g1', name: 'Billing' }, { group_id: 'g2', name: 'Onboarding' }]
+  const ks = (items) => items.map((i) => i.key)
+  it('group row menu: Select all, Rename, Move up/down, Delete; none for No global group', () => {
+    const row = { kind: 'global', groupId: 'g1' }
+    expect(ks(globalGroupMenuItems({ group: row, index: 0, count: 2, selectCount: 3 }))).toEqual(['select-all', 'd1', 'rename-group', 'move-up', 'move-down', 'd2', 'delete-group'])
+    const m = globalGroupMenuItems({ group: row, index: 0, count: 2 })
+    expect(m.find((i) => i.key === 'move-up').disabled).toBe(true)
+    expect(m.find((i) => i.key === 'move-down').disabled).toBeUndefined()
+    expect(m.find((i) => i.key === 'delete-group').danger).toBe(true)
+    expect(globalGroupMenuItems({ group: { kind: 'global', groupId: 'none', synthetic: true } })).toBeNull()
+    expect(globalGroupMenuItems({ group: { kind: 'custom', groupId: 'g1' } })).toBeNull()
+  })
+  it('move targets: current group left out, No global group only when assigned, New last', () => {
+    expect(ks(globalGroupMoveItems(GG, [null]))).toEqual(['gmove:g1', 'gmove:g2', 'gnew'])
+    expect(ks(globalGroupMoveItems(GG, ['g1']))).toEqual(['gmove:none', 'gmove:g2', 'gnew'])
+    expect(ks(globalGroupMoveItems(GG, ['g1', 'g2']))).toEqual(['gmove:none', 'gmove:g1', 'gmove:g2', 'gnew'])
+    expect(ks(globalGroupMoveItems(GG, ['g1', 'g1']))).toEqual(['gmove:none', 'gmove:g2', 'gnew'])
+    expect(ks(globalGroupMoveItems(GG, ['dangling']))).toEqual(['gmove:g1', 'gmove:g2', 'gnew'])
+    expect(ks(globalGroupMoveItems([], []))).toEqual(['gmove:none', 'gnew'])
+  })
+  it('session menu: a Global group block for any session incl. project-less; ephemeral gets none (null)', () => {
+    const s = { session_id: 's1', state: 'active' }
+    const items = sessionMenuItems(s, { globalGroups: { groups: GG, current: 'g1' } })
+    const i = ks(items).indexOf('gmove-h')
+    expect(items[i].label).toBe('Global group')
+    expect(ks(items).slice(i)).toEqual(['gmove-h', 'gmove:none', 'gmove:g2', 'gnew'])
+    expect(ks(sessionMenuItems(s, {})).includes('gmove-h')).toBe(false)
   })
 })
