@@ -7,7 +7,8 @@ import { computed, nextTick, ref } from 'vue'
 //
 // spec: {id, kind: 'stop'|'resume'|'start'|'reset'|'custom', context?, text, confirmLabel, cancelLabel?, danger?,
 //        fields?: [{key, label, type: 'number'|'text', initial, min?, maxLength?}],
-//        validate?(values) -> string|null (inline error), onConfirm(values, {setProgress})}
+//        validate?(values) -> string|null (inline error), onConfirm(values, {setProgress}),
+//        secondaryLabel?/onSecondary?(values, {setProgress}): a second action beside Confirm (e.g. a collision choice)}
 export function createPortfolioConfirm({ onRefused } = {}) {
   const state = ref('closed')
   const spec = ref(null)
@@ -43,13 +44,15 @@ export function createPortfolioConfirm({ onRefused } = {}) {
     return true
   }
   function setProgress(text) { progress.value = String(text ?? '') }
-  async function confirm() {
-    if (!canConfirm.value) return false
+  const confirm = () => runAction('onConfirm')
+  const confirmSecondary = () => runAction('onSecondary')
+  async function runAction(handler) {
+    if (!canConfirm.value || !spec.value?.[handler]) return false
     const run = spec.value
     const vals = { ...values.value }
     state.value = 'running'
     try {
-      await run.onConfirm(vals, { setProgress })
+      await run[handler](vals, { setProgress })
     } catch (err) {
       console.error('Portfolio confirmation action failed:', err)
     } finally {
@@ -62,5 +65,5 @@ export function createPortfolioConfirm({ onRefused } = {}) {
     }
     return true
   }
-  return { state, spec, values, progress, error, canConfirm, focusTick, ask, cancel, confirm, setProgress }
+  return { state, spec, values, progress, error, canConfirm, focusTick, ask, cancel, confirm, confirmSecondary, setProgress }
 }
