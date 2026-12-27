@@ -1092,3 +1092,71 @@ describe('ProjectOverview - Row density toggle (issue #2061)', () => {
     expect(within(container).getByTitle('Compact single-line rows')).toBeTruthy()
   })
 })
+
+// Issue #2556: the Global grouping mode and the global group filter (read / assign only).
+describe('ProjectOverview - Global group mode (issue #2556)', () => {
+  const GG = [{ group_id: 'g1', name: 'Billing' }, { group_id: 'g2', name: 'Onboarding' }, { group_id: 'g3', name: 'Other project only' }]
+  const mk = (id, name, extra = {}) => makeSession({ session_id: id, project_id: 'p1', name, state: 'active', ...extra })
+  async function mountGlobal() {
+    const project = makeProject({ project_id: 'p1', session_ids: ['s1', 's2', 's3'] })
+    const sessions = [mk('s1', 'Alice', { global_group_id: 'g1' }), mk('s2', 'Bob', { global_group_id: 'g1' }), mk('s3', 'Carol'),
+      makeSession({ session_id: 'x1', project_id: 'p2', name: 'Elsewhere', state: 'active', global_group_id: 'g1' }),
+      makeSession({ session_id: 'x2', project_id: 'p2', name: 'Other', state: 'active', global_group_id: 'g3' })]
+    const r = await mountForFilter(project, sessions)
+    const { useGlobalGroupsStore } = await import('@/stores/globalGroups')
+    const gStore = useGlobalGroupsStore(r.pinia)
+    gStore.setGroups(GG)
+    r.uiStore.setFlatGroupMode('global')
+    await flush()
+    return { ...r, gStore }
+  }
+  const buckets = (container) => [...container.querySelectorAll('[data-global-group]')].map((b) => `${b.getAttribute('data-global-group')}:${[...b.querySelectorAll('.minion-name, .minion-tree-node')].length ? b.querySelector('.badge').textContent.trim() : ''}`)
+
+  it('buckets this project\'s sessions by global group, then No global group; groups of other projects are not shown', async () => {
+    const { container } = await mountGlobal()
+    expect(buckets(container)).toEqual(['gg:g1:2', 'gg:none:1'])
+    expect(container.querySelector('[data-global-group="gg:g1"] .badge').getAttribute('title')).toBe('2 here, 3 in all projects')
+    const list = within(container.querySelector('[data-testid="global-grouped-list"]'))
+    expect(list.getByText('Alice')).toBeTruthy()
+    expect(list.queryByText('Elsewhere')).toBeFalsy()
+    // no management UI in this mode
+    expect(container.querySelector('[data-testid="global-grouped-list"] .group-menu-item')).toBeNull()
+    expect(within(container).queryByText('+ New Group')).toBeFalsy()
+  })
+
+  it('the Global button switches mode; a deleted group moves its sessions to No global group', async () => {
+    const { container, gStore, sessionStore, uiStore } = await mountGlobal()
+    await fireEvent.click(within(container).getByTestId('group-mode-global'))
+    expect(uiStore.flatGroupMode).toBe('global')
+    gStore.setGroups(GG.filter((g) => g.group_id !== 'g1'))
+    for (const id of ['s1', 's2']) sessionStore.sessions.get(id).global_group_id = 'g1' // dangling ids
+    await flush()
+    expect(buckets(container)).toEqual(['gg:none:3'])
+    await fireEvent.click(within(container).getByText('By Status'))
+    expect(container.querySelector('[data-testid="global-grouped-list"]')).toBeNull()
+  })
+
+  it('the global group filter combines (AND) with the others, offers only this project\'s groups, ignores a deleted selection', async () => {
+    const { container, gStore } = await mountGlobal()
+    const sel = within(container.querySelector('.filter-bar')).getByLabelText('Filter by global group')
+    expect([...sel.options].map((o) => o.value)).toEqual(['gg:g1', 'gg:none'])
+    await userEvent.selectOptions(sel, ['gg:g1'])
+    await flush()
+    expect(buckets(container)).toEqual(['gg:g1:2'])
+    await fireEvent.update(within(container.querySelector('.filter-bar')).getByLabelText('Search sessions by name or role'), 'bob')
+    await flush()
+    expect(buckets(container)).toEqual(['gg:g1:1'])
+    await fireEvent.update(within(container.querySelector('.filter-bar')).getByLabelText('Search sessions by name or role'), '')
+    gStore.setGroups(GG.filter((g) => g.group_id !== 'g1'))
+    await flush()
+    expect(container.textContent).not.toContain('No sessions match the active filters')
+    expect(within(container).queryByText('Clear filters')).toBeFalsy() // the stale selection no longer counts as an active filter
+  })
+
+  it('the filter select is hidden without global groups', async () => {
+    const r = await mountGlobal()
+    r.gStore.setGroups([])
+    await flush()
+    expect(r.container.querySelector('[aria-label="Filter by global group"]')).toBeNull()
+  })
+})
