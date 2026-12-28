@@ -23,6 +23,9 @@
         <CopyLinkButton v-if="messageId" :message-id="messageId" />
       </div>
 
+      <!-- Issue #2637: the owner's reply to a follow-up: a context line, their own words, and the full message folded -->
+      <p v-if="followupReply" class="followup-context" data-testid="followup-reply-context">{{ followupReply.context }}</p>
+
       <!-- Content (attachment section stripped from rendered markdown) -->
       <div v-if="instruction" class="msg-content-row">
         <div class="msg-text relay-instruction-text" data-testid="relay-instruction-text">{{ instruction.text }}</div>
@@ -41,6 +44,19 @@
           </svg>
         </button>
       </div>
+      <div v-if="followupReply" class="msg-content-row">
+        <MarkdownView class="msg-text" :content="followupReply.text" />
+      </div>
+      <details
+        v-if="followupReply"
+        class="relay-fold"
+        :open="replyFoldOpen"
+        data-testid="followup-reply-fold"
+        @toggle="onReplyFoldToggle"
+      >
+        <summary>What the agent received</summary>
+        <pre class="relay-fold-body" data-testid="followup-reply-received">{{ message.content }}</pre>
+      </details>
       <details
         v-if="instruction"
         class="relay-fold"
@@ -51,7 +67,7 @@
         <summary>What the agent received</summary>
         <pre class="relay-fold-body" data-testid="relay-instruction-received">{{ message.content }}</pre>
       </details>
-      <div v-else class="msg-content-row">
+      <div v-else-if="!followupReply" class="msg-content-row">
         <MarkdownView class="msg-text" ref="contentRef" :content="cleanContent" :self-agent-id="commSenderId" />
         <button
           class="copy-markdown-btn"
@@ -170,6 +186,20 @@ const foldKey = computed(() => `relay-fold:${commScopeKey.value}`)
 const foldOpen = computed(() => messageStore.isCommExpanded(foldKey.value))
 function onFoldToggle(e) { // survives a virtualized-list remount: the state lives in the message store
   if (e.target.open !== foldOpen.value) messageStore.toggleCommExpanded(foldKey.value)
+}
+
+// Issue #2637: a reply the owner sent from At a Glance. The record keeps the delivered message (follow-up context
+// included) as `content`; the readable view is the follow-up as a short line plus the owner's own text. Display only.
+const followupReply = computed(() => {
+  const reply = props.message.metadata?.followup_reply
+  if (!reply || typeof reply.text !== 'string' || !reply.text) return null
+  const what = typeof reply.what === 'string' && reply.what ? reply.what : ''
+  return { text: reply.text, context: what ? `Reply to follow-up: ${what}` : 'Reply to a follow-up' }
+})
+const replyFoldKey = computed(() => `followup-fold:${commScopeKey.value}`)
+const replyFoldOpen = computed(() => messageStore.isCommExpanded(replyFoldKey.value))
+function onReplyFoldToggle(e) {
+  if (e.target.open !== replyFoldOpen.value) messageStore.toggleCommExpanded(replyFoldKey.value)
 }
 
 // Slack monitor envelope (issue #2103 3b-i): its fenced JSON entries are not valid markdown (the
@@ -390,6 +420,7 @@ function truncate(text, maxLength) {
   word-wrap: break-word;
 }
 
+.followup-context { margin: 0 0 4px; font-size: 12px; color: var(--bs-secondary-color); overflow-wrap: anywhere; }
 .relay-instruction-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .relay-fold { margin-top: 4px; font-size: 12px; color: var(--bs-secondary-color); }
 .relay-fold summary { cursor: pointer; width: fit-content; }

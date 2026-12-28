@@ -186,3 +186,18 @@ describe('findQueuedTurn (issue #2613)', () => {
     expect(findQueuedTurn(null, ['mine'])).toBe(null)
   })
 })
+
+import { startLabel, startText } from '../portfolioTurns'
+
+describe('turn started by a reply to a follow-up (issue #2637)', () => {
+  it('names the follow-up in the meta line and the label', () => {
+    expect(startedBy({ trigger: 'followup_reply', trigger_detail: 'Review PR 2420' })).toBe('your reply to: Review PR 2420')
+    expect(startedBy({ trigger: 'followup_reply' })).toBe('your reply to a follow-up')
+    expect(startLabel({ trigger: 'followup_reply', starting_message: { source: 'followup_reply' } })).toBe('Your reply to a follow-up')
+    expect(startedBy({ trigger: 'queue' })).toBe('the queue')
+  })
+  it('shows the owner text with a context line; the full message is the fold', () => {
+    const sm = { text: 'FULL MESSAGE', followup_reply: { what: 'Review PR', text: 'EU-only', done: false } }
+    expect(startText(sm, () => null)).toEqual({ text: 'EU-only', received: 'FULL MESSAGE', plain: false, context: 'Reply to follow-up: Review PR' })
+  })
+})

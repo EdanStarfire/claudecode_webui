@@ -259,11 +259,11 @@ async def test_persistence_and_damaged_file(env, caplog):
     # unknown fields survive a rewrite
     path = env.sessions / "s1" / "followups.json"
     doc = json.loads(path.read_text())
-    doc["items"][0]["reply"] = {"queue_id": "q"}
+    doc["items"][0]["x_future"] = {"queue_id": "q"}
     path.write_text(json.dumps(doc))
     svc2 = FollowUpService(env.sessions, None, env.clock)
     await svc2.reopen("s1", item["followup_id"], actor="owner")
-    assert json.loads(path.read_text())["items"][0]["reply"] == {"queue_id": "q"}
+    assert json.loads(path.read_text())["items"][0]["x_future"] == {"queue_id": "q"}
     # truncated file: only that session is affected
     path.write_text('{"version": 1, "items": [{"what": "secret te')
     with caplog.at_level("WARNING"):

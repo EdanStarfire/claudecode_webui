@@ -77,8 +77,8 @@ describe('Your next actions / Waiting on others (issue #2636)', () => {
     expect(rows[1].querySelector('[data-testid="aag-fu-snooze"]')).toBeNull()
     api.post.mockResolvedValue({ success: true, followup: { ...dated, status: 'done', revision: 5 } })
     await fireEvent.click(rows[0].querySelector('[data-testid="aag-fu-respond"]'))
-    expect(rows[0].textContent).toContain('Nothing is sent to the session')
-    await fireEvent.update(rows[0].querySelector('[data-testid="aag-fu-reason"]'), 'shipped')
+    expect(rows[0].textContent).toContain('nothing is sent to the session')
+    await fireEvent.update(rows[0].querySelector('[data-testid="aag-fu-reply-text"]'), 'shipped')
     await fireEvent.click(rows[0].querySelector('[data-testid="aag-fu-submit"]'))
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith('/api/sessions/s1/followups/f1/done', { reason: 'shipped', expected_revision: 4 })
@@ -113,12 +113,12 @@ describe('Your next actions / Waiting on others (issue #2636)', () => {
   it('a failed action keeps the row and the text, and Esc closes the form before anything else', async () => {
     const r = await setup([mkFu()])
     await fireEvent.click(r.getByTestId('aag-fu-respond'))
-    await fireEvent.update(r.getByTestId('aag-fu-reason'), 'typed')
+    await fireEvent.update(r.getByTestId('aag-fu-reply-text'), 'typed')
     api.post.mockRejectedValue(new Error('offline'))
     await fireEvent.click(r.getByTestId('aag-fu-submit'))
     await flushPromises()
     expect(r.getByTestId('aag-fu-error').textContent).toContain('offline')
-    expect(r.getByTestId('aag-fu-reason').value).toBe('typed')
+    expect(r.getByTestId('aag-fu-reply-text').value).toBe('typed')
     await fireEvent.keyDown(document, { key: 'Escape' })
     expect(r.queryByTestId('aag-fu-editor-done')).toBeNull()
     expect(r.getAllByTestId('aag-fu-what')).toHaveLength(1)
@@ -177,5 +177,131 @@ describe('Follow up form on Unread rows', () => {
     expect(r.getByTestId('aag-fu-error').textContent).toContain('down')
     expect(r.getByTestId('aag-fu-what-input').value).toBe('x')
     expect(api.post).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Reply to a follow-up (issue #2637)', () => {
+  const refusal = (code, message, extra = {}) => Object.assign(new Error(message), { status: 409, data: { detail: { code, message, ...extra } } })
+  const open = async (r) => fireEvent.click(r.getByTestId('aag-fu-respond'))
+
+  it('offers three outcomes; Send reply posts the text and the revision and leaves a queued row', async () => {
+    const it1 = mkFu({ what: 'Review the PR', revision: 3 })
+    const r = await setup([it1], [mkSession('s1', { is_processing: true })])
+    await open(r)
+    expect(r.getByTestId('aag-fu-reply-target').textContent).toContain('Review the PR')
+    expect(r.getByTestId('aag-fu-delivery').textContent).toContain('working')
+    await fireEvent.click(r.getByTestId('aag-fu-send-reply'))
+    expect(r.getByTestId('aag-fu-field-error').textContent).toContain('Write the reply first') // text is required
+    expect(api.post).not.toHaveBeenCalled()
+    await fireEvent.update(r.getByTestId('aag-fu-reply-text'), 'Dana confirmed EU-only')
+    api.post.mockResolvedValue({ success: true, followup: { ...it1, status: 'replied', revision: 4, reply: { state: 'queued', queue_id: 'q' } } })
+    await fireEvent.click(r.getByTestId('aag-fu-send-reply'))
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith('/api/sessions/s1/followups/f1/reply', { text: 'Dana confirmed EU-only', mark_done: false, send_anyway: false, expected_revision: 3 })
+    expect(r.getByTestId('aag-fu-reply-state').textContent).toBe('Reply queued')
+    expect(r.getByTestId('aag-row').className).toContain('aag-fu-replied')
+    expect(r.queryByTestId('aag-fu-snooze')).toBeNull() // other actions return when the item is open again
+    expect(r.getByTestId('aag-fu-respond').getAttribute('title')).toBe('Mark done')
+  })
+
+  it('has ONE text box: required for the two reply buttons, an optional reason for Mark done (nothing sent)', async () => {
+    const it1 = mkFu({ revision: 2 })
+    const r = await setup([it1])
+    await open(r)
+    expect(r.getAllByRole('textbox')).toHaveLength(1)
+    expect(r.getByLabelText('Your reply or reason')).toBeTruthy()
+    expect(r.getByTestId('aag-fu-caption').textContent).toContain('nothing is sent to the session')
+    await fireEvent.focusIn(r.getByTestId('aag-fu-submit'))
+    expect(r.getByTestId('aag-fu-caption').textContent).toContain('nothing is sent to the session')
+    await fireEvent.click(r.getByTestId('aag-fu-reply-done'))
+    expect(r.getByTestId('aag-fu-field-error')).toBeTruthy() // empty text: required for the reply buttons
+    api.post.mockResolvedValue({ success: true, followup: { ...it1, status: 'done', revision: 3 } })
+    await fireEvent.click(r.getByTestId('aag-fu-submit')) // Mark done without text: allowed
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(api.post).toHaveBeenCalledWith('/api/sessions/s1/followups/f1/done', { reason: undefined, expected_revision: 2 })
+  })
+
+  it('Reply and mark done sends mark_done and the row leaves', async () => {
+    const it1 = mkFu({})
+    const r = await setup([it1])
+    await open(r)
+    await fireEvent.update(r.getByTestId('aag-fu-reply-text'), 'approved')
+    api.post.mockResolvedValue({ success: true, followup: { ...it1, status: 'done', revision: 2 } })
+    await fireEvent.click(r.getByTestId('aag-fu-reply-done'))
+    await flushPromises()
+    expect(api.post.mock.calls[0][1]).toMatchObject({ text: 'approved', mark_done: true })
+    expect(r.queryByTestId('aag-fu-what')).toBeNull()
+  })
+
+  it('a delivered reply says it is waiting for the agent; a paused queue says so', async () => {
+    const r = await setup([mkFu({ status: 'replied', reply: { state: 'queued' } }), mkFu({ status: 'replied', reply: { state: 'delivered' } })], [mkSession('s1', { queue_paused: true })])
+    const states = r.getAllByTestId('aag-fu-reply-state').map((n) => n.textContent)
+    expect(states).toEqual(['Reply queued; the session queue is paused', 'Reply delivered, waiting for the agent'])
+  })
+
+  it('a session in error cannot receive: Restart is offered and nothing can be sent', async () => {
+    const r = await setup([mkFu()], [mkSession('s1', { state: 'error' })])
+    await open(r)
+    expect(r.getByTestId('aag-fu-delivery').textContent).toContain('cannot receive')
+    expect(r.getByTestId('aag-fu-send-reply').disabled).toBe(true)
+    expect(r.getByTestId('aag-fu-reply-done').disabled).toBe(true)
+    expect(r.getByTestId('aag-fu-restart')).toBeTruthy()
+    expect(r.getByTestId('aag-fu-submit').disabled).toBe(false) // Mark done stays available
+  })
+
+  it('warns when the session was started before the follow-up tools existed', async () => {
+    api.get.mockResolvedValue({ followups: [mkFu()], utc_offset_minutes: -new Date().getTimezoneOffset(), no_tools_sessions: ['s1'] })
+    const r = await setup([mkFu()])
+    r.fu.noToolsSessions = new Set(['s1'])
+    await open(r)
+    expect(r.getByTestId('aag-fu-no-tools').textContent).toContain('cannot update or close the item')
+  })
+
+  it('an item closed elsewhere meanwhile: says so and offers Send anyway; text is kept', async () => {
+    const it1 = mkFu()
+    const r = await setup([it1])
+    await open(r)
+    await fireEvent.update(r.getByTestId('aag-fu-reply-text'), 'late answer')
+    api.post.mockRejectedValue(refusal('closed', 'This follow-up is already done, closed by owner.'))
+    await fireEvent.click(r.getByTestId('aag-fu-send-reply'))
+    await flushPromises()
+    expect(r.getByTestId('aag-fu-closed-notice').textContent).toContain('already done')
+    expect(r.getByTestId('aag-fu-reply-text').value).toBe('late answer')
+    api.post.mockResolvedValue({ success: true, followup: { ...it1, status: 'done', reply: { state: 'queued' } } })
+    await fireEvent.click(r.getByTestId('aag-fu-send-anyway'))
+    await flushPromises()
+    expect(api.post).toHaveBeenLastCalledWith('/api/sessions/s1/followups/f1/reply', { text: 'late answer', mark_done: false, send_anyway: true })
+  })
+
+  it('an item that leaves the list while the reply is typed keeps its composer', async () => {
+    const it1 = mkFu({ what: 'vanishing' })
+    const r = await setup([it1])
+    await open(r)
+    await fireEvent.update(r.getByTestId('aag-fu-reply-text'), 'do not lose me')
+    r.fu.upsert({ ...it1, status: 'done', revision: 2 })
+    await flushPromises()
+    expect(r.getByTestId('aag-fu-gone')).toBeTruthy()
+    expect(r.getByTestId('aag-fu-reply-text').value).toBe('do not lose me')
+    expect(r.getByTestId('aag-fu-send-anyway')).toBeTruthy()
+  })
+
+  it('a returned reply shows the reason and its text is back in the composer', async () => {
+    const it1 = mkFu({ undelivered_reply: { text: 'first try', reason: 'The reply was cancelled before it was delivered.', mark_done: false } })
+    const r = await setup([it1])
+    expect(r.getByTestId('aag-fu-undelivered-reason').textContent).toContain('cancelled')
+    await open(r)
+    expect(r.getByTestId('aag-fu-reply-text').value).toBe('first try')
+  })
+
+  it('a reply+done that never arrived is listed, with Send again and Dismiss', async () => {
+    const it1 = mkFu({ status: 'done', undelivered_reply: { text: 'approved', reason: 'boom', mark_done: true } })
+    const r = await setup([it1])
+    expect(r.getByTestId('aag-fu-undelivered-text').textContent).toBe('approved')
+    api.post.mockResolvedValue({ success: true, followup: { ...it1, undelivered_reply: null, reply: { state: 'queued' } } })
+    await fireEvent.click(r.getByTestId('aag-fu-resend'))
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith('/api/sessions/s1/followups/f1/reply', { text: 'approved', send_anyway: true })
+    expect(r.queryByTestId('aag-fu-undelivered')).toBeNull()
   })
 })

@@ -14,6 +14,7 @@ import copy
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -124,6 +125,16 @@ class PendingStore:
     def __init__(self):
         # session_id -> list of PendingItem (ordered by position)
         self._pending: dict[str, list[PendingItem]] = {}
+        # Observers of live transitions: ``(event, item)`` with event in enqueued | delivered |
+        # failed | cancelled, called after the status is saved. Load/replay never calls them.
+        self.observers: list[Callable[[str, PendingItem], None]] = []
+
+    def _emit(self, event: str, item: PendingItem) -> None:
+        for observer in self.observers:
+            try:
+                observer(event, item)
+            except Exception:
+                logger.exception("Pending store observer failed")
 
     def _get_ledger_file(self, session_dir: Path) -> Path:
         return session_dir / "pending.jsonl"
@@ -286,6 +297,7 @@ class PendingStore:
         })
 
         pending_logger.info(f"Enqueued {item.comm.comm_id} for session {session_id} at position {next_pos}")
+        self._emit("enqueued", item)
         return item
 
     async def mark_delivered(self, session_id: str, session_dir: Path, comm_id: str) -> PendingItem | None:
@@ -307,6 +319,7 @@ class PendingStore:
         })
 
         pending_logger.info(f"Marked {comm_id} as delivered for session {session_id}")
+        self._emit("delivered", item)
         return item
 
     async def mark_failed(
@@ -328,6 +341,7 @@ class PendingStore:
         })
 
         pending_logger.info(f"Marked {comm_id} as failed for session {session_id}: {error}")
+        self._emit("failed", item)
         return item
 
     async def cancel(self, session_id: str, session_dir: Path, comm_id: str) -> PendingItem | None:
@@ -344,6 +358,7 @@ class PendingStore:
         })
 
         pending_logger.info(f"Cancelled {comm_id} for session {session_id}")
+        self._emit("cancelled", item)
         return item
 
     async def requeue(self, session_id: str, session_dir: Path, comm_id: str) -> PendingItem | None:
@@ -386,6 +401,7 @@ class PendingStore:
                     "status": "cancelled",
                 })
                 count += 1
+                self._emit("cancelled", item)
 
         if count:
             pending_logger.info(f"Cleared {count} pending items for session {session_id}")

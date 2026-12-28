@@ -4,10 +4,12 @@
     title="Your next actions"
     description="Follow-ups for you, overdue first. Agents add items here when they need something from you."
     empty-text="No next actions."
-    :count="lists.next.length"
+    :count="lists.next.length + lists.undelivered.length + orphans.length"
     :status="status"
     @retry="retry"
   >
+    <AagFollowUpRow v-for="f in orphans" :key="`orphan-${f.followup_id}`" :followup="f" />
+    <AagFollowUpRow v-for="f in lists.undelivered" :key="`undelivered-${f.followup_id}`" :followup="f" />
     <AagFollowUpRow v-for="f in lists.next" :key="f.followup_id" :followup="f" />
     <template #after>
       <AagFollowUpDisclosure v-if="lists.snoozed.length" name="snoozed" title="Snoozed" :count="lists.snoozed.length">
@@ -30,12 +32,15 @@ import { useUIStore } from '@/stores/ui'
 import { usePollingStore } from '@/stores/polling'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
 
+// Issue #2637: replied items stay in their row; a closed item whose reply never arrived, and an item that left the list while its
+// reply was being written, are listed first.
 // Issue #2636 (AG8): open follow-ups with direction `you` (from agents and from the owner), then Snoozed and Ignored-but-updated.
 // Not part of the navigation badge. A failed or loading load is never shown as "no next actions".
 const store = useFollowUpsStore()
 const uiStore = useUIStore()
 const actions = useAtAGlanceActions().followUps
 const lists = computed(() => store.lists(actions.today.value))
+const orphans = computed(() => actions.orphans.value)
 const status = computed(() => {
   if (uiStore.appDataStatus !== 'loaded') return uiStore.appDataStatus
   return store.status === 'failed' ? 'failed' : store.status === 'loaded' ? 'loaded' : 'loading'

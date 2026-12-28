@@ -34,6 +34,7 @@ from .config_resolution import archive_on_reset_delete_enabled
 from .coordinator_builder import build_core_managers, build_legion_system
 from .data_storage import DataStorageManager
 from .delivery_gate import DeliveryGate
+from .followup_reply_port import FollowUpReplyPort
 from .hooks.pretooluse_handler import InternalPermissionHandler
 from .litellm_proxy_manager import make_model_alias
 from .message_history_reader import WINDOW_MODES, ArchiveNotFoundError
@@ -321,6 +322,7 @@ class SessionCoordinator:
         self._session_reset_callbacks: list[Callable] = []
         self._session_deleted_callbacks: list[Callable] = []
         self._tool_call_broadcast_callbacks: list[Callable] = []
+        FollowUpReplyPort(self).wire()  # issue #2637: owner replies to follow-ups
 
 
         # Track applied permission updates for state management
@@ -718,6 +720,7 @@ class SessionCoordinator:
 
             await self._initialize_queues()  # issue #500
             await self._pending_boot.initialize()  # issue #2362: before relay.inbound.start()
+            await self.followups.reconcile_replies()  # issue #2637: replies vs the recovered ledger
 
             # Validate and cleanup orphaned project/session references (issue #63)
             await self._validate_and_cleanup_projects()
@@ -778,6 +781,7 @@ class SessionCoordinator:
         metadata: dict | None = None,
         inject_timestamp: bool = True,
         sender_type: SenderType = SenderType.USER,
+        comm_id: str | None = None,
     ) -> dict:
         """Enqueue a message for a session (issue #2193 PR6). sender_type defaults to
         USER (the manual queue-message REST endpoint's producer identity) — scheduler
@@ -808,7 +812,7 @@ class SessionCoordinator:
         max_queue_size = queue_config.get("max_queue_size", 100)
 
         comm = Comm(
-            comm_id=str(uuid.uuid4()),
+            comm_id=comm_id or str(uuid.uuid4()),
             from_user=True,
             sender_type=sender_type,  # explicit — overrides __post_init__'s from_user-based inference
             to_minion_id=session_id,

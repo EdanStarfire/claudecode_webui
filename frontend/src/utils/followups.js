@@ -59,17 +59,20 @@ const byDue = (a, b) => {
 
 /**
  * Splits the fleet items into the lists of the two sections. Only items of `knownSession(session_id)` appear (a deleted session's
- * items never do). `replied` items belong to the reply flow (AG9) and are not listed here.
- * @returns {{next: object[], snoozed: object[], ignoredYou: object[], waiting: object[], notDue: object[], ignoredOthers: object[]}}
+ * items never do). A `replied` item stays in the list its open state belongs to (its row shows the reply state).
+ * @returns {{next: object[], snoozed: object[], ignoredYou: object[], waiting: object[], notDue: object[], ignoredOthers: object[], undelivered: object[]}}
  *   next: open `you` items; snoozed: snoozed `you` items (by return date); waiting: open `others` items due today or earlier;
- *   notDue: later open `others` items and every snoozed `others` item; ignored*: ignored items the agent updated since.
+ *   notDue: later open `others` items and every snoozed `others` item; ignored*: ignored items the agent updated since;
+ *   undelivered: closed items whose reply never reached the agent (the owner is told, and can send it again).
  */
 export function buildFollowUpLists(items, today, knownSession = () => true) {
-  const out = { next: [], snoozed: [], ignoredYou: [], waiting: [], notDue: [], ignoredOthers: [] }
+  const out = { next: [], snoozed: [], ignoredYou: [], waiting: [], notDue: [], ignoredOthers: [], undelivered: [] }
   for (const f of items) {
     if (!f || !knownSession(f.session_id)) continue
     const you = f.direction !== 'others'
-    if (f.status === 'open') {
+    if (f.status === 'done' || (f.status === 'ignored' && !f.agent_updated)) {
+      if (f.undelivered_reply) out.undelivered.push(f)
+    } else if (f.status === 'open' || f.status === 'replied') {
       if (you) out.next.push(f)
       else if (!isDate(f.due) || f.due <= today) out.waiting.push(f)
       else out.notDue.push(f)
@@ -85,6 +88,7 @@ export function buildFollowUpLists(items, today, knownSession = () => true) {
   out.notDue.sort(byDue)
   out.ignoredYou.sort(byCreated)
   out.ignoredOthers.sort(byCreated)
+  out.undelivered.sort(byCreated)
   return out
 }
 
@@ -122,4 +126,28 @@ export function validateFollowUpForm(form, today) {
   }
   if (isDate(form.due) && isDate(today) && form.due < today) errors.due = 'The date is in the past.'
   return errors
+}
+
+export const REPLY_MAX = 10000
+
+/**
+ * The one line of the composer about delivery, for the session's current state (AC1). `waitingOnPrompt`: the session is stopped on
+ * an open prompt. Returns `{text, canSend}`; a session in error cannot receive messages (the composer offers Restart instead).
+ */
+export function deliveryLine(session, waitingOnPrompt = false) {
+  if (!session) return { text: 'The session no longer exists.', canSend: false }
+  if (session.state === 'error') return { text: 'The session stopped with an error and cannot receive messages. Restart it to send a reply.', canSend: false }
+  if (session.queue_paused) return { text: "The session's queue is paused. Your reply stays queued and is delivered when the queue resumes.", canSend: true }
+  if (session.state === 'terminated' || session.state === 'created') return { text: 'The session is stopped. It is started to deliver your reply.', canSend: true }
+  if (waitingOnPrompt || session.state === 'paused') return { text: 'The session is waiting on a prompt. Your reply does not answer it; it is delivered once the session is idle.', canSend: true }
+  if (session.is_processing) return { text: 'The session is working. Your reply is delivered when it is idle, without interrupting it.', canSend: true }
+  return { text: 'The session is idle. Your reply is delivered now.', canSend: true }
+}
+
+/** What the row says about a reply in flight: "Reply queued" (plus the paused queue) or "Reply delivered, waiting for the agent". */
+export function replyStateText(followup, session) {
+  const reply = followup?.reply
+  if (!reply) return ''
+  if (reply.state === 'delivered') return 'Reply delivered, waiting for the agent'
+  return session?.queue_paused ? 'Reply queued; the session queue is paused' : 'Reply queued'
 }

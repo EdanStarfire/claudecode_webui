@@ -90,7 +90,7 @@ _RELAY_KINDS = ("instruction", "monitor", "digest", "unread")
 
 def classify_trigger(record: dict) -> tuple[str, str | None]:
     """``(source, detail)`` of the display-user record that opened a turn, first match wins:
-    comm -> relay -> schedule -> queue -> user. ``detail`` is a plain string (<= 120 chars)."""
+    comm -> relay -> schedule -> followup_reply -> queue -> user. ``detail`` is a plain string (<= 120 chars)."""
     meta = record.get("metadata")
     meta = meta if isinstance(meta, dict) else {}
     queue = meta.get("queue") if isinstance(meta.get("queue"), dict) else {}
@@ -107,6 +107,9 @@ def classify_trigger(record: dict) -> tuple[str, str | None]:
     if schedule_id:
         name = meta.get("schedule_name") or queue.get("schedule_name")
         return "schedule", one_line(name, DETAIL_MAX_CHARS) or None
+    reply = meta.get("followup_reply")
+    if isinstance(reply, dict):  # the owner's reply to a follow-up (#2637): before `queue`, it is a queue item too
+        return "followup_reply", one_line(reply.get("what"), DETAIL_MAX_CHARS) or None
     if queue:
         return "queue", None
     return "user", None
@@ -523,6 +526,7 @@ def _starting_message(opening: dict, source: str, detail: str | None) -> dict | 
         "schedule_name": detail if source == "schedule" else None,
         "queued": bool(queue) and source in ("queue", "schedule"),
         "slack": None,
+        "followup_reply": None,
         "attachments": attachments, "attachments_count": attach_total,
     }
     if comm is not None:
@@ -536,6 +540,15 @@ def _starting_message(opening: dict, source: str, detail: str | None) -> dict | 
     if relay is not None:
         mode = relay.get("mode") or relay.get("kind")
         out["slack"] = {"kind": mode if mode in _RELAY_KINDS else "instruction"}
+    reply = meta.get("followup_reply") if isinstance(meta.get("followup_reply"), dict) else None
+    if reply is not None and source == "followup_reply":
+        owner_text = reply.get("text") if isinstance(reply.get("text"), str) else ""
+        shown_text, _ = cap_text(owner_text, FINAL_MESSAGE_MAX_CHARS)
+        out["followup_reply"] = {
+            "followup_id": reply.get("followup_id") if isinstance(reply.get("followup_id"), str) else None,
+            "what": one_line(reply.get("what"), DETAIL_MAX_CHARS) or None,
+            "text": shown_text, "done": bool(reply.get("done")),
+        }
     return out
 
 
