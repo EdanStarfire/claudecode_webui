@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +100,20 @@ CREATE INDEX IF NOT EXISTS idx_turn_session ON turn_usage(session_id);
 -- Issue #2619: retention pruning deletes turn_usage by age in bounded batches.
 CREATE INDEX IF NOT EXISTS idx_turn_ts ON turn_usage(ts);
 
+-- Issue #2639: one row per finished turn that left its (non-ephemeral) session unread, and the
+-- moment recording began (the digest says "incomplete" until 24 h of data exist). No text, ids only.
+CREATE TABLE IF NOT EXISTS unread_turns (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts         REAL NOT NULL,
+  session_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_unread_turns_ts ON unread_turns(ts);
+
+CREATE TABLE IF NOT EXISTS digest_meta (
+  key   TEXT PRIMARY KEY,
+  value REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS session_usage (
   session_id            TEXT PRIMARY KEY,
   model                 TEXT,
@@ -183,6 +198,10 @@ class AnalyticsDB:
         self._write_conn.execute("PRAGMA journal_mode=WAL")
         self._write_conn.execute("PRAGMA busy_timeout=5000")
         self._write_conn.executescript(_DDL)
+        self._write_conn.execute(
+            "INSERT OR IGNORE INTO digest_meta (key, value) VALUES ('unread_tracking_since', ?)",
+            (time.time(),),
+        )
         for table, column, ddl_fragment in _MIGRATIONS:
             _migrate_add_column_if_missing(self._write_conn, table, column, ddl_fragment)
         self._write_conn.commit()
@@ -286,7 +305,7 @@ class AnalyticsDB:
     # Retention helpers (issue #2619)
     # ------------------------------------------------------------------
 
-    _PRUNE_TARGETS = {"audit_events": "timestamp", "turn_usage": "ts"}
+    _PRUNE_TARGETS = {"audit_events": "timestamp", "turn_usage": "ts", "unread_turns": "ts"}
 
     async def prune_batch(self, table: str, cutoff: float, limit: int) -> int:
         """Delete up to ``limit`` rows of ``table`` older than ``cutoff``; one short lock hold."""

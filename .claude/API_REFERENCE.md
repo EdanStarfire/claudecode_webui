@@ -37,6 +37,23 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 
 Event (ui queue): `attention_changed` `{data: {session_id, reason, attention}}`, where `attention` is that session's complete entry above (replace the client's entry), or `null` when the session no longer needs anything (remove it). `reason`: `prompt_raised`, `prompt_answered`, `prompt_denied`, `prompt_cancelled`, `prompt_abandoned`, `error_entered`, `error_cleared`, `headline_changed`, `read_state_changed`, `state_changed`, `session_reset`, `session_deleted`. Emitted only when the entry changed (a reset always).
 
+### Digest Endpoint (issue #2639)
+
+`GET /api/digest` returns the At a Glance "Last 24 hours" numbers in one response (`Cache-Control: no-store`), 503 `{detail}` when analytics is unavailable. Counts and sums only: no text, names or ids. The window is `[now - 86400 s, now]`, both ends inclusive; cost does not depend on the number of sessions or the length of histories (index range scans over the window + a memory scan of follow-up items).
+
+```
+{schema_version: 1, generated_at, window_seconds, since,
+ turns_to_review, turns_to_review_complete,
+ sessions_waited, errors, followups_due, new_asks,
+ spend: {usd: number | null, turns, turns_without_cost}}
+```
+
+- `turns_to_review`: finished turns that left their session unread (`unread_turns` table; quiet scheduled turns from #2616 are not recorded). `turns_to_review_complete` is `false` until recording has been running for 24 h (`digest_meta.unread_tracking_since`, set when the table is first created).
+- `sessions_waited`: distinct sessions with a permission/question request in the window (answered and asked again counts once). `errors`: transitions into ERROR.
+- `followups_due`: items whose due moment (00:00 local on the due date; 08:00 for a snoozed item) fell in the window, that existed then and were neither closed nor ignored at that moment. `new_asks`: agent-created follow-ups for the owner (`direction: "you"`) created in the window.
+- Ephemeral sessions are excluded from every count except `spend` (their `audit_events` rows carry `eph: 1` in `extra_json`). Deleted or reset sessions still count.
+- `spend.usd` is the Analytics page's calculation (per-model token sums priced with the same rates, deleted sessions included). A turn whose model has no rates at all is counted in `turns_without_cost` and adds nothing; `usd` is `null` when every turn is without cost, `0` when there are no turns.
+
 ### Global Group Endpoints (issue #2550)
 
 Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Per-project kanban groups are unchanged. `member_count` counts sessions that carry the id (dangling ids excluded); `create`/`rename` return the group with its `member_count`. Deleting removes the definition first, then clears the members; a project delete leaves the groups. `reorder` and `members` are registered before `/{group_id}` (route order matters). Dev seed: `backend/tests/global_groups_demo.py`.

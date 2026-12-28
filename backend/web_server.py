@@ -1029,6 +1029,10 @@ class BackendApp:
                 return (s.state.value, s.project_id)
 
             self._audit_writer.set_session_lookup(_audit_session_lookup)
+            self._audit_writer.set_ephemeral_lookup(
+                lambda sid: bool(getattr(_sm._active_sessions.get(sid), "is_ephemeral", False))
+            )
+            _sm.add_completion_callback(self._audit_writer.on_turn_completion)  # issue #2639
             _sm.add_processing_change_callback(self._audit_writer.on_session_processing_change)
             self._watchdog.on_alert.append(self._on_watchdog_alert_audit)
             self.coordinator.legion_system.comm_router.audit_writer = self._audit_writer

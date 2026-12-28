@@ -1,6 +1,6 @@
 """Analytics retention (issue #2619): bounded-batch pruning of time-series rows by age.
 
-Prunes ``audit_events`` and ``turn_usage``; ``session_usage`` (cumulative totals) and the
+Prunes ``audit_events``, ``turn_usage`` and ``unread_turns``; ``session_usage`` (cumulative totals) and the
 ``history_backfill`` coverage rows (one per session, not time-series) are never touched.
 Each batch is one short write-lock hold followed by a pause, so the audit writer and Portfolio
 reads are never starved. The cutoff is anchored to the newest stored row (never later than
@@ -21,7 +21,7 @@ PRUNE_INTERVAL = 6 * 3600.0
 BATCH_ROWS = 2000
 PAUSE_SECONDS = 0.05
 MAX_RECLAIM_STEPS = 50
-_TABLES = (("audit_events", "timestamp"), ("turn_usage", "ts"))
+_TABLES = (("audit_events", "timestamp"), ("turn_usage", "ts"), ("unread_turns", "ts"))
 
 
 def cutoff_for(days: int, now: float | None = None) -> float:
