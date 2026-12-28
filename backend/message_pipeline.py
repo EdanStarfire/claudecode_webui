@@ -38,6 +38,7 @@ from .background_tasks import (
 )
 from .claude_sdk import ResultError
 from .config_resolution import resolve_effective_config
+from .history_index import is_display_user
 from .models.messages import _message_dict_to_record
 from .settings_conflicts import format_conflicts
 from .task_registry import TASK_LIFECYCLE_SUBTYPES
@@ -255,6 +256,15 @@ class MessagePipeline:
 
                 # Process message using unified MessageProcessor
                 parsed_message = self.message_processor.process_message(message_data, source="sdk")
+
+                # Issue #2616: a scheduled run with "mark unread" off must not make the session unread
+                # when it finishes; any other display-user message (owner, comm, queue) ends that.
+                if parsed_message.type.value == 'user' and is_display_user(message_data):
+                    _meta = message_data.get('metadata')
+                    _meta = _meta if isinstance(_meta, dict) else {}
+                    self.session_manager.note_turn_origin(
+                        session_id, bool(_meta.get('schedule_id')) and _meta.get('schedule_mark_unread') is not True
+                    )
 
                 # Track latest meaningful message (issue #291, issue #1497)
                 # Only track user and assistant messages — system messages are SDK runtime

@@ -76,6 +76,9 @@ class Schedule:
     # Issue #2190: records which tier of the auto-resume fire_at resolver was used
     # ("rate_limit_state" | "synthetic_text" | "fallback"). None for non-auto_resume schedules.
     fire_at_source: str | None = None
+    # Issue #2616: when False (default, also for schedules saved before it existed) a finished turn started
+    # by this schedule does not make the session unread.
+    mark_unread: bool = False
 
     def to_dict(self, metrics: "ScheduleMetrics | None" = None) -> dict[str, Any]:
         """Convert to dictionary for serialization.
@@ -112,6 +115,7 @@ class Schedule:
             "repeat_count": self.repeat_count,
             "fire_count": self.fire_count,
             "fire_at_source": self.fire_at_source,
+            "mark_unread": self.mark_unread,
         }
         # Ephemeral fields (issue #578) - only include when set
         if self.session_config is not None:
@@ -155,6 +159,8 @@ class Schedule:
         data.setdefault("fire_count", 0)
         # Issue #2190 - backwards-compatible default
         data.setdefault("fire_at_source", None)
+        # Issue #2616: schedules saved before the setting existed load with it off
+        data["mark_unread"] = bool(data.get("mark_unread", False))
         # Discard legacy field from old data
         data.pop("current_ephemeral_session_id", None)
         return cls(**data)

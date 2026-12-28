@@ -168,6 +168,7 @@ class CreateScheduleInput(TypedDict):
     reset_session: NotRequired[bool]
     max_retries: NotRequired[int]
     timeout_seconds: NotRequired[int]
+    mark_unread: NotRequired[bool]
 
 
 class ListSchedulesInput(TypedDict):
@@ -195,6 +196,7 @@ class UpdateScheduleInput(TypedDict):
     name: NotRequired[str]
     prompt: NotRequired[str]
     cron_expression: NotRequired[str]
+    mark_unread: NotRequired[bool]
 
 
 class RestartSessionInput(TypedDict):
@@ -461,7 +463,9 @@ class LegionMCPTools:
             "\n- script_timeout_seconds (optional, default 60): Script mode only — max seconds before script is killed."
             "\n- reset_session (optional, default false): Reset session before each execution for clean context"
             "\n- max_retries (optional, default 3): Max delivery retries on failure"
-            "\n- timeout_seconds (optional, default 3600): Delivery timeout",
+            "\n- timeout_seconds (optional, default 3600): Delivery timeout"
+            "\n- mark_unread (optional, default false): If true, a finished run of this schedule makes your "
+            "session unread for the owner; by default scheduled runs leave the read state alone",
             CreateScheduleInput,
             annotations=_OPEN_CREATE,
         )
@@ -542,7 +546,9 @@ class LegionMCPTools:
             "\n- name (optional): New display name for the schedule"
             "\n- prompt (optional): New prompt text. Only valid for prompt-type schedules. Must be non-empty"
             "\n- cron_expression (optional): New cron expression (5-field standard cron). "
-            "Examples: '0 8 * * 1-5' (weekdays 8am), '*/30 * * * *' (every 30 min)",
+            "Examples: '0 8 * * 1-5' (weekdays 8am), '*/30 * * * *' (every 30 min)"
+            "\n- mark_unread (optional): true = a finished run marks your session unread for the owner; "
+            "false = scheduled runs leave the read state alone",
             UpdateScheduleInput,
             annotations=_OPEN_UPDATE,
         )
@@ -2021,8 +2027,11 @@ class LegionMCPTools:
         reset_session = args.get("reset_session", False)
         max_retries = args.get("max_retries", 3)
         timeout_seconds = args.get("timeout_seconds", 3600)
+        mark_unread = args.get("mark_unread", False)
 
         # Convert string/int types if needed (MCP may pass as string)
+        if isinstance(mark_unread, str):
+            mark_unread = mark_unread.lower() in ("true", "1", "yes")
         if isinstance(reset_session, str):
             reset_session = reset_session.lower() in ("true", "1", "yes")
         if isinstance(max_retries, str):
@@ -2050,6 +2059,7 @@ class LegionMCPTools:
                 schedule_type=schedule_type,
                 script_command=script_command,
                 script_timeout_seconds=script_timeout_seconds,
+                mark_unread=bool(mark_unread),
             )
 
             from datetime import datetime
@@ -2133,6 +2143,7 @@ class LegionMCPTools:
                     f"  - Cron: `{s.cron_expression}`\n"
                     f"  - Status: {s.status.value}\n"
                     f"  - Next run: {next_run_str}\n"
+                    f"  - Marks session unread: {'yes' if s.mark_unread else 'no'}\n"
                     f"  - Executions: {s.execution_count} (failures: {s.failure_count})"
                 )
 
@@ -2266,9 +2277,12 @@ class LegionMCPTools:
         name = args.get("name")
         prompt = args.get("prompt")
         cron_expression = args.get("cron_expression")
+        mark_unread = args.get("mark_unread")
+        if isinstance(mark_unread, str):
+            mark_unread = mark_unread.lower() in ("true", "1", "yes")
 
-        if name is None and prompt is None and cron_expression is None:
-            return self._err("Error: Must provide at least one of: name, prompt, cron_expression")
+        if name is None and prompt is None and cron_expression is None and mark_unread is None:
+            return self._err("Error: Must provide at least one of: name, prompt, cron_expression, mark_unread")
 
         if prompt is not None:
             if schedule.schedule_type == "script":
@@ -2286,9 +2300,11 @@ class LegionMCPTools:
             fields["prompt"] = prompt
         if cron_expression is not None:
             fields["cron_expression"] = cron_expression
+        if mark_unread is not None:
+            fields["mark_unread"] = bool(mark_unread)
 
         if not fields:
-            return self._err("Error: Must provide at least one of: name, prompt, cron_expression")
+            return self._err("Error: Must provide at least one of: name, prompt, cron_expression, mark_unread")
 
         from backend.legion.scheduler_service import _ScheduleAutoDeletedError
 
