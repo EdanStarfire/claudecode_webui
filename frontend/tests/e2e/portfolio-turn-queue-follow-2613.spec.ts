@@ -55,12 +55,15 @@ for (const vp of VP_SET) {
       await page.getByTestId('turn-reply-later').click();
       const waiting = page.getByTestId('turn-reply-waiting');
       await expect(waiting).toContainText('the queue is paused');
+      await page.mouse.move(vp.size.width / 2, 120); // a hovered toast does not auto-dismiss
+      await expect(page.getByText('the session will be started to deliver it')).toHaveCount(0, { timeout: 30_000 }); // toast dismissed
       await frame(page, theme, `${theme} ${vp.name} waiting (paused)`, frames);
       await api.put(`/api/sessions/${id}/queue/pause`, { data: { paused: false } });
       // the session auto-starts, the queue delivers, the panel moves to the new turn and the wait ends
       await expect(waiting).toHaveCount(0, { timeout: 90_000 });
       await expect(meta(page)).toContainText('Turn 2 of 2', { timeout: 15_000 }); // moved to the queued item's turn
       await expect(page.getByTestId('turn-newer')).not.toHaveAttribute('data-attention', 'true');
+      await expect(page.getByTestId('turn-reply-queued')).toHaveCount(0, { timeout: 30_000 }); // the chip counts pending items only
       await frame(page, theme, `${theme} ${vp.name} followed`, frames);
       await context.close();
     }

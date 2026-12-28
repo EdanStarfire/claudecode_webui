@@ -171,6 +171,13 @@ describe('follow the owner queued item (issue #2613)', () => {
     expect(panel.state.number).toBe(5) // reopened on the latest turn then: not restored as a follow (newer-turn signal only)
     expect(panel.state.notice).toBe(6)
   })
+  it('a turn refresh refetches the queue while items are pending, so the "N queued" chip clears after delivery', async () => {
+    await open()
+    const { id } = await queue()
+    qs.fetchQueue.mockClear()
+    await deliver(id)
+    expect(qs.fetchQueue).toHaveBeenCalled()
+  })
   it('dismiss hides the text but the follow stays', async () => {
     await open()
     const { id } = await queue()

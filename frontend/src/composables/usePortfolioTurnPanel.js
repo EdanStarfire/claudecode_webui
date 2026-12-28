@@ -680,6 +680,7 @@ export function createPortfolioTurnPanel({
     if (state.number > e.latest || r.reset) { state.number = e.latest; syncUrl() }
     resolvePending(e, r.reset)
     resolveQueuedWait(e, r.reset)
+    if (queued.value.count > 0 || state.queuedWait) refetchQueue() // delivery moves items out of pending after the state flip: keep the chip exact
     pruneDrafts(e)
     if (r.newLatest && state.number !== e.latest) state.notice = e.latest
     else if (state.number === e.latest) state.notice = null
