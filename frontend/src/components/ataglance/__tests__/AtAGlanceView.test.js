@@ -58,7 +58,7 @@ describe('At a Glance page (issue #2632)', () => {
     const { container } = await setup([])
     const kinds = [...container.querySelectorAll('section')].map((e) => e.dataset.testid)
     expect(kinds).toEqual(expect.arrayContaining(['aag-section-blocking', 'aag-section-unread']))
-    expect(kinds).not.toContain('aag-section-next-actions')
+    expect(kinds).toEqual(expect.arrayContaining(['aag-section-next-actions', 'aag-section-waiting']))
   })
 
   it('shows loading / failed instead of an empty message while the data is not loaded', async () => {

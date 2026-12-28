@@ -19,6 +19,7 @@ import { useLinksStore } from './links'
 import { usePortfolioStintsStore } from './portfolioStints'
 import { usePortfolioRunsStore } from './portfolioRuns'
 import { useGlobalGroupsStore } from './globalGroups'
+import { useFollowUpsStore } from './followups'
 import { useUsageStore } from './usage'
 import { useAtAGlanceStore } from './atAGlance'
 import router from '@/router'
@@ -319,6 +320,8 @@ export const usePollingStore = defineStore('polling', () => {
       sessionStore.fetchSessions(),
       // Never rejects and never fails the app data (an older Backend without the route just has no groups).
       useGlobalGroupsStore().fetchGroups(),
+      // Issue #2636: same rule (never rejects, not part of the app data status).
+      useFollowUpsStore().fetchFollowups(),
     ]).then((results) => {
       const failed = results.some(r => r.status === 'rejected')
       uiStore.setAppDataStatus(failed ? 'failed' : 'loaded')
@@ -340,6 +343,7 @@ export const usePollingStore = defineStore('polling', () => {
     } else if (useGlobalGroupsStore().status === 'failed') {
       useGlobalGroupsStore().fetchGroups()
     }
+    if (uiStore.appDataStatus === 'loaded') useFollowUpsStore().ensureLoaded()
     const failure = uiStore.deepLinkFailure
     // Only retry if the user is still trying to view the session that failed — if
     // they've since navigated elsewhere, currentSessionId will no longer match (and
@@ -1171,8 +1175,10 @@ export const usePollingStore = defineStore('polling', () => {
       useAtAGlanceStore().applyAttention(payload.data)
     },
 
-    // Issue #2631: follow-up changes; the At a Glance store (AG8) takes over this no-op handler.
-    followup_updated: () => {},
+    // Issues #2631 / #2636: one event per follow-up change (create, edit, status change, snooze return).
+    followup_updated: (payload) => {
+      useFollowUpsStore().upsert(payload.data?.followup)
+    },
 
     session_deleted: (payload) => {
       const sessionStore = useSessionStore()

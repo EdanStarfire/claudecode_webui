@@ -15,6 +15,7 @@
         </div>
         <div class="aag-row-meta"><slot name="meta" /></div>
         <slot name="detail" />
+        <slot name="form" />
       </div>
     </component>
     <div class="aag-row-actions"><slot name="actions" /></div>

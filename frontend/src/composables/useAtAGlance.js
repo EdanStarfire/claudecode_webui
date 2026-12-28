@@ -1,6 +1,7 @@
 import { inject, onBeforeUnmount, provide, ref } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { useAtAGlanceStore } from '@/stores/atAGlance'
+import { provideFollowUpActions } from './useFollowUps'
 
 // Issue #2632 (At a Glance AG2): the page's shared actions, created once by AtAGlanceView and injected into every section
 // (each section is its own component so later stages never touch the same file). Sections get: `open` (turn panel), `restart`,
@@ -85,8 +86,10 @@ export function provideAtAGlanceActions(host) {
     try {
       await sessionStore.markRead(id)
       offerUndo([id], `Marked ${name} read.`)
+      return true
     } catch (e) {
       toast('danger', `Could not mark ${name} read: ${e?.message || 'request failed'}`)
+      return false
     }
   }
 
@@ -110,7 +113,9 @@ export function provideAtAGlanceActions(host) {
     if (failed) toast('danger', `Could not restore ${plural(failed, 'session', 'sessions')} to unread.`)
   }
 
-  const api = { host, undo, busyIds, restartErrors, open, restart, markRead, markAllRead, undoLast, dismissUndo: clearUndo }
+  // AG8: Your next actions, Waiting on others and the Follow up form
+  const followUps = provideFollowUpActions({ host, toast, markRead })
+  const api = { host, followUps, undo, busyIds, restartErrors, open, restart, markRead, markAllRead, undoLast, dismissUndo: clearUndo }
   provide(KEY, api)
   return api
 }

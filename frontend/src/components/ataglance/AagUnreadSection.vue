@@ -4,7 +4,7 @@
     title="Unread"
     description="Finished work to review. Nothing needs an immediate answer."
     empty-text="Nothing unread."
-    :count="store.unread.length"
+    :count="rows.length"
     :status="status"
     @retry="retry"
   >
@@ -19,7 +19,7 @@
       >Mark all read</button>
     </template>
     <AagAttentionNotice text="Headlines are unavailable." />
-    <AagRow v-for="entry in store.unread" :key="entry.id" :entry="entry" :arrived="arrived.has(entry.id)">
+    <AagRow v-for="entry in rows" :key="entry.id" :entry="entry" :arrived="arrived.has(entry.id)">
       <template #meta>
         <span>{{ finishedText(entry) }}</span>
       </template>
@@ -28,7 +28,11 @@
       </template>
       <template #actions>
         <button type="button" class="aag-btn" :aria-label="`Mark ${entry.name} read`" data-testid="aag-mark-read" @click="actions.markRead(entry.id)">Mark read</button>
+        <button type="button" class="aag-btn" :aria-label="`Follow up on ${entry.name}`" :aria-expanded="!!followUps.editorOf('create', entry.id)" data-testid="aag-follow-up" @click="toggleFollowUp(entry, $event)">Follow up</button>
         <button type="button" class="aag-btn aag-btn-primary" data-aag-open :aria-label="`Open ${entry.name}`" data-testid="aag-open" @click="actions.open(entry, $event.currentTarget, 'unread')">Open</button>
+      </template>
+      <template #form>
+        <AagFollowUpForm v-if="followUps.editorOf('create', entry.id)" :editor="followUps.editorOf('create', entry.id)" :name="entry.name" />
       </template>
     </AagRow>
   </AagSection>
@@ -38,10 +42,13 @@
 import { computed } from 'vue'
 import AagSection from './AagSection.vue'
 import AagRow from './AagRow.vue'
+import AagFollowUpForm from './AagFollowUpForm.vue'
 import AagAttentionNotice from './AagAttentionNotice.vue'
 import { useAtAGlanceStore } from '@/stores/atAGlance'
 import { useUIStore } from '@/stores/ui'
 import { usePollingStore } from '@/stores/polling'
+import { useSessionStore } from '@/stores/session'
+import { useProjectStore } from '@/stores/project'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
 import { useArrivalHighlight } from '@/composables/useArrivalHighlight'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
@@ -52,10 +59,26 @@ import { shorten, unreadHeadlineText } from '@/utils/atAGlance'
 // finished turn (plain text, clamped; the full text is the DOM text and the title), else a neutral line.
 const store = useAtAGlanceStore()
 const uiStore = useUIStore()
+const sessionStore = useSessionStore()
+const projectStore = useProjectStore()
 const actions = useAtAGlanceActions()
 const { now } = usePortfolioNow()
 const status = computed(() => uiStore.appDataStatus)
 const arrived = useArrivalHighlight(() => store.unread.map((e) => e.id), () => uiStore.appDataStatus === 'loaded')
+const followUps = actions.followUps
+// Issue #2636: a session whose Follow up form is open stays listed even if it stops being unread meanwhile (a new turn, viewed elsewhere).
+const rows = computed(() => {
+  const listed = new Set(store.unread.map((e) => e.id))
+  const pinned = []
+  for (const e of followUps.createEditors.value) {
+    const session = sessionStore.sessions.get(e.id)
+    if (session && !listed.has(e.id)) pinned.push({ id: e.id, kind: 'unread', session, name: (session.name || '').trim() || e.id, projectName: projectStore.projects.get(session.project_id)?.name || '', sinceMs: null })
+  }
+  return [...store.unread, ...pinned]
+})
+function toggleFollowUp(entry, event) {
+  followUps.toggleEditor('create', entry.id, event.currentTarget, { what: headlineOf(entry), direction: 'you', who: '', dueChoice: 'none' })
+}
 const retry = () => usePollingStore().loadAppData()
 const finishedText = (entry) => (entry.sinceMs === null ? 'Finished' : `Finished ${formatDuration(now.value - entry.sinceMs)} ago`)
 const attentionOf = (entry) => store.attention.get(entry.id)

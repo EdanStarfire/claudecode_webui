@@ -58,8 +58,9 @@ def build_router(webui) -> APIRouter:
     @router.get("/api/followups")
     @handle_exceptions("list follow-ups")
     async def list_followups():
-        """Fleet request: open/snoozed/replied plus ignored-but-agent-updated, no history."""
-        return {"followups": svc.list_fleet()}
+        """Fleet request: open/snoozed/replied plus ignored-but-agent-updated, no history,
+        with the server's local `today` and `utc_offset_minutes`."""
+        return {"followups": svc.list_fleet(), **svc.clock()}
 
     @router.get("/api/sessions/{session_id}/followups/closed")
     @handle_exceptions("list closed follow-ups")

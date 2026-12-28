@@ -1,4 +1,45 @@
 <template>
-  <!-- AG8 (Your next actions): not built yet. This component renders nothing, so the section is hidden. The stage that builds it replaces this
-       file only; AtAGlanceView.vue already places it. -->
+  <AagSection
+    kind="next-actions"
+    title="Your next actions"
+    description="Follow-ups for you, overdue first. Agents add items here when they need something from you."
+    empty-text="No next actions."
+    :count="lists.next.length"
+    :status="status"
+    @retry="retry"
+  >
+    <AagFollowUpRow v-for="f in lists.next" :key="f.followup_id" :followup="f" />
+    <template #after>
+      <AagFollowUpDisclosure v-if="lists.snoozed.length" name="snoozed" title="Snoozed" :count="lists.snoozed.length">
+        <AagFollowUpRow v-for="f in lists.snoozed" :key="f.followup_id" :followup="f" />
+      </AagFollowUpDisclosure>
+      <AagFollowUpDisclosure v-if="lists.ignoredYou.length" name="ignored" title="Ignored but updated" :count="lists.ignoredYou.length">
+        <AagFollowUpRow v-for="f in lists.ignoredYou" :key="f.followup_id" :followup="f" />
+      </AagFollowUpDisclosure>
+    </template>
+  </AagSection>
 </template>
+
+<script setup>
+import { computed, onMounted } from 'vue'
+import AagSection from './AagSection.vue'
+import AagFollowUpRow from './AagFollowUpRow.vue'
+import AagFollowUpDisclosure from './AagFollowUpDisclosure.vue'
+import { useFollowUpsStore } from '@/stores/followups'
+import { useUIStore } from '@/stores/ui'
+import { usePollingStore } from '@/stores/polling'
+import { useAtAGlanceActions } from '@/composables/useAtAGlance'
+
+// Issue #2636 (AG8): open follow-ups with direction `you` (from agents and from the owner), then Snoozed and Ignored-but-updated.
+// Not part of the navigation badge. A failed or loading load is never shown as "no next actions".
+const store = useFollowUpsStore()
+const uiStore = useUIStore()
+const actions = useAtAGlanceActions().followUps
+const lists = computed(() => store.lists(actions.today.value))
+const status = computed(() => {
+  if (uiStore.appDataStatus !== 'loaded') return uiStore.appDataStatus
+  return store.status === 'failed' ? 'failed' : store.status === 'loaded' ? 'loaded' : 'loading'
+})
+const retry = () => (uiStore.appDataStatus === 'loaded' ? store.fetchFollowups() : usePollingStore().loadAppData())
+onMounted(() => store.ensureLoaded())
+</script>
