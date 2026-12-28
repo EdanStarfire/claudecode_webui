@@ -111,7 +111,7 @@ const isTabletOrMobile = computed(() => uiStore.windowWidth < 768)
 
 // Full-width routes suppress the right sidebar (#1154)
 const isFullWidthRoute = computed(() =>
-  ['analytics', 'audit', 'portfolio'].includes(route.name) || route.path.startsWith('/settings/')
+  ['analytics', 'audit', 'portfolio', 'at-a-glance'].includes(route.name) || route.path.startsWith('/settings/')
 )
 
 // Settings routes suppress the project pill bar and agent strip

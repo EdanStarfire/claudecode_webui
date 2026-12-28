@@ -12,7 +12,7 @@
       type="button"
       role="radio"
       class="pf-view-switch-seg"
-      :class="{ active: uiStore.viewMode === opt.value }"
+      :class="{ active: !onAtAGlance && uiStore.viewMode === opt.value, stored: onAtAGlance && uiStore.viewMode === opt.value }"
       :aria-checked="uiStore.viewMode === opt.value ? 'true' : 'false'"
       :tabindex="uiStore.viewMode === opt.value ? 0 : -1"
       :data-testid="`view-switch-${opt.value}`"
@@ -23,7 +23,7 @@
 </template>
 
 <script setup>
-import { nextTick } from 'vue'
+import { computed, nextTick } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useUIStore } from '@/stores/ui'
@@ -33,6 +33,8 @@ import { useUIStore } from '@/stores/ui'
 //   Portfolio: /project/X -> /portfolio?project=X; / -> /portfolio; any other route -> preference only.
 //   Overview:  /portfolio?project=X -> /project/X; /portfolio (all or unknown scope) -> /;
 //              any other route -> preference only.
+// Issue #2632: from At a Glance (a section of its own) both sides ALWAYS navigate, back to the last scope of that view
+// (a deleted project falls back to its start page); the stored choice is only highlighted as `stored`, not as the current page.
 const OPTIONS = [
   { value: 'overview', label: 'Overview' },
   { value: 'portfolio', label: 'Portfolio' },
@@ -44,7 +46,20 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const buttons = []
 
+const onAtAGlance = computed(() => route.name === 'at-a-glance')
+
+function targetFromAtAGlance(mode) {
+  const resolved = router.resolve(uiStore.lastViewRoutes[mode] || (mode === 'portfolio' ? '/portfolio' : '/'))
+  const raw = resolved.name === 'project' ? resolved.params.projectId : resolved.query.project
+  const project = Array.isArray(raw) ? raw[0] : raw
+  if (project && projectStore.projects.size && !projectStore.projects.has(project)) {
+    return { path: mode === 'portfolio' ? '/portfolio' : '/' }
+  }
+  return resolved.fullPath
+}
+
 function targetFor(mode) {
+  if (onAtAGlance.value) return targetFromAtAGlance(mode)
   if (mode === 'portfolio') {
     if (route.name === 'project') return { path: '/portfolio', query: { project: route.params.projectId } }
     if (route.name === 'home') return { path: '/portfolio' }
@@ -60,7 +75,7 @@ function targetFor(mode) {
 }
 
 async function choose(mode) {
-  if (mode === uiStore.viewMode) return
+  if (mode === uiStore.viewMode && !onAtAGlance.value) return
   const previous = uiStore.viewMode
   const target = targetFor(mode)
   uiStore.setViewMode(mode)
@@ -128,6 +143,10 @@ function onKeydown(e, i) {
 .pf-view-switch-seg.active {
   background: var(--pf-accent-btn);
   color: var(--pf-on-accent);
+}
+
+.pf-view-switch-seg.stored {
+  box-shadow: inset 0 0 0 1px var(--pf-accent);
 }
 
 .pf-view-switch-seg:focus-visible {
