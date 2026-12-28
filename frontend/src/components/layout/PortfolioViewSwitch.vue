@@ -30,8 +30,8 @@ import { useUIStore } from '@/stores/ui'
 
 // Issue #2428: Overview | Portfolio switch in the header brand block.
 // Choosing a mode stores the preference first (so the router guard sees it), then navigates (D-B):
-//   Portfolio: /project/X -> /portfolio?project=X; / -> /portfolio; any other route -> preference only.
-//   Overview:  /portfolio?project=X -> /project/X; /portfolio (all or unknown scope) -> /;
+//   Portfolio: /project/X -> /portfolio?project=X; /overview -> /portfolio; any other route -> preference only.
+//   Overview:  /portfolio?project=X -> /project/X; /portfolio (all or unknown scope) -> /overview;
 //              any other route -> preference only.
 // Issue #2632: from At a Glance (a section of its own) both sides ALWAYS navigate, back to the last scope of that view
 // (a deleted project falls back to its start page); the stored choice is only highlighted as `stored`, not as the current page.
@@ -49,11 +49,11 @@ const buttons = []
 const onAtAGlance = computed(() => route.name === 'at-a-glance')
 
 function targetFromAtAGlance(mode) {
-  const resolved = router.resolve(uiStore.lastViewRoutes[mode] || (mode === 'portfolio' ? '/portfolio' : '/'))
+  const resolved = router.resolve(uiStore.lastViewRoutes[mode] || (mode === 'portfolio' ? '/portfolio' : '/overview'))
   const raw = resolved.name === 'project' ? resolved.params.projectId : resolved.query.project
   const project = Array.isArray(raw) ? raw[0] : raw
   if (project && projectStore.projects.size && !projectStore.projects.has(project)) {
-    return { path: mode === 'portfolio' ? '/portfolio' : '/' }
+    return { path: mode === 'portfolio' ? '/portfolio' : '/overview' }
   }
   return resolved.fullPath
 }
@@ -69,7 +69,7 @@ function targetFor(mode) {
     const project = Array.isArray(route.query.project) ? route.query.project[0] : route.query.project
     // An unknown (deleted / mistyped) scope falls back to All on the page, so Overview goes home too.
     const known = project && (!projectStore.projects.size || projectStore.projects.has(project))
-    return known ? { path: `/project/${encodeURIComponent(project)}` } : { path: '/' }
+    return known ? { path: `/project/${encodeURIComponent(project)}` } : { path: '/overview' }
   }
   return null
 }

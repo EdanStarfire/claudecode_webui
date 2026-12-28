@@ -231,6 +231,7 @@ import { useUIStore } from '@/stores/ui'
 import { useProjectStore } from '@/stores/project'
 import SettingsToolbar from '../SettingsToolbar.vue'
 import TagInputWidget from '../../configuration/fields/TagInputWidget.vue'
+import { goToStartPage } from '@/utils/startPage'
 import { settingsTimingNote } from '@/utils/sessionRules'
 
 const route = useRoute()
@@ -557,7 +558,7 @@ async function handleSave() {
 function handleCancel() {
   settingsStore.discardDraft(areaKey.value)
   if (isNew.value) {
-    if (isSessionMode.value) router.push('/')
+    if (isSessionMode.value) goToStartPage(router, uiStore.viewMode)
     else if (isTemplateMode.value) router.push('/settings/templates')
     else router.push('/settings/profiles')
   }

@@ -14,15 +14,19 @@ import ResourceDiffStandaloneView from '../components/common/ResourceDiffStandal
 
 const routes = [
   {
+    // Issue #2634 (At a Glance AG5): the app root is At a Glance (typed address, sign-in, installed app). `/at-a-glance` is an
+    // alias of the same route (same name, no redirect, so no extra history entry and saved links keep working). It is a section of its
+    // own (#2632): the stored Overview / Portfolio choice is untouched while on it.
     path: '/',
-    name: 'home',
-    component: NoSessionSelected
-  },
-  {
-    // Issue #2632 (At a Glance AG2): a section of its own; the Overview / Portfolio choice is untouched while on it.
-    path: '/at-a-glance',
+    alias: '/at-a-glance',
     name: 'at-a-glance',
     component: AtAGlanceView
+  },
+  {
+    // The former root page: the Overview start page ("nothing selected"), now at its own address.
+    path: '/overview',
+    name: 'home',
+    component: NoSessionSelected
   },
   {
     path: '/audit',
@@ -218,13 +222,15 @@ router.afterEach((to) => {
     const project = first(to.query.project)
     ui.setLastViewRoutes({
       portfolio: q.toString() ? `/portfolio?${q}` : '/portfolio',
-      overview: project ? `/project/${encodeURIComponent(project)}` : '/',
+      overview: project ? `/project/${encodeURIComponent(project)}` : '/overview',
     })
   } else if (to.name === 'project') {
     const id = to.params.projectId
     ui.setLastViewRoutes({ overview: `/project/${encodeURIComponent(id)}`, portfolio: `/portfolio?project=${encodeURIComponent(id)}` })
   } else if (to.name === 'home') {
-    ui.setLastViewRoutes({ overview: '/', portfolio: '/portfolio' })
+    // The Overview start page has its own address and is the Overview side of the switch (like /portfolio is the other).
+    ui.setViewMode('overview')
+    ui.setLastViewRoutes({ overview: '/overview', portfolio: '/portfolio' })
   }
 })
 

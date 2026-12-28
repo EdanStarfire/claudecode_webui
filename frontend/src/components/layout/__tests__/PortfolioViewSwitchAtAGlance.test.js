@@ -13,7 +13,8 @@ vi.mock('@/utils/api', () => ({
 
 const stub = { template: '<div />' }
 const routes = [
-  { path: '/', name: 'home', component: stub },
+  { path: '/', name: 'at-a-glance-root', component: stub },
+  { path: '/overview', name: 'home', component: stub },
   { path: '/project/:projectId', name: 'project', component: stub },
   { path: '/portfolio', name: 'portfolio', component: stub },
   { path: '/at-a-glance', name: 'at-a-glance', component: stub },
@@ -44,12 +45,12 @@ describe('PortfolioViewSwitch on At a Glance (issue #2632)', () => {
     expect(ui.viewMode).toBe('portfolio')
   })
 
-  it('Overview goes to the last project, or home when that project is gone', async () => {
+  it('Overview goes to the last project, or the Overview start page when that project is gone', async () => {
     const { getByTestId, router, ui, pinia } = await setup({ overview: '/project/gone' })
     useProjectStore(pinia).projects = new Map([['p1', { project_id: 'p1' }]])
     await fireEvent.click(getByTestId('view-switch-overview'))
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(router.currentRoute.value.fullPath).toBe('/overview')
     expect(ui.viewMode).toBe('overview')
   })
 })

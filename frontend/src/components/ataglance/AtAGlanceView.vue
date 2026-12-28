@@ -5,6 +5,14 @@
         <h1 class="aag-title">At a Glance</h1>
         <!-- Slots of the later stages (hidden until built): each is its own component; a stage replaces only its own file. -->
         <AagDigestStrip />
+        <section v-if="firstUse" class="aag-section aag-first-use" aria-labelledby="aag-first-use-title" data-testid="aag-first-use">
+          <h2 id="aag-first-use-title" class="aag-section-title">Welcome</h2>
+          <p class="aag-section-desc">
+            This page shows what needs you: sessions waiting on an answer, errors, finished work to review and follow-ups.
+            Nothing is here yet because there are no projects or sessions. Create a project, then add a session to it.
+          </p>
+          <button type="button" class="aag-btn" data-testid="aag-first-use-create" @click="uiStore.showModal('create-project')">Create project</button>
+        </section>
         <div class="aag-grid">
           <div class="aag-col" data-testid="aag-col-left">
             <AagBlockingSection />
@@ -24,6 +32,10 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import { useUIStore } from '@/stores/ui'
+import { useProjectStore } from '@/stores/project'
+import { useSessionStore } from '@/stores/session'
 import { provideTurnPanelHost } from '@/composables/useTurnPanelHost'
 import { provideAtAGlanceActions } from '@/composables/useAtAGlance'
 import TurnPanelLayer from '../portfolio/TurnPanelLayer.vue'
@@ -38,6 +50,11 @@ import { useAttentionLoader } from '@/composables/useAttentionLoader'
 
 // Issue #2632 (At a Glance AG2): the triage page. Hosts the turn panel (AG1 seam) and provides the shared actions to its
 // sections. It loads nothing itself: lists come from the session / project stores the app already keeps live.
+const uiStore = useUIStore()
+const projectStore = useProjectStore()
+const sessionStore = useSessionStore()
+// Issue #2634: first use (nothing loaded wrongly counts as empty: only after a successful load) explains the page and offers a project.
+const firstUse = computed(() => uiStore.appDataStatus === 'loaded' && projectStore.projects.size === 0 && sessionStore.sessions.size === 0)
 const host = provideTurnPanelHost({ routeName: 'at-a-glance' })
 const { hostRootAttrs } = host
 const actions = provideAtAGlanceActions(host)
@@ -57,6 +74,7 @@ useAttentionLoader()
 .aag-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .aag-page { max-width: 1400px; margin: 0 auto; padding: 12px 16px 96px; min-width: 0; }
 .aag-title { font-size: 18px; font-weight: 600; margin: 0 0 12px; color: var(--pf-text); }
+.aag-first-use { margin-bottom: 16px; }
 .aag-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .aag-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (min-width: 861px) {
