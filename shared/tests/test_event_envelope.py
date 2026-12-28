@@ -30,6 +30,7 @@ SAMPLE_EVENTS_BY_TYPE = {
         "type": "global_group_assignment",
         "data": {"changes": [{"session_id": "s1", "group_id": None}]},
     },
+    "followup_updated": {"type": "followup_updated", "data": {"followup": {}}},
     "session_deleted": {"type": "session_deleted", "data": {"session_id": "s1"}},
     "state_change": {"type": "state_change", "data": {"session_id": "s1"}},
     "session_metadata_updated": {

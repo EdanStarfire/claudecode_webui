@@ -35,6 +35,7 @@ from backend.provider_catalog import ProviderCatalogStore
 from backend.template_manager import TemplateManager
 
 from .data_storage import DataStorageManager
+from .followups import FollowUpService
 from .global_group_manager import GlobalGroupManager
 from .legion_system import LegionSystem
 from .mcp.relay_mcp_tools import RelayMCPTools
@@ -88,6 +89,7 @@ class CoreManagers:
     template_manager: TemplateManager
     project_manager: ProjectManager
     global_group_manager: GlobalGroupManager
+    followups: FollowUpService  # issue #2631
     message_parser: MessageParser
     message_processor: MessageProcessor
     credential_vault: CredentialVault
@@ -129,6 +131,7 @@ def build_core_managers(
     template_manager = template_manager or TemplateManager(data_dir)
     project_manager = ProjectManager(data_dir)
     global_group_manager = GlobalGroupManager(data_dir)
+    followups = FollowUpService(session_manager.sessions_dir, session_manager.get_session_info)
     message_parser = MessageParser()
     message_processor = MessageProcessor(message_parser)
 
@@ -231,6 +234,7 @@ def build_core_managers(
         template_manager=template_manager,
         project_manager=project_manager,
         global_group_manager=global_group_manager,
+        followups=followups,
         message_parser=message_parser,
         message_processor=message_processor,
         credential_vault=credential_vault,

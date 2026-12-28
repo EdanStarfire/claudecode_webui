@@ -60,7 +60,8 @@ ALLOWLIST: dict[str, int] = {
     # Issue #2103 stage 3a: 348->349 — one `self.relay.inbound.bind(self)` line (delivery sink).
     # Issue #2362: 349->350 — one `self._pending_boot = PendingBoot(self)` line.
     # Issue #2550: 351->352 — one `self.global_group_manager = core.global_group_manager` line.
-    "__init__": 352,
+    # Issue #2631: 352->353 — one `self.followups = core.followups` line.
+    "__init__": 353,
     # --- Orchestration ---
     # Issue #2103: 69->70 — one `await self.relay_service.initialize()` line.
     # Issue #2103 stage 3a: 70->71 — one `await self.relay.inbound.start()` line.

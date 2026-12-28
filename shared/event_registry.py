@@ -43,6 +43,8 @@ TOP_LEVEL_EVENT_TYPES: dict[str, EventTypeSpec] = {
     # their own events so the frontend never refetches sessions (project_updated would).
     "global_groups_updated": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "global_group_assignment": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
+    # Issue #2631: one event per follow-up change (data: {followup}); separate from attention.
+    "followup_updated": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "session_deleted": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "state_change": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     # Issue #2159 (epic #1990 stage 6a): the 13 session metadata setters (name,
