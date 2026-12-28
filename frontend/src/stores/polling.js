@@ -20,6 +20,7 @@ import { usePortfolioStintsStore } from './portfolioStints'
 import { usePortfolioRunsStore } from './portfolioRuns'
 import { useGlobalGroupsStore } from './globalGroups'
 import { useUsageStore } from './usage'
+import { useAtAGlanceStore } from './atAGlance'
 import router from '@/router'
 import { notify } from '@/composables/useNotifications'
 import { getAuthToken, api, triggerReauth } from '@/utils/api'
@@ -1165,8 +1166,10 @@ export const usePollingStore = defineStore('polling', () => {
       useGlobalGroupsStore().applyAssignments(payload.data?.changes)
     },
 
-    // Issue #2630: fleet attention entry of one session; consumed by the At a Glance page (AG4).
-    attention_changed: () => {},
+    // Issue #2630: fleet attention entry of one session (replace it, or drop it when null); read by the At a Glance page (issue #2633).
+    attention_changed: (payload) => {
+      useAtAGlanceStore().applyAttention(payload.data)
+    },
 
     // Issue #2631: follow-up changes; the At a Glance store (AG8) takes over this no-op handler.
     followup_updated: () => {},
