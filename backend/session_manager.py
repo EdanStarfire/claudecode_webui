@@ -197,7 +197,13 @@ class SessionInfo:
             self.config = {}
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary for JSON serialization."""
+        """Public dict for API responses and UI events (never carries the fetch token)."""
+        data = self.to_state_dict()
+        data.pop("secret_fetch_token", None)
+        return data
+
+    def to_state_dict(self) -> dict[str, Any]:
+        """Full dict for ``state.json`` persistence, including the secrets fetch token."""
         return {
             "can_spawn_minions": self.can_spawn_minions,
             "capabilities": self.capabilities,
@@ -1309,7 +1315,7 @@ class SessionManager:
             session_dir.mkdir(exist_ok=True)
 
             state_file = session_dir / "state.json"
-            state = session.to_dict()
+            state = session.to_state_dict()
             state.pop("restart_required", None)  # issue #2333: runtime-only, never persisted
             state.pop("relay_summary", None)  # issue #2103: runtime-only, never persisted
             state.pop("unread", None)  # issue #2488: derived from the counters
@@ -2066,6 +2072,9 @@ class SessionManager:
                     self._awaiting_override_pass.discard(session_id)
                     old_policies = {}  # create-time overrides: nothing existed before
                 for key, value in kwargs.items():
+                    if key == "secret_fetch_token" and not value:
+                        # Never blank the stored credential through a generic update.
+                        continue
                     if key == "_replace_config":
                         config = {k: v for k, v in value.items() if k in CONFIG_FIELDS}
                         if isinstance(config.get("model"), str):

@@ -28,9 +28,11 @@ import { countsLine, formatClock, interruptedBy, messageTitle, rendersMarkdown, 
 // Issue #2460: the deterministic message block. Finished turns: the final message as sanitised markdown.
 // Everything else: the last real assistant text verbatim, capped at 300 characters (Show more) + a counts line
 // from the stored records. No generated summaries.
-const props = defineProps({ turn: { type: Object, required: true }, nowMs: { type: Number, default: 0 } })
-const more = ref(false)
-watch(() => [props.turn.number, props.turn.status], () => { more.value = false })
+// Issue #2618: `expand` (a search hit lies in this message) shows the whole preview text, once per value change.
+const props = defineProps({ turn: { type: Object, required: true }, nowMs: { type: Number, default: 0 }, expand: { type: Number, default: 0 } })
+const more = ref(props.expand > 0)
+watch(() => [props.turn.number, props.turn.status], () => { more.value = !!props.expand })
+watch(() => props.expand, (n) => { if (n) more.value = true })
 
 const finalMessage = computed(() => props.turn.final_message)
 const text = computed(() => (typeof finalMessage.value?.text === 'string' ? finalMessage.value.text : ''))

@@ -46,8 +46,12 @@ export function createPortfolioTurnPanel({
     run: null,
     // issue #2593: {token, kind, focusFilter}: a request to open the resource / link tray (the row menu); the token makes a repeat count
     trayRequest: null,
+    searchRequest: null,
   })
   let trayToken = 0
+  let searchToken = 0
+  // issue #2618: the panel's "Search session…" menu entry asks the open panel to show its search bar
+  const requestSearch = () => { state.searchRequest = { token: ++searchToken } }
   const requestTray = (tray, focusFilter) => { state.trayRequest = tray ? { token: ++trayToken, kind: tray, focusFilter: !!focusFilter } : null }
   const runs = runsStore || usePortfolioRunsStore()
   let runPushed = false
@@ -197,7 +201,7 @@ export function createPortfolioTurnPanel({
     unregisterSource?.()
     unregisterSource = null
     runPushed = false
-    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, run: null, trayRequest: null, replyOpen: false, replySending: false, replyError: '', pending: null })
+    Object.assign(state, { open: false, sessionId: null, number: null, notice: null, stale: false, turnLoading: false, run: null, trayRequest: null, searchRequest: null, replyOpen: false, replySending: false, replyError: '', pending: null })
   }
   /** Close from the panel (Esc, ×, backdrop): history.back when the panel pushed its own entry, else drop the params. */
   function close() {
@@ -679,8 +683,9 @@ export function createPortfolioTurnPanel({
     if (e.status === 'gone') { goneClose(); return }
     if (state.number > e.latest || r.reset) { state.number = e.latest; syncUrl() }
     resolvePending(e, r.reset)
+    const hadQueuedWait = !!state.queuedWait
     resolveQueuedWait(e, r.reset)
-    if (queued.value.count > 0 || state.queuedWait) refetchQueue() // delivery moves items out of pending after the state flip: keep the chip exact
+    if (queued.value.count > 0 || hadQueuedWait) refetchQueue() // delivery moves items out of pending after the state flip: keep the chip exact
     pruneDrafts(e)
     if (r.newLatest && state.number !== e.latest) state.notice = e.latest
     else if (state.number === e.latest) state.notice = null
@@ -760,7 +765,7 @@ export function createPortfolioTurnPanel({
 
   return {
     state, entry, turn, since, isLatest, waiting, ownsPrompt, waitingOn, pointsElsewhere, goToWaiting, canMarkRead, previousTurn,
-    open, close, step, go, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
+    open, close, step, go, requestSearch, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
     answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued, queuedWaiting, dismissQueuedWait,
     getOpener: () => opener,

@@ -35,6 +35,7 @@
           :run-text="archivedRun ? runBadge : runText"
           :open-label="archivedRun ? 'View in archive at this turn' : ''"
           @jump-action="jumpToPrompt"
+          :search-available="!!searchBase" :search-open="search.isOpen.value" :search-controls="resultsId" @search="toggleSearch"
           :title-id="titleId"
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
@@ -58,10 +59,25 @@
           <span class="pf-runbar-text"><span aria-hidden="true">▤</span> <b data-testid="turn-run-banner-text">{{ bannerText }}</b> <span class="pf-runbar-ro">read-only</span></span>
           <button type="button" class="pf-btn pf-sm" data-testid="turn-run-back" @click="ctl.backToCurrent()">Back to current run</button>
         </div>
+        <PortfolioTurnSearch
+          v-if="searchBase && search.isOpen.value" ref="searchRowEl" data-no-step :query="search.query.value" :label="archivedRun ? 'Search this run' : 'Search session'" :results-id="resultsId"
+          @close="endSearch()" @submit="resultsRef?.focusFirst()" @update:query="(v) => (search.query.value = v)"
+        />
+        <PortfolioSearchHitBar
+          v-if="hit" data-no-step :index="search.currentIndex.value" :total="search.matches.value.length" :has-more="search.hasMore.value" :query="search.query.value"
+          :busy="search.loadingMore.value" :notice="hitNotice" :results-open="resultsOpen" :results-id="resultsId"
+          @next="stepHit(1)" @prev="stepHit(-1)" @results="toggleResults" @clear="endSearch()" @open-session="openHitInSession"
+        />
         <PortfolioTurnTray
           ref="trayRowEl" v-model:open="trayOpen" :resources="trayCounts.resources" :links="trayCounts.links" :dialog-id="trayDialogId"
         />
         <div class="pf-tp-bodywrap">
+        <PortfolioSearchResults
+          v-if="resultsOpen && search.isOpen.value" ref="resultsRef" :id="resultsId" :matches="search.matches.value" :phase="search.phase.value" :error="search.error.value"
+          :has-more="search.hasMore.value" :loading-more="search.loadingMore.value" :percent="search.percent.value" :query="search.query.value"
+          :current-index="search.currentIndex.value" :turn-of="resultTurn" :turn-data="resultTurnData"
+          @select="selectResult" @load-more="search.loadMore()" @retry="search.rerun()"
+        />
         <PortfolioTrayDropdown
           v-if="trayOpen && trayEntry && trayCounts.resources + trayCounts.links > 0"
           :key="trayEntryKey + trayOpen" :kind="trayOpen" :entry-key="trayEntryKey" :session-id="ctl.state.sessionId" :archive="trayArchive"
@@ -70,6 +86,7 @@
         />
         <div ref="bodyEl" class="pf-tp-body" tabindex="-1" role="region" :aria-label="bodyLabel" data-testid="turn-body">
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-live">{{ liveText }}</div>
+          <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-search-live">{{ searchLive }}</div>
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-answer-sent">{{ answeredCount > 0 ? 'Answer sent.' : '' }}</div>
           <div v-if="viewState === 'loading'" class="pf-skel-wrap" aria-busy="true">
             <p class="pf-sr" role="status">Loading turns…</p>
@@ -92,20 +109,27 @@
             <template v-if="showTurn">
               <div v-if="notes.length" class="pf-thins" data-testid="turn-notes">
                 <div v-for="n in notes" :key="n.key" class="pf-thin" :data-note="n.key">
-                  <span aria-hidden="true">↪</span> {{ n.text }}
-                  <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
+                  <span aria-hidden="true">↪</span>
+                  <template v-if="n.lead">
+                    <PortfolioTurnRef :lead="n.lead" :turn="n.target" @jump="ctl.go" />
+                    <span v-if="n.detail" class="pf-thin-detail">{{ n.detail }}</span>
+                  </template>
+                  <template v-else>
+                    {{ n.text }}
+                    <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
+                  </template>
                 </div>
               </div>
-              <PortfolioTurnStart :turn="turn" />
+              <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
-              <PortfolioTurnMessage :turn="turn" :now-ms="now" />
+              <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :now-ms="now" :expand="expandFinal" />
               <p v-if="trayHint" class="pf-tray-hint" data-testid="turn-tray-hint">
                 Nothing registered in this turn.
                 <button type="button" class="pf-link-btn" data-testid="turn-tray-hint-open" @click="trayOpen = trayCounts.resources ? 'resources' : 'links'">Open resources and links</button>
               </p>
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
-              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" :detail-base="ctl.detailBase.value" @open-session="(id) => ctl.openSession({ msg: id })" />
+              <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" :detail-base="ctl.detailBase.value" :reveal="reveal" @open-session="(id) => ctl.openSession({ msg: id })" />
               <PortfolioAnsweredQuestions v-for="e in answered.after" :key="e.tool_use_id" :view="viewOf(e)" />
               <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
               <PortfolioTurnPrompt
@@ -167,7 +191,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
 import { useResourceStore } from '@/stores/resource'
@@ -176,7 +200,7 @@ import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { useFocusTrap } from '@/composables/useFocusTrap'
-import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
+import { ESC_PRIORITY, ESC_PRIORITY_NONMODAL, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
@@ -184,8 +208,16 @@ import { headerShowsHeadline, headlineFor, toMs, turnNotes, turnStatusLabel } fr
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { runHeaderText } from '@/utils/portfolioRuns'
+import PortfolioTurnRef from './PortfolioTurnRef.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
 import PortfolioTurnTray from './PortfolioTurnTray.vue'
+import PortfolioTurnSearch from './PortfolioTurnSearch.vue'
+import PortfolioSearchResults from './PortfolioSearchResults.vue'
+import PortfolioSearchHitBar from './PortfolioSearchHitBar.vue'
+import { useMessageSearch } from '@/composables/useMessageSearch'
+import { usePortfolioSearchStore } from '@/stores/portfolioSearch'
+import { applyHighlight, clearHighlight } from '@/search/highlightMatch'
+import { elsewhereText, fieldOccurrence, hitTarget, parseCursor } from '@/utils/portfolioSearch'
 import PortfolioTrayDropdown from './PortfolioTrayDropdown.vue'
 import { usePortfolioTrayStore, trayKey } from '@/stores/portfolioTray'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'
@@ -427,6 +459,203 @@ watch(() => ctl.state.trayRequest?.token, () => {
   if (!apply()) { const stop = watch(trayCounts, () => { if (apply()) stop() }); setTimeout(stop, 5000) }
 }, { immediate: true })
 usePortfolioEscLayer({ id: 'resourceTray', priority: ESC_PRIORITY.resourceTray, isOpen: () => !!trayOpen.value, close: () => closeTray(true) })
+
+// Issue #2618: search over the viewed session (or archived run). The server search is the composable's `serverOnly` mode; a hit is
+// placed in a turn through the cached history index (the last turn whose first-record offset is <= the hit's), the panel moves
+// there (`ctl.go`) and highlights what it shows: the opening message, the final message or a tool call row / detail. A hit in
+// anything else (intermediate message, thinking, a call beyond the list cap) says so and offers the session at that match.
+const INDEX_MAX_AGE_MS = 30000
+const HIGHLIGHT_WAIT_MS = 5000
+const searchStore = usePortfolioSearchStore()
+const searchBase = computed(() => {
+  const id = ctl.state.sessionId
+  if (!id) return ''
+  if (!archivedRun.value) return `/api/sessions/${encodeURIComponent(id)}`
+  const pid = session.value?.project_id
+  return pid && ctl.state.run?.archiveId ? `/api/projects/${encodeURIComponent(pid)}/archives/${encodeURIComponent(id)}/${encodeURIComponent(ctl.state.run.archiveId)}` : ''
+})
+const indexKey = computed(() => ctl.state.run?.key ?? ctl.state.sessionId ?? '')
+const search = useMessageSearch(computed(() => ctl.state.sessionId), { serverOnly: true, searchUrl: () => (searchBase.value ? `${searchBase.value}/search` : '') })
+const resultsId = `pf-sr-${uid}`
+const searchRowEl = ref(null)
+const resultsRef = ref(null)
+const resultsOpen = ref(false)
+const hit = shallowRef(null) // {match, number, occurrence, target, visible}
+const hlEpoch = ref(0) // bumped to re-mount the message blocks when a refresh replaced text a highlight had split
+const expandStart = ref(0)
+const expandFinal = ref(0)
+const reveal = ref(null)
+let hitSeq = 0
+let hlObserver = null
+let hlTimer = null
+let hlDeadlineTimer = null
+let hlDeadline = 0
+let hlApplied = false
+
+const ensureIndex = (maxAgeMs = Infinity) => (searchBase.value ? searchStore.ensure(indexKey.value, `${searchBase.value}/history_index`, { historyId: search.historyId.value, maxAgeMs }) : Promise.resolve(null))
+const offsetOf = (m) => parseCursor(m?.cursor)
+const resultTurn = (m) => searchStore.turnOf(indexKey.value, offsetOf(m))
+const resultTurnData = (m) => {
+  const n = resultTurn(m)
+  return n && entry.value?.turns.get(n) ? entry.value.turns.get(n) : null
+}
+const hitNotice = computed(() => {
+  const h = hit.value
+  if (!h) return ''
+  if (h.number == null) return 'This result could not be placed in a turn.'
+  if (h.target?.kind === 'elsewhere') return h.atStart ? 'This match is before the first turn, which the panel does not show.' : elsewhereText(h.match)
+  if (h.target && h.visible === false) return 'This match is not visible here (the panel shows a shortened copy).'
+  return ''
+})
+const searchLive = computed(() => {
+  const h = hit.value
+  if (!h || h.number == null) return ''
+  return `Turn ${h.number}, result ${search.currentIndex.value + 1} of ${search.matches.value.length}${search.hasMore.value ? '+' : ''}.`
+})
+
+function stopHighlight() {
+  hlObserver?.disconnect(); hlObserver = null
+  clearTimeout(hlTimer); hlTimer = null
+  clearTimeout(hlDeadlineTimer); hlDeadlineTimer = null
+  hlApplied = false
+  if (bodyEl.value) clearHighlight(bodyEl.value)
+}
+function hitContainer(h) {
+  const root = bodyEl.value
+  const t = h.target
+  if (!root || !t) return null
+  if (t.kind === 'start') return root.querySelector('[data-testid="turn-start-body"]')
+  if (t.kind === 'final') return root.querySelector('[data-testid="turn-markdown"], [data-testid="turn-latest-text"]')
+  if (t.kind !== 'tool') return null
+  const detail = root.querySelector(`[id="pf-td-${t.toolUseId}"]`)
+  if (!detail) return null
+  return h.match.field === 'tool_result' ? detail.querySelector('section[aria-label="Result"]') : detail.querySelector('.td-sec:not([aria-label="Result"])')
+}
+function attemptHighlight() {
+  hlTimer = null
+  const h = hit.value
+  if (!h?.target || h.target.kind === 'elsewhere' || !bodyEl.value) return
+  if (bodyEl.value.querySelector('mark.message-search-highlight')) return
+  const done = (ok) => {
+    if (ok) { hlApplied = true; if (h.visible !== true) hit.value = { ...h, visible: true } } else if (!hlApplied && Date.now() > hlDeadline && h.visible !== false) hit.value = { ...h, visible: false }
+  }
+  if (h.target.kind === 'tool' && h.match.field === 'tool_name') { done(!!bodyEl.value.querySelector(`[id="pf-row-${h.target.toolUseId}"]`)); return }
+  const c = hitContainer(h)
+  let ok = false
+  if (c) {
+    ok = applyHighlight(c, search.query.value, h.occurrence, { scroll: false })
+    if (ok) bodyEl.value.querySelector('mark.message-search-highlight')?.scrollIntoView?.({ block: 'center', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth' })
+  }
+  done(ok)
+}
+function scheduleHighlight() {
+  clearTimeout(hlTimer)
+  hlTimer = setTimeout(attemptHighlight, 60)
+}
+function startHighlight() {
+  stopHighlight()
+  hlDeadline = Date.now() + HIGHLIGHT_WAIT_MS
+  if (bodyEl.value && typeof MutationObserver !== 'undefined') {
+    hlObserver = new MutationObserver(scheduleHighlight)
+    hlObserver.observe(bodyEl.value, { childList: true, subtree: true, characterData: true })
+  }
+  scheduleHighlight()
+  hlDeadlineTimer = setTimeout(() => { if (!hlApplied) attemptHighlight() }, HIGHLIGHT_WAIT_MS + 50)
+}
+
+// the hit's turn is shown: decide what the panel can show of it and reveal it
+watch([hit, () => turn.value, showTurn], () => {
+  const h = hit.value
+  if (!h || h.target || h.number == null || !showTurn.value || turn.value?.number !== h.number) return
+  const target = hitTarget(h.match, turn.value)
+  hit.value = { ...h, target }
+  if (target.kind === 'elsewhere') return
+  if (target.kind === 'start') expandStart.value++
+  else if (target.kind === 'final') expandFinal.value++
+  else reveal.value = { toolUseId: target.toolUseId, field: h.match.field, token: (reveal.value?.token || 0) + 1 }
+  nextTick(startHighlight)
+}, { flush: 'post' })
+// a refresh that replaced the turn's text while a highlight is on it: re-mount the blocks (a split text node would not patch), then re-apply
+watch(() => turn.value, () => {
+  if (hit.value?.target && hlApplied) { hlApplied = false; clearHighlight(bodyEl.value); hlEpoch.value++; hlDeadline = Date.now() + HIGHLIGHT_WAIT_MS; scheduleHighlight() }
+})
+
+async function selectResult(i) {
+  const m = search.matches.value[i]
+  if (!m) return
+  search.currentIndex.value = i
+  resultsOpen.value = false
+  const seq = ++hitSeq
+  stopHighlight()
+  expandStart.value = 0; expandFinal.value = 0; reveal.value = null
+  const idx = await ensureIndex(INDEX_MAX_AGE_MS)
+  if (seq !== hitSeq) return
+  const n = idx?.status === 'ready' ? searchStore.turnOf(indexKey.value, offsetOf(m)) : null
+  const base = { match: m, occurrence: fieldOccurrence(m, search.matches.value), target: null, visible: null, atStart: n === 0 }
+  if (n == null) hit.value = { ...base, number: null }
+  else {
+    hit.value = { ...base, number: n === 0 ? 1 : n, ...(n === 0 ? { target: { kind: 'elsewhere', toolUseId: null } } : {}) }
+    ctl.go(hit.value.number)
+  }
+  nextTick(() => bodyEl.value?.focus?.({ preventScroll: true }))
+}
+async function stepHit(dir) {
+  if (dir > 0) await search.next()
+  else search.prev()
+  await selectResult(search.currentIndex.value)
+}
+function openSearch() {
+  search.open()
+  nextTick(() => searchRowEl.value?.focusInput())
+}
+// the header icon opens the bar (or returns to its input); the ⋯ menu entry asks through the controller
+function toggleSearch() {
+  if (search.isOpen.value) searchRowEl.value?.focusInput()
+  else openSearch()
+}
+watch(() => ctl.state.searchRequest?.token, () => { if (ctl.state.searchRequest && searchBase.value) toggleSearch() })
+function toggleResults() {
+  resultsOpen.value = !resultsOpen.value
+  if (resultsOpen.value) nextTick(() => resultsRef.value?.focusFirst())
+}
+function endSearch() {
+  hitSeq++
+  hit.value = null
+  resultsOpen.value = false
+  expandStart.value = 0; expandFinal.value = 0; reveal.value = null
+  stopHighlight()
+  const wasOpen = search.isOpen.value
+  search.close()
+  if (wasOpen) nextTick(() => panelEl.value?.querySelector('[data-testid="turn-search-open"]')?.focus())
+}
+function openHitInSession() {
+  const m = hit.value?.match
+  if (m) ctl.openSession({ msg: m.toolId || m.messageId })
+}
+// typing a query opens the list; a new query ends the active hit (its highlight belongs to the old one)
+watch(() => search.query.value, (q, prev) => {
+  const on = q.trim().length >= 2
+  resultsOpen.value = on
+  if (on) trayOpen.value = null
+  if (hit.value && q.trim() !== (prev || '').trim()) { hitSeq++; hit.value = null; reveal.value = null; stopHighlight() }
+})
+watch(() => [search.matches.value.length, search.historyId.value], () => { if (search.matches.value.length) ensureIndex(INDEX_MAX_AGE_MS) })
+watch(trayOpen, (o) => { if (o) resultsOpen.value = false })
+// another run of the same session keeps the query and searches the new run; another session or a closed panel ends the search
+watch(() => ctl.state.run?.archiveId ?? null, () => {
+  hitSeq++; hit.value = null; reveal.value = null; stopHighlight()
+  if (search.query.value.trim().length >= 2) { resultsOpen.value = true; search.rerun() }
+})
+watch(() => [ctl.state.open, ctl.state.sessionId], () => { endSearch(); searchStore.clear() })
+onBeforeUnmount(() => { stopHighlight(); searchStore.clear() })
+usePortfolioEscLayer({
+  id: 'turnSearch',
+  get priority() { return mode.modal.value ? ESC_PRIORITY.turnSearch : ESC_PRIORITY_NONMODAL.turnSearch },
+  isOpen: () => resultsOpen.value || !!hit.value || search.isOpen.value,
+  close: () => {
+    if (resultsOpen.value) { resultsOpen.value = false; if (search.isOpen.value) searchRowEl.value?.focusInput() } else endSearch()
+  },
+})
 
 // Issue #2593: the version diff popup (same app-wide DiffFullView) closes before the viewer it may have been opened from.
 const diffStore = useDiffStore()

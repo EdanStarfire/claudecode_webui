@@ -1,145 +1,77 @@
 DO NOT SAY THAT THE USER IS CORRECT OR COMPLEMENT THEIR REQUEST. FORMAL, CONCISE COMMUNICATION SHOULD BE THE ONLY COMMENTARY PROVIDED.
 
-> **Keeping this file small (it is loaded into every agent's context):** add rules, not history. Describe the current system and the constraints that are easy to break; do not write "issue #N changed X", test-file inventories, verification walkthroughs or known-limitation lists (history lives in git, issues and PRs). Delete the text when a feature is removed. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Hard limit: under 40 KB.
+> **Keeping this file small (it is loaded into every agent's context):** add rules, not history. Describe the current system and the constraints that are easy to break; no "issue #N changed X", test-file inventories, verification walkthroughs or known-limitation lists (history lives in git, issues and PRs). Delete text of removed features. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Hard limit: under 40 KB.
 
-# Development Requirements - REQUIRED
-1. Server-side code is all in Python using `uv`, using commands like `uv run ...` or `uv add ...` or `uv run pytest ...` for executing, testing, linting, and managing dependencies.
-2. **Frontend is Vue 3 + Pinia + Vite** (PRODUCTION): Frontend code is in `frontend/` directory. The `static/` directory has been sunset and should not be referenced for new development.
-3. **Code Quality - Ruff Linting** (REQUIRED): All Python code must be linted with Ruff before committing. Run `uv run ruff check --fix src/` on changed files to auto-fix violations. New code must not introduce linting violations.
+# Development Requirements
+1. Server-side code is Python run through `uv` (`uv run ...`, `uv add ...`, `uv run pytest ...`) for executing, testing, linting and dependencies.
+2. **Frontend is Vue 3 + Pinia + Vite** (PRODUCTION) in `frontend/`. The `static/` directory has been sunset: never reference it.
+3. **Ruff** (REQUIRED): lint all changed Python before committing; new code must not add violations.
 
 # High-Level Goal
-A web interface for the Claude Agent SDK:
-1. **Single-Agent Mode**: real-time streaming conversations with rich tool visualization.
-2. **Multi-Agent Mode (Legion)**: teams of AI agents (minions) collaborating through structured communication (Comms).
+A web interface for the Claude Agent SDK: **Single-Agent Mode** (real-time streaming conversations, rich tool visualization) and **Multi-Agent Mode (Legion)** (minions collaborating through structured Comms). SDK messages reach the Vue 3 frontend over HTTP long-polling.
 
-SDK messages reach the Vue 3 frontend over HTTP long-polling.
+# Claude Agent SDK Integration - CRITICAL
 
-# Claude Agent SDK Integration - CRITICAL TECHNICAL KNOWLEDGE
-
-## SDK Usage and Configuration (REQUIRED)
-```python
-from claude_agent_sdk import query, ClaudeAgentOptions
-
-options = ClaudeAgentOptions(
-    cwd="/path/to/project",              # Project working directory (NOT working_directory)
-    permission_mode="acceptEdits",       # Permission mode (NOT permissions)
-    system_prompt={"type": "preset", "preset": "claude_code"},
-    allowed_tools=["bash", "edit", "read"],  # Tool allowlist (NOT tools)
-    setting_sources=["user", "project", "local"],
-    model="claude-3-5-sonnet-20241022",
-)
-async for message in query(prompt="Build the project", options=options):
-    process_message(message)
-```
-
-## CRITICAL PARAMETER MAPPING
-- Use `cwd` NOT `working_directory`
-- Use `permission_mode` NOT `permissions`
-- Use `allowed_tools` NOT `tools`
-- Use `prompt=message` NOT positional argument in query()
-- Always import from `claude_agent_sdk` NOT `claude_code_sdk`
-- Use `ClaudeAgentOptions` NOT `ClaudeCodeOptions`
+**SDK names**: `cwd` NOT `working_directory`; `permission_mode` NOT `permissions`; `allowed_tools` NOT `tools`; `prompt=message` keyword, not positional; import from `claude_agent_sdk` NOT `claude_code_sdk`; `ClaudeAgentOptions` NOT `ClaudeCodeOptions`.
 
 ## Permission Mode Behavior (CRITICAL)
 - Modes (`backend/models/permission_mode.py::PermissionMode`): `default`, `manual`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`. `plan` auto-resets to `default` after ExitPlanMode.
-- `permission_mode="default"` means "prompt for everything NOT pre-approved".
-- Pre-approved tools are defined in `.claude/settings.json` or `.claude/settings.local.json`; only tools in `permissions.allow` bypass prompts. Most tools should trigger permission callbacks in `default` mode: lack of prompts indicates an SDK integration issue.
-- `dontAsk` means "do not wait for me": prompting features that would block (e.g. relay sends needing approval) refuse instead.
+- `default` = "prompt for everything NOT pre-approved". Only tools in `permissions.allow` of `.claude/settings.json` / `.claude/settings.local.json` bypass prompts; most tools should trigger permission callbacks in `default` mode, so missing prompts indicate an SDK integration issue.
+- `dontAsk` = "do not wait for me": prompting features that would block (e.g. relay sends needing approval) refuse instead.
 
 # Development Process Requirements
+- Test the real SDK integration before claiming it works; verify parameter names and signatures with real imports; wrap SDK calls in try/except; handle JSON serialization of SDK objects.
+- DELETE temporary verification and debugging files (`test_*.py`, `demo_*.py`) after use.
 
-## Testing and Verification Protocol
-1. ALWAYS test actual SDK integration before claiming functionality works
-2. NEVER assume parameter names or function signatures - verify with actual imports
-3. Create minimal test files to verify integration, then DELETE them when done
-4. Test each component in isolation before building complex architectures
+## Ruff
+Changed files: `uv run ruff check --fix $(git diff --name-only --diff-filter=AM | grep '\.py$')` **Zero violations**: `uv run ruff check src/` must pass; no `# noqa` without PR-level justification. Rule sets (`pyproject.toml`): E, W, F, I, N, UP, B. Line length 100, `target-version = "py311"`, `requires-python >=3.13`; unused imports in `__init__.py` allowed.
 
-## File Management Protocol
-1. DELETE temporary test files (test_*.py, demo_*.py) after use
-2. Do not leave debugging files in the project directory
-3. Only keep files that are part of the core application
-
-## SDK Integration Requirements
-1. Use exact parameter names from this file
-2. Test imports and function calls in isolation first
-3. Handle JSON serialization of SDK objects properly
-4. Always use try/except blocks around SDK calls
-
-## Code Quality - Ruff Linting Workflow
-
-**REQUIRED**: All Python code changes must be linted with Ruff before committing.
-
-```bash
-uv run ruff check --fix src/web_server.py backend/session_manager.py      # files you changed
-uv run ruff check --fix $(git diff --name-only --diff-filter=AM | grep '\.py$')
-uv run ruff check src/module_name.py                                       # view without fixing
-```
-
-### Zero Violation Policy
-The codebase maintains **zero ruff violations**. `uv run ruff check src/` must pass with no errors.
-1. **All code must pass `uv run ruff check src/` with zero violations**
-2. **No `# noqa` comments without PR-level justification**
-3. **Run `uv run ruff check --fix <file>` before committing** to auto-fix safe violations
-4. **CI enforcement**: Any violation fails the check
-
-Rule sets (`pyproject.toml`): E, W, F, I, N, UP, B. Line length 100, `target-version = "py311"`, `requires-python >=3.13`. Unused imports in `__init__.py` are allowed.
-
-# Memory and Context Persistence - IMPORTANT
-Claude Code's built-in auto-memory is working-directory-specific, so it cross-contaminates minions sharing a directory and is not archived. Sessions suppress it by default (`disable_auto_memory`); per-session `auto_memory_mode = "claude"` re-enables it, acceptable only for single-agent, single-session use. Use session history distillation (`backend/history_distiller.py`), task/agent messages, `state.json` and archives instead.
+# Memory and Context Persistence
+Claude Code's built-in auto-memory is working-directory-specific (cross-contaminates minions sharing a directory, not archived), so sessions suppress it (`disable_auto_memory`); per-session `auto_memory_mode = "claude"` re-enables it, only for single-agent, single-session use. Use history distillation (`backend/history_distiller.py`), task/agent messages, `state.json` and archives.
 
 # Architecture - Two Processes (Frontend API + Backend)
 
 The **Frontend API** (`src/`, `main.py`) serves the browser, authenticates it and relays every domain request: zero session-execution code, zero domain state. The **Backend** (`backend/`, `backend/main.py`) is the control plane (SessionCoordinator, ClaudeSDK, Legion, relay). `shared/` holds zero-SDK utilities used by both. `src/tests/test_import_boundary.py` enforces that `src/` never imports from `backend/`: keep it structural.
 
-Frontend auto-starts Backend as a child (`src/backend_supervisor.py`: OS-assigned port, fresh token, readiness gate, restart with backoff); `--remote-backend-url` / `--remote-backend-token` target a manually run Backend (`python -m backend.main`). Backend validates its own backend-scoped bearer token; the browser token is never forwarded.
+Frontend auto-starts Backend as a child (`src/backend_supervisor.py`: OS-assigned port, fresh token, readiness gate, restart with backoff); `--remote-backend-url` / `--remote-backend-token` target a manually run Backend (`python -m backend.main`). Backend validates its own backend-scoped token; the browser token is never forwarded.
 
-```
-Browser (Vue 3 + Pinia) --long-poll + REST (browser token)--> Frontend API (src/)
-  --backend-scoped token--> Backend (backend/): SessionCoordinator -> ClaudeSDK -> claude_agent_sdk
-                                               \-> Legion (overseer, comm router, scheduler)
-```
+Flow: Browser (browser token, long-poll + REST) -> Frontend API (`src/`) -> (backend-scoped token) -> Backend (`backend/`): SessionCoordinator -> ClaudeSDK -> `claude_agent_sdk`, plus Legion (overseer, comm router, scheduler).
 
 ## Frontend API (`src/`)
-- `web_server.py` (`ClaudeWebUI`): SPA, browser `AuthMiddleware`, owns `backend_client` (httpx relay, injects the backend token), `poll_relay` (one background long-poll with the subscription set, fans events into local EventQueues), `backend_supervisor`, `frontend_config` (writes only `networking` / `backend_connection` in `~/.config/cc_webui/config.json`).
-- `routers/`: `core.py` (`/health`, `/ready`, `/api/auth/check`), `poll.py` (`POST /api/poll` from LOCAL EventQueues), `sessions.py` (`GET /api/sessions/{id}/messages` with the local cursor), `config.py` (merged read / split write), `system.py` (`POST /api/system/restart` re-execs Frontend), `relay.py` (generic catch-all proxy for the rest of `/api/*` and `/oauth/callback`; registered last).
-- `shared/`: `event_queue.py`, `poll_multiplex.py`, `logging_config.py`, `exception_handlers.py`, `raw_log_rotator.py`.
+- `web_server.py` (`ClaudeWebUI`): SPA, browser `AuthMiddleware`, owns `backend_client` (httpx relay, injects the backend token), `poll_relay` (one background long-poll, fans events into local EventQueues), `backend_supervisor`, `frontend_config` (writes only `networking` / `backend_connection` in `~/.config/cc_webui/config.json`).
+- `routers/`: `poll.py` (`POST /api/poll` from LOCAL EventQueues), `sessions.py` (messages with the local cursor), `config.py` (merged read / split write), `system.py` (restart re-execs Frontend), `relay.py` (generic catch-all proxy for the rest of `/api/*` and `/oauth/callback`; registered last), `core.py` (health/ready/auth check).
 
 ## Backend (`backend/`)
 - `web_server.py` (`BackendApp`): own `AuthMiddleware`, `/health` + `/ready`, `POST /api/poll` (the real EventQueues), `/api/config`, permission callback factory. **New REST endpoint**: add a route in `routers/*.py` and register it in `routers/__init__.py::register_all()`; Frontend's relay needs no change. Reference: [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md).
-- `session_coordinator.py` (`SessionCoordinator`) wires the managers and delegates to `session_launcher.py` (start/restart/reset, SDK options), `session_lifecycle.py` (the one `SessionState` enum + `transition()`), `session_query.py`, `message_pipeline.py`, `delivery_gate.py` + `pending_store.py` (pending comm delivery), `archive_coordinator.py`, `tool_call_tracker.py`, `permission_service.py` (callbacks, `asyncio.Future` bridge to the REST answer).
-- Also: `session_manager.py` (`SessionInfo`, `state.json`), `project_manager.py`, `session_config.py`, `config_resolution.py`, `claude_sdk.py` (`ClaudeSDK`: SDK client, queue, `_resolve_env_vars`), `mock_sdk.py` (fixture replay), `data_storage.py` (`messages.jsonl`, append-only), `message_history_reader.py` (bounded reader seam), `queue_manager.py` + `queue_processor.py`, `config_manager.py` (`save_config()` merges), `credential_vault.py` / `secrets_service.py`, `provider_catalog.py`, `skill_manager.py`, `analytics/`, `relay/`, `mcp/`.
+- `session_coordinator.py` (`SessionCoordinator`) wires the managers and delegates to `session_launcher.py` (start/restart/reset, SDK options), `session_lifecycle.py` (the one `SessionState` enum + `transition()`), `session_query.py`, `message_pipeline.py`, `delivery_gate.py` + `pending_store.py` (pending comm delivery), `archive_coordinator.py`, `permission_service.py` (callbacks, `asyncio.Future` bridge).
+- Also: `session_manager.py` (`SessionInfo`, `state.json`), `claude_sdk.py` (`ClaudeSDK`: SDK client, queue, `_resolve_env_vars`), `mock_sdk.py` (fixture replay), `data_storage.py` (`messages.jsonl`, append-only), `message_history_reader.py` (bounded reader seam), `config_manager.py` (`save_config()` merges), `credential_vault.py` / `secrets_service.py`, `analytics/`, `relay/`, `mcp/`.
 
 ## Message and permission flow
-SDK message -> `ClaudeSDK` builds one canonical `MessageRecord` -> display metadata stamped -> `SessionCoordinator` appends it to `messages.jsonl` and its message callback pushes an event into the session EventQueue (wakes `routers/poll.py`) -> Frontend `poll_relay` -> local queue -> browser poll -> Pinia. User messages: `POST /api/sessions/{id}/messages` -> `SessionCoordinator.send_message` (sets `is_processing`) -> `ClaudeSDK` queue -> SDK; `ResultMessage` clears it. Permissions: the SDK calls `PermissionService.create_permission_callback`'s callback, which pushes `permission_request` and awaits a Future; `POST /api/sessions/{id}/permission/{request_id}` (`routers/session_runtime.py`) resolves it with `{behavior: allow|deny, updated_permissions}`.
+SDK message -> `ClaudeSDK` builds one canonical `MessageRecord` (display metadata stamped) -> `SessionCoordinator` appends it to `messages.jsonl` and pushes an event into the session EventQueue (wakes `routers/poll.py`) -> Frontend `poll_relay` -> local queue -> browser poll -> Pinia. User messages: `POST /api/sessions/{id}/messages` -> `SessionCoordinator.send_message` (sets `is_processing`) -> `ClaudeSDK` queue -> SDK; `ResultMessage` clears it. Permissions: the SDK calls `PermissionService.create_permission_callback`'s callback, which pushes `permission_request` and awaits a Future; `POST /api/sessions/{id}/permission/{request_id}` (`routers/session_runtime.py`) resolves it.
 
-`SessionState`: `CREATED`, `STARTING`, `ACTIVE`, `PAUSED`, `TERMINATING`, `TERMINATED`, `ERROR`.
-
-`TERMINATING` is transient and must never persist: `terminate_session` always ends in `TERMINATED`/`ERROR` (SDK teardown bounded), boot normalizes it to `TERMINATED`, and start/restart/reset/scheduler recover a stale one (`SessionManager.recover_stale_terminating`; refused with 409 "still stopping" only while a termination is in flight, `begin_terminate`).
+`SessionState` (`session_lifecycle.py`) includes `TERMINATING`, which is transient and never persists: `terminate_session` always ends in `TERMINATED`/`ERROR` (SDK teardown bounded), boot normalizes it to `TERMINATED`, start/restart/reset/scheduler recover a stale one (`SessionManager.recover_stale_terminating`; refused with 409 "still stopping" only while a termination is in flight, `begin_terminate`).
 
 ## Data directory (`--data-dir`)
-`global_groups.json`, `logs/`, `projects/{id}/`, `sessions/{id}/` (`state.json`, `messages.jsonl`, `queue.jsonl`, `resources/`), `templates/`, `profiles/`, `archives/minions/{id}/{ts}/`, `relays/` (`{slug}.json`, `{id}/audit.jsonl`, `subscriptions.json`, `inbound_state.json`), `legions/{id}/`.
+`global_groups.json`, `logs/`, `projects/{id}/`, `sessions/{id}/` (`state.json`, `messages.jsonl`, `queue.jsonl`, `resources/`), `templates/`, `profiles/`, `archives/minions/{id}/{ts}/`, `relays/` (`{slug}.json`, `{id}/audit.jsonl`, ...), `legions/{id}/`.
 
 # Legion Multi-Agent System (`backend/legion/`)
-`legion_coordinator.py` (create/delete, fleet halt/resume), `overseer_controller.py` (minion lifecycle; only the parent may dispose its children), `comm_router.py` (Comm <-> SDK message, HALT/PIVOT priority), `scheduler_service.py` (cron every 30 s), `archive_manager.py`, `mcp/legion_mcp_tools.py` (`LegionMCPTools`: `send_comm`, `spawn_minion`, `dispose_minion`, `list_minions`, `get_minion_info`, `search_capability`, schedule tools; one per legion, attached to every minion). `backend/models/legion_models.py`: `Comm` (exactly one source: a minion or the user), `CommType` (TASK, QUESTION, REPORT, INFO, HALT, PIVOT, THOUGHT, SPAWN, DISPOSE, REPARENT, SYSTEM). Session-scoped MCP servers live in `backend/mcp/` (`resource_mcp_tools.py`: file must exist, 10 MB max; `links_mcp_tools.py`; `relay_mcp_tools.py`).
+`legion_coordinator.py` (create/delete, fleet halt/resume), `overseer_controller.py` (minion lifecycle; only the parent may dispose its children), `comm_router.py` (Comm <-> SDK message, HALT/PIVOT priority), `scheduler_service.py` (cron every 30 s), `mcp/legion_mcp_tools.py` (`LegionMCPTools`: comm, spawn/dispose, list/info/search and schedule tools; one per legion, attached to every minion). `backend/models/legion_models.py`: `Comm` (exactly one source: a minion or the user), `CommType`. Session-scoped MCP servers live in `backend/mcp/` (`resource_mcp_tools.py`: file must exist, 10 MB max; `links_mcp_tools.py`; `relay_mcp_tools.py`).
 
 # Commands and Testing
 
 ## Standard Testing Configuration
-**CRITICAL**: use port 8001 for testing to avoid conflicts with production on 8000. Backend's port is allocated dynamically: never hardcode a second fixed port.
+**CRITICAL**: use port 8001 for testing to avoid conflicts with production on 8000. Backend's port is dynamic: never hardcode a second fixed port.
 ```bash
 uv run python main.py --host 0.0.0.0 --debug-all --data-dir test_data --port 8001   # test run (auto-starts Backend)
 uv run python main.py --port 8000                                                   # production
 cd frontend && VITE_BACKEND_PORT=8001 npm run dev   # Vite HMR on :5173, proxies to the Frontend API port
-cd frontend && npm run build                        # frontend/dist/
 ```
+Build: `cd frontend && npm run build` (-> `frontend/dist/`).
 `--debug-all` excludes `--debug-all-polling` and `--debug-proxy-capture`.
 
 ## Process Management - REQUIRED PATTERN
-**CRITICAL**: always kill processes by PID, never by name. Stopping Frontend gracefully (SIGTERM, not `-9`) cascades to its auto-started Backend. After a force-kill look for an orphaned Backend (`ps aux | grep "backend.main" | grep -v grep`).
-```bash
-lsof -i :8001      # find (Windows: netstat -ano | findstr ":8001")
-kill <PID>         # (Windows: taskkill /PID <PID> /F)
-```
+**CRITICAL**: always kill processes by PID, never by name. Stopping Frontend gracefully (SIGTERM, not `-9`) cascades to its auto-started Backend. After a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`).
+Find with `lsof -i :8001` (Windows: `netstat -ano | findstr ":8001"`), stop with `kill <PID>` (Windows: `taskkill /PID <PID> /F`).
 
 ### Running Tests
 
@@ -187,16 +119,16 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 | `two_process_e2e` | slow, serial | `main.py`, `src/*.py`, `src/routers/**`, `backend/main.py`, `backend/routers/poll.py`, `shared/event_queue.py` |
 <!-- groups:end -->
 
-Plain `uv run pytest` deselects `slow` and `regenerate_fixture` tests; single files: `uv run pytest backend/tests/test_x.py -v`. Parallel runs need isolated tests (use `tmp_path`; no `sys.modules` stubs that outlive the test). Mark a test `@pytest.mark.slow` only when it boots a real entrypoint subprocess or simulates a multi-second timeout/hang and `--durations=0` shows ~3 s or more; then add it to a slow group in `scripts/test_groups.toml`.
+Plain `uv run pytest` deselects `slow` and `regenerate_fixture` tests. Parallel runs need isolated tests (use `tmp_path`; no `sys.modules` stubs that outlive the test). Mark a test `@pytest.mark.slow` only when it boots a real entrypoint subprocess or simulates a multi-second timeout/hang and `--durations=0` shows ~3 s or more; then add it to a slow group in `scripts/test_groups.toml`.
 
 # Session Configuration and Environment
 
 ## Background-call suppression
-`background_calls` in `~/.config/cc_webui/config.json` (`BackgroundCallsConfig`, `backend/config_manager.py`) maps to env vars applied at session launch (`_BACKGROUND_CALL_ENV_MAP`, `backend/claude_sdk.py`). Defaults are ON: `disable_auto_memory` (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`), `disable_claudeai_mcp_servers` (`ENABLE_CLAUDEAI_MCP_SERVERS=false`), `disable_background_tasks`, `disable_nonessential_traffic`, `disable_cron` (the CLI's own cron, not our scheduler), `disable_feedback_survey`, `disable_telemetry` (`CLAUDE_CODE_ENABLE_TELEMETRY=0`), `skip_version_check` (`CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK`). Default **off**: `subprocess_env_scrub` (when on, the CLI forces permission_mode=default unless allowedTools are explicit) and `dont_inherit_env` (breaks Docker/proxy flows). Per-session `extra_env` has the highest priority and can set or unset any variable.
+`background_calls` in `~/.config/cc_webui/config.json` (`BackgroundCallsConfig`, `backend/config_manager.py`) maps to env vars applied at session launch (`_BACKGROUND_CALL_ENV_MAP`, `backend/claude_sdk.py`). Defaults are ON: `disable_auto_memory`, `disable_claudeai_mcp_servers` (`ENABLE_CLAUDEAI_MCP_SERVERS=false`), `disable_background_tasks`, `disable_nonessential_traffic`, `disable_cron` (CLI cron, not our scheduler), `disable_feedback_survey`, `disable_telemetry`, `skip_version_check`. Default **off**: `subprocess_env_scrub` (when on, the CLI forces permission_mode=default unless allowedTools are explicit) and `dont_inherit_env` (breaks Docker/proxy flows). Per-session `extra_env` has top priority and can set or unset any variable.
 
 ## Config cascade
-Most session options resolve **Profile -> Template -> Session** (`config_resolution.py`; env in `claude_sdk.py::_resolve_env_vars()`; launch decisions in `session_launcher.py`). Cascade-only opt-in fields emit nothing when `None`/`False` and do **not** belong in `_BACKGROUND_CALL_ENV_MAP`:
-- `task_tools_mode` (`default|on|off`): `CLAUDE_CODE_ENABLE_TASKS` + `CLAUDE_CODE_ENABLE_TODO_TOOLS` together (two ANDed CLI gates; the second only consults the env var for models outside the CLI's allowlist, which includes the Claude 5 family and non-Claude models). `default` omits both.
+Most session options resolve **Profile -> Template -> Session** (`config_resolution.py`; env in `claude_sdk.py::_resolve_env_vars()`; launch decisions in `session_launcher.py`). Cascade-only opt-in fields emit nothing when `None`/`False` and stay out of `_BACKGROUND_CALL_ENV_MAP`:
+- `task_tools_mode` (`default|on|off`): `CLAUDE_CODE_ENABLE_TASKS` + `CLAUDE_CODE_ENABLE_TODO_TOOLS` together (two ANDed CLI gates; the second consults the env var only for models outside the CLI's allowlist, which includes the Claude 5 family and non-Claude models). `default` omits both.
 - `auto_mode_classifier_model` -> `CLAUDE_CODE_AUTO_MODE_MODEL`; a LiteLLM alias `catalog--model` is dropped on non-routed sessions (`session_launcher._vet_classifier_model`) and registered as `passthrough_models` for Docker.
 - `disable_web_fetch`, `disable_file_mentions`, `disable_idle_compaction`, `idle_compact_min_tokens`, `retry_watchdog` (+ `retry_watchdog_*_ms`, `overloaded_retry_*_delay_ms`; emitted via `_RETRY_INT_ENV_MAP`; unbounded waits can stall a session for hours; Pydantic bounds mirror the CLI: re-audit on SDK upgrades).
 - `archive_on_reset_delete` (default true): when false, clear/reset/delete write no archive. Gates `SessionLauncher._archive_session_for_reset` and `SessionCoordinator._archive_session_before_delete` call `config_resolution.archive_on_reset_delete_enabled()` live (cascade delete resolves each child's own value; failure fails open). History distillation is independent: reset/clear still distills from a transient copy of `messages.jsonl`; delete with archiving off skips disposal distillation.
@@ -204,10 +136,10 @@ Most session options resolve **Profile -> Template -> Session** (`config_resolut
 - `features.block_cross_session_messaging` (global `FeaturesConfig`, default true): `claude_sdk.py` forces settings `crossSessionInbound="refuse"` and `hooks/pretooluse_handler.py` denies outbound `SendMessage` / `ListAgents` to non-local targets. Keep it on unless the owner opts out.
 
 ## LiteLLM routing
-- **Context window**: the CLI does not recognise `catalog--model` aliases and assumes 200k. `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; unknown emits nothing; user `extra_env` wins). `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it. Running sessions keep their window until restart.
-- **Routing pins** (`settings_conflicts.build_routing_pins` -> `ClaudeSDK(routing_settings=...)`, merged last into the `--settings` temp file): `env.ANTHROPIC_BASE_URL`, `env.ANTHROPIC_API_KEY` (non-Docker only; the Docker sidecar injects the credential), `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and empty `env.ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper` to neutralise a user's token (settings `env` beats process env). The temp file is `0600` and removed after init/terminate; never log the settings payload (`_redact_options_for_log`). `detect_routing_conflicts` only reports (managed-settings conflicts warn). Re-audit on every SDK/CLI upgrade.
+- **Context window**: the CLI assumes 200k for `catalog--model` aliases. `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; unknown emits nothing; user `extra_env` wins); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it; running sessions keep their window until restart.
+- **Routing pins** (`settings_conflicts.build_routing_pins` -> `ClaudeSDK(routing_settings=...)`, merged last into the `--settings` temp file): `env.ANTHROPIC_BASE_URL`, `env.ANTHROPIC_API_KEY` (non-Docker only; the Docker sidecar injects the credential), `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and empty `env.ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper` to neutralise a user's token (settings `env` beats process env). The temp file is `0600`, removed after init/terminate; never log the settings payload (`_redact_options_for_log`). `detect_routing_conflicts` only reports. Re-audit on every SDK/CLI upgrade.
 - **Live provider-model switch** (`POST /api/sessions/{id}/provider-model`): never writes `config["model"]`; Docker swaps the proxy routing entry (`update_session_routing_model`) before `sdk.set_model`; apply first, persist after, restore on failure; launch-bound drift becomes runtime-only `restart_required` reasons (`restart_required.py`).
-- **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`) so thinking blocks are dropped on a switch to a non-Anthropic model; `test_issue_2410_docker_foreign_thinking.py` guards the variable and the Dockerfile CLI version.
+- **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`) so thinking blocks are dropped on a switch to a non-Anthropic model; `test_issue_2410_docker_foreign_thinking.py` guards it.
 
 ## MCP user agent and attachments
 - `McpServerConfig.user_agent` is a validated template (`backend/mcp/user_agent.py`) applied to the Backend's own MCP/OAuth traffic only.
@@ -242,48 +174,48 @@ Credentials are **references to vault secrets by name** (`user_token_secret` `xo
 # History, Portfolio and Read State
 
 - **History backfill** (`backend/analytics/history_backfill/`; config `analytics.history_backfill`): rebuilds lifecycle rows from `messages.jsonl` into `audit_events`; content-free, never logs message text. **Gap-fill, never overwrite**: live rows win; backfilled rows have `message_id` `bf:...` and are idempotent; bumping `ALGO_VERSION` forces a rescan. Dry run / rollback: `uv run python -m backend.analytics.history_backfill --data-dir DIR --dry-run | --rollback --yes`.
+- **Analytics retention** (`analytics/retention.py`, config `analytics.retention_days`, default 365, minimum 30, rejected below by `PUT /api/config`): bounded-batch pruning of `audit_events` and `turn_usage` at startup and every 6 h, cutoff anchored to the newest stored row. `session_usage` totals and `history_backfill` coverage rows are never pruned; the backfill drops older stints; `get_turn_count` is `MAX(turn_seq)` (never `COUNT`).
 - **Stints** (`analytics/stints_query.py`): `resolution_ms` merges server-side (absent/0 = exact) via keyset pages (`ROW_PAGE`); `MAX_ROWS_MERGED` and 413 limits bound requests; the client must never request coarser than its own merge gap.
 - **Reset audit and runs**: a reset/clear writes one content-free `reset` row at the clear commit point (`SessionCoordinator.record_reset_audit`). Only `owner` resets are run boundaries (`AUTOMATED_RESET_SOURCES` in `stints_query.py`). `GET /api/portfolio/sessions/{id}/runs` (`session_runs_query.py`) pairs owner resets with the `reason="reset"` archive written just before; `GET /api/projects/{pid}/archives/{sid}/{archive_id}/turns` serves archived runs through the turns API.
-- **Turns API** (`GET /api/sessions/{id}/turns`, `history_turns.py`): turn N is the Nth display-user record of the cached `HistoryIndexState`; status from a backward scan of the range tail, calls/links from one forward scan (`Deriver`); size bounds set `tool_calls_truncated`. A request still open in the live `PermissionService` stays on the turn that raised it after a comm starts a later turn (non-latest turns keep unresolved `awaiting_permission` records as candidates, `session_query` keeps those whose request id is live; the later latest turn reads `waiting_on_you` with `waiting_on_turn`, never `running`; the file records alone never prove a request is open). `continued` = the next display-user message arrived while running; `interrupted` only for a real interrupt record. `test_history_turns_equivalence.py` pins the relation to the backfill `Deriver`: change both together. Analyzer: `uv run python -m backend.analytics.turns_dryrun --data-dir DIR`.
-- **Answered questions** (`answered_questions` on a turn, `history_tool_calls.py`): the owner's answers and notes live only in `_triggering_message.updated_input` of the record written when the answer arrives (the later `completed` record overwrites `_triggering_message` with the tool_result), so `fold_call` folds ALL records of a call and never reads "latest record only"; the CLI result text is the legacy fallback. Same field for live and archived turns (shared `read_turn`), no extra scan, content never logged.
-- **Tool call detail** (`GET /api/sessions/{id}/turns/{n}/tool-calls/{tool_use_id}` + archive twin, `history_tool_calls.read_call`): one turn range, regex prefilter on the id, `fold_call` over every record of the call, text/input/image caps with flags, a call continuing past its turn is followed up to 8 MiB; never cached (`no-store`), content never logged, shares the turns concurrency.
+- **Turns API** (`GET /api/sessions/{id}/turns`, `history_turns.py`): turn N is the Nth display-user record of the cached `HistoryIndexState`; status from a backward scan of the range tail, calls/links from one forward scan (`Deriver`); size bounds set `tool_calls_truncated`. A request still open in the live `PermissionService` stays on the turn that raised it after a comm starts a later turn (non-latest turns keep unresolved `awaiting_permission` records as candidates, `session_query` keeps those whose request id is live; the latest turn reads `waiting_on_you` with `waiting_on_turn`, never `running`; file records alone never prove a request is open). `continued` = the next display-user message arrived while running; `interrupted` only for a real interrupt record. `test_history_turns_equivalence.py` pins the relation to the backfill `Deriver`: change both together. Analyzer: `uv run python -m backend.analytics.turns_dryrun --data-dir DIR`.
+- **Answered questions** (`answered_questions` on a turn, `history_tool_calls.py`): the owner's answers and notes live only in `_triggering_message.updated_input` of the record written when the answer arrives (the later `completed` record overwrites it with the tool_result), so `fold_call` folds ALL records of a call, never "latest only"; the CLI result text is the legacy fallback. Same field for live and archived turns (shared `read_turn`), content never logged.
+- **Tool call detail** (`GET /api/sessions/{id}/turns/{n}/tool-calls/{tool_use_id}` + archive twin, `history_tool_calls.read_call`): one turn range, regex prefilter on the id, `fold_call` over every record of the call, caps with flags, a call continuing past its turn is followed up to 8 MiB; `no-store`, content never logged, shares the turns concurrency.
 - **Read state** (counter, not clock): `SessionInfo.finished_turn_count` (idempotent `mark_completion(..., result_id=)`) vs `read_up_to` (`0 <= read_up_to <= count`, `clamp_read_state`); `unread` is derived (`is_unread`), never persisted; `mark_viewed` raises `read_up_to` to `min(turn, count)`; `last_completion_at` / `last_viewed_at` are dual-written for the legacy predicate. Dry run: `uv run python -m backend.session_read_state_dryrun --data-dir DIR`.
 - Browser-side loaded-history budget and window loading: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
 
-# Global groups (issue #2539)
+# Global groups
 
-Named groups that span projects, next to the per-project kanban groups (which are unchanged). Code: `backend/global_group_manager.py` (`GlobalGroupManager`: `data/global_groups.json`, list order = display order, atomic write, corrupt file moved aside), `backend/routers/global_groups.py`, `ApplicationService` wrappers, REST/events in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md).
-- **Membership lives on the session**: `SessionInfo.global_group_id` (`state.json`, delivered in the session payload; old builds ignore the key). A session is in at most one group; a dangling id (deleted group, restored archive) always reads as ungrouped and readers check it against the definitions.
+Named groups spanning projects, next to the unchanged per-project kanban groups. Code: `backend/global_group_manager.py` (`data/global_groups.json`, list order = display order, atomic write, corrupt file moved aside), `backend/routers/global_groups.py`; REST/events in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md).
+- **Membership lives on the session**: `SessionInfo.global_group_id` (`state.json`, in the session payload). A session is in at most one group; a dangling id (deleted group, restored archive) always reads as ungrouped and readers check it against the definitions.
 - **Names**: trimmed, 1-100 chars, unique case-insensitively (409). No colors, no MCP tools: owner-only (REST + UI).
-- **Eligibility**: any non-ephemeral session, including sessions without a project; ephemeral sessions are `rejected` by the batch assign (removing a membership is always allowed). Assigning never touches `project_id`, `ProjectInfo.session_ids`, config, queue, schedules or the Legion hierarchy.
+- **Eligibility**: any non-ephemeral session, project-less included; ephemeral sessions are `rejected` by the batch assign (removal is always allowed). Assigning never touches `project_id`, `ProjectInfo.session_ids`, config, queue, schedules or the Legion hierarchy.
 - **Batch assign** `PUT /api/global-groups/members` (<= 200 ids) reports `updated / unchanged / missing / rejected` (partial success is a result, not an error) and emits ONE `global_group_assignment` event. Never reuse `project_updated` for groups (its handler refetches every session).
 - **Deletion**: deleting a group removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted. Deleting a session needs no hook (the field goes with it); deleting a project leaves the groups.
-- **Dev data**: `uv run python backend/tests/global_groups_demo.py --data-dir DIR` (app stopped, empty dir) seeds three projects, a project-less session and three groups through the real managers. Frontend: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
+- **Dev data**: `uv run python backend/tests/global_groups_demo.py --data-dir DIR` (app stopped, empty dir). Frontend: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
 
 # Docker Proxy (`backend/docker/`)
 
-- **Sidecar lifecycle**: each proxy-enabled Docker session runs `claude-proxy-<launcher pid>-<8 hex>` beside agent container `claude-code-<pid>-<8 hex>` (`claude-docker`). Sidecars are labelled `cc-webui-role=proxy-sidecar` and `cc-webui-proxy-session-id` (deliberately not `cc-webui-session-id`, which marks the agent container). Removal is layered: launcher watcher, `docker_sidecar.reap_session_sidecars` on teardown, `SidecarSweeper` (startup + every 30 min; removes only orphaned, unused sidecars older than the grace period; any failed listing abandons the run).
-- **Routed bodies** (mitmproxy pinned `==11.0.2` in the proxy Dockerfile; 11.1+ needs Python >= 3.12): `entrypoint.sh` sets `stream_large_bodies` to the routed cap (`PROXY_ROUTED_MAX_BODY_BYTES`, default 64 MiB) and no `body_size_limit`, so every LiteLLM-routed body is buffered whole and its model rewritten by `addon.py`, which never touches the stream flag of a routed flow. Non-routed bodies over 1 MiB stream. An unrewritable declared-JSON routed body gets a structured `proxy_model_rewrite_failed` error, never an unrewritten forward. Buffering is bounded by `PROXY_ROUTED_BUFFER_CONCURRENCY` / `PROXY_ROUTED_BUFFER_WAIT_SECONDS`; `passthrough_models` are not rewritten.
+- **Sidecar lifecycle**: each proxy-enabled Docker session runs `claude-proxy-<launcher pid>-<8 hex>` beside agent container `claude-code-<pid>-<8 hex>` (`claude-docker`). Sidecars carry labels `cc-webui-role=proxy-sidecar` and `cc-webui-proxy-session-id` (deliberately not `cc-webui-session-id`, which marks the agent container). Removal is layered: launcher watcher, `docker_sidecar.reap_session_sidecars` on teardown, `SidecarSweeper` (startup + every 30 min; only orphaned, unused sidecars past the grace period; a failed listing abandons the run).
+- **Routed bodies** (mitmproxy pinned `==11.0.2` in the proxy Dockerfile; 11.1+ needs Python >= 3.12): `entrypoint.sh` sets `stream_large_bodies` to the routed cap (`PROXY_ROUTED_MAX_BODY_BYTES`, default 64 MiB), no `body_size_limit`: every LiteLLM-routed body is buffered whole and its model rewritten by `addon.py` (never touching a routed flow's stream flag); non-routed bodies over 1 MiB stream. An unrewritable declared-JSON routed body gets a structured `proxy_model_rewrite_failed` error, never an unrewritten forward. Buffering is bounded by `PROXY_ROUTED_BUFFER_CONCURRENCY` / `PROXY_ROUTED_BUFFER_WAIT_SECONDS`; `passthrough_models` are not rewritten.
 - **Traffic capture is opt-in and sensitive**: only with `--debug-proxy-capture` (not implied by `--debug-all`; `CC_WEBUI_PROXY_CAPTURE=1` -> `CLAUDE_DOCKER_PROXY_CAPTURE=1` -> `PROXY_CAPTURE_FLOWS=1`). The addon (`ProxyAddon._capture_flow`) redacts a **copy** (credential-named headers/params, every known secret value in raw/encoded/decoded forms, undecodable bodies dropped); never use mitmproxy's `-w`/`-v` (they cannot redact). The log dir is `0711`; logs carry no query strings.
-- **Rebuild required** after addon/entrypoint/Dockerfile changes: `docker build -t claude-proxy:local backend/docker/proxy` (only a missing image is auto-built; running sessions keep the old sidecar). Slow proxy e2e tests use real mitmproxy via `uv` and fail under `PROXY_E2E_REQUIRED=1` when it is unavailable.
+- **Rebuild required** after addon/entrypoint/Dockerfile changes: `docker build -t claude-proxy:local backend/docker/proxy` (only a missing image is auto-built; running sessions keep the old one). Slow proxy e2e tests use real mitmproxy via `uv`; `PROXY_E2E_REQUIRED=1` makes unavailability a failure.
 
 # Auditing Future SDK Versions
 
-When upgrading `claude-agent-sdk`, check for new env vars by:
-1. Grepping the installed package for `os.environ`, `os.getenv`, `CLAUDE_*`, `ANTHROPIC_*`.
-2. Checking the bundled CLI binary for new `CLAUDE_CODE_DISABLE_*` flags.
-3. Updating `_BACKGROUND_CALL_ENV_MAP` in `backend/claude_sdk.py` and `BackgroundCallsConfig` in `backend/config_manager.py`. (Opt-in cascade fields are not background-call suppressions and stay out of that map.)
-4. Confirming `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI and re-checking its values, default and base-URL gate (the guard test fails if the variable disappears).
-5. Re-checking `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the variable still exists, still applies only to "unrecognized" models (names not starting with `claude-` or not in canonical form), the unknown-model default is still 200000, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still takes the minimum. The guard test only proves the variable name exists.
-6. Keeping the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI is the one that reads the variable).
-7. Re-auditing the `--settings` routing pins and the Pydantic bounds of the opt-in CLI fields (see Session Configuration).
+On `claude-agent-sdk` upgrades:
+1. Grep the installed package for `os.environ`, `os.getenv`, `CLAUDE_*`, `ANTHROPIC_*`; check the bundled CLI for new `CLAUDE_CODE_DISABLE_*` flags.
+2. Update `_BACKGROUND_CALL_ENV_MAP` in `backend/claude_sdk.py` and `BackgroundCallsConfig` in `backend/config_manager.py`. (Opt-in cascade fields stay out of that map.)
+3. Confirm `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI; re-check its values, default and base-URL gate (the guard test fails if it disappears).
+4. Re-check `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: still exists, still applies only to "unrecognized" models (names not starting with `claude-` or not in canonical form), the unknown-model default is still 200000, and `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still takes the minimum. The guard test only proves the variable name exists.
+5. Keep the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in both `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI is the one that reads the variable).
+6. Re-audit the `--settings` routing pins and the Pydantic bounds of the opt-in CLI fields (see Session Configuration).
 
-Verifying config at runtime: with `--debug-sdk`, `data/logs/sdk_debug.log` has a `ClaudeAgentOptions: ...` line with the final env dict (secret-looking values are masked).
+Runtime check: with `--debug-sdk`, `data/logs/sdk_debug.log` has a `ClaudeAgentOptions: ...` line with the final env dict (secrets masked).
 
 # Frontend and Further Reading
-Vue 3 + Pinia + Vite in `frontend/`: stores, components, composables, windowing and UI rules are in [frontend/CLAUDE.md](./frontend/CLAUDE.md); tool handlers in [TOOL_HANDLERS.md](./TOOL_HANDLERS.md); REST/long-poll endpoints in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md); setup in [README.md](./README.md). `legion_proposal/` holds historical Legion design documents (partly outdated). Naming: camelCase variables/functions, PascalCase components, kebab-case component files.
+Vue 3 + Pinia + Vite in `frontend/`: stores, components, composables, windowing and UI rules are in [frontend/CLAUDE.md](./frontend/CLAUDE.md); tool handlers in [TOOL_HANDLERS.md](./TOOL_HANDLERS.md); REST/long-poll endpoints in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md); setup in [README.md](./README.md). `legion_proposal/` is historical (partly outdated). Naming: camelCase variables/functions, PascalCase components, kebab-case component files.
 
-**Decisions to preserve**: one canonical `MessageRecord` for storage and delivery; append-only JSONL for messages; `asyncio.Future` bridges the synchronous SDK permission callback and the REST answer; the two-process boundary is import-enforced, not a mode flag.
+**Decisions to preserve**: one canonical `MessageRecord` for storage and delivery; append-only JSONL messages; `asyncio.Future` bridges the SDK permission callback and the REST answer; the two-process boundary is import-enforced.
 
 ---
 

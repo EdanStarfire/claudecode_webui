@@ -149,6 +149,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       case 'open': router.push({ name: 'session', params: { sessionId } }); return
       case 'show-turn': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null }); return
       case 'resources-links': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null, tray: 'resources', focusFilter: true }); return
+      case 'search-session': turnPanel.requestSearch(); return
       case 'permission-mode': openModePicker(sessionId, ctx?.returnFocus ?? ctx?.opener ?? null); return
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
@@ -442,21 +443,31 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     ? createPortfolioBatch({ selection, fleet, sessionStore, queueStore, legionStore, uiStore, toasts: toast, confirm, busyFlag: batchBusy })
     : null
 
-  /** Mark read on every selected-shown unread session (concurrency 6). Selection is kept. */
-  async function markReadSelected() {
+  /**
+   * Mark read / Mark unread on the selected-shown sessions that are not already in that state (the single-session store actions, concurrency 6;
+   * no batch endpoint). Selection is kept. The toast names how many changed and how many were already in that state.
+   */
+  async function markReadStateSelected(kind) {
     if (!selection || batchBusy.value) return
-    const targets = [...selection.info.unread]
+    const read = kind === 'read'
+    const targets = [...(read ? selection.info.unread : selection.info.read)]
     if (targets.length === 0) return
+    const unchanged = (read ? selection.info.read : selection.info.unread).length
+    const word = read ? 'read' : 'unread'
+    const act = read ? sessionStore.markRead : sessionStore.markUnread
     batchBusy.value = true
     const failed = []
     try {
       await pool(targets, 6, async (id) => {
-        try { await sessionStore.markRead(id) } catch (e) { console.error('Mark read failed for', id, e); failed.push(id) }
+        try { await act(id) } catch (e) { console.error(`Mark ${word} failed for`, id, e); failed.push(id) }
       })
     } finally { batchBusy.value = false }
-    if (failed.length === 0) toast.push({ kind: 'success', text: `Marked ${targets.length} read` })
-    else toast.push({ kind: 'danger', text: `Marked ${targets.length - failed.length} of ${targets.length} read; ${failed.length} failed: ${names(failed)}` })
+    const tail = unchanged > 0 ? `; ${unchanged} already ${word}` : ''
+    if (failed.length === 0) toast.push({ kind: 'success', text: `Marked ${targets.length} ${word}${tail}` })
+    else toast.push({ kind: 'danger', text: `Marked ${targets.length - failed.length} of ${targets.length} ${word}; ${failed.length} failed: ${names(failed)}${tail}` })
   }
+  const markReadSelected = () => markReadStateSelected('read')
+  const markUnreadSelected = () => markReadStateSelected('unread')
 
   /** {enabled, reason} of Move to group for the current selection (D5). */
   function moveState() {
@@ -514,7 +525,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   return {
-    selection, batch, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
+    selection, batch, batchBusy, markReadSelected, markUnreadSelected, moveState, moveItems, moveSelected,
     moveGlobalState, moveGlobalItems, moveGlobalSelected, newGlobalGroup, runGlobalGroup, deleteText, assignGlobal,
     turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, panelMenuProps, openModePicker, projectItems, groupItems, runSession, runProject, runGroup,

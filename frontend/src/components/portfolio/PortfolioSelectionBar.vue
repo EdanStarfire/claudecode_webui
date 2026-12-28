@@ -43,6 +43,14 @@
         @click="actions.markReadSelected()"
       >Mark read {{ selection.info.unread.length }}</button>
       <button
+        v-if="selection.info.read.length > 0"
+        type="button"
+        class="pf-selbar-btn"
+        :disabled="busy"
+        data-testid="portfolio-selection-mark-unread"
+        @click="actions.markUnreadSelected()"
+      >Mark unread {{ selection.info.read.length }}</button>
+      <button
         v-if="selection.shownCount > 0"
         ref="moveBtn"
         type="button"

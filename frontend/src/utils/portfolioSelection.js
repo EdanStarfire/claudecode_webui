@@ -1,6 +1,7 @@
 // Portfolio selection rules (issue #2458, P9). Pure: ids and plain model objects in, ids / counts out.
 // No Vue, no stores. The controller (composables/usePortfolioSelection.js) wires these to the page.
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
+import { hasFinishedTurn } from '@/utils/sessionRules'
 
 const lower = (v) => String(v ?? '').toLowerCase()
 const sessionIdOfKey = (key) => (typeof key === 'string' && key.startsWith('s:') ? key.slice(2) : key)
@@ -62,10 +63,10 @@ export function pruneIds(ids, liveIds) {
  *  reset: not starting / terminating (a stopped session can be reset like in the Manage modal); resetMidTurn: processing or paused among them.
  *  stop: not terminated (the overview's Stop Selected rule); start: not active / starting / error (the
  *  backend's startable states, an error session is recovered with Restart); midTurn: processing or paused
- *  among the stop targets; unread: per `isUnread`, not while processing (the row menu's Mark read rule); projects: distinct project ids (NO_PROJECT_ID kept).
+ *  among the stop targets; unread / read: per `isUnread`, not while processing, `read` also needs a finished turn (the row menu's Mark read / Mark unread rules); projects: distinct project ids (NO_PROJECT_ID kept).
  */
 export function applicable(ids, sessionOf, { isUnread = () => false, projectOf = () => null } = {}) {
-  const out = { total: 0, stop: [], start: [], reset: [], resetMidTurn: [], unread: [], midTurn: [], projects: [] }
+  const out = { total: 0, stop: [], start: [], reset: [], resetMidTurn: [], unread: [], read: [], midTurn: [], projects: [] }
   const projects = new Set()
   for (const id of ids) {
     const s = sessionOf(id)
@@ -81,7 +82,10 @@ export function applicable(ids, sessionOf, { isUnread = () => false, projectOf =
       out.reset.push(id)
       if (s.is_processing || state === 'paused') out.resetMidTurn.push(id)
     }
-    if (isUnread(id) && !s.is_processing) out.unread.push(id)
+    if (!s.is_processing) {
+      if (isUnread(id)) out.unread.push(id)
+      else if (hasFinishedTurn(s)) out.read.push(id)
+    }
     projects.add(projectOf(id) ?? s.project_id ?? NO_PROJECT_ID)
   }
   out.projects = [...projects]

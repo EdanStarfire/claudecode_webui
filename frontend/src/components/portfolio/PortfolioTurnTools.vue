@@ -7,7 +7,7 @@
       <span class="pf-chips">{{ breakdown }}</span>
     </button>
     <ul v-if="open" id="pf-toollist" class="pf-toollist" data-no-step>
-      <li v-for="(c, i) in calls" :key="c.tool_use_id || i">
+      <li v-for="(c, i) in calls" :id="c.tool_use_id ? `pf-row-${c.tool_use_id}` : null" :key="c.tool_use_id || i" :class="{ 'pf-hit': c.tool_use_id && c.tool_use_id === hitId }">
         <button
           v-if="expandable(c)" type="button" class="pf-row" :aria-expanded="shown[c.tool_use_id] ? 'true' : 'false'" :aria-controls="`pf-td-${c.tool_use_id}`"
           data-testid="turn-tool-toggle" @click="toggle(c)"
@@ -29,7 +29,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import PortfolioToolDetail from './tooldetail/PortfolioToolDetail.vue'
 import { usePortfolioToolCallsStore } from '@/stores/portfolioToolCalls'
 import { statusInfo } from '@/utils/portfolioToolDetail'
@@ -44,6 +44,8 @@ const props = defineProps({
   // issue #2568: tool_use_id -> answered view of an AskUserQuestion call
   answered: { type: Object, default: () => ({}) },
   detailBase: { type: String, default: null },
+  // issue #2618: a search hit in a call: opens the list and the row (`token` changes per hit); `field` tool_name only outlines the row
+  reveal: { type: Object, default: null },
 })
 defineEmits(['open-session'])
 const store = usePortfolioToolCallsStore()
@@ -68,6 +70,17 @@ watch(() => props.calls.map((c) => `${c.tool_use_id}:${revOf(c)}`).join('\n'), (
   for (const c of props.calls) if (shown[c.tool_use_id] && needsFetch(c)) store.request(keyOf(c), urlOf(c), revOf(c))
 })
 const retry = (c) => store.retry(keyOf(c), urlOf(c))
+const hitId = ref('')
+watch(() => props.reveal?.token, () => {
+  const r = props.reveal
+  hitId.value = r?.toolUseId || ''
+  if (!r?.toolUseId) return
+  const c = props.calls.find((x) => x.tool_use_id === r.toolUseId)
+  if (!c) return
+  open.value = true
+  if (expandable(c) && r.field !== 'tool_name' && !shown[c.tool_use_id]) toggle(c)
+  nextTick(() => document.getElementById(`pf-row-${c.tool_use_id}`)?.scrollIntoView?.({ block: 'center' }))
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -78,6 +91,7 @@ h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing
 .pf-toollist { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--pf-line); border-radius: 6px; overflow: hidden; max-height: 480px; overflow-y: auto; }
 .pf-toollist li { display: block; padding: 0; border-top: 1px solid var(--pf-line); font-size: 12.5px; background: var(--pf-card); }
 .pf-toollist li:first-child { border-top: 0; }
+.pf-toollist li.pf-hit { outline: 2px solid var(--pf-accent); outline-offset: -2px; }
 .pf-toollist li > .td { margin: 0 10px 8px; }
 .pf-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 30px; padding: 5px 10px; border: 0; background: transparent; color: var(--pf-text); font: inherit; text-align: left; }
 button.pf-row { cursor: pointer; }

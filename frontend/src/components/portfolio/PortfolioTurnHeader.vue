@@ -13,6 +13,12 @@
         <button type="button" class="pf-ib" data-testid="turn-open-session" :aria-label="openLabel || OPEN_SESSION_LABEL" :title="openLabel || OPEN_SESSION_LABEL" @click="$emit('open-session')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
         </button>
+        <button
+          v-if="searchAvailable" type="button" class="pf-ib" :class="{ 'pf-on': searchOpen }" data-testid="turn-search-open" aria-label="Search session" title="Search session"
+          :aria-expanded="searchOpen ? 'true' : 'false'" :aria-controls="searchControls" @click="$emit('search')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l5 5" /></svg>
+        </button>
         <PortfolioMenuButton
           v-if="menu"
           ref="menuBtn"
@@ -69,9 +75,9 @@
           title="Go to what needs your answer"
           @click="$emit('jump-action')"
         ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" /><path d="M12 10v5" /><path d="M12 18.2v.01" /></svg><span class="pf-act-label">Action needed</span><span v-if="actionNeeded > 1" class="pf-nt-count" data-testid="turn-action-count">{{ actionNeeded }}</span></button>
+        <PortfolioTurnRef v-else-if="turn.status === 'continued'" class="pf-mi pf-cont" testid="turn-status" :lead="statusText" :turn="turn.continued_in ?? turn.number + 1" @jump="$emit('jump', $event)" />
         <b v-else-if="showStatus" class="pf-mi" data-testid="turn-status">{{ statusText }}</b>
         <span v-else class="pf-sr" data-testid="turn-status-sr">{{ statusText }}</span>
-        <button v-if="turn.status === 'continued'" type="button" class="pf-btn pf-sm pf-lnkbtn" :aria-label="`Jump to turn ${turn.continued_in}`" @click="$emit('jump', turn.continued_in)">Go to turn {{ turn.continued_in }} ›</button>
         <!-- issue #2596: turn number and who started it are not shown, they stay for screen readers -->
         <span class="pf-sr">Turn {{ turn.number }} of {{ latest }}{{ turn.number === latest ? ' (latest)' : '' }}{{ runText ? ' in this run' : '' }}</span>
         <span v-if="runText" class="pf-runchip" data-testid="turn-run">{{ runText }}</span>
@@ -115,10 +121,13 @@ import { computed, ref } from 'vue'
 import { permissionModeIcon } from '@/utils/permissionModes'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import PortfolioTurnRef from './PortfolioTurnRef.vue'
 import { OPEN_SESSION_LABEL, elapsedSeconds, formatDateTime, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
 
 // Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
 const props = defineProps({
+  // issue #2618: the search icon (the panel owns the bar)
+  searchAvailable: { type: Boolean, default: false }, searchOpen: { type: Boolean, default: false }, searchControls: { type: String, default: null },
   name: { type: String, default: '' },
   project: { type: String, default: '' },
   turn: { type: Object, default: null },
@@ -150,7 +159,7 @@ const props = defineProps({
   // issue #2548: label of the open-session button in an archived run ("View in archive at this turn"); empty = the live label
   openLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'jump-newest', 'toggle-layout', 'jump-action'])
+const emit = defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'jump-newest', 'toggle-layout', 'jump-action', 'search'])
 const modeBtn = ref(null)
 // issue #2585: the Next button itself signals newer turns (count and newest number come from the "New turn" notice); never on a disabled button
 const attn = computed(() => !!props.turn && !!props.newTurn && props.turn.number < props.latest)
@@ -200,7 +209,8 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-ib.pf-on { background: var(--pf-accent-soft); border-color: var(--pf-accent); }
 .pf-ib:not(:disabled):not([aria-disabled='true']):hover { background: var(--pf-accent-soft); }
 .pf-tp-meta { margin: 2px 0 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 12.5px; color: var(--pf-muted); }
-.pf-tp-meta b { color: var(--pf-text); }
+.pf-tp-meta b, .pf-cont { color: var(--pf-text); }
+.pf-tp-meta b { font-weight: 700; }
 .pf-mi ~ .pf-mi:not(.pf-modechip)::before { content: '·'; margin-right: 6px; }
 .pf-runchip { padding: 0 8px; border: 1px solid var(--pf-line); border-radius: 999px; line-height: 18px; color: var(--pf-text); white-space: nowrap; }
 .pf-durwrap { position: relative; display: inline-flex; align-items: center; }
@@ -213,10 +223,6 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 .pf-modechip:not(:disabled):hover { background: var(--pf-accent-soft); }
 .pf-modechip:disabled { cursor: default; opacity: 0.7; }
 .pf-tp-title { margin: 4px 0 0; font-size: 15px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
-.pf-btn { min-height: 34px; padding: 0 14px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 13px; cursor: pointer; }
-.pf-btn.pf-sm { min-height: var(--hdr-btn-size, 28px); padding: 0 10px; font-size: 12.5px; }
-.pf-btn.pf-lnkbtn { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
-.pf-btn:hover { background: var(--pf-accent-soft); }
 .pf-show-sm { display: none; }
 /* issue #2585: newer turns exist: the whole Next button takes the solid accent fill (--pf-on-accent arrow, contrast-gated pair) and one attention pulse */
 .pf-ib.pf-attn:not(:disabled), .pf-ib.pf-attn:not(:disabled):hover { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 700; }
@@ -241,8 +247,8 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 @media (pointer: coarse) {
   .pf-tp-tools { gap: 6px; }
   .pf-ib::before { content: ''; position: absolute; inset: -9px -4px; }
-  .pf-modechip, .pf-dur, .pf-btn.pf-sm, .pf-action { position: relative; }
-  .pf-btn.pf-sm::before, .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
+  .pf-modechip, .pf-dur, .pf-action { position: relative; }
+  .pf-action::before { content: ''; position: absolute; inset: -5px 0; }
   /* 44 px hit areas for the icon-only mode control and the duration, overlaying the row's own spacing (the header does not grow) */
   .pf-modechip::before, .pf-dur::before { content: ''; position: absolute; inset: -8px -6px; margin: 0; }
 }

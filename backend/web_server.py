@@ -281,6 +281,7 @@ class BackendApp:
         self.analytics_db = self._analytics_db
         self.audit_writer = self._audit_writer
         self.history_backfill = None  # issue #2437: set in initialize() when enabled
+        self.analytics_retention = None  # issue #2619: set in initialize()
         # EventQueue to wake long-poll on new audit events
         self.audit_queue = EventQueue()
 
@@ -1020,13 +1021,28 @@ class BackendApp:
             self._audit_writer.start()
             self._audit_writer.on_flush = self._wake_audit_queue
             logger.info("Audit subsystem initialized")
+            # Issue #2619: age-based pruning (startup + every 6 h); the setting is read live.
+            try:
+                from .analytics.retention import AnalyticsRetentionService
+
+                self.analytics_retention = AnalyticsRetentionService(
+                    self._analytics_db,
+                    lambda: self.tenant_context.load_config().analytics.retention_days,
+                )
+                self.analytics_retention.start()
+            except Exception:
+                logger.exception("Analytics retention failed to start (non-fatal)")
+                self.analytics_retention = None
             # Issue #2437: automatic Portfolio history backfill (config analytics.history_backfill)
             try:
                 if self.tenant_context.load_config().analytics.history_backfill:
                     from .analytics.history_backfill.service import HistoryBackfillService
 
                     self.history_backfill = HistoryBackfillService(
-                        self._analytics_db, self.coordinator.session_manager, self._audit_writer
+                        self._analytics_db, self.coordinator.session_manager, self._audit_writer,
+                        retention_days=lambda: (
+                            self.tenant_context.load_config().analytics.retention_days
+                        ),
                     )
                     self.history_backfill.start()
             except Exception:
@@ -1553,6 +1569,8 @@ class BackendApp:
         # Issue #1387: Stop vault refresh manager
         await self.coordinator.vault_refresh_manager.stop()
         # Issue #2437: stop the history backfill (current chunk is atomic: rolled back or committed)
+        if getattr(self, "analytics_retention", None) is not None:
+            await self.analytics_retention.stop()
         if getattr(self, "history_backfill", None) is not None:
             await self.history_backfill.stop()
         # Issue #1130: Stop session watchdog service
