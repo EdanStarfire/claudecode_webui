@@ -105,6 +105,20 @@ def build_router(webui) -> APIRouter:
                     raise ValueError("max_concurrent_minions must be a positive integer")
                 config.legion.max_concurrent_minions = val
 
+        # Merge analytics section (issue #2619)
+        if "analytics" in body:
+            from ..config_manager import MIN_ANALYTICS_RETENTION_DAYS
+            analytics_body = body["analytics"]
+            if "retention_days" in analytics_body:
+                val = analytics_body["retention_days"]
+                if isinstance(val, bool) or not isinstance(val, int) \
+                        or val < MIN_ANALYTICS_RETENTION_DAYS:
+                    raise ValueError(
+                        "analytics.retention_days must be an integer of at least "
+                        f"{MIN_ANALYTICS_RETENTION_DAYS}"
+                    )
+                config.analytics.retention_days = val
+
         # Merge pricing section (issue #1125)
         if "pricing" in body:
             from ..config_manager import ModelRates

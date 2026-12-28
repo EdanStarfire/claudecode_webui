@@ -560,3 +560,26 @@ async def test_put_config_compact_minion_tree_rows_rejects_non_bool(tmp_path):
             "features": {"compact_minion_tree_rows": "yes"}
         })
     assert resp.status_code == 400
+
+
+# ── analytics.retention_days (issue #2619) ───────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_issue_2619_retention_days_default_roundtrip_and_validation(tmp_path):
+    app, _ = _make_app(tmp_path)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        got = (await client.get("/api/config")).json()["config"]
+        assert got["analytics"]["retention_days"] == 365
+
+        ok = await client.put("/api/config", json={"analytics": {"retention_days": 30}})
+        assert ok.status_code == 200
+        assert ok.json()["config"]["analytics"]["retention_days"] == 30
+        assert (await client.get("/api/config")).json()["config"]["analytics"][
+            "retention_days"] == 30
+
+        for bad in (29, 0, -5, "90", True, 30.5):
+            resp = await client.put("/api/config", json={"analytics": {"retention_days": bad}})
+            assert resp.status_code == 400, bad
+            assert "at least 30" in resp.text
+        assert (await client.get("/api/config")).json()["config"]["analytics"][
+            "retention_days"] == 30

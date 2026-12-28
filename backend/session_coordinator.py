@@ -47,7 +47,7 @@ from .models.permission_mode import PermissionMode
 from .pending_boot import PendingBoot
 from .project_manager import ProjectInfo
 from .provider_model_switch import ProviderModelSwitch
-from .queue_processor import QueueProcessor
+from .queue_processor import QueueProcessor, with_queue_stamp
 from .restart_required import LaunchSnapshot
 from .routers._models import _validate_new_additional_directory
 from .session_config import DEFAULTS, SessionConfig
@@ -815,8 +815,8 @@ class SessionCoordinator:
             delivery=DeliveryPolicy.WHEN_IDLE,
             reset_first=reset_session,
             auto_start=True,
-            metadata=metadata or {},
         )
+        comm.metadata = with_queue_stamp(comm.comm_id, metadata)  # #2613: the turn it starts carries queue_id
         result = await self.delivery_gate.deliver(
             comm, inject_timestamp=inject_timestamp, max_pending_size=max_queue_size,
         )

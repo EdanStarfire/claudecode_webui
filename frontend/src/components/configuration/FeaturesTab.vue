@@ -225,6 +225,28 @@
         Maximum number of concurrent minions per Legion project (default: 20)
       </small>
     </div>
+
+    <hr class="my-3">
+
+    <h6 class="mb-2">Analytics</h6>
+    <div class="mb-3">
+      <label class="form-label" for="analyticsRetentionDays">Analytics retention (days)</label>
+      <input
+        id="analyticsRetentionDays"
+        type="number"
+        class="form-control form-control-sm"
+        :class="{ 'is-invalid': retentionDaysError }"
+        min="30"
+        step="1"
+        :value="analyticsConfig?.retention_days ?? 365"
+        @input="onRetentionDaysInput($event.target.value)"
+      >
+      <div v-if="retentionDaysError" class="invalid-feedback">{{ retentionDaysError }}</div>
+      <small class="form-text text-muted">
+        Audit events and per-turn usage older than this are pruned automatically at startup and
+        every few hours (default: 365, minimum: 30). Session usage totals are not reduced.
+      </small>
+    </div>
   </div>
 </template>
 
@@ -234,15 +256,27 @@ import { apiGet, apiPost } from '@/utils/api'
 
 const props = defineProps({
   config: { type: Object, default: () => ({}) },
-  legionConfig: { type: Object, default: () => ({}) }
+  legionConfig: { type: Object, default: () => ({}) },
+  analyticsConfig: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['update:config', 'update:legionConfig'])
+const emit = defineEmits(['update:config', 'update:legionConfig', 'update:analyticsConfig'])
 
 const maxMinionsError = ref(null)
 const maxSubagentsError = ref(null)
 const resumeBatchSizeError = ref(null)
 const resumeBatchDelayError = ref(null)
+const retentionDaysError = ref(null)
+
+function onRetentionDaysInput(value) {
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed < 30) {
+    retentionDaysError.value = 'Must be a whole number of at least 30'
+    return
+  }
+  retentionDaysError.value = null
+  emit('update:analyticsConfig', { ...props.analyticsConfig, retention_days: parsed })
+}
 
 function onMaxSubagentsInput(value) {
   const parsed = parseInt(value, 10)

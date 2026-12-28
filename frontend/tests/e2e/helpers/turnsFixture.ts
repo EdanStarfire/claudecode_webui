@@ -212,7 +212,7 @@ export const SCENARIOS: Record<string, Scenario> = {
 };
 
 export function headlineOf(t: Turn) {
-  return { number: t.number, message_id: t.message_id, cursor: t.cursor, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in, waiting_on_turn: t.waiting_on_turn ?? null, pending_kinds: (t.pending_prompts || []).map((p: Turn) => p.kind) };
+  return { number: t.number, message_id: t.message_id, cursor: t.cursor, started_at: t.started_at, ended_at: t.ended_at, status: t.status, trigger: t.trigger, queue_id: t.queue_id ?? null, headline: t.headline, ended_by: t.ended_by, continued_in: t.continued_in, waiting_on_turn: t.waiting_on_turn ?? null, pending_kinds: (t.pending_prompts || []).map((p: Turn) => p.kind) };
 }
 
 /** The turns page for a request, mirroring the real endpoint's paging. */

@@ -816,6 +816,8 @@ class MockClaudeSDK:
                     "session_id": self.session_id,
                     "timestamp": datetime.now(UTC).timestamp(),
                 }
+                if metadata:  # like ClaudeSDK: the caller's metadata (e.g. the queue stamp) rides on the user record
+                    user_msg["metadata"] = metadata
                 await self._safe_callback(self.message_callback, user_msg)
 
             self.info.message_count += 1

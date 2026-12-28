@@ -53,7 +53,9 @@ class HistoryBackfillService:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         throttle: float = SCAN_THROTTLE, slice_seconds: float = SLICE_SECONDS,
         slice_bytes: int = SLICE_BYTES, reconcile_interval: float = RECONCILE_INTERVAL,
+        retention_days: Callable[[], int] | None = None,
     ) -> None:
+        self._retention_days = retention_days
         self._db = db
         self._sm = session_manager
         self._audit = audit_writer
@@ -313,6 +315,10 @@ class HistoryBackfillService:
                 if self._cancel.is_set() or self._slice_cancel.is_set():
                     return  # the pulled units never reached the DB: nothing to undo
                 stints: list[Stint] = [s for u in units for s in u.stints]
+                if self._retention_days is not None:
+                    # Issue #2619: never re-create rows older than the retention window.
+                    cutoff = self._clock() - self._retention_days() * 86400.0
+                    stints = [s for s in stints if s.start >= cutoff]
                 turns += sum(u.turns for u in units)
                 if deriver.first_ts is not None:
                     first_ts = deriver.first_ts if first_ts is None else min(
