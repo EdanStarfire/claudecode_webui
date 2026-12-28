@@ -16,7 +16,9 @@
         :config="config.features || {}"
         :legion-config="config.legion || { max_concurrent_minions: 20 }"
         @update:config="onFeaturesUpdate"
+        :analytics-config="config.analytics || { retention_days: 365 }"
         @update:legionConfig="onLegionUpdate"
+        @update:analyticsConfig="onAnalyticsUpdate"
       />
     </div>
   </div>
@@ -63,6 +65,10 @@ function onFeaturesUpdate(features) {
 
 function onLegionUpdate(legion) {
   config.value = { ...config.value, legion }
+}
+
+function onAnalyticsUpdate(analytics) {
+  config.value = { ...config.value, analytics }
 }
 
 async function save() {

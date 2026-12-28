@@ -8,6 +8,7 @@ export const settingsIndex = [
   { section: 'features', fieldKey: 'docker_proxy',       label: 'Docker Proxy' },
   { section: 'features', fieldKey: 'proxy_image',        label: 'Default Proxy Image' },
   { section: 'features', fieldKey: 'templates',          label: 'Templates' },
+  { section: 'features', fieldKey: 'retention_days',     label: 'Analytics retention (days)' },
 
   // Notifications section (NotificationsTab)
   { section: 'notifications', fieldKey: 'soundEnabled',         label: 'Enable Notification Sounds' },

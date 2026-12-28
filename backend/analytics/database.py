@@ -18,7 +18,10 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+_VACUUM_MIN_FREE_BYTES = 16 * 1024 * 1024
+
 _DDL = """
+PRAGMA auto_vacuum=INCREMENTAL;
 PRAGMA journal_mode=WAL;
 PRAGMA busy_timeout=5000;
 
@@ -93,6 +96,8 @@ CREATE TABLE IF NOT EXISTS turn_usage (
   UNIQUE(session_id, turn_seq)
 );
 CREATE INDEX IF NOT EXISTS idx_turn_session ON turn_usage(session_id);
+-- Issue #2619: retention pruning deletes turn_usage by age in bounded batches.
+CREATE INDEX IF NOT EXISTS idx_turn_ts ON turn_usage(ts);
 
 CREATE TABLE IF NOT EXISTS session_usage (
   session_id            TEXT PRIMARY KEY,
@@ -276,6 +281,61 @@ class AnalyticsDB:
         async with self._write_lock:
             loop = asyncio.get_event_loop()
             return await loop.run_in_executor(None, fn, self._write_conn)
+
+    # ------------------------------------------------------------------
+    # Retention helpers (issue #2619)
+    # ------------------------------------------------------------------
+
+    _PRUNE_TARGETS = {"audit_events": "timestamp", "turn_usage": "ts"}
+
+    async def prune_batch(self, table: str, cutoff: float, limit: int) -> int:
+        """Delete up to ``limit`` rows of ``table`` older than ``cutoff``; one short lock hold."""
+        column = self._PRUNE_TARGETS[table]
+        if not self._initialized:
+            raise RuntimeError("AnalyticsDB not initialized")
+        sql = (
+            f"DELETE FROM {table} WHERE id IN "
+            f"(SELECT id FROM {table} WHERE {column} < ? LIMIT ?)"
+        )
+        async with self._write_lock:
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, self._sync_prune, sql, (cutoff, limit))
+
+    def _sync_prune(self, sql: str, params: tuple) -> int:
+        cur = self._write_conn.execute(sql, params)
+        self._write_conn.commit()
+        return max(cur.rowcount, 0)
+
+    async def reclaim_space(self, max_pages: int = 2000) -> int:
+        """Return free pages to the OS in one bounded step; returns the pages still free.
+
+        Incremental-vacuum databases shrink ``max_pages`` at a time. A database created before
+        this feature (auto_vacuum off) with a large free list gets ONE ``VACUUM`` that also
+        switches it to incremental mode.
+        """
+        if not self._initialized:
+            raise RuntimeError("AnalyticsDB not initialized")
+        async with self._write_lock:
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, self._sync_reclaim, max_pages)
+
+    def _sync_reclaim(self, max_pages: int) -> int:
+        conn = self._write_conn
+        free = conn.execute("PRAGMA freelist_count").fetchone()[0]
+        if free == 0:
+            return 0
+        if conn.execute("PRAGMA auto_vacuum").fetchone()[0] == 2:
+            conn.execute(f"PRAGMA incremental_vacuum({int(max_pages)})")
+        else:
+            total = conn.execute("PRAGMA page_count").fetchone()[0]
+            size = conn.execute("PRAGMA page_size").fetchone()[0]
+            if free * 4 < total or free * size < _VACUUM_MIN_FREE_BYTES:
+                return 0
+            conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
+            conn.execute("VACUUM")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        return conn.execute("PRAGMA freelist_count").fetchone()[0]
 
     # ------------------------------------------------------------------
     # Read helpers
