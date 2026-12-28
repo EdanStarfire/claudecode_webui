@@ -84,7 +84,7 @@ describe('status', () => {
     expect(turnStatusLabel({ status: 'interrupted', ended_by: 'interrupt' })).toBe('Interrupted by user')
     expect(turnStatusLabel({ status: 'interrupted', ended_by: 'boundary' })).toBe('Interrupted: process restarted')
     expect(interruptedBy({ status: 'done' })).toBe(null)
-    expect(turnStatusLabel({ status: 'continued', number: 2, continued_in: 3 })).toBe('Continued in turn 3')
+    expect(turnStatusLabel({ status: 'continued', number: 2, continued_in: 3 })).toBe('Continued in')
     expect(messageTitle({ status: 'continued' })).toBe('Last message before the new message arrived')
   })
 })
@@ -100,7 +100,7 @@ describe('misc', () => {
   it('notes', () => {
     const prev = { number: 2, status: 'continued', continued_in: 3 }
     expect(turnNotes({ number: 3, unprompted_segments: 2 }, prev).map((n) => n.key)).toEqual(['from', 'follow'])
-    expect(turnNotes({ number: 2, status: 'continued', continued_in: 3 }, null)[0].target).toBe(3)
+    expect(turnNotes({ number: 2, status: 'continued', continued_in: 3 }, null)[0]).toMatchObject({ lead: 'Continued in', target: 3 })
   })
   it('follow-up note names the turns that were continued into this one', () => {
     const all = { 2: { number: 2, status: 'continued', continued_in: 3 }, 3: { number: 3, status: 'continued', continued_in: 4 }, 1: { number: 1, status: 'done' } }

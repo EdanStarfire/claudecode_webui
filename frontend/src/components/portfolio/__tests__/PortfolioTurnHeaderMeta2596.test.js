@@ -24,12 +24,13 @@ describe('status word (AC1)', () => {
     expect(getByTestId('turn-status-sr').classList.contains('pf-sr')).toBe(true)
     expect(getByTestId('turn-status-sr').textContent).toBe(status === 'done' ? 'Finished' : 'Processing')
   })
-  it.each([['error', 'Error'], ['interrupted', 'Interrupted by user'], ['continued', 'Continued in turn 10']])('%s keeps its word', (status, text) => {
-    expect(mount(mk({ status, continued_in: 10 })).getByTestId('turn-status').textContent).toBe(text)
+  it.each([['error', 'Error'], ['interrupted', 'Interrupted by user'], ['continued', /^Continued in\s*turn 10 ›$/]])('%s keeps its word', (status, text) => {
+    expect(mount(mk({ status, continued_in: 10 })).getByTestId('turn-status').textContent).toMatch(text)
   })
-  it('continued keeps the Go to turn link', async () => {
-    const { getByText, emitted } = mount(mk({ status: 'continued', continued_in: 10 }))
-    await fireEvent.click(getByText('Go to turn 10 ›'))
+  it('continued renders one chip that names and links the turn (issue #2614)', async () => {
+    const { getByRole, queryByText, emitted } = mount(mk({ status: 'continued', continued_in: 10 }))
+    expect(queryByText(/Go to turn/)).toBeNull()
+    await fireEvent.click(getByRole('button', { name: 'Continued in turn 10, go to it' }))
     expect(emitted().jump).toEqual([[10]])
   })
   it('Action needed is unchanged', () => {
