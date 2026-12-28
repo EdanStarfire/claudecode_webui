@@ -162,11 +162,13 @@ class AnalyticsStore:
         catch-up rows — turn_seq allocation has to stay collision-free against
         every row ever written for this session (UNIQUE(session_id, turn_seq)),
         not just the "real turns" subset that session_usage.turn_count displays.
+        Issue #2619: MAX(turn_seq), not COUNT(*): retention pruning removes the oldest
+        rows, and a count would re-issue a sequence number still held by a newer row.
         Deliberately queries turn_usage directly rather than the aggregate
         session_usage.turn_count column, which excludes those catch-up rows.
         """
         val = await self._db.execute_scalar(
-            "SELECT COUNT(*) FROM turn_usage WHERE session_id = ?",
+            "SELECT MAX(turn_seq) FROM turn_usage WHERE session_id = ?",
             (session_id,),
         )
         return int(val) if val is not None else 0
