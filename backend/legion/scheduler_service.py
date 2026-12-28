@@ -29,6 +29,7 @@ from backend.models.schedule_models import (
     ScheduleStatus,
     cap_stream,
     get_next_run,
+    get_next_run_after,
     is_error_status,
     validate_cron_expression,
 )
@@ -37,6 +38,7 @@ from backend.session_lifecycle import (
     is_deliverable,
     is_errored,
     is_live,
+    is_paused,
     is_terminal,
     is_terminating,
 )
@@ -48,6 +50,10 @@ if TYPE_CHECKING:
     from backend.legion_system import LegionSystem
 
 legion_logger = get_logger("legion", "SCHEDULER")
+
+# Issue #2638: longest stored failure text, and the cap when counting runs missed in a downtime.
+MAX_FAILURE_TEXT = 300
+MAX_MISSED_COUNT = 1000
 
 
 class _ScheduleAutoDeletedError(Exception):
@@ -166,6 +172,7 @@ class SchedulerService:
                         "previous run still in progress"
                     )
                     schedule.next_run = get_next_run(schedule.cron_expression)
+                    await self._record_missed(schedule, "still_running", now)
                     continue
                 self._inflight_scripts_by_session.setdefault(target_id, set()).add(schedule.schedule_id)
                 t = asyncio.create_task(self._fire_script_with_cleanup(schedule, target_id, now))
@@ -338,6 +345,11 @@ class SchedulerService:
         if "cron_expression" in fields and schedule.status == ScheduleStatus.ACTIVE:
             schedule.next_run = get_next_run(schedule.cron_expression)
 
+        # Issue #2638: a missed time may no longer fit the edited plan
+        if "cron_expression" in fields:
+            schedule.missed_at = schedule.missed_cause = None
+            schedule.missed_count = 0
+
         schedule.updated_at = datetime.now(UTC).timestamp()
 
         # Edit-time recompute: if the new repeat_count has already been reached, auto-delete
@@ -350,8 +362,8 @@ class SchedulerService:
         await self._broadcast_schedule_event(schedule.legion_id, schedule)
         return schedule
 
-    async def pause_schedule(self, schedule_id: str) -> Schedule:
-        """Pause an active schedule.
+    async def pause_schedule(self, schedule_id: str, reason: str = "owner") -> Schedule:
+        """Pause an active schedule; reason is "owner" (REST) or "agent" (MCP tool), issue #2638.
 
         Raises:
             ValueError: If schedule not found or not active.
@@ -363,10 +375,12 @@ class SchedulerService:
             raise ValueError(f"Schedule {schedule_id} is not active (status: {schedule.status.value})")
 
         schedule.status = ScheduleStatus.PAUSED
-        schedule.updated_at = datetime.now(UTC).timestamp()
+        schedule.paused_reason = reason
+        schedule.paused_at = datetime.now(UTC).timestamp()
+        schedule.updated_at = schedule.paused_at
         await self._persist_schedules(schedule.legion_id)
         await self._broadcast_schedule_event(schedule.legion_id, schedule)
-        legion_logger.info(f"Schedule paused: {schedule_id}")
+        legion_logger.info(f"Schedule paused ({reason}): {schedule_id}")
         return schedule
 
     async def resume_schedule(self, schedule_id: str) -> Schedule:
@@ -386,6 +400,10 @@ class SchedulerService:
         schedule.status = ScheduleStatus.ACTIVE
         schedule.next_run = get_next_run(schedule.cron_expression)
         schedule.failure_count = 0
+        schedule.paused_reason = None
+        schedule.paused_at = None
+        schedule.last_failure_at = None
+        schedule.last_failure_message = None
         schedule.updated_at = datetime.now(UTC).timestamp()
         await self._persist_schedules(schedule.legion_id)
         await self._broadcast_schedule_event(schedule.legion_id, schedule)
@@ -628,6 +646,14 @@ class SchedulerService:
             f"for minion {schedule.minion_id}"
         )
 
+        # Issue #2638: the previous run still waiting in the queue is a missed run; the new
+        # run is queued anyway (this only records).
+        if trigger == "cron":
+            if self._previous_run_queued(schedule):
+                await self._record_missed(schedule, "still_queued", now, persist=False)
+            else:
+                self._clear_missed(schedule)
+
         # Increment fire_count before work so crashes still consume the count (issue #1538)
         schedule.fire_count += 1
         await self._persist_schedules(schedule.legion_id)
@@ -677,12 +703,14 @@ class SchedulerService:
 
             # Capture queue_id from response
             execution.queue_id = result.get("queue_id")
+            schedule.last_queue_id = execution.queue_id
 
             # Success
             schedule.last_run = now
             schedule.last_status = "queued"
             schedule.execution_count += 1
             schedule.failure_count = 0
+            self._clear_failure(schedule)
             execution.status = "queued"
             legion_logger.info(f"Schedule {schedule.schedule_id} fired successfully")
 
@@ -692,6 +720,7 @@ class SchedulerService:
             execution.error_message = str(e)
             schedule.last_status = "failed"
             schedule.failure_count += 1
+            self._record_failure(schedule, str(e))
 
             # Retry logic
             if schedule.failure_count <= schedule.max_retries:
@@ -702,8 +731,7 @@ class SchedulerService:
                     f"Schedule {schedule.schedule_id} exceeded max retries "
                     f"({schedule.max_retries}), pausing"
                 )
-                schedule.status = ScheduleStatus.PAUSED
-                schedule.next_run = None
+                self._auto_pause(schedule)
 
         # Calculate next run (if still active and not retrying)
         if schedule.status == ScheduleStatus.ACTIVE and schedule.failure_count == 0:
@@ -932,10 +960,25 @@ class SchedulerService:
                 f"Skipping ephemeral schedule {schedule.schedule_id} '{schedule.name}' — "
                 f"agent {agent_id} in state {session_info.state.value}"
             )
+            if trigger == "cron":
+                state = session_info.state
+                cause = (
+                    "session_error" if is_errored(state)
+                    else "session_waiting" if is_paused(state)
+                    else "session_busy"
+                )
+                await self._record_missed(
+                    schedule, cause, now, persist=False,
+                    minion_state=state.value,
+                )
             schedule.next_run = get_next_run(schedule.cron_expression)
             schedule.updated_at = datetime.now(UTC).timestamp()
             await self._persist_schedules(schedule.legion_id)
+            await self._broadcast_schedule_event(schedule.legion_id, schedule)
             return
+
+        if trigger == "cron":
+            self._clear_missed(schedule)
 
         legion_logger.info(
             f"Firing ephemeral schedule {schedule.schedule_id} '{schedule.name}' "
@@ -988,6 +1031,7 @@ class SchedulerService:
             schedule.last_status = "queued"
             schedule.execution_count += 1
             schedule.failure_count = 0
+            self._clear_failure(schedule)
 
             # Launch monitoring task
             t = asyncio.create_task(
@@ -1007,6 +1051,7 @@ class SchedulerService:
             execution.error_message = str(e)
             schedule.last_status = "failed"
             schedule.failure_count += 1
+            self._record_failure(schedule, str(e))
 
             if schedule.failure_count <= schedule.max_retries:
                 await self._handle_retry(schedule)
@@ -1015,8 +1060,7 @@ class SchedulerService:
                 legion_logger.warning(
                     f"Ephemeral schedule {schedule.schedule_id} exceeded max retries, pausing"
                 )
-                schedule.status = ScheduleStatus.PAUSED
-                schedule.next_run = None
+                self._auto_pause(schedule)
 
         # Calculate next run
         if schedule.status == ScheduleStatus.ACTIVE and schedule.failure_count == 0:
@@ -1472,11 +1516,14 @@ class SchedulerService:
 
         if execution.status == "error":
             schedule.failure_count += 1
+            self._record_failure(schedule, execution.error_message)
             if schedule.failure_count > schedule.max_retries:
-                schedule.status = ScheduleStatus.PAUSED
-                schedule.next_run = None
+                self._auto_pause(schedule)
         else:
             schedule.failure_count = 0
+            self._clear_failure(schedule)
+            if trigger == "cron":
+                self._clear_missed(schedule)
 
         if schedule.status == ScheduleStatus.ACTIVE:
             schedule.next_run = get_next_run(schedule.cron_expression)
@@ -1493,6 +1540,157 @@ class SchedulerService:
                 await self.delete_schedule(schedule.schedule_id)
             except ValueError:
                 pass  # already deleted
+
+    # ── Schedule health (issue #2638) ──
+
+    @staticmethod
+    def _record_failure(schedule: Schedule, message: str | None) -> None:
+        """Remember the latest failed run, also while it will be retried."""
+        schedule.last_failure_at = datetime.now(UTC).timestamp()
+        schedule.last_failure_message = (message or "Run failed")[:MAX_FAILURE_TEXT]
+
+    @staticmethod
+    def _clear_failure(schedule: Schedule) -> None:
+        schedule.last_failure_at = None
+        schedule.last_failure_message = None
+
+    @staticmethod
+    def _auto_pause(schedule: Schedule) -> None:
+        schedule.status = ScheduleStatus.PAUSED
+        schedule.paused_reason = "failures"
+        schedule.paused_at = datetime.now(UTC).timestamp()
+        schedule.next_run = None
+
+    @staticmethod
+    def _clear_missed(schedule: Schedule) -> None:
+        schedule.missed_at = schedule.missed_cause = None
+        schedule.missed_count = 0
+
+    def _previous_run_queued(self, schedule: Schedule) -> bool:
+        """True while the queue item of the schedule's latest run is still pending."""
+        if not (schedule.last_queue_id and schedule.minion_id):
+            return False
+        try:
+            item = self.system.session_port.pending_store.get_item(
+                schedule.minion_id, schedule.last_queue_id
+            )
+        except Exception:
+            return False
+        return item is not None and item.status == "pending"
+
+    async def _record_missed(
+        self,
+        schedule: Schedule,
+        cause: str,
+        due_at: float,
+        count: int = 1,
+        persist: bool = True,
+        minion_state: str = "unknown",
+    ) -> None:
+        """Record runs that did not start in time: schedule fields plus one history entry."""
+        schedule.missed_at = due_at
+        schedule.missed_cause = cause
+        schedule.missed_count = (schedule.missed_count or 0) + count
+        execution = ScheduleExecution(
+            execution_id=str(uuid.uuid4()),
+            schedule_id=schedule.schedule_id,
+            scheduled_time=schedule.next_run or due_at,
+            actual_time=due_at,
+            status="missed",
+            minion_state=minion_state,
+            error_message=f"Missed {count} run(s): {cause}",
+            schedule_type=schedule.schedule_type,
+        )
+        await self._append_execution(schedule.legion_id, execution)
+        await self._broadcast_execution_event(schedule.legion_id, execution)
+        if persist:
+            schedule.updated_at = datetime.now(UTC).timestamp()
+            await self._persist_schedules(schedule.legion_id)
+            await self._broadcast_schedule_event(schedule.legion_id, schedule)
+
+    async def get_health(self) -> dict:
+        """Problem schedules of every project plus the total (issue #2638).
+
+        Order: auto-paused, failing, missed; a schedule appears once. Prompts, commands and
+        outputs are never included. Internal auto-resume schedules are neither listed nor counted.
+        """
+        session_manager = self.system.session_port.session_manager
+        project_manager = self.system.session_port.project_manager
+        names: dict[tuple[str, str], str | None] = {}
+
+        async def _name(kind: str, key: str | None):
+            if not key:
+                return None
+            if (kind, key) not in names:
+                try:
+                    if kind == "project":
+                        info = await project_manager.get_project(key)
+                    else:
+                        info = await session_manager.get_session_info(key)
+                    names[(kind, key)] = getattr(info, "name", None) if info else None
+                except Exception:
+                    names[(kind, key)] = None
+            return names[(kind, key)]
+
+        rank = {"auto_paused": 0, "failing": 1, "missed": 2}
+        problems = []
+        total = 0
+        for s in list(self._schedules.values()):
+            if s.schedule_type == "auto_resume":
+                continue
+            total += 1
+            problem = self._classify(s)
+            if problem is None:
+                continue
+            kind, at = problem
+            metrics = await self.get_schedule_metrics(s.legion_id, s.schedule_id)
+            error_at = s.last_failure_at
+            error_text = s.last_failure_message
+            if error_at is None and s.failure_count > 0 and metrics is not None:
+                error_at, error_text = metrics.last_error_time, metrics.last_error_message
+            if kind in ("failing", "auto_paused") and at is None:
+                at = error_at or s.updated_at
+            session_id = s.minion_id or s.ephemeral_agent_id
+            session_name = await _name("session", session_id) or s.minion_name
+            used = min(max(0, s.failure_count - 1), s.max_retries)
+            problems.append({
+                "schedule_id": s.schedule_id,
+                "project_id": s.legion_id,
+                "project_name": await _name("project", s.legion_id),
+                "name": s.name,
+                "schedule_type": s.schedule_type,
+                "kind": kind,
+                "at": at,
+                "last_error": (error_text or None) if kind != "missed" else None,
+                "last_error_at": error_at if kind != "missed" else None,
+                "retries_used": used,
+                "retries_left": 0 if s.status == ScheduleStatus.PAUSED else s.max_retries - used,
+                "next_run": s.next_run,
+                "missed_count": s.missed_count if kind == "missed" else 0,
+                "missed_cause": s.missed_cause if kind == "missed" else None,
+                "session_id": session_id,
+                "session_name": session_name,
+                # Only a permanent schedule has a session the page may show
+                "can_open": bool(s.minion_id and s.session_config is None
+                                 and await _name("session", s.minion_id)),
+            })
+        problems.sort(key=lambda p: (rank[p["kind"]], -(p["at"] or 0)))
+        return {"total": total, "problems": problems}
+
+    @staticmethod
+    def _classify(s: Schedule) -> tuple[str, float | None] | None:
+        """(kind, time of the problem) or None when the schedule is healthy / paused by a person."""
+        if s.status == ScheduleStatus.PAUSED:
+            if s.paused_reason == "failures":
+                return "auto_paused", s.last_failure_at or s.paused_at
+            return None
+        if s.last_failure_at is not None or (
+            s.failure_count > 0 and s.last_status in ("failed", "error")
+        ):
+            return "failing", s.last_failure_at
+        if s.missed_at is not None:
+            return "missed", s.missed_at
+        return None
 
     async def _handle_retry(self, schedule: Schedule):
         """Apply exponential backoff for retry: 60s, 120s, 240s, ..."""
@@ -1542,8 +1740,8 @@ class SchedulerService:
 
     async def _update_metrics(self, legion_id: str, execution: ScheduleExecution):
         """Update in-memory ScheduleMetrics for one execution and persist."""
-        if execution.status == "retry":
-            return  # intermediate state — the retried fire generates its own record
+        if execution.status in ("retry", "missed"):
+            return  # intermediate state / not a run — the retried fire generates its own record
 
         cache = await self._load_metrics(legion_id)
         schedule_id = execution.schedule_id
@@ -1686,10 +1884,18 @@ class SchedulerService:
             with open(schedules_file) as f:
                 data = json.load(f)
             migrated = 0
+            missed = 0
+            started = datetime.now(UTC).timestamp()
             for item in data:
                 had_cancelled = item.get("status") == "cancelled"
                 schedule = Schedule.from_dict(item)
                 self._schedules[schedule.schedule_id] = schedule
+                due_before_start = (
+                    schedule.next_run
+                    if schedule.status == ScheduleStatus.ACTIVE
+                    and schedule.schedule_type != "auto_resume"
+                    else None
+                )
 
                 if had_cancelled:
                     migrated += 1
@@ -1702,7 +1908,16 @@ class SchedulerService:
                 if schedule.status == ScheduleStatus.ACTIVE and schedule.schedule_type != "auto_resume":
                     schedule.next_run = get_next_run(schedule.cron_expression)
 
-            if migrated:
+                # Issue #2638: a run that came due while the server was down is recorded
+                # (one entry with the count); it is not caught up.
+                if due_before_start is not None and due_before_start < started:
+                    count = self._count_due_runs(schedule, due_before_start, started)
+                    await self._record_missed(
+                        schedule, "downtime", due_before_start, count=count, persist=False
+                    )
+                    missed += 1
+
+            if migrated or missed:
                 legion_logger.info(
                     f"Migrated {migrated} cancelled schedules to paused for legion {legion_id}"
                 )
@@ -1713,6 +1928,21 @@ class SchedulerService:
             )
         except Exception as e:
             legion_logger.error(f"Failed to load schedules for legion {legion_id}: {e}")
+
+    @staticmethod
+    def _count_due_runs(schedule: Schedule, first_due: float, until: float) -> int:
+        """The run due at first_due plus the cron times after it up to until (bounded)."""
+        count = 1
+        try:
+            at = first_due
+            while count < MAX_MISSED_COUNT:
+                at = get_next_run_after(schedule.cron_expression, at)
+                if at > until:
+                    break
+                count += 1
+        except Exception:
+            pass
+        return count
 
     async def load_all_schedules(self):
         """Load schedules from all legions on startup."""

@@ -402,3 +402,22 @@ class TestIssue1538RepeatCount:
         # Confirm 404 after auto-delete
         resp = await client.get(f"/api/legions/{lid}/schedules/{sched_id}")
         assert resp.status_code == 404
+
+
+class TestScheduleHealth:
+    """Issue #2638: GET /api/schedule-health."""
+
+    async def test_healthy_then_auto_paused_listed_owner_paused_not(self, api_integration_env):
+        client = api_integration_env["client"]
+        lid, minion_id = await _setup_legion_with_minion(api_integration_env)
+        sched = await _create_schedule(client, lid, minion_id)
+
+        resp = await client.get("/api/schedule-health")
+        assert resp.status_code == 200
+        assert resp.headers["cache-control"] == "no-store"
+        assert resp.json() == {"total": 1, "problems": []}
+
+        # Owner pause: not a problem, and the reason is recorded
+        paused = await client.post(f"/api/legions/{lid}/schedules/{sched['schedule_id']}/pause")
+        assert paused.json()["schedule"]["paused_reason"] == "owner"
+        assert (await client.get("/api/schedule-health")).json()["problems"] == []

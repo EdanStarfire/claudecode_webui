@@ -81,7 +81,7 @@ Rules: an operation whose target status already holds is a no-op (`changed: fals
 
 | Method | Path | Body | Result |
 |--------|------|------|--------|
-| `GET` | `/api/followups` | | Fleet request, no history reads: `{followups: [item]}` with open, snoozed and replied items plus ignored ones with `agent_updated` |
+| `GET` | `/api/followups` | | Fleet request, no history reads: `{followups: [item], today (server local date), utc_offset_minutes}` with open, snoozed and replied items plus ignored ones with `agent_updated`; the clock lets a client in another time zone place due dates against the server's day |
 | `GET` | `/api/sessions/{id}/followups/closed` | `?limit=100 (<=500)&offset` | `{followups: [item], total}` done/ignored, newest closed first |
 | `GET` | `/api/sessions/{id}/followups/{fid}/history` | | `{history: [{at, actor, from, to, reason}]}` |
 | `POST` | `/api/sessions/{id}/followups` | `{what, direction?="you", who?, why?, due?}` | `{success, followup}` |
@@ -199,6 +199,7 @@ payloads. Archived sessions keep their recorded `working_directory`.
 | `POST` | `/api/legions/{id}/schedules/{schedule_id}/cancel` | Cancel schedule permanently |
 | `DELETE` | `/api/legions/{id}/schedules/{schedule_id}` | Delete schedule |
 | `GET` | `/api/legions/{id}/schedules/{schedule_id}/history` | Get execution history (`limit`, `offset`) |
+| `GET` | `/api/schedule-health` | Schedule health of all projects (issue #2638), `no-store`: `{total (all schedules except internal auto-resume ones), problems: [{schedule_id, project_id, project_name, name, schedule_type, kind auto_paused\|failing\|missed, at (epoch of the problem), last_error, last_error_at (failing / auto-paused only), retries_used, retries_left, next_run, missed_count, missed_cause downtime\|still_queued\|still_running\|session_busy\|session_waiting\|session_error (missed only), session_id, session_name, can_open (permanent schedule with an existing session; ephemeral-session and session-less script schedules offer History)}]}`. Order: auto-paused, failing, missed; a schedule appears once. Auto-paused = the scheduler paused it after failures (`paused_reason: failures`; owner/agent pauses are not listed). Failing = active with a failed run (prompt schedules: the prompt could not be queued; script schedules: the run failed), cleared by the next good run or Resume. Missed = a run came due while the server was down, the previous run was still queued / running, or an ephemeral-session schedule skipped the run because its session was busy, waiting or in error; cleared by the next cron run that starts in time or a cron edit. Nothing is caught up. No prompts, commands or outputs. Changes arrive over the existing `schedule_updated` event (its `schedule` carries `paused_reason`, `paused_at`, `last_failure_at`, `last_failure_message`, `missed_at`, `missed_cause`, `missed_count`); missed runs also add a history entry with `status: missed`. Schedules paused before #2638 read as `owner` unless `failure_count > max_retries` proves a failure pause. |
 
 ### Template Endpoints
 

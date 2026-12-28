@@ -218,6 +218,16 @@ class FollowUpService:
         """Today's date in the server's local time zone."""
         return self._today()
 
+    def clock(self) -> dict[str, Any]:
+        """The server's local date and UTC offset, so a client in another time zone can
+        place due dates against the server's day (issue #2636)."""
+        now = self._now().astimezone()
+        offset = now.utcoffset()
+        return {
+            "today": now.date().isoformat(),
+            "utc_offset_minutes": int(offset.total_seconds() // 60) if offset else 0,
+        }
+
     async def _require_session(self, session_id: str) -> None:
         if self._session_lookup is None:
             return

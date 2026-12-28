@@ -33,6 +33,7 @@ Issue #2472 added 1 route: POST /api/sessions/{session_id}/viewed (displayed-ses
 Issue #2593 added 1 route: DELETE /api/sessions/{session_id}/links (remove a registered link).
 Issue #2550 added 6 routes: GET/POST /api/global-groups, PUT /api/global-groups/{reorder,members,{group_id}}, DELETE /api/global-groups/{group_id}.
 Issue #2630 added 1 route: GET /api/attention (fleet attention data).
+Issue #2638 added 1 route: GET /api/schedule-health (problem schedules of all projects).
 Issue #2639 added 1 route: GET /api/digest (At a Glance digest).
 Issue #2554 added 2 routes: POST /api/global-groups/promote, POST /api/global-groups/{group_id}/promote.
 """
@@ -62,7 +63,7 @@ def test_route_count_unchanged():
     from backend.web_server import create_app
     app = create_app()
     api_routes_count = _count_api_routes(app)
-    assert api_routes_count == 240, (
+    assert api_routes_count == 241, (
         f"Expected 164 Backend routes post-#498 split (core.py's 3 browser routes "
         f"stayed Frontend-side only; config.py now has its own 2 backend-owned routes "
         f"here PLUS 2 more on the Frontend side doing merged-read/split-write; poll.py's "
@@ -80,6 +81,6 @@ def test_route_count_unchanged():
         f"+3 fleet-snapshot routes from issue #2159 (epic #1990 stage 6c); "
         f"+8 archive-viewer-tab routes from issue #1263 (proxy-logs, proxy-logs/{{log_name}}, "
         f"queue, attachments, attachments/{{filename}}, history, history/{{filename}}, "
-        f"schedules); -1 from issue #2235 (removed GET /api/legions/{{legion_id}}/timeline); +1 GET /api/sessions/{{session_id}}/background_tasks from issue #2145; +2 GET history_index routes (live + archive) from issue #2030 stage 2; +2 GET search routes (live + archive) from issue #2030 stage 3 PR 3B; +1 GET /api/relays/{{id}}/audit from issue #2103 outbound-1b; +1 GET /api/relays/{{id}}/policy-model from issue #2346; +6 monitor list/pause/delete routes (relay- and session-qualified) from issue #2103 inbound-3b-ii; +1 GET /api/relays/{{id}}/inbound/health from issue #2103 inbound-3d-i; +2 POST monitor run-now routes (relay- and session-qualified) from issue #2103 inbound-3c-iii; +1 GET /api/mcp-configs/user-agent-variables from issue #2400; +2 GET/PUT /api/provider-catalog/favorites from issue #2403; +1 GET /api/portfolio/stints from issue #2430; +2 GET/POST /api/portfolio/history-rebuild from issue #2437; +1 POST /api/sessions/{{session_id}}/viewed from issue #2472; +1 GET /api/sessions/{{session_id}}/turns from issue #2459; +1 GET /api/projects/{{project_id}}/archives/{{session_id}}/{{archive_id}}/turns and +1 GET /api/portfolio/sessions/{{session_id}}/runs from issue #2548; +1 GET /api/sessions/{{session_id}}/turns/{{number}}/tool-calls/{{tool_use_id}} and +1 archive twin from issue #2563; +6 global-group routes from issue #2550; +9 follow-up routes from issue #2631; +1 GET /api/attention from issue #2630; +1 GET /api/digest from issue #2639), "
+        f"schedules); -1 from issue #2235 (removed GET /api/legions/{{legion_id}}/timeline); +1 GET /api/sessions/{{session_id}}/background_tasks from issue #2145; +2 GET history_index routes (live + archive) from issue #2030 stage 2; +2 GET search routes (live + archive) from issue #2030 stage 3 PR 3B; +1 GET /api/relays/{{id}}/audit from issue #2103 outbound-1b; +1 GET /api/relays/{{id}}/policy-model from issue #2346; +6 monitor list/pause/delete routes (relay- and session-qualified) from issue #2103 inbound-3b-ii; +1 GET /api/relays/{{id}}/inbound/health from issue #2103 inbound-3d-i; +2 POST monitor run-now routes (relay- and session-qualified) from issue #2103 inbound-3c-iii; +1 GET /api/mcp-configs/user-agent-variables from issue #2400; +2 GET/PUT /api/provider-catalog/favorites from issue #2403; +1 GET /api/portfolio/stints from issue #2430; +2 GET/POST /api/portfolio/history-rebuild from issue #2437; +1 POST /api/sessions/{{session_id}}/viewed from issue #2472; +1 GET /api/sessions/{{session_id}}/turns from issue #2459; +1 GET /api/projects/{{project_id}}/archives/{{session_id}}/{{archive_id}}/turns and +1 GET /api/portfolio/sessions/{{session_id}}/runs from issue #2548; +1 GET /api/sessions/{{session_id}}/turns/{{number}}/tool-calls/{{tool_use_id}} and +1 archive twin from issue #2563; +6 global-group routes from issue #2550; +9 follow-up routes from issue #2631; +1 GET /api/attention from issue #2630; +1 GET /api/schedule-health from issue #2638; +1 GET /api/digest from issue #2639), "
         f"got {api_routes_count}. A route was added or removed."
     )

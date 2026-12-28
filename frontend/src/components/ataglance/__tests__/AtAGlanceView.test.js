@@ -56,15 +56,17 @@ describe('At a Glance page (issue #2632)', () => {
 
   it('hides sections that are not built yet', async () => {
     const { container } = await setup([])
-    expect(container.querySelectorAll('section').length).toBe(2)
+    const kinds = [...container.querySelectorAll('section')].map((e) => e.dataset.testid)
+    expect(kinds).toEqual(expect.arrayContaining(['aag-section-blocking', 'aag-section-unread']))
+    expect(kinds).toEqual(expect.arrayContaining(['aag-section-next-actions', 'aag-section-waiting']))
   })
 
   it('shows loading / failed instead of an empty message while the data is not loaded', async () => {
-    const { getByTestId, queryByTestId, pinia } = await setup([])
+    const { getByTestId, pinia } = await setup([])
     useUIStore(pinia).setAppDataStatus('failed')
     await flushPromises()
     expect(getByTestId('aag-section-unread').textContent).toContain('could not be loaded')
-    expect(queryByTestId('aag-empty')).toBeNull()
+    expect(getByTestId('aag-section-unread').querySelector('[data-testid=aag-empty]')).toBeNull()
     const load = vi.spyOn(usePollingStore(pinia), 'loadAppData').mockResolvedValue()
     await fireEvent.click(getByTestId('aag-section-blocking').querySelector('button'))
     expect(load).toHaveBeenCalled()

@@ -3,6 +3,7 @@
 import logging
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 
 from shared.exception_handlers import handle_exceptions
 
@@ -14,6 +15,14 @@ logger = logging.getLogger(__name__)
 
 def build_router(webui) -> APIRouter:
     router = APIRouter()
+
+    @router.get("/api/schedule-health")
+    @handle_exceptions("get schedule health")
+    async def get_schedule_health():
+        """Failing, auto-paused and missed schedules of all projects plus the total (issue #2638)."""
+        return JSONResponse(
+            await webui.service.get_schedule_health(), headers={"Cache-Control": "no-store"}
+        )
 
     @router.get("/api/legions/{legion_id}/schedules")
     @handle_exceptions("list schedules")

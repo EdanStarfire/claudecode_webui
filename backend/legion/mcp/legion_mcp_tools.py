@@ -2201,7 +2201,9 @@ class LegionMCPTools:
             return err
 
         try:
-            await self.system.scheduler_service.pause_schedule(schedule.schedule_id)
+            await self.system.scheduler_service.pause_schedule(
+                schedule.schedule_id, reason="agent"
+            )
             return {
                 "content": [{"type": "text", "text": f"Schedule '{schedule.name}' paused successfully."}],
                 "is_error": False,

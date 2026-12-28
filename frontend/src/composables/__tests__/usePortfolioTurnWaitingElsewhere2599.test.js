@@ -74,6 +74,16 @@ describe('a request left open when a later turn started (issue 2599)', () => {
     expect(panel.state.number).toBe(1)
     expect(panel.shownPrompts.value.map((p) => p.requestId)).toEqual(['a'])
   })
+  it("open with turn 'waiting' lands on the turn that owns the request, else on the latest (issue #2633)", async () => {
+    panel.close(); await flush()
+    panel.open('s1', { turn: 'waiting' }); await vi.waitFor(() => expect(panel.turn.value?.number).toBe(1))
+    expect(panel.state.number).toBe(1)
+    expect(panel.ownsPrompt.value).toBe(true)
+    panel.close(); await flush()
+    waitingTurn = null
+    panel.open('s1', { turn: 'waiting' }); await flush()
+    expect(panel.state.number).toBe(3)
+  })
   it('once the request is resolved the pointer, prompt and waiting state clear', async () => {
     panel.goToWaiting(); await vi.waitFor(() => expect(panel.turn.value?.number).toBe(1))
     waitingTurn = null

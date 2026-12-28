@@ -717,7 +717,7 @@ describe('polling store - loadAppData / appDataStatus (issue #1977)', () => {
     const first = pollingStore.loadAppData()
     pollingStore.loadAppData()
 
-    expect(apiMock.get).toHaveBeenCalledTimes(3) // projects, sessions, global groups
+    expect(apiMock.get).toHaveBeenCalledTimes(4) // projects, sessions, global groups, follow-ups
 
     resolveProjects({ projects: [] })
     await first
