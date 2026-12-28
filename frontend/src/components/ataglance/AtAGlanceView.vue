@@ -34,12 +34,14 @@ import AagWaitingSection from './AagWaitingSection.vue'
 import AagScheduleHealthSection from './AagScheduleHealthSection.vue'
 import AagDigestStrip from './AagDigestStrip.vue'
 import AagUndoBar from './AagUndoBar.vue'
+import { useAttentionLoader } from '@/composables/useAttentionLoader'
 
 // Issue #2632 (At a Glance AG2): the triage page. Hosts the turn panel (AG1 seam) and provides the shared actions to its
 // sections. It loads nothing itself: lists come from the session / project stores the app already keeps live.
 const host = provideTurnPanelHost({ routeName: 'at-a-glance' })
 const { hostRootAttrs } = host
 const actions = provideAtAGlanceActions(host)
+useAttentionLoader()
 </script>
 
 <style>

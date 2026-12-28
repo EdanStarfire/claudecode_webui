@@ -49,13 +49,14 @@ export function provideAtAGlanceActions(host) {
 
   const nameOf = (id) => sessionStore.sessions.get(id)?.name || id
 
-  /** Open the turn panel; closing returns focus to `opener`, else to the neighbouring row, else the section heading. */
-  function open(entry, opener, listKind) {
+  /** Open the turn panel (`turn`: a number, or 'waiting' for the turn that owns the open request); closing returns focus to `opener`, else to the neighbouring row, else the section heading. */
+  function open(entry, opener, listKind, turn = null) {
     const list = listKind === 'unread' ? store.unread : store.blocking
     const i = list.findIndex((e) => e.id === entry.id)
     const neighbour = list[i + 1]?.id ?? list[i - 1]?.id ?? null
     host.openPanel(entry.id, {
       opener,
+      turn,
       fallback: () =>
         (neighbour && document.querySelector(`[data-aag-row="${CSS.escape(neighbour)}"] [data-aag-open]`)) ||
         document.querySelector(`[data-aag-heading="${listKind}"]`),

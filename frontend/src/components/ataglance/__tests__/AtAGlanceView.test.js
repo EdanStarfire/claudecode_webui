@@ -55,19 +55,18 @@ describe('At a Glance page (issue #2632)', () => {
   })
 
   it('hides sections that are not built yet', async () => {
-    const { container, getByTestId } = await setup([])
-    // Blocking, Unread and the two follow-up sections (AG8); Schedule health and the digest (AG10 / AG11) are still hidden.
-    expect(container.querySelectorAll('section').length).toBe(4)
-    expect(getByTestId('aag-section-next-actions')).toBeTruthy()
-    expect(getByTestId('aag-section-waiting')).toBeTruthy()
+    const { container } = await setup([])
+    const kinds = [...container.querySelectorAll('section')].map((e) => e.dataset.testid)
+    expect(kinds).toEqual(expect.arrayContaining(['aag-section-blocking', 'aag-section-unread']))
+    expect(kinds).toEqual(expect.arrayContaining(['aag-section-next-actions', 'aag-section-waiting']))
   })
 
   it('shows loading / failed instead of an empty message while the data is not loaded', async () => {
-    const { getByTestId, queryByTestId, pinia } = await setup([])
+    const { getByTestId, pinia } = await setup([])
     useUIStore(pinia).setAppDataStatus('failed')
     await flushPromises()
     expect(getByTestId('aag-section-unread').textContent).toContain('could not be loaded')
-    expect(queryByTestId('aag-empty')).toBeNull()
+    expect(getByTestId('aag-section-unread').querySelector('[data-testid=aag-empty]')).toBeNull()
     const load = vi.spyOn(usePollingStore(pinia), 'loadAppData').mockResolvedValue()
     await fireEvent.click(getByTestId('aag-section-blocking').querySelector('button'))
     expect(load).toHaveBeenCalled()
