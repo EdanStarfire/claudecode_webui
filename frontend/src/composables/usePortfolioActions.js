@@ -52,7 +52,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     isPhone: () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !!window.matchMedia(PHONE_QUERY).matches,
     // issue 2521: "Send when idle" = the session queue; reset_session is always false (a reply never resets the session)
     enqueueMessage: async (id, text, metadata) => {
-      try { await queueStore.enqueueMessage(id, text, false, metadata || null); return { ok: true, status: 200, error: null } } catch (err) {
+      try { const item = await queueStore.enqueueMessage(id, text, false, metadata || null); return { ok: true, status: 200, error: null, queueId: item?.queue_id || null } } catch (err) {
         return { ok: false, status: err?.status || 0, error: err?.data?.detail || err?.message || 'Failed to queue message' }
       }
     },
