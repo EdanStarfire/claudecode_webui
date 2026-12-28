@@ -59,6 +59,15 @@
       ],
       "required_keys_by_queue": {}
     },
+    "attention_changed": {
+      "queues": [
+        "ui"
+      ],
+      "required_keys": [
+        "data"
+      ],
+      "required_keys_by_queue": {}
+    },
     "audit_event": {
       "queues": [
         "audit"

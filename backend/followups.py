@@ -214,6 +214,10 @@ class FollowUpService:
     def _today(self) -> date:
         return self._now().astimezone().date()
 
+    def today(self) -> date:
+        """Today's date in the server's local time zone."""
+        return self._today()
+
     async def _require_session(self, session_id: str) -> None:
         if self._session_lookup is None:
             return
@@ -389,6 +393,97 @@ class FollowUpService:
                 self._set_status(item, "open", actor, "due_cleared")
             self._commit(session_id, item, before)
             return public_item(item), True
+
+    async def agent_update(
+        self,
+        session_id: str,
+        followup_id: str,
+        *,
+        changes: dict[str, Any],
+        note: Any = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """The agent's update (AG7): edit what/why/who/due/direction and/or add a note.
+
+        An open or replied item stays in its status; a snoozed one returns to ``open`` at
+        once; an ignored one stays ignored (the item only gets the agent-updated flag, so
+        the owner sees it); a done one is refused. Every applied update adds one history
+        entry, carrying the note.
+        """
+        unknown = set(changes) - set(_EDITABLE)
+        if unknown:
+            field = sorted(unknown)[0]
+            raise FollowUpError("validation", f"{field}: cannot be edited", field)
+        note = _clean_text(note, "note", MAX_REASON)
+        if not changes and note is None:
+            raise FollowUpError(
+                "validation", "Nothing to update: pass at least one of what, why, who, due, "
+                "direction or note", "note",
+            )
+        async with self._lock(session_id):
+            item = self._find(session_id, followup_id)
+            if item["status"] == "done":
+                raise FollowUpError(
+                    "invalid_transition", self.closed_message(item), status="done",
+                    closed_by=item["closed_by"], close_reason=item["close_reason"],
+                )
+            before = copy.deepcopy(item)
+            new = dict(item)
+            if "what" in changes:
+                new["what"] = _clean_text(changes["what"], "what", MAX_WHAT, required=True)
+            for key, limit in (("why", MAX_WHY), ("who", MAX_WHO)):
+                if key in changes:
+                    new[key] = _clean_text(changes[key], key, limit)
+            if "direction" in changes:
+                if changes["direction"] not in DIRECTIONS:
+                    raise FollowUpError(
+                        "validation", "direction: must be 'you' or 'others'", "direction"
+                    )
+                new["direction"] = changes["direction"]
+            if "due" in changes:
+                new["due"] = (
+                    None if changes["due"] is None else parse_due(changes["due"]).isoformat()
+                )
+            _check_others(new)
+            edited = any(new[k] != item[k] for k in _EDITABLE)
+            if not edited and note is None:
+                return public_item(item), False
+            item.update({k: new[k] for k in _EDITABLE})
+            status = item["status"]
+            if status == "snoozed":
+                self._set_status(item, "open", "agent", note or "agent_update")
+            else:
+                item["history"].append({
+                    "at": self._iso_now(), "actor": "agent", "from": status, "to": status,
+                    "reason": note, "update": True,
+                })
+                del item["history"][:-MAX_HISTORY]
+            self._touch(item, "agent")
+            self._commit(session_id, item, before)
+            return public_item(item), True
+
+    @staticmethod
+    def closed_message(item: dict[str, Any]) -> str:
+        """Who closed an item and why (for refusals that must say it)."""
+        by = item.get("closed_by") or "someone"
+        reason = item.get("close_reason")
+        return (
+            f"This follow-up is already {item['status']}, closed by {by}"
+            + (f" on {(item.get('closed_at') or '')[:10]}" if item.get("closed_at") else "")
+            + (f" with the reason: {reason}" if reason else " (no reason given)")
+            + ". Nothing was changed."
+        )
+
+    async def get(self, session_id: str, followup_id: str) -> dict[str, Any]:
+        return public_item(self._find(session_id, followup_id))
+
+    def list_session(self, session_id: str) -> list[dict[str, Any]]:
+        """Open, snoozed and replied items of one session, oldest first."""
+        items = [
+            public_item(it) for it in self._items.get(session_id, [])
+            if it["status"] in OPEN_STATUSES
+        ]
+        items.sort(key=lambda i: (i["created_at"], i["followup_id"]))
+        return items
 
     async def _transition(
         self,

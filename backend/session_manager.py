@@ -33,6 +33,7 @@ from .session_lifecycle import (  # noqa: F401 — re-exported; see module docst
     STOPPED_STATES,
     LifecycleEvent,
     SessionState,
+    is_errored,
     is_not_terminated,
     is_terminating,
     transition,
@@ -156,6 +157,11 @@ class SessionInfo:
     # reads as ungrouped. Never feeds notification/unread logic.
     global_group_id: str | None = None
     last_counted_result_id: str | None = None  # record id of the last counted result (dedupe)
+    # Issue #2630: when the session last entered ERROR (None = unknown, e.g. a pre-upgrade ERROR)
+    # and the headline of its latest finished turn {text, rule, finished_at, turn, result_id}.
+    # Persisted, but kept out of the public session payload (served by /api/attention).
+    error_at: datetime | None = None
+    finished_headline: dict[str, Any] | None = None
 
     # Per-session token for secrets resolve endpoint (issue #827)
     # Generated at start_session(), cleared at terminate_session()
@@ -200,6 +206,8 @@ class SessionInfo:
         """Public dict for API responses and UI events (never carries the fetch token)."""
         data = self.to_state_dict()
         data.pop("secret_fetch_token", None)
+        data.pop("error_at", None)  # issue #2630: attention data only
+        data.pop("finished_headline", None)
         return data
 
     def to_state_dict(self) -> dict[str, Any]:
@@ -214,12 +222,14 @@ class SessionInfo:
             "current_model": self.current_model,
             "current_permission_mode": self.current_permission_mode,
             "disposed_at": self.disposed_at.isoformat() if self.disposed_at else None,
+            "error_at": self.error_at.isoformat() if self.error_at else None,
             "error_message": self.error_message,
             "error_subtype": self.error_subtype,
             "error_terminal_reason": self.error_terminal_reason,
             "error_api_error_status": self.error_api_error_status,
             "error_list": self.error_list,
             "expertise_score": self.expertise_score,
+            "finished_headline": self.finished_headline,
             "finished_turn_count": self.finished_turn_count,
             "global_group_id": self.global_group_id,
             "initial_model": self.initial_model,
@@ -308,6 +318,13 @@ class SessionInfo:
             data["last_completion_at"] = datetime.fromisoformat(data["last_completion_at"])
         if data.get("last_viewed_at"):
             data["last_viewed_at"] = datetime.fromisoformat(data["last_viewed_at"])
+        if data.get("error_at"):
+            try:
+                data["error_at"] = datetime.fromisoformat(data["error_at"])
+            except (TypeError, ValueError):
+                data["error_at"] = None
+        if not isinstance(data.get("finished_headline"), dict):
+            data["finished_headline"] = None
 
         # Issue #349: Silently ignore deprecated is_minion field from old data
         data.pop("is_minion", None)
@@ -355,6 +372,8 @@ class SessionInfo:
         data.setdefault("error_terminal_reason", None)
         data.setdefault("error_api_error_status", None)
         data.setdefault("error_list", None)
+        data.setdefault("error_at", None)
+        data.setdefault("finished_headline", None)
 
         # Drop any keys not in the post-#1230 schema (legacy flat CONFIG_FIELDS
         # and session_overrides are removed by migration before from_dict is called).
@@ -372,7 +391,7 @@ class SessionInfo:
             "last_viewed_at", "secret_fetch_token", "secret_placeholders",
             "links", "last_timestamp_injection_date", "message_schema_version",
             "message_migration_status", "finished_turn_count", "read_up_to",
-            "last_counted_result_id", "global_group_id",
+            "last_counted_result_id", "global_group_id", "error_at", "finished_headline",
         }
         for k in list(data.keys()):
             if k not in known:
@@ -1166,6 +1185,28 @@ class SessionManager:
         """Get session information"""
         return self._active_sessions.get(session_id)
 
+    def peek_session(self, session_id: str) -> SessionInfo | None:
+        """Synchronous in-memory lookup (issue #2630)."""
+        return self._active_sessions.get(session_id)
+
+    def snapshot_sessions(self) -> list[SessionInfo]:
+        """All sessions, unsorted, as a fresh list (issue #2630)."""
+        return list(self._active_sessions.values())
+
+    async def set_finished_headline(self, session_id: str, headline: dict[str, Any]) -> bool:
+        """Persist the headline of the latest finished turn (issue #2630). No metadata event: the
+        attention stream reports it."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if session is None:
+                return False
+            session.finished_headline = headline
+            try:
+                await self._persist_session_state(session_id)
+            except Exception:
+                return False
+            return True
+
     async def list_sessions(self) -> list[SessionInfo]:
         """List all sessions sorted by order"""
         sessions = list(self._active_sessions.values())
@@ -1292,6 +1333,11 @@ class SessionManager:
                 session.disposed_at = None
         else:
             session.disposed_at = session.updated_at
+        # Issue #2630: every entry into ERROR (also a repeated one) stamps a new time; leaving it clears
+        if is_errored(new_state):
+            session.error_at = session.updated_at
+        elif session.error_at is not None:
+            session.error_at = None
         if error_message:
             session.error_message = error_message
         if error_subtype is not None:

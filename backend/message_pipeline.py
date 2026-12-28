@@ -436,6 +436,9 @@ class MessagePipeline:
                         await self.session_manager.mark_completion(
                             session_id, _completion_ts, result_id=parsed_message.record_id
                         )
+                        attention = getattr(self._coordinator, "attention", None)
+                        if attention is not None:
+                            attention.schedule_turn_finished(session_id)  # issue #2630
                     except Exception:
                         logger.exception(f"Failed to mark completion for session {session_id}")
 
