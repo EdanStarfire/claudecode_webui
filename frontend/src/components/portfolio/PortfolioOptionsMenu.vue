@@ -36,6 +36,7 @@ const filters = usePortfolioFiltersInject()
 const groupCount = computed(() => filters.groups.value.size + filters.globalGroups.value.size)
 // Issue #2612: on phones the badge counts every option / filter that differs from its default (the bar shows only the selection).
 const compact = usePortfolioCompact()
+const PHONE_PANEL_MAX = 420
 const options = usePortfolioViewOptionsInject()
 const tv = inject(PORTFOLIO_TIME_VIEW, null)
 const changed = computed(() => changedOptionsCount({
@@ -62,7 +63,9 @@ function measure() {
   const view = bar?.closest('.pf-view')
   if (!bar || !view) { maxHeight.value = ''; return }
   const room = view.getBoundingClientRect().bottom - bar.getBoundingClientRect().bottom - 8
-  maxHeight.value = `${Math.max(160, Math.floor(Math.min(room, window.innerHeight * 0.7, 560)))}px`
+  // Issue #2612: on phones the panel is capped at 420 px (the mockup's max height) and scrolls inside, so the timeline stays partly visible
+  const cap = compact.value ? PHONE_PANEL_MAX : 560
+  maxHeight.value = `${Math.max(160, Math.floor(Math.min(room, window.innerHeight * 0.7, cap)))}px`
 }
 
 function closeByEsc() {

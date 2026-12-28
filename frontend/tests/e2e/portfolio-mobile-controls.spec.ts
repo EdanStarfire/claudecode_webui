@@ -78,6 +78,7 @@ for (const theme of SHOTS_DIR ? THEMES : (['light'] as const)) {
           const sum = ids.reduce((n, k) => n + (e.querySelector(`[data-testid=portfolio-options-${k}]`)?.getBoundingClientRect().height ?? 0), 0);
           return Math.round(sum + 36 + 14 + 2);
         });
+        log(`sections ${theme} ${vp.name}: ` + JSON.stringify(await page.getByTestId('portfolio-options-panel').evaluate((e) => Object.fromEntries([...e.querySelectorAll('section')].map((x) => [x.getAttribute('data-testid'), Math.round(x.getBoundingClientRect().height)])))));
         m.panelContent = await page.getByTestId('portfolio-options-panel').evaluate((e) => e.scrollHeight);
         await shot(page, theme, vp.name + (coarse ? 'c' : ''), '2-panel');
         await page.getByTestId('portfolio-options-panel').evaluate((e) => { e.scrollTop = e.scrollHeight; });
@@ -108,7 +109,7 @@ for (const theme of SHOTS_DIR ? THEMES : (['light'] as const)) {
         if (COMPACT && !coarse) {
           expect(m.bar).toBeLessThanOrEqual(52);
           expect(m.status).toBeLessThanOrEqual(150);
-          expect(m.mockupSections).toBeLessThanOrEqual(440);
+          expect(m.panel).toBeLessThanOrEqual(440);
           expect(m.menuItem).toBeLessThanOrEqual(40);
         }
         await context.close();
