@@ -672,13 +672,13 @@ useFocusTrap({
   opener: () => ctl.getOpener(),
   fallback: () => ctl.fallbackRow(),
   initialFocus: () => panelEl.value?.querySelector('[data-testid="turn-close"]'),
-  inertRoot: () => document.querySelector('[data-testid="portfolio-view"]'),
+  inertRoot: () => document.querySelector(ctl.rootSelector),
 })
 
 // Issue #2538: the split view docks over the measured box of the page (below the app header, above the viewport bottom).
 const dock = ref({ top: 0, bottom: 0 })
 function measureDock() {
-  const v = document.querySelector('[data-testid="portfolio-view"]')
+  const v = document.querySelector(ctl.rootSelector)
   if (!v) return
   const r = v.getBoundingClientRect()
   dock.value = { top: Math.round(r.top), bottom: Math.max(0, Math.round(window.innerHeight - r.bottom)) }
@@ -691,7 +691,7 @@ let dockRo = null
 onMounted(() => {
   measureDock()
   window.addEventListener('resize', measureDock)
-  const v = document.querySelector('[data-testid="portfolio-view"]')
+  const v = document.querySelector(ctl.rootSelector)
   if (v && typeof ResizeObserver !== 'undefined') { dockRo = new ResizeObserver(measureDock); dockRo.observe(v) }
 })
 onBeforeUnmount(() => { window.removeEventListener('resize', measureDock); dockRo?.disconnect() })

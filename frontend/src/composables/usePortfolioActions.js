@@ -27,7 +27,7 @@ export const PORTFOLIO_ACTIONS = Symbol('portfolio-actions')
 
 const errText = (e) => e?.data?.detail || e?.message || String(e)
 
-export function createPortfolioActions({ getScope = () => 'all', getProjectIds = () => [], toasts, selection = null, esc = null } = {}) {
+export function createPortfolioActions({ getScope = () => 'all', getProjectIds = () => [], toasts, selection = null, esc = null, hostRoute, rootSelector } = {}) {
   const router = useRouter()
   const route = useRoute()
   const projectStore = useProjectStore()
@@ -47,6 +47,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   // Issue #2460 (P11): the turn panel controller (read-only fly-in); P12 reuses it through this object.
   const turnPanel = createPortfolioTurnPanel({
     router, route, sessionStore, turnsStore: usePortfolioTurnsStore(), esc, toasts: toast,
+    ...(hostRoute ? { hostRoute } : {}), ...(rootSelector ? { rootSelector } : {}),
     isLoaded: () => uiStore.appDataStatus === 'loaded',
     sendMessage: (id, text, metadata) => pollingStore.sendMessageTo(id, text, metadata),
     isPhone: () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !!window.matchMedia(PHONE_QUERY).matches,

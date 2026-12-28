@@ -36,6 +36,9 @@ export function createPortfolioTurnPanel({
   pollingStore = null, sendMessage = null, replyEnv = () => ({ connected: true, backendBlocking: false }),
   enqueueMessage = null, queueStore = null, openQueuePanel = null,
   draftStore = null, isPhone = () => false, attachments = null, runsStore = null,
+  // issue #2629 (At a Glance AG1): the host seam. `hostRoute` = the route name whose query carries panel / turn / run (any other
+  // route closes the panel); `rootSelector` = the host page element the docked panel measures and the modal panel makes inert.
+  hostRoute = 'portfolio', rootSelector = '[data-testid="portfolio-view"]',
 }) {
   const state = reactive({
     open: false, sessionId: null, number: null, lookedAt: 0, notice: null, stale: false, turnLoading: false, name: '', stopped: false,
@@ -67,6 +70,7 @@ export function createPortfolioTurnPanel({
   // issue #2568: the answered view of a question this panel just answered, until the refetched turn carries `answered_questions` for it
   const optimistic = reactive({})
   let opener = null
+  let fallback = null
   let pushedEntry = false
   let unregisterSource = null
   let stepTimer = null
@@ -170,13 +174,14 @@ export function createPortfolioTurnPanel({
   }
 
   // ---- open / close ----------------------------------------------------------------------------------
-  function open(sessionId, { opener: el = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null, tray = null, focusFilter = false } = {}) {
+  function open(sessionId, { opener: el = null, fallback: fb = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null, tray = null, focusFilter = false } = {}) {
     if (!sessionId || !sessionStore.getSession(sessionId)) return
     // already open for this session: a tray request (row menu) still opens the tray
     if (state.open && state.sessionId === sessionId) { if (tray) requestTray(tray, focusFilter); return }
     clearTimers()
     resetAnswers()
     opener = el
+    fallback = fb
     const wasOpen = state.open
     Object.assign(state, {
       open: true, sessionId, number: null, notice: null, stopped: false, stale: false, turnLoading: false, run: null,
@@ -721,7 +726,7 @@ export function createPortfolioTurnPanel({
   watch(
     () => [route.name, route.query.panel, route.query.turn, isLoaded(), route.query.run],
     ([name, panel, turnQ, loaded, runQ]) => {
-      if (name !== 'portfolio') { if (state.open) closeFromRoute(); return }
+      if (name !== hostRoute) { if (state.open) closeFromRoute(); return }
       const id = typeof panel === 'string' ? panel : null
       if (!id) { if (state.open) closeFromRoute(); return }
       if (!loaded) return
@@ -757,6 +762,7 @@ export function createPortfolioTurnPanel({
     onBeforeUnmount(() => {
       esc?.unregister('turnPanel')
       esc?.unregister('turnReply')
+      if (state.open) closeFromRoute()
       clearTimers()
       unregisterSource?.()
       unregisterSource = null
@@ -769,8 +775,9 @@ export function createPortfolioTurnPanel({
     answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued, queuedWaiting, dismissQueuedWait,
     getOpener: () => opener,
+    rootSelector,
     /** Selector of the row the panel returns focus to when the opener is gone. */
-    fallbackRow: () => (state.sessionId ? `[data-pf-row][data-session-id="${CSS.escape(state.sessionId)}"]` : null),
+    fallbackRow: () => (typeof fallback === 'function' ? fallback() : fallback) ?? (state.sessionId ? `[data-pf-row][data-session-id="${CSS.escape(state.sessionId)}"]` : null),
   }
 }
 
