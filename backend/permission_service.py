@@ -35,6 +35,8 @@ from .relay.adapters import is_relay_tool
 from .session_lifecycle import is_interruptible, is_live
 from .session_manager import SessionState
 
+FOLLOWUP_TOOL_PREFIX = "mcp__followups__"  # issue #2635: never prompts
+
 if TYPE_CHECKING:
     from .session_coordinator import SessionCoordinator
 
@@ -108,6 +110,10 @@ class PermissionService:
                 if relay_gate_result.kind == "deny":
                     # Same message + structured JSON as the handler's refusal (issue #2355)
                     return {"behavior": "deny", "message": relay_gate_result.refusal_text()}
+
+            # Issue #2635: the agent's own follow-up tools never prompt, in any permission mode.
+            if tool_name.startswith(FOLLOWUP_TOOL_PREFIX):
+                return {"behavior": "allow"}
 
             # Issue #403: Auto-approve Read tool for user-uploaded files
             if tool_name == 'Read':

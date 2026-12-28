@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.legion_system import LegionSystem
+from backend.mcp.followups_mcp_tools import FollowUpsMCPTools
 from backend.mcp.links_mcp_tools import LinksMCPTools
 from backend.mcp.resource_mcp_tools import ResourceMCPTools
 
@@ -44,6 +45,12 @@ EXPECTED = {
         "register_link": _UPSERT,
         "list_links": _RO,
     },
+    "followups": {
+        "list_followups": _RO,
+        "add_followup": _WRITE,
+        "update_followup": _WRITE,
+        "close_followup": _WRITE,
+    },
 }
 
 
@@ -60,6 +67,8 @@ def _server(kind):
         return system.mcp_tools.create_mcp_server_for_session("s1")
     if kind == "resources":
         return ResourceMCPTools(MagicMock()).create_mcp_server_for_session("s1")
+    if kind == "followups":
+        return FollowUpsMCPTools(MagicMock()).create_mcp_server_for_session("s1")
     return LinksMCPTools(MagicMock()).create_mcp_server_for_session("s1")
 
 
@@ -77,4 +86,4 @@ async def test_issue_2269_annotations_match_table(kind):
 
 
 def test_issue_2269_total_tool_count():
-    assert sum(len(v) for v in EXPECTED.values()) == 24
+    assert sum(len(v) for v in EXPECTED.values()) == 28
