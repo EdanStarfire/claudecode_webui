@@ -1164,6 +1164,9 @@ export const usePollingStore = defineStore('polling', () => {
       useGlobalGroupsStore().applyAssignments(payload.data?.changes)
     },
 
+    // Issue #2631: follow-up changes; the At a Glance store (AG8) takes over this no-op handler.
+    followup_updated: () => {},
+
     session_deleted: (payload) => {
       const sessionStore = useSessionStore()
       if (payload.data?.session_id) {

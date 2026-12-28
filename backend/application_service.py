@@ -42,6 +42,7 @@ class ApplicationService:
 
     def __init__(self, coordinator: SessionCoordinator) -> None:
         self.coordinator = coordinator
+        self.followups = coordinator.followups  # issue #2631: rules live in FollowUpService
         # Issue #2189 (router-boundary PR A, cluster 7): relocated from BackendApp —
         # pure request-rate-limiting state for /api/system/restart, unrelated to
         # session/domain state, so coordinator has no reason to know about it.

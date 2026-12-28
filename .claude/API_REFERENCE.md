@@ -34,6 +34,28 @@ Groups that span projects. Definitions in `data/global_groups.json` (list order 
 
 Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete/promote (when it creates); `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
 
+### Follow-up Endpoints (issue #2631)
+
+Next steps recorded per session. All rules live in `backend/followups.py::FollowUpService` (REST, AG7 agent tools and AG9 replies share it). Storage: `sessions/{id}/followups.json` (survives restart/reset, deleted with the session and its children; an unreadable file is kept aside as `followups.corrupt-<ts>.json` and logged without text). Non-ephemeral sessions only (409 `ephemeral_session`).
+
+Item: `followup_id, session_id, direction (you|others), who, what, why, due (YYYY-MM-DD, server local time zone, no time), status (open|snoozed|replied|done|ignored), source (agent|owner), closed_by (owner|agent|system), close_reason, close_sent (false; reserved), created_at, updated_at, closed_at, agent_updated, revision`. `replied` is reserved: AG9 owns the transitions into it. Limits (characters, after trimming): `what` 500, `why` 2000, `who` 200, `reason` 1000. `what` is required; `others` needs `who` and `due`. Text is stored as entered and is plain text.
+
+Rules: an operation whose target status already holds is a no-op (`changed: false`, no history entry, no event); one that does not fit the status is refused 409 `invalid_transition` and changes nothing. `done`/`ignore` from open, snoozed, replied; `snooze` from open (or re-snooze a snoozed item to a different date) and only with a due date, `until` must be after today (server local date) and becomes the new `due`; `reopen` from snoozed, replied, done, ignored; closed items cannot be edited (reopen first). Clearing the due date of a snoozed `you` item reopens it (history reason `due_cleared`). Every status change appends a history entry `{at, actor, from, to, reason}`. Optional `expected_revision` on every change: mismatch is 409 `revision_conflict` with `current`; without it changes are applied to the current state under a per-session lock. Snooze return: at 08:00 server local time on the due date a sweeper (every 60 s and at start, so also after downtime) returns the item to `open` once (actor `system`, reason `snooze_expired`), one event. Errors: `detail` is `{code, message, field?}`; codes `validation` (422, `field` names the input), `not_found`/`session_not_found` (404), `ephemeral_session`/`invalid_transition`/`revision_conflict` (409).
+
+| Method | Path | Body | Result |
+|--------|------|------|--------|
+| `GET` | `/api/followups` | | Fleet request, no history reads: `{followups: [item]}` with open, snoozed and replied items plus ignored ones with `agent_updated` |
+| `GET` | `/api/sessions/{id}/followups/closed` | `?limit=100 (<=500)&offset` | `{followups: [item], total}` done/ignored, newest closed first |
+| `GET` | `/api/sessions/{id}/followups/{fid}/history` | | `{history: [{at, actor, from, to, reason}]}` |
+| `POST` | `/api/sessions/{id}/followups` | `{what, direction?="you", who?, why?, due?}` | `{success, followup}` |
+| `PATCH` | `/api/sessions/{id}/followups/{fid}` | any of `what, why, who, due, direction` (null clears who/why/due), `expected_revision?` | `{success, followup, changed}` |
+| `POST` | `/api/sessions/{id}/followups/{fid}/done` | `{reason?, expected_revision?}` | `{success, followup, changed}` |
+| `POST` | `/api/sessions/{id}/followups/{fid}/ignore` | same | same |
+| `POST` | `/api/sessions/{id}/followups/{fid}/snooze` | `{until, reason?, expected_revision?}` | same |
+| `POST` | `/api/sessions/{id}/followups/{fid}/reopen` | `{reason?, expected_revision?}` | same |
+
+Event (ui queue): `followup_updated` `{data: {followup}}`, exactly one per change (create, edit, status change, snooze return); none for refusals or no-ops, and none on session delete (`session_deleted` covers it). Separate from the attention event. No owner operation sends anything to the session.
+
 ### Session Endpoints
 
 | Method | Path | Description |
@@ -453,6 +475,7 @@ into the delivered envelope.
 | `project_deleted` | ui | `data` |
 | `global_groups_updated` | ui | `data` (`{groups}`) |
 | `global_group_assignment` | ui | `data` (`{changes: [{session_id, group_id}]}`) |
+| `followup_updated` | ui | `data` (`{followup}`) |
 | `session_deleted` | ui | `data` |
 | `state_change` | ui | `data` |
 | `server_restarting` | ui | `message` |
