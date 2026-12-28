@@ -1167,6 +1167,9 @@ export const usePollingStore = defineStore('polling', () => {
     // Issue #2630: fleet attention entry of one session; consumed by the At a Glance page (AG4).
     attention_changed: () => {},
 
+    // Issue #2631: follow-up changes; the At a Glance store (AG8) takes over this no-op handler.
+    followup_updated: () => {},
+
     session_deleted: (payload) => {
       const sessionStore = useSessionStore()
       if (payload.data?.session_id) {

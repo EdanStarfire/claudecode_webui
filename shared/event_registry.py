@@ -45,6 +45,8 @@ TOP_LEVEL_EVENT_TYPES: dict[str, EventTypeSpec] = {
     "global_group_assignment": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     # Issue #2630: one session's fleet attention entry changed (None = needs nothing any more)
     "attention_changed": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
+    # Issue #2631: one event per follow-up change (data: {followup}); separate from attention.
+    "followup_updated": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "session_deleted": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "state_change": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     # Issue #2159 (epic #1990 stage 6a): the 13 session metadata setters (name,

@@ -193,6 +193,10 @@ Named groups spanning projects, next to the unchanged per-project kanban groups.
 - **Deletion**: deleting a group removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted. Deleting a session needs no hook (the field goes with it); deleting a project leaves the groups.
 - **Dev data**: `uv run python backend/tests/global_groups_demo.py --data-dir DIR` (app stopped, empty dir). Frontend: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
 
+# Follow-ups
+
+`backend/followups.py::FollowUpService` holds every follow-up rule (REST, agent tools and replies call it; routers stay thin). One `sessions/{id}/followups.json` per session, mirrored in memory so the fleet request never reads a history; a damaged file is kept aside and logged without text. Dates are date-only in the server's local time zone; a snoozed item returns to `open` at 08:00 local on its date (sweeper, also after downtime). Every status change writes a history entry; a repeated operation is a no-op (no entry, no event). `replied` is reserved for the reply flow. One `followup_updated` UI event per change. Endpoints: [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md).
+
 # Docker Proxy (`backend/docker/`)
 
 - **Sidecar lifecycle**: each proxy-enabled Docker session runs `claude-proxy-<launcher pid>-<8 hex>` beside agent container `claude-code-<pid>-<8 hex>` (`claude-docker`). Sidecars carry labels `cc-webui-role=proxy-sidecar` and `cc-webui-proxy-session-id` (deliberately not `cc-webui-session-id`, which marks the agent container). Removal is layered: launcher watcher, `docker_sidecar.reap_session_sidecars` on teardown, `SidecarSweeper` (startup + every 30 min; only orphaned, unused sidecars past the grace period; a failed listing abandons the run).

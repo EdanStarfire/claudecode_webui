@@ -305,6 +305,7 @@ class BackendApp:
         self.coordinator.broadcast_project_deleted = self._broadcast_project_deleted
         self.coordinator.broadcast_global_groups_updated = self._broadcast_global_groups_updated
         self.coordinator.broadcast_global_group_assignment = self._broadcast_global_group_assignment
+        self.coordinator.followups.emit = self._broadcast_followup_updated  # issue #2631
         self.coordinator.broadcast_queue_update = self._broadcast_queue_update
         self.coordinator.broadcast_state_change = self._broadcast_state_change
         self.coordinator.broadcast_server_restarting = self._broadcast_server_restarting
@@ -550,6 +551,13 @@ class BackendApp:
             logger.debug("Appended project_updated for project %s", project.get("project_id"))
         except Exception:
             logger.exception("Error appending project_updated")
+
+    def _broadcast_followup_updated(self, data: dict) -> None:
+        """Emit followup_updated (issue #2631): ``{followup}``, one event per change."""
+        emit(
+            self.ui_queue, QUEUE_UI, "followup_updated", {"data": data},
+            backend_id=self.tenant_context.backend_id,
+        )
 
     def _broadcast_global_groups_updated(self, groups: list[dict]) -> None:
         """Emit global_groups_updated (issue #2550): the full definition list."""
@@ -1073,6 +1081,9 @@ class BackendApp:
         )
         self._sidecar_sweeper.start()
 
+        # Issue #2631: return due snoozed follow-ups (also those that came due while down)
+        self.coordinator.followups.start()
+
         self._ready = True
         logger.info("Backend initialized")
 
@@ -1594,6 +1605,7 @@ class BackendApp:
         sweeper = getattr(self, "_sidecar_sweeper", None)
         if sweeper is not None:
             await sweeper.stop()
+        await self.coordinator.followups.stop()  # issue #2631
         # Issue #1387: Stop vault refresh manager
         await self.coordinator.vault_refresh_manager.stop()
         # Issue #2437: stop the history backfill (current chunk is atomic: rolled back or committed)

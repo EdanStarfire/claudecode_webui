@@ -34,6 +34,7 @@ SAMPLE_EVENTS_BY_TYPE = {
         "type": "attention_changed",
         "data": {"session_id": "s1", "reason": "prompt_raised", "attention": None},
     },
+    "followup_updated": {"type": "followup_updated", "data": {"followup": {}}},
     "session_deleted": {"type": "session_deleted", "data": {"session_id": "s1"}},
     "state_change": {"type": "state_change", "data": {"session_id": "s1"}},
     "session_metadata_updated": {

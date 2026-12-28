@@ -268,6 +268,7 @@ class SessionCoordinator:
         self.template_manager = core.template_manager
         self.project_manager = core.project_manager
         self.global_group_manager = core.global_group_manager
+        self.followups = core.followups  # issue #2631: follow-up rules, storage, sweeper
         self.message_parser = core.message_parser
         self.message_processor = core.message_processor
         self.credential_vault = core.credential_vault
@@ -1487,6 +1488,7 @@ class SessionCoordinator:
             await self.relay.inbound.on_session_deleted(session_id)  # issue #2103: drop thread records
             success = await self._finalize_session_manager_delete(session_id)
             if success:
+                await self.followups.on_session_deleted(session_id)  # issue #2631
                 deleted_ids.append(session_id)
             return {"success": success, "deleted_session_ids": deleted_ids}
         except Exception:

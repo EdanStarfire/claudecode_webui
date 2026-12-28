@@ -19,6 +19,7 @@ from . import (
     files,
     filesystem,
     fleet,
+    followups,
     global_groups,
     hooks,
     legion,
@@ -56,6 +57,7 @@ def register_all(app: FastAPI, webui) -> None:
     app.include_router(filesystem.build_router(webui))
     app.include_router(skills.build_router(webui))
     app.include_router(fleet.build_router(webui))
+    app.include_router(followups.build_router(webui))
     app.include_router(global_groups.build_router(webui))
     app.include_router(provider_catalog.build_router(webui))
     app.include_router(proxy.build_router(webui))
