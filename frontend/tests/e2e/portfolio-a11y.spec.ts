@@ -222,13 +222,27 @@ test.describe('Targets and motion (#2487)', () => {
       expect(b.width, 'width').toBeGreaterThanOrEqual(w - 0.5);
       expect(b.height, 'height').toBeGreaterThanOrEqual(h - 0.5);
     };
-    await min(page.getByTestId('portfolio-options-button'));
-    await min(page.getByTestId('portfolio-count-error'));
-    await min(page.getByRole('button', { name: 'Zoom in' }));
+    // issue #2612: the compact phone bar keeps 36 / 32 px visual controls; the 44 px target is the transparent ::before, so measure box + insets
+    const hit = async (loc: ReturnType<Page['locator']>, w = 44, h = 44) => {
+      const r = await loc.first().evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const cs = getComputedStyle(el, '::before');
+        const px = (v: string) => Math.abs(parseFloat(v) || 0);
+        return { w: b.width + px(cs.left) + px(cs.right), h: b.height + px(cs.top) + px(cs.bottom) };
+      });
+      expect(r.w, 'hit width').toBeGreaterThanOrEqual(w - 0.5);
+      expect(r.h, 'hit height').toBeGreaterThanOrEqual(h - 0.5);
+    };
+    await hit(page.getByTestId('portfolio-options-button'));
+    await hit(page.getByRole('button', { name: 'Zoom in' }));
+    await page.getByTestId('portfolio-options-button').click();
+    await hit(page.getByTestId('portfolio-status-error'), 44, 44);
+    await page.getByTestId('portfolio-options-button').click();
     // rows are 34 px tall: the row controls widen to 44 px
     await min(row(page, 'paused-one').getByTestId('portfolio-menu-button'), 44, 30);
     await row(page, 'paused-one').getByTestId('portfolio-menu-button').click();
-    await min(page.getByTestId('portfolio-menu').getByRole('menuitem').first(), 100, 44);
+    // issue #2612: phone menu rows are 40 px (the owner's measured target); the full-width row is the hit area
+    await min(page.getByTestId('portfolio-menu').getByRole('menuitem').first(), 100, 40);
     await shot(page, 'light', 'touch-390x844', 'menu');
     await page.keyboard.press('Escape');
     await page.getByTestId('portfolio-options-button').click();

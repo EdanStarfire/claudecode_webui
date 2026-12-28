@@ -397,7 +397,7 @@ test.describe('Portfolio time navigation (#2438)', () => {
     }
   });
 
-  test('phone: every time control is reachable, the bar wraps to two lines, the page never scrolls horizontally', async ({ browser }) => {
+  test('phone: every time control is reachable, the bar is one row (#2612), the page never scrolls horizontally', async ({ browser }) => {
     for (const vp of [VIEWPORTS[1], VIEWPORTS[2]]) {
       const { context, page } = await open(browser, 'dark', vp.size);
       await region(page).focus();

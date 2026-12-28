@@ -1,6 +1,6 @@
 <template>
   <section class="pf-opt-section" aria-labelledby="pf-opt-search-h" data-testid="portfolio-options-search">
-    <h3 id="pf-opt-search-h" class="pf-opt-h">Search</h3>
+    <h3 id="pf-opt-search-h" class="pf-opt-h pf-opt-h-sr">Search</h3>
     <div class="pf-opt-search-row">
       <input
         type="text"

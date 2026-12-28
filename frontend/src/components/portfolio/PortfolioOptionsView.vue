@@ -1,6 +1,51 @@
 <template>
   <section class="pf-opt-section" aria-labelledby="pf-opt-view-h" data-testid="portfolio-options-view">
-    <h3 id="pf-opt-view-h" class="pf-opt-h">View</h3>
+    <h3 id="pf-opt-view-h" class="pf-opt-h pf-opt-h-row">
+      View
+      <span v-if="compact" class="pf-opt-hsp">
+        <button type="button" class="pf-opt-btn pf-opt-mini" aria-label="Collapse all" data-testid="portfolio-collapse-all" @click="collapse.collapseAll(options.grouping.value)">Collapse all</button>
+        <button type="button" class="pf-opt-btn pf-opt-mini" aria-label="Expand all" data-testid="portfolio-expand-all" @click="collapse.expandAll(options.grouping.value)">Expand all</button>
+      </span>
+    </h3>
+    <template v-if="compact">
+      <div class="pf-opt-row">
+        <label class="pf-opt-rowl" for="pf-view-group-sel">Group</label>
+        <select id="pf-view-group-sel" class="pf-opt-select" :value="options.grouping.value" data-testid="portfolio-view-group-select" @change="options.setGrouping($event.target.value)">
+          <option v-for="o in groups[0].options" :key="o.key" :value="o.key">{{ o.label }}</option>
+        </select>
+      </div>
+      <div class="pf-opt-row" data-testid="portfolio-view-sort">
+        <label class="pf-opt-rowl" for="pf-view-sort-sel">Sort</label>
+        <select id="pf-view-sort-sel" class="pf-opt-select" :value="options.sort.value" data-testid="portfolio-view-sort-select" @change="options.setSort($event.target.value)">
+          <option v-for="o in groups[1].options" :key="o.key" :value="o.key">{{ o.label }} ({{ o.hint }})</option>
+        </select>
+        <button
+          type="button"
+          class="pf-opt-btn pf-opt-dirbtn"
+          :class="{ 'pf-opt-dir-on': options.sortReversed.value }"
+          :aria-pressed="options.sortReversed.value"
+          :aria-label="`Sort direction: ${directionLabel}. Activate to reverse.`"
+          :title="directionLabel"
+          data-testid="portfolio-sort-direction"
+          @click="options.setSortDir(options.sortReversed.value ? 'default' : 'reverse')"
+        ><span aria-hidden="true">{{ options.sortReversed.value ? '↑' : '↓' }}</span></button>
+      </div>
+      <div class="pf-opt-row">
+        <span id="pf-view-density-l" class="pf-opt-rowl">Density</span>
+        <div class="pf-opt-segbtns" role="group" aria-labelledby="pf-view-density-l" data-testid="portfolio-view-density">
+          <button
+            v-for="o in groups[2].options"
+            :key="o.key"
+            type="button"
+            class="pf-opt-segbtn"
+            :aria-pressed="options.density.value === o.key ? 'true' : 'false'"
+            :data-testid="`portfolio-view-density-${o.key}`"
+            @click="options.setDensity(o.key)"
+          >{{ o.label }}</button>
+        </div>
+      </div>
+    </template>
+    <template v-else>
     <div v-for="g in groups" :key="g.name" class="pf-opt-radios">
       <span :id="`pf-opt-${g.name}-h`" class="pf-opt-sub">{{ g.title }}</span>
       <div role="radiogroup" :aria-labelledby="`pf-opt-${g.name}-h`" class="pf-opt-seg" :data-testid="`portfolio-view-${g.name}`">
@@ -34,6 +79,7 @@
       <button type="button" class="pf-opt-btn" aria-label="Collapse all" data-testid="portfolio-collapse-all" @click="collapse.collapseAll(options.grouping.value)">Collapse all</button>
       <button type="button" class="pf-opt-btn" aria-label="Expand all" data-testid="portfolio-expand-all" @click="collapse.expandAll(options.grouping.value)">Expand all</button>
     </div>
+    </template>
   </section>
 </template>
 
@@ -41,11 +87,14 @@
 import { computed } from 'vue'
 import { usePortfolioViewOptionsInject } from '@/composables/usePortfolioViewOptions'
 import { usePortfolioCollapse } from '@/composables/usePortfolioCollapse'
+import { usePortfolioCompact } from '@/composables/usePortfolioCompact'
 import { GROUPINGS } from '@/utils/portfolioGrouping'
 import { SORT_OPTIONS } from '@/utils/portfolioSort'
 
 // Issue #2440: grouping, sort, density (native radios, styled as segments; the panel stays open) and
 // Collapse all / Expand all for the current grouping.
+// Issue #2612: phones get label-left rows (Group / Sort selects, direction button, Density segments; Collapse / Expand in the header).
+const compact = usePortfolioCompact()
 const options = usePortfolioViewOptionsInject()
 const collapse = usePortfolioCollapse()
 const groups = [

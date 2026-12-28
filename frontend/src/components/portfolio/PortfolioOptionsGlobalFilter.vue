@@ -1,7 +1,7 @@
 <template>
   <section v-if="filters.globalOptions.value.length" class="pf-opt-section" aria-labelledby="pf-opt-ggf-h" data-testid="portfolio-options-global-filter">
     <h3 id="pf-opt-ggf-h" class="pf-opt-h">Global group</h3>
-    <ul class="pf-opt-list">
+    <ul class="pf-opt-list pf-opt-pills">
       <li v-for="o in filters.globalOptions.value" :key="o.key">
         <button
           type="button"
