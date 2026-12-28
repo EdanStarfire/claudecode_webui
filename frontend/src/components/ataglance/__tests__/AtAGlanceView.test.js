@@ -55,8 +55,11 @@ describe('At a Glance page (issue #2632)', () => {
   })
 
   it('hides sections that are not built yet', async () => {
-    const { container } = await setup([])
-    expect(container.querySelectorAll('section').length).toBe(2)
+    const { container, getByTestId } = await setup([])
+    // Blocking, Unread and the two follow-up sections (AG8); Schedule health and the digest (AG10 / AG11) are still hidden.
+    expect(container.querySelectorAll('section').length).toBe(4)
+    expect(getByTestId('aag-section-next-actions')).toBeTruthy()
+    expect(getByTestId('aag-section-waiting')).toBeTruthy()
   })
 
   it('shows loading / failed instead of an empty message while the data is not loaded', async () => {

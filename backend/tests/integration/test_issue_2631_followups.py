@@ -328,7 +328,9 @@ async def test_rest_flow_events_and_delete(api_integration_env):
     r = await c.get(f"{base}/{fid}/history")
     assert [h["to"] for h in r.json()["history"]] == ["snoozed", "done"]
     assert (await c.get(f"{base}/nope/history")).status_code == 404
-    assert (await c.get("/api/followups")).json()["followups"] == []
+    fleet_body = (await c.get("/api/followups")).json()
+    assert fleet_body["followups"] == []
+    assert len(fleet_body["today"]) == 10 and isinstance(fleet_body["utc_offset_minutes"], int)
     await c.post(f"{base}/{fid}/reopen", json={})
     fleet = (await c.get("/api/followups")).json()["followups"]
     assert [f["followup_id"] for f in fleet] == [fid] and fleet[0]["session_id"] == s1

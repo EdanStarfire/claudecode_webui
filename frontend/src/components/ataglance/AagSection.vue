@@ -16,6 +16,7 @@
       <button type="button" class="aag-btn" @click="$emit('retry')">Retry</button>
     </div>
     <p v-else class="aag-empty" data-testid="aag-empty">{{ emptyText }}</p>
+    <slot name="after" />
   </section>
 </template>
 

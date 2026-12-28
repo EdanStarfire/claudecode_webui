@@ -64,7 +64,7 @@ Rules: an operation whose target status already holds is a no-op (`changed: fals
 
 | Method | Path | Body | Result |
 |--------|------|------|--------|
-| `GET` | `/api/followups` | | Fleet request, no history reads: `{followups: [item]}` with open, snoozed and replied items plus ignored ones with `agent_updated` |
+| `GET` | `/api/followups` | | Fleet request, no history reads: `{followups: [item], today (server local date), utc_offset_minutes}` with open, snoozed and replied items plus ignored ones with `agent_updated`; the clock lets a client in another time zone place due dates against the server's day |
 | `GET` | `/api/sessions/{id}/followups/closed` | `?limit=100 (<=500)&offset` | `{followups: [item], total}` done/ignored, newest closed first |
 | `GET` | `/api/sessions/{id}/followups/{fid}/history` | | `{history: [{at, actor, from, to, reason}]}` |
 | `POST` | `/api/sessions/{id}/followups` | `{what, direction?="you", who?, why?, due?}` | `{success, followup}` |
