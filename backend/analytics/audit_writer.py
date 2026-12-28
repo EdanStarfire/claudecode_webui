@@ -67,6 +67,7 @@ class AuditWriter:
         self._session_state_cache: dict[str, tuple[str, bool]] = {}
         self.on_flush: Callable[[], Awaitable[None]] | None = None
         self._session_lookup: Callable[[str], tuple[str, str | None] | None] | None = None
+        self._ephemeral_lookup: Callable[[str], bool] | None = None
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -116,6 +117,27 @@ class AuditWriter:
     ) -> None:
         """Inject ``lookup(session_id) -> (state_name, project_id) | None`` (issue #2430)."""
         self._session_lookup = lookup
+
+    def set_ephemeral_lookup(self, lookup: Callable[[str], bool]) -> None:
+        """Inject ``lookup(session_id) -> is_ephemeral``; the At a Glance digest (issue #2639)
+        leaves ephemeral sessions out of its counts, so their permission and lifecycle rows
+        carry ``eph: 1`` in ``extra_json``."""
+        self._ephemeral_lookup = lookup
+
+    async def on_turn_completion(
+        self, session_id: str, marked_unread: bool, is_ephemeral: bool = False
+    ) -> None:
+        """Record a finished turn that left its session unread (issue #2639). Quiet scheduled
+        turns and ephemeral sessions are not recorded. Never raises."""
+        if self._db is None or not marked_unread or is_ephemeral:
+            return
+        try:
+            await self._db.execute_write(
+                "INSERT INTO unread_turns (ts, session_id) VALUES (?, ?)",
+                (time.time(), session_id),
+            )
+        except Exception:
+            logger.exception("AuditWriter.on_turn_completion error (non-fatal)")
 
     async def on_session_processing_change(self, session_id: str, is_processing: bool) -> None:
         """Called by SessionManager when only ``is_processing`` flipped (issue #2430).
@@ -440,6 +462,16 @@ class AuditWriter:
         message_id: str | None,
         extra: Any,
     ) -> None:
+        if (
+            event_type in ("permission", "lifecycle")
+            and self._ephemeral_lookup is not None
+            and (extra is None or isinstance(extra, dict))
+        ):
+            try:
+                if self._ephemeral_lookup(session_id):
+                    extra = {**(extra or {}), "eph": 1}
+            except Exception:
+                logger.exception("AuditWriter ephemeral lookup error (non-fatal)")
         row = (
             timestamp,
             source_ts,

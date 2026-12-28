@@ -576,6 +576,38 @@ class FollowUpService:
         out.sort(key=lambda i: (i["created_at"], i["followup_id"]))
         return out
 
+    def digest_counts(self, window_seconds: float = 86400.0) -> dict[str, int]:
+        """Counts for the At a Glance digest (issue #2639), memory only: ``came_due`` = items
+        whose due moment (00:00 local on the due date; a snoozed item returns at 08:00) fell in
+        the last ``window_seconds``, that existed then and were not already closed or ignored;
+        ``new_asks`` = follow-ups for the owner that agents created in the window."""
+        now = self._now()
+        since = now.timestamp() - window_seconds
+        came_due = new_asks = 0
+        for items in self._items.values():
+            for it in items:
+                created = datetime.fromisoformat(it["created_at"]).timestamp()
+                if (
+                    it["source"] == "agent" and it["direction"] == "you"
+                    and since <= created <= now.timestamp()
+                ):
+                    new_asks += 1
+                if not it.get("due") or it["status"] == "ignored":
+                    continue
+                due = date.fromisoformat(it["due"])
+                moment = (
+                    snooze_return_at(due) if it["status"] == "snoozed"
+                    else datetime.combine(due, time.min).astimezone()
+                ).timestamp()
+                closed_at = it.get("closed_at")
+                if (
+                    since <= moment <= now.timestamp()
+                    and created <= moment
+                    and not (closed_at and datetime.fromisoformat(closed_at).timestamp() <= moment)
+                ):
+                    came_due += 1
+        return {"came_due": came_due, "new_asks": new_asks}
+
     async def list_closed(
         self, session_id: str, limit: int = DEFAULT_CLOSED_PAGE, offset: int = 0
     ) -> dict[str, Any]:

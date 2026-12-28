@@ -515,6 +515,8 @@ class SessionManager:
         # replacing the manual call sites previously duplicated across this file's
         # callers (session_coordinator.py, permission_service.py).
         self._lifecycle_record_callbacks: list[Callable] = []
+        # Issue #2639: (session_id, marked_unread, is_ephemeral) after each counted finished turn.
+        self._completion_callbacks: list[Callable] = []
         # Issue #2111: session IDs that could plausibly have a dangling non-terminal
         # tool call left by a crash — sessions this boot's _load_existing_sessions()
         # reset from RUNNABLE_STATES/PAUSED (the post-reset state alone can't
@@ -1879,10 +1881,17 @@ class SessionManager:
                 await self._persist_session_state(session_id)
                 await self._notify_metadata_change_callbacks(session_id)
                 session_logger.debug(f"Marked completion for session {session_id} at {timestamp}")
-                return True
+                completion = (not quiet, session.is_ephemeral)
             except Exception as e:
                 logger.error(f"Failed to mark completion for session {session_id}: {e}")
                 return False
+        # Outside the session lock: a slow analytics write must not hold up the session.
+        for callback in self._completion_callbacks:
+            try:
+                await callback(session_id, *completion)
+            except Exception as e:
+                logger.error(f"Error in completion callback: {e}")
+        return True
 
     async def _commit_read_change(self, session: SessionInfo, session_id: str, what: str) -> None:
         session.clamp_read_state()
@@ -2254,6 +2263,11 @@ class SessionManager:
                 await callback(session_id, is_processing)
             except Exception as e:
                 logger.error(f"Error in processing change callback: {e}")
+
+    def add_completion_callback(self, callback: Callable):
+        """Add callback ``(session_id, marked_unread, is_ephemeral)`` for each counted finished turn
+        (issue #2639); ``marked_unread`` is False for a quiet scheduled turn (#2616)."""
+        self._completion_callbacks.append(callback)
 
     def add_lifecycle_record_callback(self, callback: Callable):
         """Add callback for a logical lifecycle action (issue #2184) — start/restart/
