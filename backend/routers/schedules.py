@@ -112,6 +112,7 @@ def build_router(webui) -> APIRouter:
             script_command=request.script_command,
             script_timeout_seconds=request.script_timeout_seconds,
             repeat_count=request.repeat_count,
+            mark_unread=request.mark_unread,
         )
         return {"schedule": await svc.schedule_to_api_dict(schedule)}
 

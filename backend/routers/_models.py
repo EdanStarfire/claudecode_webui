@@ -238,6 +238,7 @@ class ScheduleCreateRequest(BaseModel):
     script_timeout_seconds: int = 60
     # Disposable schedule fields (issue #1538): default 1 = one-shot
     repeat_count: int | None = 1
+    mark_unread: bool = False  # issue #2616
 
     @field_validator("repeat_count", mode="before")
     @classmethod
@@ -268,6 +269,7 @@ class ScheduleUpdateRequest(BaseModel):
     # Disposable schedule fields (issue #1538): None means "not set" unless repeat_count_set is True
     repeat_count: int | None = None
     repeat_count_set: bool = False  # True when caller explicitly wants to set/clear repeat_count
+    mark_unread: bool | None = None  # issue #2616
 
     @field_validator("repeat_count", mode="before")
     @classmethod

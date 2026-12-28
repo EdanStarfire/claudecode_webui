@@ -575,3 +575,62 @@ describe('useMessageSearch — result order and local/server transitions (issue 
     expect(apiMock.get).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('useMessageSearch — serverOnly (issue #2618, turn panel)', () => {
+  const page = (ids, extra = {}) => ({
+    results: ids.map((id, i) => ({ message_id: id, tool_id: null, field: 'content', match_start: i, match_length: 6, snippet: `s ${id}`, occurrence_index: 0, cursor: `b:${i}` })),
+    next_cursor: null, exhausted: true, history_id: 'h1', ...extra,
+  })
+  const make = (opts = {}) => useMessageSearch(ref('s1'), { serverOnly: true, searchUrl: (id) => `/api/x/${id}/search`, ...opts })
+
+  it('searches the given url, never the local store, and exposes the history id', async () => {
+    vi.useFakeTimers()
+    apiMock.get.mockReset()
+    apiMock.get.mockResolvedValue(page(['m2', 'm1']))
+    const search = make()
+    search.query.value = 'needle'
+    await vi.advanceTimersByTimeAsync(200)
+    expect(apiMock.get.mock.calls[0][0]).toMatch(/^\/api\/x\/s1\/search\?q=needle/)
+    expect(search.matches.value.map((m) => m.messageId)).toEqual(['m2', 'm1'])
+    expect(search.phase.value).toBe('server')
+    expect(search.historyId.value).toBe('h1')
+  })
+
+  it.each([[503, 'busy'], [500, 'failed']])('a %s answer ends in the error phase without a local fallback', async (status, kind) => {
+    vi.useFakeTimers()
+    apiMock.get.mockReset()
+    apiMock.get.mockRejectedValue(Object.assign(new Error('x'), { status }))
+    const search = make()
+    search.query.value = 'needle'
+    await vi.advanceTimersByTimeAsync(200)
+    expect(search.phase.value).toBe('error')
+    expect(search.error.value).toBe(kind)
+    expect(search.matches.value).toEqual([])
+    search.rerun()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(apiMock.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('repeated 409 reads as a changed history', async () => {
+    vi.useFakeTimers()
+    apiMock.get.mockReset()
+    apiMock.get.mockRejectedValue(Object.assign(new Error('x'), { status: 409 }))
+    const search = make()
+    search.query.value = 'needle'
+    await vi.advanceTimersByTimeAsync(200)
+    expect(search.error.value).toBe('stale')
+  })
+
+  it('rerun keeps the query and replaces the results', async () => {
+    vi.useFakeTimers()
+    apiMock.get.mockReset()
+    apiMock.get.mockResolvedValueOnce(page(['m1'])).mockResolvedValueOnce(page(['m9']))
+    const search = make()
+    search.query.value = 'needle'
+    await vi.advanceTimersByTimeAsync(200)
+    search.rerun()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(search.query.value).toBe('needle')
+    expect(search.matches.value.map((m) => m.messageId)).toEqual(['m9'])
+  })
+})

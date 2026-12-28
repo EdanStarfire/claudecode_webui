@@ -132,9 +132,9 @@ payloads. Archived sessions keep their recorded `working_directory`.
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/legions/{id}/schedules` | List schedules (optional: `minion_id`, `status`) |
-| `POST` | `/api/legions/{id}/schedules` | Create schedule (`minion_id`, `name`, `cron_expression`, `prompt`, `reset_session`, `max_retries`, `timeout_seconds`) |
+| `POST` | `/api/legions/{id}/schedules` | Create schedule (`minion_id`, `name`, `cron_expression`, `prompt`, `reset_session`, `max_retries`, `timeout_seconds`, `mark_unread` (issue #2616, default `false`: a finished run of this schedule does not make the session unread; it still shows as waiting on the owner while it waits; `true` = the earlier behaviour; stored on the schedule, absent in older `schedules.json` = `false`, `auto_resume` runs always mark unread)) |
 | `GET` | `/api/legions/{id}/schedules/{schedule_id}` | Get schedule details |
-| `PATCH` | `/api/legions/{id}/schedules/{schedule_id}` | Update schedule fields |
+| `PATCH` | `/api/legions/{id}/schedules/{schedule_id}` | Update schedule fields (incl. `mark_unread`) |
 | `POST` | `/api/legions/{id}/schedules/{schedule_id}/pause` | Pause schedule |
 | `POST` | `/api/legions/{id}/schedules/{schedule_id}/resume` | Resume schedule |
 | `POST` | `/api/legions/{id}/schedules/{schedule_id}/cancel` | Cancel schedule permanently |

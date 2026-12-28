@@ -194,6 +194,7 @@ class SchedulerService:
         script_command: str | None = None,
         script_timeout_seconds: int = 60,
         repeat_count: int | None = None,
+        mark_unread: bool = False,
     ) -> Schedule:
         """Create a new schedule.
 
@@ -228,6 +229,7 @@ class SchedulerService:
             script_command=script_command,
             script_timeout_seconds=script_timeout_seconds,
             repeat_count=repeat_count,
+            mark_unread=mark_unread,
         )
 
         self._schedules[schedule.schedule_id] = schedule
@@ -326,7 +328,7 @@ class SchedulerService:
 
         allowed = {
             "name", "cron_expression", "prompt", "max_retries", "timeout_seconds",
-            "session_config", "script_command", "script_timeout_seconds", "repeat_count",
+            "session_config", "script_command", "script_timeout_seconds", "repeat_count", "mark_unread",
         }
         for key, value in fields.items():
             if key in allowed:
@@ -660,6 +662,7 @@ class SchedulerService:
                     "source": trigger,
                     "schedule_id": schedule.schedule_id,
                     "schedule_name": schedule.name,
+                    "schedule_mark_unread": schedule.mark_unread,
                     "trigger_time": now,
                 },
                 sender_type=SenderType.SCHEDULE,
@@ -828,6 +831,7 @@ class SchedulerService:
                     "source": trigger,
                     "schedule_id": schedule.schedule_id,
                     "auto_resume": True,
+                    "schedule_mark_unread": True,  # a resume after a limit is real work, never quiet
                     "trigger_time": now,
                 },
                 sender_type=SenderType.SCHEDULE,
@@ -962,6 +966,7 @@ class SchedulerService:
                     "source": trigger,
                     "schedule_id": schedule.schedule_id,
                     "schedule_name": schedule.name,
+                    "schedule_mark_unread": schedule.mark_unread,
                     "trigger_time": now,
                     "ephemeral": True,
                 },
@@ -1430,6 +1435,7 @@ class SchedulerService:
                         "source": trigger,
                         "schedule_id": schedule.schedule_id,
                         "schedule_name": schedule.name,
+                        "schedule_mark_unread": schedule.mark_unread,
                         "trigger_time": now,
                         "script_filtered": True,
                     },

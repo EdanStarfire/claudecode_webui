@@ -464,6 +464,7 @@ class SessionManager:
         self._session_locks: dict[str, asyncio.Lock] = {}
         # Issue #2488: old-tab /viewed calls without a turn number (in-memory, for retirement)
         self.viewed_without_turn_total = 0
+        self._quiet_turn_sessions: set[str] = set()  # issue #2616, see note_turn_origin
         self._viewed_without_turn_by_session: dict[str, int] = {}
         self._state_change_callbacks: list[Callable] = []
         # Issue #2159: metadata-only updates (name, model, permission_mode,
@@ -1785,13 +1786,21 @@ class SessionManager:
                 logger.error(f"Failed to update latest message for session {session_id}: {e}")
                 return False
 
+    def note_turn_origin(self, session_id: str, quiet: bool) -> None:
+        """Issue #2616: remember whether the newest display-user message started a turn whose
+        completion must not make the session unread (a scheduled run with the setting off).
+        The owner's or any other message replaces it, so a turn the owner starts counts normally."""
+        (self._quiet_turn_sessions.add if quiet else self._quiet_turn_sessions.discard)(session_id)
+
     async def mark_completion(
         self, session_id: str, timestamp: datetime, result_id: str | None = None
     ) -> bool:
         """Count one finished turn when a ResultMessage is stored (issues #1513, #2488).
 
         *result_id* is the stored record's message id: a repeat of the last counted id is a
-        no-op. Without an id every call counts (legacy callers).
+        no-op. Without an id every call counts (legacy callers). A quiet turn (#2616) is still
+        counted but leaves the read state as it was: a read session stays read (``read_up_to``
+        and ``last_viewed_at`` follow the new count), an unread one stays unread.
         """
         async with self._get_session_lock(session_id):
             try:
@@ -1800,9 +1809,13 @@ class SessionManager:
                     return False
                 if result_id and result_id == session.last_counted_result_id:
                     return True
+                was_read = not is_unread(session.finished_turn_count, session.read_up_to)
                 session.finished_turn_count = (session.finished_turn_count or 0) + 1
                 if session.read_up_to is None:
                     session.read_up_to = session.finished_turn_count - 1
+                quiet = session_id in self._quiet_turn_sessions and was_read
+                if quiet:
+                    session.read_up_to = session.finished_turn_count
                 session.last_counted_result_id = result_id
                 # Strictly newer than everything the legacy predicate (completion > viewed)
                 # compares it with, so an old build still sees this real result as unread even
@@ -1814,6 +1827,8 @@ class SessionManager:
                 session.last_completion_at = (
                     timestamp if floor is None or timestamp > floor else floor + timedelta(microseconds=1)
                 )
+                if quiet:
+                    session.last_viewed_at = session.last_completion_at
                 session.updated_at = datetime.now(UTC)
                 await self._persist_session_state(session_id)
                 await self._notify_metadata_change_callbacks(session_id)

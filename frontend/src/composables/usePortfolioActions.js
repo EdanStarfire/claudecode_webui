@@ -149,6 +149,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       case 'open': router.push({ name: 'session', params: { sessionId } }); return
       case 'show-turn': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null }); return
       case 'resources-links': turnPanel.open(sessionId, { opener: ctx?.returnFocus ?? ctx?.opener ?? null, tray: 'resources', focusFilter: true }); return
+      case 'search-session': turnPanel.requestSearch(); return
       case 'permission-mode': openModePicker(sessionId, ctx?.returnFocus ?? ctx?.opener ?? null); return
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
