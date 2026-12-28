@@ -1,6 +1,9 @@
 <template>
   <section class="pf-opt-section" aria-labelledby="pf-opt-gg-h" data-testid="portfolio-options-global-groups">
-    <h3 id="pf-opt-gg-h" class="pf-opt-h">Global groups</h3>
+    <h3 id="pf-opt-gg-h" class="pf-opt-h pf-opt-h-row">
+      Global groups
+      <button v-if="compact" type="button" class="pf-opt-btn pf-opt-mini" data-testid="portfolio-gg-new" @click="actions.newGlobalGroup({ returnFocus: $event.currentTarget })">New global group…</button>
+    </h3>
     <p v-if="!store.groups.length" class="pf-opt-matches" data-testid="portfolio-gg-empty">No global groups yet.</p>
     <ul v-else class="pf-gg-list">
       <li v-for="(g, i) in store.groups" :key="g.group_id" class="pf-gg-item" :data-testid="`portfolio-gg-${g.group_id}`">
@@ -12,7 +15,7 @@
         <button type="button" class="pf-opt-btn pf-gg-del" :aria-label="`Delete ${g.name}`" data-testid="portfolio-gg-delete" @click="run('delete-group', g, $event)">Delete</button>
       </li>
     </ul>
-    <button type="button" class="pf-opt-btn pf-opt-clear-all" data-testid="portfolio-gg-new" @click="actions.newGlobalGroup({ returnFocus: $event.currentTarget })">New global group…</button>
+    <button v-if="!compact" type="button" class="pf-opt-btn pf-opt-clear-all" data-testid="portfolio-gg-new" @click="actions.newGlobalGroup({ returnFocus: $event.currentTarget })">New global group…</button>
   </section>
 </template>
 
@@ -21,10 +24,13 @@ import { computed } from 'vue'
 import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { useSessionStore } from '@/stores/session'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
+import { usePortfolioCompact } from '@/composables/usePortfolioCompact'
 
 // Issue #2552: the "Global groups" manager of the Options panel: rename, order and delete every definition (also
 // the ones with no session in scope) and create a new one. The same controller as the group row menu; the sessions
 // counts are program-wide (every project).
+// Issue #2612: phones: "New global group…" sits in the section header.
+const compact = usePortfolioCompact()
 const store = useGlobalGroupsStore()
 const sessionStore = useSessionStore()
 const actions = usePortfolioActionsInject()

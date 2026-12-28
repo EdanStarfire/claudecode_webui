@@ -1,6 +1,8 @@
 <template>
   <section class="pf-opt-section" aria-labelledby="pf-opt-key-h" data-testid="portfolio-options-key">
-    <h3 id="pf-opt-key-h" class="pf-opt-h">Key</h3>
+    <h3 v-if="!compact" id="pf-opt-key-h" class="pf-opt-h">Key</h3>
+    <component :is="compact ? 'details' : 'div'" class="pf-opt-keybody">
+    <summary v-if="compact" id="pf-opt-key-h" class="pf-opt-sum" data-testid="portfolio-key-summary">Key</summary>
     <ul class="pf-key-list">
       <li v-for="k in STATUS_KEY" :key="k.key"><PortfolioStatusDot :status="k.status" :unread="k.unread" aria-hidden="true" /> <span>{{ k.text }}</span></li>
     </ul>
@@ -43,15 +45,19 @@
       </li>
     </ul>
     <p class="pf-key-note">Drag to pan, Ctrl + scroll to zoom, arrow keys and + − on the timeline.</p>
+    </component>
   </section>
 </template>
 
 <script setup>
 import { displayStatus } from '@/utils/portfolioStatus'
+import { usePortfolioCompact } from '@/composables/usePortfolioCompact'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 
 // Issue #2439: the legend. Shapes come from PortfolioStatusDot; the stint patterns are the ids defined
 // once in PortfolioTrackDefs (rendered with the rows, which is also the only time the bar shows).
+// Issue #2612: on phones the legend is a collapsed disclosure.
+const compact = usePortfolioCompact()
 const st = (state, p = false) => displayStatus({ state, is_processing: p })
 const STATUS_KEY = [
   { key: 'processing', status: st('active', true), unread: false, text: 'Processing: filled circle' },

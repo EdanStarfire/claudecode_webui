@@ -1,6 +1,6 @@
 <template>
   <section v-if="actions.enabled" class="pf-opt-section" aria-labelledby="pf-opt-actions-h" data-testid="portfolio-options-actions">
-    <h3 id="pf-opt-actions-h" class="pf-opt-h">Actions</h3>
+    <h3 id="pf-opt-actions-h" class="pf-opt-h pf-opt-h-sr">Actions</h3>
     <div class="pf-opt-actions">
       <template v-if="single">
         <button type="button" class="pf-opt-btn" data-testid="portfolio-action-new-session" @click="run('new-session')">+ New session</button>

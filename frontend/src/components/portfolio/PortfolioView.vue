@@ -5,7 +5,7 @@
       :notice="noticeVisible"
       @dismiss-notice="noticeVisible = false"
     />
-    <PortfolioControlBar v-if="showRows" class="pf-control-area" :counts="statusCounts" :grouping-label="viewOptions.groupingLabel.value" />
+    <PortfolioControlBar v-if="showRows" class="pf-control-area" :counts="statusCounts" :total="counts.total" :grouping-label="viewOptions.groupingLabel.value" />
     <PortfolioStintsNotice
       class="pf-notice-area"
       :notice="stints.notice"

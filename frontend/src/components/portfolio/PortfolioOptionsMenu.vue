@@ -4,21 +4,25 @@
       ref="btn"
       type="button"
       class="pf-options-btn"
-      :aria-label="groupCount ? `Options, ${groupCount} ${filters.globalGroups.value.size ? '' : 'custom '}${groupCount === 1 ? 'group' : 'groups'} selected` : 'Options'"
+      :aria-label="label"
       aria-haspopup="true"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="panelId"
       data-testid="portfolio-options-button"
       @click="open = !open"
-    >&#9776;<span v-if="groupCount" class="pf-options-badge" aria-hidden="true" data-testid="portfolio-options-badge">{{ groupCount }}</span></button>
+    >&#9776;<span v-if="badge" class="pf-options-badge" aria-hidden="true" data-testid="portfolio-options-badge">{{ badge }}</span></button>
     <PortfolioOptionsPanel v-if="open" :id="panelId" :counts="counts" :style="maxHeight ? { maxHeight } : null" />
   </span>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PortfolioOptionsPanel from './PortfolioOptionsPanel.vue'
 import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
+import { usePortfolioViewOptionsInject } from '@/composables/usePortfolioViewOptions'
+import { PORTFOLIO_TIME_VIEW } from '@/composables/usePortfolioTimeView'
+import { usePortfolioCompact } from '@/composables/usePortfolioCompact'
+import { changedOptionsCount } from '@/utils/portfolioFilter'
 import { providePortfolioPanel } from '@/composables/usePortfolioPanel'
 import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
@@ -30,6 +34,19 @@ defineProps({ counts: { type: Object, default: () => ({}) } })
 const filters = usePortfolioFiltersInject()
 // Issue #2553: project and global group selections count together.
 const groupCount = computed(() => filters.groups.value.size + filters.globalGroups.value.size)
+// Issue #2612: on phones the badge counts every option / filter that differs from its default (the bar shows only the selection).
+const compact = usePortfolioCompact()
+const options = usePortfolioViewOptionsInject()
+const tv = inject(PORTFOLIO_TIME_VIEW, null)
+const changed = computed(() => changedOptionsCount({
+  query: filters.query.value, status: filters.status.value, groups: filters.groups.value.size, globalGroups: filters.globalGroups.value.size,
+  grouping: options.grouping.value, sort: options.sort.value, sortReversed: options.sortReversed.value, density: options.density.value, range: tv?.activeRange.value ?? undefined,
+}))
+const badge = computed(() => (compact.value ? changed.value : groupCount.value))
+const label = computed(() => {
+  if (compact.value) return changed.value ? `Options, ${changed.value} changed` : 'Options'
+  return groupCount.value ? `Options, ${groupCount.value} ${filters.globalGroups.value.size ? '' : 'custom '}${groupCount.value === 1 ? 'group' : 'groups'} selected` : 'Options'
+})
 let seq = 0
 const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2, 7)}`
 const open = ref(false)
@@ -105,5 +122,10 @@ onBeforeUnmount(detach)
 /* Issue #2487 (P14 PR-4): touch targets reach 44 px on a coarse pointer (rows stay 34 / 26 px tall, so row controls widen only) */
 @media (pointer: coarse) {
   .pf-options-btn { min-width: 44px; min-height: 44px; }
+}
+/* Issue #2612: phones: a 36 px button; on a coarse pointer the 44 px hit area is a transparent ::before, the bar does not grow */
+@media (max-width: 767.98px) {
+  .pf-options-btn { min-width: 36px; min-height: 36px; padding: 0; }
+  .pf-options-btn::before { content: ''; position: absolute; inset: -4px; }
 }
 </style>

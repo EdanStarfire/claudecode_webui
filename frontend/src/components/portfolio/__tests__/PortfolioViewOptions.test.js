@@ -44,7 +44,7 @@ afterEach(() => {
 async function setup({ width = null } = {}) {
   if (width !== null) {
     window.matchMedia = vi.fn().mockImplementation((q) => ({
-      matches: q === '(max-width: 600px)' && width <= 600, media: q, addEventListener() {}, removeEventListener() {},
+      matches: (q === '(max-width: 600px)' && width <= 600) || (q === '(max-width: 767.98px)' && width < 768), media: q, addEventListener() {}, removeEventListener() {},
     }))
   }
   const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })

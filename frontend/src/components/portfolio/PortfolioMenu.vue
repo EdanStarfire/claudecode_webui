@@ -201,4 +201,6 @@ onBeforeUnmount(detach)
 .pf-menu-h { padding: 4px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-muted); }
 /* Issue #2487 (P14 PR-4): 44 px items on a coarse pointer (after the base rule) */
 @media (pointer: coarse) { .pf-menu-item { min-height: 44px; } }
+/* Issue #2612: phones: 40 px rows (the owner's measured target, below the 44 px coarse rule above; the full-width row is the hit area) */
+@media (max-width: 767.98px) { .pf-menu-item { box-sizing: border-box; min-height: 40px; font-size: 14.5px; line-height: 1.25; } }
 </style>

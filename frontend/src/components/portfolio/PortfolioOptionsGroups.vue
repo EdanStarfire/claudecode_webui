@@ -1,7 +1,7 @@
 <template>
   <section v-if="filters.groupOptions.value.length" class="pf-opt-section" aria-labelledby="pf-opt-groups-h" data-testid="portfolio-options-groups">
     <h3 id="pf-opt-groups-h" class="pf-opt-h">Custom group</h3>
-    <ul class="pf-opt-list">
+    <ul class="pf-opt-list pf-opt-pills">
       <li v-for="o in filters.groupOptions.value" :key="o.key">
         <button
           type="button"

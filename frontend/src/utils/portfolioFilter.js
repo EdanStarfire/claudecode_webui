@@ -4,6 +4,9 @@
 import { activityMs, labelKind } from '@/utils/portfolioLabels'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
+import { DEFAULT_GROUPING } from '@/utils/portfolioGrouping'
+import { DEFAULT_SORT } from '@/utils/portfolioSort'
+import { DEFAULT_RANGE } from '@/utils/portfolioView'
 
 export const QUERY_MAX = 200
 const QUERY_DISPLAY_MAX = 24
@@ -114,4 +117,14 @@ export function scopeSummaryParts({ groupingLabel = 'by project', query = '', st
     status: status ? statusFilterLabel(status) : null,
     flat: !!(q || status || groupLabels.length || globalLabels.length),
   }
+}
+
+/**
+ * Issue #2612: how many options / filters differ from their defaults (the compact options button's badge): search text, status,
+ * each selected project or global group, grouping, sort, direction, density, time range.
+ */
+export function changedOptionsCount({ query = '', status = null, groups = 0, globalGroups = 0, grouping, sort, sortReversed = false, density, range }) {
+  return (String(query ?? '').trim() !== '' ? 1 : 0) + (status ? 1 : 0) + groups + globalGroups
+    + (grouping !== DEFAULT_GROUPING ? 1 : 0) + (sort !== DEFAULT_SORT ? 1 : 0) + (sortReversed ? 1 : 0)
+    + (density !== 'normal' ? 1 : 0) + (range !== undefined && range !== DEFAULT_RANGE ? 1 : 0)
 }
