@@ -21,8 +21,14 @@ const MAX_RESTARTS = 2
  *
  * `sessionIdRef` is a Ref<string|null> — when it changes, matches/query are reset so results
  * never leak across sessions. `getPageLimit()` (optional) sizes server pages (smaller on slow links).
+ *
+ * Issue #2618: `serverOnly` (the Portfolio turn panel has no message store) always searches on the
+ * server through `searchUrl(sessionId)` (live session or archived run) and never falls back to loaded
+ * messages: an unusable server search ends in `phase = 'error'` with `error` = 'busy' (503) | 'stale'
+ * (the history kept changing, 409) | 'failed'. `historyId` is the one the last page answered with;
+ * `rerun()` re-runs the current query (run switch) without clearing it.
  */
-export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = {}) {
+export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit, serverOnly = false, searchUrl = null } = {}) {
   const isOpen = ref(false)
   const query = ref('')
   const matches = ref([])
@@ -31,6 +37,8 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
   // 'idle' | 'local' (loaded messages == the whole history) | 'searching' (first results pending)
   // | 'server' (server results shown) | 'fallback' (server unavailable: loaded messages only)
   const phase = ref('idle')
+  const error = ref(null)
+  const historyId = ref(null)
   const loadingMore = ref(false)
   const hasMore = ref(false)
   const percent = ref(null)
@@ -59,6 +67,8 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
     currentIndex.value = -1
     notFound.value = false
     phase.value = 'idle'
+    error.value = null
+    historyId.value = null
     hasMore.value = false
     percent.value = null
   }
@@ -69,6 +79,7 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
   const isComplete = (sessionId) => !messageStore?.isHistoryComplete || messageStore.isHistoryComplete(sessionId)
 
   function searchUrlFor(sessionId) {
+    if (searchUrl) return searchUrl(sessionId)
     const base = messageStore?.getHistoryState?.(sessionId)?.baseUrl || `/api/sessions/${sessionId}/messages`
     return base.replace(/\/messages$/, '/search')
   }
@@ -102,9 +113,18 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
     percent.value = null
   }
 
-  function fallBack(failed, previous) {
+  function fallBack(failed, previous, err = null) {
     if (failed.run !== run) return
     abortInflight()
+    if (serverOnly) {
+      matches.value = []
+      currentIndex.value = -1
+      hasMore.value = false
+      percent.value = null
+      error.value = err?.status === 503 ? 'busy' : err?.status === 409 ? 'stale' : 'failed'
+      phase.value = 'error'
+      return
+    }
     runLocal(previous, 'fallback')
   }
 
@@ -135,11 +155,15 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
         }
         // A page that fails after results are already shown keeps them (the button retries);
         // only a search with nothing to show falls back to the loaded messages.
-        if (matches.value.length > 0 && err?.status !== 409) return false
-        fallBack(searchJob, previous)
+        if (matches.value.length > 0 && err?.status !== 409) {
+          if (serverOnly) { error.value = 'failed'; phase.value = 'server' }
+          return false
+        }
+        fallBack(searchJob, previous, err)
         return false
       }
       if (searchJob.run !== run) return false
+      if (page.historyId) historyId.value = page.historyId
       if (page.superseded) {
         // Our OWN older query's answer is ignored above (stale run). A superseded answer for the
         // current query means another flight displaced it: retry once, then fall back.
@@ -181,6 +205,7 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
     matches.value = []
     currentIndex.value = -1
     notFound.value = false
+    error.value = null
     phase.value = 'searching'
     hasMore.value = false
     percent.value = null
@@ -194,7 +219,7 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
       clearMatches()
       return
     }
-    if (localOnly || isComplete(sessionId)) {
+    if (!serverOnly && (localOnly || isComplete(sessionId))) {
       abortInflight()
       runLocal(previous, phase.value === 'fallback' ? 'fallback' : 'local')
     } else {
@@ -208,6 +233,7 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
     const searchJob = job
     if (!searchJob || searchJob.exhausted || loadingMore.value || phase.value !== 'server') return false
     loadingMore.value = true
+    error.value = null
     try {
       return await advance(searchJob, currentMatch.value)
     } finally {
@@ -304,6 +330,8 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
     currentMatch,
     notFound,
     phase,
+    error,
+    historyId,
     hasMore,
     loadingMore,
     percent,
@@ -314,6 +342,7 @@ export function useMessageSearch(sessionIdRef, { messageStore, getPageLimit } = 
     next,
     prev,
     loadMore,
+    rerun: () => runSearch(),
     markNotFound,
   }
 }
