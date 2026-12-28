@@ -51,6 +51,7 @@ from .litellm_proxy_manager import (
     compute_max_context_tokens,
     make_model_alias,
 )
+from .mcp.followups_mcp_tools import FollowUpsMCPTools
 from .mcp_config_manager import McpServerType
 from .oauth_refresh_manager import OAuthRefreshManager
 from .relay.call_registry import hook_matcher
@@ -674,6 +675,17 @@ class SessionLauncher:
                     mcp_servers["links"] = links_mcp_server
                     mcp_tools_list.append("mcp__links")
                     coord_logger.info(f"Attaching Links MCP tools to session {session_id}")
+
+            # Issue #2635: follow-up tools for every non-ephemeral session. Auto-allowed (never
+            # prompt); PermissionService also allows them in the callback in every mode.
+            if not session_info.is_ephemeral:
+                followups_mcp_server = FollowUpsMCPTools(
+                    self._coordinator.followups
+                ).create_mcp_server_for_session(session_id)
+                if followups_mcp_server:
+                    mcp_servers["followups"] = followups_mcp_server
+                    mcp_tools_list.append("mcp__followups")
+                    coord_logger.info(f"Attaching Follow-up MCP tools to session {session_id}")
 
             # Issue #2103: Attach relay MCP tools only when a relay with a user token is attached.
             # "mcp__relay_<adapter>" is deliberately NOT added to mcp_tools_list (the auto-allow list):
