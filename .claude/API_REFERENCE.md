@@ -17,6 +17,26 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | `PUT` | `/api/projects/reorder` | Reorder projects (`project_ids: string[]`) |
 | `PUT` | `/api/projects/{id}/sessions/reorder` | Reorder sessions within project (`session_ids: string[]`) |
 
+### Attention Endpoint (issue #2630)
+
+`GET /api/attention` returns what needs the owner across all non-ephemeral sessions (project-less included), from memory only: zero history reads, `Cache-Control: no-store`. A session is listed when it has an open prompt, is in ERROR or is unread; a session with several of these carries each part. No config, links, credentials or tool input; texts are plain single lines, capped at 200 characters.
+
+```
+{schema_version: 1, generated_at, sessions: [{
+  session_id, project_id | null, state,
+  prompts: [{request_id, kind: "permission"|"question"|"relay", tool, summary, raised_at}],   // oldest first
+  error: null | {message | null, at | null, at_known, resume_at | null},
+  unread: null | {finished_turns, read_up_to, headline: {text, rule} | null, headline_missing, finished_at | null}
+}]}
+```
+
+- `summary` follows the turn headline rule (`history_turn_text.compute_headline`, e.g. `Wants to run Bash: <command line>`, the first question for questions).
+- `error.at` is when the session last entered ERROR (persisted, replaced by a newer error, cleared on leaving ERROR); `at_known: false` (`at: null`) for an ERROR that predates the feature. `resume_at` is the planned auto-resume time, if any.
+- `unread.headline` is the headline of the latest finished turn, equal to the turns API's (`GET /api/sessions/{id}/turns`), stored when the turn finishes. `headline_missing: true` until it is known (sessions unread at upgrade are filled by a bounded background catch-up; the request never waits). `finished_at` is `null` while the headline is missing.
+- Prompts are in memory: a restart lists none. Clients reload this endpoint after a lost connection or a `stream_reset`; the result is the full state.
+
+Event (ui queue): `attention_changed` `{data: {session_id, reason, attention}}`, where `attention` is that session's complete entry above (replace the client's entry), or `null` when the session no longer needs anything (remove it). `reason`: `prompt_raised`, `prompt_answered`, `prompt_denied`, `prompt_cancelled`, `prompt_abandoned`, `error_entered`, `error_cleared`, `headline_changed`, `read_state_changed`, `state_changed`, `session_reset`, `session_deleted`. Emitted only when the entry changed (a reset always).
+
 ### Global Group Endpoints (issue #2550)
 
 Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Per-project kanban groups are unchanged. `member_count` counts sessions that carry the id (dangling ids excluded); `create`/`rename` return the group with its `member_count`. Deleting removes the definition first, then clears the members; a project delete leaves the groups. `reorder` and `members` are registered before `/{group_id}` (route order matters). Dev seed: `backend/tests/global_groups_demo.py`.
@@ -475,6 +495,7 @@ into the delivered envelope.
 | `project_deleted` | ui | `data` |
 | `global_groups_updated` | ui | `data` (`{groups}`) |
 | `global_group_assignment` | ui | `data` (`{changes: [{session_id, group_id}]}`) |
+| `attention_changed` | ui | `data` (`{session_id, reason, attention}`) |
 | `followup_updated` | ui | `data` (`{followup}`) |
 | `session_deleted` | ui | `data` |
 | `state_change` | ui | `data` |

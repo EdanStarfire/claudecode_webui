@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from backend.attention import AttentionService
 from backend.config_resolution import (
     _MCP_INHERITABLE_FIELDS,
     CONFIG_FIELDS,
@@ -1936,6 +1937,16 @@ class SessionCoordinator:
 
     async def get_history_index(self, session_id: str) -> dict[str, Any]:
         return await self._session_query.get_history_index(session_id)
+
+    @property
+    def attention(self) -> AttentionService:
+        """Fleet attention data (issue #2630), created on first use."""
+        if self.__dict__.get("_attention") is None:
+            self.__dict__["_attention"] = AttentionService.for_coordinator(self)
+        return self.__dict__["_attention"]
+
+    async def latest_turn_headline(self, session_id: str) -> dict[str, Any] | None:
+        return await self._session_query.latest_turn_headline(session_id)
 
     async def get_session_turns(self, session_id: str, **params: Any) -> dict[str, Any] | None:
         return await self._session_query.get_session_turns(session_id, **params)

@@ -445,6 +445,13 @@ class SchedulerService:
             None,
         )
 
+    def planned_auto_resume_at(self, session_id: str) -> float | None:
+        """Epoch time of the session's planned auto-resume, if one is scheduled (issue #2630)."""
+        schedule = self._find_auto_resume_schedule(session_id)
+        if schedule is None or schedule.status != ScheduleStatus.ACTIVE:
+            return None
+        return schedule.next_run
+
     async def upsert_auto_resume_schedule(
         self,
         legion_id: str,

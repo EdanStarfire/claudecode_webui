@@ -326,6 +326,10 @@ class ApplicationService:
     async def get_history_index(self, session_id: str) -> dict:
         return await self.coordinator.get_history_index(session_id)
 
+    def get_attention(self) -> dict:
+        """Fleet attention data (issue #2630): memory only."""
+        return self.coordinator.attention.build_all()
+
     async def get_session_turns(self, session_id: str, **params: Any) -> dict | None:
         return await self.coordinator.get_session_turns(session_id, **params)
 

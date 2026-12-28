@@ -747,6 +747,23 @@ class SessionQuery:
         )
         return payload
 
+    async def latest_turn_headline(self, session_id: str) -> dict[str, Any] | None:
+        """Headline of the latest finished turn, through the turns API itself (issue #2630), so
+        both read the same. ``None`` when it cannot be read now (index busy, no turn yet)."""
+        page = await self.get_session_turns(session_id, limit=2, view="headlines")
+        turns = (page or {}).get("turns") or []
+        if not turns:
+            return None
+        turn = turns[0]
+        if turn.get("status") in ("running", "waiting_on_you") and len(turns) > 1:
+            turn = turns[1]  # a newer turn already started
+        headline = turn.get("headline")
+        if turn.get("status") in ("running", "waiting_on_you") or not (
+            isinstance(headline, dict) and headline.get("text")
+        ):
+            return None
+        return {"headline": headline, "finished_at": turn.get("ended_at")}
+
     @staticmethod
     def _later_turn_waiting(turn: dict[str, Any], waiting_on: int) -> dict[str, Any]:
         """The latest turn while an EARLIER turn holds the open request: it does not claim the
