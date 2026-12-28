@@ -23,6 +23,7 @@ import { useFollowUpsStore } from './followups'
 import { useUsageStore } from './usage'
 import { useAtAGlanceStore } from './atAGlance'
 import router from '@/router'
+import { goToStartPage } from '@/utils/startPage'
 import { notify } from '@/composables/useNotifications'
 import { getAuthToken, api, triggerReauth } from '@/utils/api'
 import { pushDebugEvent } from '@/composables/useDebugBuffer'
@@ -583,7 +584,7 @@ export const usePollingStore = defineStore('polling', () => {
       if (vanishedIds.length > 0) {
         const wasCurrentSessionRemoved = await sessionStore.removeSessionsFromStores(vanishedIds)
         if (wasCurrentSessionRemoved) {
-          router.push('/')
+          goToStartPage(router, useUIStore().viewMode)
         }
       }
       uiCursor = uiBatch.next_cursor
@@ -622,7 +623,7 @@ export const usePollingStore = defineStore('polling', () => {
           if (vanishedIds.length > 0) {
             const wasCurrentSessionRemoved = await sessionStore.removeSessionsFromStores(vanishedIds)
             if (wasCurrentSessionRemoved) {
-              router.push('/')
+              goToStartPage(router, useUIStore().viewMode)
             }
           }
           sawStreamReset = true
@@ -1185,7 +1186,7 @@ export const usePollingStore = defineStore('polling', () => {
       if (payload.data?.session_id) {
         sessionStore.removeSessionsFromStores([payload.data.session_id]).then((wasCurrentSessionRemoved) => {
           if (wasCurrentSessionRemoved) {
-            router.push('/')
+            goToStartPage(router, useUIStore().viewMode)
           }
         })
       }

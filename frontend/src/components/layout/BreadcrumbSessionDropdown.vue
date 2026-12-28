@@ -41,6 +41,7 @@ import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useMessageStore } from '@/stores/message'
 import { useUIStore } from '@/stores/ui'
+import { goToStartPage } from '@/utils/startPage'
 import { compareAgents } from '@/utils/agentSort'
 import BreadcrumbSessionRow from './BreadcrumbSessionRow.vue'
 import BreadcrumbGhostRow from './BreadcrumbGhostRow.vue'
@@ -122,7 +123,7 @@ function handleGhostDismiss(agentId) {
   sessionStore.removeGhostAgent(agentId)
   if (isCurrentlyViewing) {
     sessionStore.currentSessionId = null
-    router.push('/')
+    goToStartPage(router, uiStore.viewMode)
   }
 }
 

@@ -12,7 +12,7 @@ vi.mock('@/utils/api', () => ({
 
 const stub = { template: '<div />' }
 const routes = [
-  { path: '/', name: 'home', component: stub },
+  { path: '/overview', name: 'home', component: stub },
   { path: '/project/:projectId', name: 'project', component: stub },
   { path: '/portfolio', name: 'portfolio', component: stub },
   { path: '/session/:sessionId', name: 'session', component: stub },
@@ -31,7 +31,7 @@ async function setup(initialRoute) {
 
 describe('PortfolioViewSwitch', () => {
   it('is a labelled radiogroup with two radios and a roving tabindex', async () => {
-    const { getByRole, getAllByRole } = await setup('/')
+    const { getByRole, getAllByRole } = await setup('/overview')
     expect(getByRole('radiogroup', { name: 'View' })).toBeTruthy()
     const radios = getAllByRole('radio')
     expect(radios.map((r) => r.textContent)).toEqual(['Overview', 'Portfolio'])
@@ -64,7 +64,7 @@ describe('PortfolioViewSwitch', () => {
   const matrix = [
     // [start route, choose, expected path+query]
     ['/project/p1', 'portfolio', '/portfolio?project=p1'],
-    ['/', 'portfolio', '/portfolio'],
+    ['/overview', 'portfolio', '/portfolio'],
     ['/session/s1', 'portfolio', '/session/s1'],
     ['/settings/features', 'portfolio', '/settings/features'],
   ]
@@ -77,7 +77,7 @@ describe('PortfolioViewSwitch', () => {
 
   it.each([
     ['/portfolio?project=p1', '/project/p1'],
-    ['/portfolio', '/'],
+    ['/portfolio', '/overview'],
   ])('from %s choosing overview lands on %s', async (start, expected) => {
     localStorage.setItem('webui-view-mode', 'portfolio')
     const { getByTestId, router } = await setup(start)
@@ -93,7 +93,7 @@ describe('PortfolioViewSwitch', () => {
     useProjectStore(pinia).projects = new Map([['p1', { project_id: 'p1' }]])
     await fireEvent.click(getByTestId('view-switch-overview'))
     await flushPromises()
-    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(router.currentRoute.value.fullPath).toBe('/overview')
   })
 
   it('choosing overview on a non-Portfolio route changes the preference only', async () => {
