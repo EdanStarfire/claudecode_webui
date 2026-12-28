@@ -218,6 +218,23 @@
         </div>
       </div>
 
+      <!-- Mark unread (issue #2616) -->
+      <div class="field-row">
+        <label class="field-label">Unread</label>
+        <div class="field-control">
+          <label class="toggle-label">
+            <input
+              type="checkbox"
+              data-testid="schedule-mark-unread"
+              :checked="newDraftMarkUnread"
+              @change="handleField('mark_unread', $event.target.checked)"
+            />
+            <span>Mark session unread when a scheduled run finishes</span>
+          </label>
+          <div class="field-helper">Off: a finished run leaves the session's read state alone (a run waiting on you still shows as waiting).</div>
+        </div>
+      </div>
+
       <!-- ── Permanent: agent selector ──────────────────────── -->
       <div v-if="newDraftKind === 'permanent'" class="field-row">
         <label class="field-label">Agent</label>
@@ -494,6 +511,23 @@
         </div>
       </div>
 
+      <!-- Mark unread (issue #2616) -->
+      <div class="field-row">
+        <label class="field-label">Unread</label>
+        <div class="field-control">
+          <label class="toggle-label">
+            <input
+              type="checkbox"
+              data-testid="schedule-mark-unread-edit"
+              :checked="draft?.mark_unread ?? entity.mark_unread ?? false"
+              @change="handleField('mark_unread', $event.target.checked)"
+            />
+            <span>Mark session unread when a scheduled run finishes</span>
+          </label>
+          <div class="field-helper">Off: a finished run leaves the session's read state alone (a run waiting on you still shows as waiting).</div>
+        </div>
+      </div>
+
       <!-- Max retries -->
       <div class="field-row">
         <label class="field-label">Max Retries</label>
@@ -666,6 +700,7 @@ const newDraftScriptTimeout  = computed(() => draft.value?.script_timeout_second
 const newDraftRepeatCount    = computed(() => draft.value?.is_unlimited ? 1 : (draft.value?.repeat_count ?? 1))
 const newDraftIsUnlimited    = computed(() => draft.value?.is_unlimited ?? false)
 const newDraftResetSession   = computed(() => draft.value?.reset_session ?? false)
+const newDraftMarkUnread     = computed(() => draft.value?.mark_unread ?? false)
 const newDraftMinionId       = computed(() => draft.value?.minion_id ?? minionIdFromQuery.value ?? '')
 const newDraftConfigSource   = computed(() => draft.value?.config_source ?? 'capture')
 const newDraftSessionConfig  = computed(() => draft.value?.session_config ?? null)
@@ -914,6 +949,7 @@ async function handleSave() {
         script_timeout_seconds: d.script_timeout_seconds ?? 60,
         repeat_count: d.is_unlimited ? null : (d.repeat_count ?? 1),
         reset_session: kind === 'permanent' ? !!d.reset_session : false,
+        mark_unread: !!d.mark_unread,
       }
 
       if (kind === 'permanent') {
@@ -942,7 +978,7 @@ async function handleSave() {
     const keysToDelete = Object.keys(d).filter(k => d[k] === FIELD_RESET)
     for (const k of keysToDelete) delete d[k]
     const updates = {}
-    for (const k of ['name', 'cron_expression', 'prompt', 'reset_session', 'max_retries', 'script_command', 'script_timeout_seconds']) {
+    for (const k of ['name', 'cron_expression', 'prompt', 'reset_session', 'max_retries', 'script_command', 'script_timeout_seconds', 'mark_unread']) {
       if (k in d) updates[k] = d[k]
     }
     if (d.repeat_count_set) {

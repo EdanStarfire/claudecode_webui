@@ -97,6 +97,7 @@
                 <span class="repeat-chip" :title="repeatChipTitle(s)">
                   {{ s.fire_count ?? 0 }} / {{ s.repeat_count != null ? s.repeat_count : '∞' }}
                 </span>
+                <span v-if="s.mark_unread" class="repeat-chip unread-chip" data-testid="schedule-unread-chip" title="A finished run marks the session unread">unread</span>
               </div>
               <div class="row-line2">
                 <span class="cron-text">{{ humanizeCron(s.cron_expression) }}</span>
