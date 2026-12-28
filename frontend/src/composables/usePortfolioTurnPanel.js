@@ -635,7 +635,7 @@ export function createPortfolioTurnPanel({
   const queuedWaiting = computed(() => {
     const w = state.queuedWait
     if (!w || !state.open) return null
-    const kind = queueStore?.isPaused(state.sessionId) ? 'paused' : session.value?.state === 'active' ? 'idle' : 'start'
+    const kind = queueStore?.isPaused(state.sessionId) || session.value?.queue_paused ? 'paused' : session.value?.state === 'active' ? 'idle' : 'start'
     return { count: w.count, kind, dismissed: w.dismissed }
   })
 

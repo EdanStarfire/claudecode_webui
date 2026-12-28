@@ -22,17 +22,21 @@ queue_proc_logger = get_logger('queue_processor', category='QUEUE')
 logger = logging.getLogger(__name__)
 
 
-def _queue_stamp(item: Any) -> dict:
+def queue_stamp(queue_id: str, metadata: dict | None) -> dict:
     """``metadata.queue`` of the delivered user record (issue #2459, forward-only): the queue id
     plus, for scheduler-enqueued items, the schedule id/name so the turns API can tell a
     scheduled prompt from a manually queued one. Plain short strings only."""
-    stamp: dict[str, Any] = {"queue_id": item.queue_id}
-    meta = item.metadata if isinstance(item.metadata, dict) else {}
+    stamp: dict[str, Any] = {"queue_id": queue_id}
+    meta = metadata if isinstance(metadata, dict) else {}
     for key in ("schedule_id", "schedule_name"):
         value = meta.get(key)
         if isinstance(value, str) and value:
             stamp[key] = value[:120]
     return stamp
+
+
+def _queue_stamp(item: Any) -> dict:
+    return queue_stamp(item.queue_id, item.metadata)
 
 
 class QueueProcessor:

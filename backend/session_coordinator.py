@@ -47,7 +47,7 @@ from .models.permission_mode import PermissionMode
 from .pending_boot import PendingBoot
 from .project_manager import ProjectInfo
 from .provider_model_switch import ProviderModelSwitch
-from .queue_processor import QueueProcessor
+from .queue_processor import QueueProcessor, queue_stamp
 from .restart_required import LaunchSnapshot
 from .routers._models import _validate_new_additional_directory
 from .session_config import DEFAULTS, SessionConfig
@@ -805,8 +805,12 @@ class SessionCoordinator:
             reset_session = queue_config.get("default_reset_session", True)
         max_queue_size = queue_config.get("max_queue_size", 100)
 
+        comm_id = str(uuid.uuid4())
+        # Issues #2459 / #2613: the user record of the delivered turn carries `metadata.queue`
+        # (queue item id + schedule id/name) so the turns API can tell which item started a turn.
+        stamp = queue_stamp(comm_id, metadata)
         comm = Comm(
-            comm_id=str(uuid.uuid4()),
+            comm_id=comm_id,
             from_user=True,
             sender_type=sender_type,  # explicit — overrides __post_init__'s from_user-based inference
             to_minion_id=session_id,
@@ -815,7 +819,7 @@ class SessionCoordinator:
             delivery=DeliveryPolicy.WHEN_IDLE,
             reset_first=reset_session,
             auto_start=True,
-            metadata=metadata or {},
+            metadata={**(metadata or {}), "queue": stamp},
         )
         result = await self.delivery_gate.deliver(
             comm, inject_timestamp=inject_timestamp, max_pending_size=max_queue_size,

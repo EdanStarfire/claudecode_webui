@@ -3605,6 +3605,28 @@ class TestIssue2193PR6EnqueueMessageMigration:
         assert mock_send_message.call_args.kwargs["inject_timestamp"] is True
 
     @pytest.mark.asyncio
+    async def test_issue_2613_delivered_item_user_record_carries_queue_stamp(
+        self, temp_coordinator, sample_session_config
+    ):
+        """The turns API reads `metadata.queue.queue_id` of the opening user record: the message
+        handed to the SDK carries the stamp, with the returned queue id, next to caller metadata."""
+        coordinator = temp_coordinator
+        session_id = await coordinator.create_session(**sample_session_config)
+        await coordinator.session_manager._update_session_state(session_id, SessionState.ACTIVE)
+
+        with patch.object(
+            coordinator, "send_message", AsyncMock(return_value=True)
+        ) as mock_send_message:
+            item = await coordinator.enqueue_message(
+                session_id, "queued", reset_session=False, metadata={"attachments": [], "schedule_id": "s1", "schedule_name": "N"}
+            )
+            await self._drain_when_idle(coordinator, session_id)
+
+        meta = mock_send_message.call_args.kwargs["metadata"]
+        assert meta["queue"] == {"queue_id": item["queue_id"], "schedule_id": "s1", "schedule_name": "N"}
+        assert meta["attachments"] == []
+
+    @pytest.mark.asyncio
     async def test_manual_enqueue_respects_explicit_false_override(
         self, temp_coordinator, sample_session_config
     ):
