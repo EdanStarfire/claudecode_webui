@@ -279,7 +279,8 @@ describe('Send when idle (issue #2521)', () => {
     expect(panel()).not.toBe(null)
     expect(input()).toBe(null)
     expect(document.activeElement).toBe(bar())
-    expect(tid('turn-reply-pending')).toBe(null) // #2510: no follow wait for a delayed message
+    expect(tid('turn-reply-pending')).toBe(null) // #2510: no 30 s follow wait for a delayed message
+    expect(tid('turn-reply-waiting')?.textContent).toContain('Queued: sends when the session is idle') // #2613: followed by queue id
     await vi.waitFor(() => expect(tid('turn-reply-queued')?.textContent.trim()).toBe('1 queued'))
     await click(bar()); expect(input().value).toBe('')
   })

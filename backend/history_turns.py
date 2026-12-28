@@ -112,6 +112,14 @@ def classify_trigger(record: dict) -> tuple[str, str | None]:
     return "user", None
 
 
+def queue_id_of(record: dict) -> str | None:
+    """The queue item id stamped on a delivered user record (``metadata.queue.queue_id``), else None."""
+    meta = record.get("metadata")
+    queue = meta.get("queue") if isinstance(meta, dict) else None
+    qid = queue.get("queue_id") if isinstance(queue, dict) else None
+    return qid[:120] if isinstance(qid, str) and qid else None
+
+
 # ---------------------------------------------------------------- tail (backward) scan
 
 
@@ -604,6 +612,7 @@ def read_turn(
         "ended_at": ended_at,
         "status": status,
         "trigger": source,
+        "queue_id": queue_id_of(opening),
         "headline": headline,
         "ended_by": ended_by,
         "continued_in": number + 1 if status == "continued" else None,

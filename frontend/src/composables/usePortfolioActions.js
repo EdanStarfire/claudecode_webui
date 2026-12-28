@@ -52,7 +52,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     isPhone: () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !!window.matchMedia(PHONE_QUERY).matches,
     // issue 2521: "Send when idle" = the session queue; reset_session is always false (a reply never resets the session)
     enqueueMessage: async (id, text, metadata) => {
-      try { await queueStore.enqueueMessage(id, text, false, metadata || null); return { ok: true, status: 200, error: null } } catch (err) {
+      try { const item = await queueStore.enqueueMessage(id, text, false, metadata || null); return { ok: true, status: 200, error: null, queueId: item?.queue_id || null } } catch (err) {
         return { ok: false, status: err?.status || 0, error: err?.data?.detail || err?.message || 'Failed to queue message' }
       }
     },
@@ -442,21 +442,31 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     ? createPortfolioBatch({ selection, fleet, sessionStore, queueStore, legionStore, uiStore, toasts: toast, confirm, busyFlag: batchBusy })
     : null
 
-  /** Mark read on every selected-shown unread session (concurrency 6). Selection is kept. */
-  async function markReadSelected() {
+  /**
+   * Mark read / Mark unread on the selected-shown sessions that are not already in that state (the single-session store actions, concurrency 6;
+   * no batch endpoint). Selection is kept. The toast names how many changed and how many were already in that state.
+   */
+  async function markReadStateSelected(kind) {
     if (!selection || batchBusy.value) return
-    const targets = [...selection.info.unread]
+    const read = kind === 'read'
+    const targets = [...(read ? selection.info.unread : selection.info.read)]
     if (targets.length === 0) return
+    const unchanged = (read ? selection.info.read : selection.info.unread).length
+    const word = read ? 'read' : 'unread'
+    const act = read ? sessionStore.markRead : sessionStore.markUnread
     batchBusy.value = true
     const failed = []
     try {
       await pool(targets, 6, async (id) => {
-        try { await sessionStore.markRead(id) } catch (e) { console.error('Mark read failed for', id, e); failed.push(id) }
+        try { await act(id) } catch (e) { console.error(`Mark ${word} failed for`, id, e); failed.push(id) }
       })
     } finally { batchBusy.value = false }
-    if (failed.length === 0) toast.push({ kind: 'success', text: `Marked ${targets.length} read` })
-    else toast.push({ kind: 'danger', text: `Marked ${targets.length - failed.length} of ${targets.length} read; ${failed.length} failed: ${names(failed)}` })
+    const tail = unchanged > 0 ? `; ${unchanged} already ${word}` : ''
+    if (failed.length === 0) toast.push({ kind: 'success', text: `Marked ${targets.length} ${word}${tail}` })
+    else toast.push({ kind: 'danger', text: `Marked ${targets.length - failed.length} of ${targets.length} ${word}; ${failed.length} failed: ${names(failed)}${tail}` })
   }
+  const markReadSelected = () => markReadStateSelected('read')
+  const markUnreadSelected = () => markReadStateSelected('unread')
 
   /** {enabled, reason} of Move to group for the current selection (D5). */
   function moveState() {
@@ -514,7 +524,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   return {
-    selection, batch, batchBusy, markReadSelected, moveState, moveItems, moveSelected,
+    selection, batch, batchBusy, markReadSelected, markUnreadSelected, moveState, moveItems, moveSelected,
     moveGlobalState, moveGlobalItems, moveGlobalSelected, newGlobalGroup, runGlobalGroup, deleteText, assignGlobal,
     turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, panelMenuProps, openModePicker, projectItems, groupItems, runSession, runProject, runGroup,

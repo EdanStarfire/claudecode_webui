@@ -208,13 +208,13 @@ for (const theme of THEME_SET) {
 
       // continued (+ follow-up runs)
       await openPanel(page, 'schema-designer', 2);
-      await expect(page.getByTestId('turn-meta')).toContainText('Continued in turn 3');
+      await expect(page.getByTestId('turn-meta')).toContainText(/Continued in\s*turn 3 ›/);
       await body('Last message before the new message arrived');
       await expect(page.getByTestId('turn-notes')).toContainText('a new message arrived while this turn was running');
       await shot(page, theme, vp.name, '10-continued');
       await closePanel(page);
       await openPanel(page, 'schema-designer');
-      await expect(page.getByTestId('turn-notes')).toContainText('Continued from turn 3');
+      await expect(page.getByTestId('turn-notes')).toContainText(/Continued from\s*turn 3 ›/);
       await expect(page.getByTestId('turn-notes')).toContainText('Includes 2 follow-up runs (turns 2–3 were continued into this turn)');
       await shot(page, theme, vp.name, '11-follow-up-runs');
       await closePanel(page);
@@ -561,20 +561,20 @@ for (const theme of THEME_SET) {
         await page.getByTestId('turn-newer').click({ modifiers: ['Shift'], timeout: 10_000 });
         await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${n} of ${n}`);
         const live = page.getByTestId('turn-notes');
-        await expect(live).toContainText(`Continued from turn ${startLatest}`);
+        await expect(live).toContainText(new RegExp(`Continued from\\s*turn ${startLatest} ›`));
         await expect(live).toContainText(`turn ${startLatest} was continued into this turn`);
         const norm = (x: string) => x.replace(/\s+/g, ' ').trim();
         const liveText = norm(await live.textContent() || '');
         await shot(page, theme, vp.name, '50-continued-live');
         // previous turn: continued immediately
         await page.getByTestId('turn-older').click();
-        await expect(page.getByTestId('turn-notes')).toContainText(`Continued in turn ${n}`);
+        await expect(page.getByTestId('turn-notes')).toContainText(new RegExp(`Continued in\\s*turn ${n} ›`));
         await page.getByTestId('turn-newer').click();
         await expect(page.getByTestId('turn-meta')).toContainText(`Turn ${n} of ${n}`);
         // fresh open of the same turn in a new page
         const fresh = await open(browser, theme, vp.size);
         await openPanel(fresh.page, 'docs-rewrite');
-        await expect(fresh.page.getByTestId('turn-notes')).toContainText('Continued from turn');
+        await expect(fresh.page.getByTestId('turn-notes')).toContainText(/Continued from\s*turn/);
         expect(norm(await fresh.page.getByTestId('turn-notes').textContent() || '')).toBe(liveText);
         await shot(fresh.page, theme, vp.name, '51-continued-fresh');
         await fresh.context.close();

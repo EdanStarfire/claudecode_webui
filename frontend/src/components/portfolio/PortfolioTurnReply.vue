@@ -73,6 +73,10 @@
     <p v-if="pending" class="pf-pend" role="status" data-testid="turn-reply-pending" :data-queued="pending.queued ? 'true' : 'false'">
       <span class="pf-pend-dot" aria-hidden="true" />{{ pendingText }}
     </p>
+    <p v-if="waiting && !waiting.dismissed" class="pf-pend" role="status" data-testid="turn-reply-waiting" :data-kind="waiting.kind">
+      <span class="pf-pend-dot" aria-hidden="true" />{{ waitingText }}
+      <button type="button" class="pf-wait-x" aria-label="Dismiss" title="Dismiss (the panel still follows)" data-testid="turn-reply-waiting-dismiss" @click="$emit('dismiss-waiting')">×</button>
+    </p>
     <p v-if="error" id="pf-reply-err" class="pf-err" role="alert" data-testid="turn-reply-error">{{ error }}</p>
   </div>
 </template>
@@ -97,11 +101,12 @@ const props = defineProps({
   sending: { type: Boolean, default: false },
   error: { type: String, default: '' },
   pending: { type: Object, default: null },
+  waiting: { type: Object, default: null }, // issue 2613: {count, kind paused|start|idle, dismissed} own queued items waiting for their turn
   queued: { type: Object, default: null }, // issue 2521: {count, paused} pending items of the session's queue
   // issue 2532: the session's attachments (the list the session message box shows too): {items, valid, failed, uploading}
   attachments: { type: Object, default: () => ({ items: [], valid: 0, failed: 0, uploading: false }) },
 })
-const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-later', 'attach', 'remove-attachment', 'open-queue', 'open-session'])
+const emit = defineEmits(['expand', 'collapse', 'update:draft', 'send', 'send-later', 'attach', 'remove-attachment', 'open-queue', 'open-session', 'dismiss-waiting'])
 
 const uiStore = useUIStore()
 const barEl = ref(null)
@@ -133,6 +138,12 @@ const pendingText = computed(() => {
   const many = p.count > 1
   if (p.queued) return many ? `${p.count} messages sent now: this panel moves to the first turn when the session starts it` : 'Message sent now: this panel moves to the new turn when the session starts it'
   return many ? `${p.count} messages sent, waiting for the session to start the turn` : 'Message sent, waiting for the session to start the turn'
+})
+const waitingText = computed(() => {
+  const w = props.waiting
+  if (!w) return ''
+  const base = w.kind === 'paused' ? 'Queued: the queue is paused' : w.kind === 'start' ? 'Queued: will start the session and send' : 'Queued: sends when the session is idle'
+  return w.count > 1 ? `${base} (${w.count} messages)` : base
 })
 // AC9 (issue 2521): one sentence that tells the two actions apart
 const hint = computed(() => {
@@ -198,6 +209,7 @@ watch(() => props.draft, () => nextTick(autosize))
 .pf-two textarea { flex: 1 1 100%; }
 .pf-two .pf-send, .pf-two .pf-later { flex: 1 1 0; min-width: 0; }
 .pf-two .pf-x { margin-left: auto; }
+.pf-wait-x { margin-left: 6px; border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 6px; }
 .pf-queued { flex: none; min-height: 36px; padding: 0 10px; border: 1px solid var(--pf-line); border-radius: 999px; background: var(--pf-accent-soft); color: var(--pf-text); font-size: 12.5px; cursor: pointer; }
 .pf-queued:hover { border-color: var(--pf-accent); }
 .pf-draft-att { color: var(--pf-text); border-color: var(--pf-line); }
