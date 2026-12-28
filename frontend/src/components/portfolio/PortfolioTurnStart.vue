@@ -5,6 +5,7 @@
       <span v-if="meta" class="pf-start-meta" data-testid="turn-start-meta">{{ meta }}</span>
       <button v-if="canToggle" type="button" class="pf-more" :aria-expanded="expanded ? 'true' : 'false'" data-testid="turn-start-more" @click="expanded = !expanded">{{ expanded ? 'Show less' : 'Show more' }}</button>
     </div>
+    <p v-if="shown.context" class="pf-start-context" data-testid="turn-start-context">{{ shown.context }}</p>
     <div ref="bodyEl" class="pf-start-body" :class="{ 'pf-clamped': clamped }" data-testid="turn-start-body">
       <p v-if="shown.plain && body" class="pf-start-plain" data-testid="turn-start-plain">{{ body }}</p>
       <div v-else-if="body" class="pf-md" data-testid="turn-start-markdown"><MarkdownView :content="body" /></div>
@@ -83,6 +84,7 @@ h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04
 .pf-start-meta { font-size: 12px; color: var(--pf-muted); }
 .pf-start-body { min-width: 0; overflow-wrap: anywhere; }
 .pf-clamped { max-height: 6.6em; overflow: hidden; }
+.pf-start-context { margin: 0 0 4px; font-size: 12.5px; color: var(--pf-muted); overflow-wrap: anywhere; }
 .pf-start-plain { white-space: pre-wrap; margin: 0; font: inherit; }
 .pf-start-empty { margin: 0; color: var(--pf-muted); font-style: italic; }
 .pf-start-trunc { margin: 4px 0 0; font-size: 12px; color: var(--pf-muted); }

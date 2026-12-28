@@ -678,6 +678,7 @@ class SessionLauncher:
 
             # Issue #2635: follow-up tools for every non-ephemeral session. Auto-allowed (never
             # prompt); PermissionService also allows them in the callback in every mode.
+            self._coordinator.followups.tool_sessions.discard(session_id)
             if not session_info.is_ephemeral:
                 followups_mcp_server = FollowUpsMCPTools(
                     self._coordinator.followups
@@ -685,6 +686,7 @@ class SessionLauncher:
                 if followups_mcp_server:
                     mcp_servers["followups"] = followups_mcp_server
                     mcp_tools_list.append("mcp__followups")
+                    self._coordinator.followups.tool_sessions.add(session_id)
                     coord_logger.info(f"Attaching Follow-up MCP tools to session {session_id}")
 
             # Issue #2103: Attach relay MCP tools only when a relay with a user token is attached.

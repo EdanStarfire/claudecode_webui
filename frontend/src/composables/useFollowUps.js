@@ -3,12 +3,14 @@ import { api } from '@/utils/api'
 import { useSessionStore } from '@/stores/session'
 import { useFollowUpsStore } from '@/stores/followups'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
-import { addDays, errorText, refusalOf, serverToday, validateFollowUpForm } from '@/utils/followups'
+import { REASON_MAX, REPLY_MAX, addDays, errorText, refusalOf, serverToday, validateFollowUpForm } from '@/utils/followups'
 
 // Issue #2636 (At a Glance AG8): the follow-up actions of the page, created once by `provideAtAGlanceActions` (exposed as
 // `actions.followUps`) and shared by Your next actions, Waiting on others and the Follow up form of Unread rows.
 //  - Inline editors (Respond, Snooze, Ignore, Follow up) are state here, not in the rows, so typed text survives a re-render and a
 //    failed request. One Esc layer closes the newest editor before the turn panel.
+//  - Issue #2637 (AG9): the Respond composer also sends a reply (`sendReply`); an item that leaves the list while the owner has typed
+//    a reply keeps its composer (an "orphan" row) so the text is never lost and can still be sent.
 //  - Every change sends `expected_revision`; a 409 `revision_conflict` takes the server's `current` copy, tells the user and keeps
 //    the editor. Nothing here sends anything to a session.
 const SEND_CONFLICT = 'This item was changed elsewhere. The current state is shown; your action was not applied.'
@@ -49,6 +51,8 @@ export function provideFollowUpActions({ host, toast, markRead }) {
   const keyOf = (kind, id) => `${kind}:${id}`
   const editorOf = (kind, id) => editors.value.find((e) => e.key === keyOf(kind, id)) || null
   const createEditors = computed(() => editors.value.filter((e) => e.kind === 'create'))
+  /** Items that left the list while their composer holds a typed reply: shown (with the composer) until sent or cancelled. */
+  const orphans = computed(() => editors.value.filter((e) => e.kind === 'done' && e.gone && !store.items.has(e.id)).map((e) => e.snapshot))
   const nameOf = (sessionId) => sessionStore.sessions.get(sessionId)?.name || sessionId
 
   /** Focus target for "the row is gone": the next (else previous) row's first control, else the section heading. */
@@ -104,7 +108,11 @@ export function provideFollowUpActions({ host, toast, markRead }) {
             toast('info', 'The session was deleted, so its Follow up form was closed.')
             closeEditor(e.key, { restoreFocus: false })
           }
-        } else if (!store.items.has(e.id)) closeEditor(e.key, { restoreFocus: false })
+        } else if (store.items.has(e.id)) {
+          e.snapshot = store.items.get(e.id)
+          e.gone = false
+        } else if (e.kind === 'done' && e.reply?.trim() && e.snapshot) e.gone = true
+        else closeEditor(e.key, { restoreFocus: false })
       }
     }
   )
@@ -172,8 +180,94 @@ export function provideFollowUpActions({ host, toast, markRead }) {
     }
   }
 
+  /** Send the typed reply (AG9). `markDone` = "Reply and mark done"; `anyway` sends for an item that was closed meanwhile. */
+  async function sendReply(f, editor, markDone, anyway = false) {
+    const id = f.followup_id
+    if (busy(id) || editor.busy) return false
+    const text = editor.reply || ''
+    if (!text.trim()) {
+      editor.errors = { reply: 'Write the reply first.' }
+      return false
+    }
+    if (text.length > REPLY_MAX) {
+      editor.errors = { reply: `Use at most ${REPLY_MAX.toLocaleString()} characters.` }
+      return false
+    }
+    editor.errors = {}
+    editor.error = ''
+    editor.closedNotice = ''
+    setBusy(id, true)
+    const fallback = focusFallback(id)
+    const opener = editor.opener || null
+    try {
+      const body = { text, mark_done: markDone, send_anyway: anyway }
+      if (!anyway) body.expected_revision = f.revision
+      const res = await api.post(`/api/sessions/${f.session_id}/followups/${id}/reply`, body)
+      setNote(id, '')
+      if (res?.followup) store.upsert(res.followup)
+      closeEditor(editor.key, { restoreFocus: false })
+      toast('info', markDone ? `Reply sent to ${nameOf(f.session_id)} and the item is marked done.` : `Reply queued for ${nameOf(f.session_id)}.`)
+      refocus(id, opener, fallback)
+      return true
+    } catch (error) {
+      const refusal = refusalOf(error)
+      if (refusal?.code === 'closed') editor.closedNotice = refusal.message
+      else if (refusal?.code === 'session_error' || refusal?.code === 'reply_in_flight' || refusal?.code === 'reply_not_queued') {
+        editor.error = refusal.message
+        if (refusal.current) store.upsert(refusal.current)
+      } else if (refusal?.code === 'not_found' || refusal?.code === 'session_not_found') {
+        editor.error = 'This follow-up no longer exists, so the reply cannot be sent from here. Your text is kept.'
+      } else editor.error = failure(f, error)
+      return false
+    } finally {
+      setBusy(id, false)
+    }
+  }
+
+  /** "Send again" on a closed item whose reply never arrived: same text, the item stays as it is. */
+  async function resend(f) {
+    const id = f.followup_id
+    if (busy(id) || !f.undelivered_reply) return false
+    setBusy(id, true)
+    try {
+      const res = await api.post(`/api/sessions/${f.session_id}/followups/${id}/reply`, { text: f.undelivered_reply.text, send_anyway: true })
+      if (res?.followup) store.upsert(res.followup)
+      toast('info', `Reply queued for ${nameOf(f.session_id)}.`)
+      return true
+    } catch (error) {
+      failure(f, error)
+      return false
+    } finally {
+      setBusy(id, false)
+    }
+  }
+
+  /** The owner has read that a reply never arrived. */
+  async function dismissUndelivered(f) {
+    const id = f.followup_id
+    if (busy(id)) return false
+    setBusy(id, true)
+    try {
+      const res = await api.post(`/api/sessions/${f.session_id}/followups/${id}/reply/dismiss`, {})
+      if (res?.followup) store.upsert(res.followup)
+      return true
+    } catch (error) {
+      failure(f, error)
+      return false
+    } finally {
+      setBusy(id, false)
+    }
+  }
+
   const clean = (text) => text.trim() || undefined
-  const done = (f, editor) => change(f, 'done', { reason: clean(editor.reason) }, editor)
+  function done(f, editor) {
+    if (editor.kind === 'done' && (editor.reply || '').length > REASON_MAX) {
+      editor.errors = { reply: `As a reason the text can have at most ${REASON_MAX} characters.` }
+      return false
+    }
+    editor.errors = {}
+    return change(f, 'done', { reason: clean(editor.kind === 'done' ? editor.reply || '' : editor.reason) }, editor)
+  }
   const ignore = (f, editor) => change(f, 'ignore', { reason: clean(editor.reason) }, editor)
   const reopen = (f) => change(f, 'reopen')
   /** `until` is a date after today (the caller offers only such dates; the server refuses anything else). */
@@ -224,7 +318,7 @@ export function provideFollowUpActions({ host, toast, markRead }) {
   }
 
   return {
-    today, editors, createEditors, notes, busy, editorOf, openEditor, closeEditor, toggleEditor,
+    today, editors, createEditors, orphans, notes, busy, sendReply, resend, dismissUndelivered, editorOf, openEditor, closeEditor, toggleEditor,
     done, ignore, snooze, reopen, openSession, submitCreate, setNote, closeStamp,
   }
 }

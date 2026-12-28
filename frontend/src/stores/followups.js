@@ -13,6 +13,7 @@ const usable = (f) => f && typeof f.followup_id === 'string' && f.followup_id &&
 export const useFollowUpsStore = defineStore('followups', () => {
   const items = ref(new Map()) // followup_id -> item (replaced as a whole, never mutated in place)
   const status = ref('idle')
+  const noToolsSessions = ref(new Set()) // running sessions started without the follow-up tools: the agent cannot update an item there
   const offsetMinutes = ref(-new Date().getTimezoneOffset()) // the server's UTC offset once the first fetch answers
   let token = 0
   let touched = new Set()
@@ -28,7 +29,7 @@ export const useFollowUpsStore = defineStore('followups', () => {
     const have = items.value.get(item.followup_id)
     if (have && Number.isInteger(have.revision) && Number.isInteger(item.revision) && item.revision < have.revision) return
     const next = new Map(items.value)
-    if (item.status === 'done' || (item.status === 'ignored' && !item.agent_updated)) next.delete(item.followup_id)
+    if ((item.status === 'done' || (item.status === 'ignored' && !item.agent_updated)) && !item.undelivered_reply) next.delete(item.followup_id)
     else next.set(item.followup_id, item)
     items.value = next
   }
@@ -51,6 +52,7 @@ export const useFollowUpsStore = defineStore('followups', () => {
         }
         items.value = next
         if (Number.isFinite(data?.utc_offset_minutes)) offsetMinutes.value = data.utc_offset_minutes
+        noToolsSessions.value = new Set(Array.isArray(data?.no_tools_sessions) ? data.no_tools_sessions : [])
         status.value = 'loaded'
       } catch (error) {
         console.error('Failed to fetch follow-ups:', error)
@@ -65,5 +67,5 @@ export const useFollowUpsStore = defineStore('followups', () => {
   const ensureLoaded = () => (status.value === 'idle' || status.value === 'failed' ? fetchFollowups() : Promise.resolve())
   const count = computed(() => items.value.size)
 
-  return { items, status, offsetMinutes, count, lists, upsert, fetchFollowups, ensureLoaded }
+  return { items, status, offsetMinutes, noToolsSessions, count, lists, upsert, fetchFollowups, ensureLoaded }
 })

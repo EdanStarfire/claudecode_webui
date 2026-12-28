@@ -98,6 +98,7 @@ class LegionCoordinatorPort(Protocol):
         metadata: dict | None = None,
         inject_timestamp: bool = True,
         sender_type: SenderType = SenderType.USER,
+        comm_id: str | None = None,
     ) -> dict: ...
 
     async def start_session(

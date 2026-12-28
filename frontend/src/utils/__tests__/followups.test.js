@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { addDays, buildFollowUpLists, dueChip, serverToday, validateFollowUpForm, dateLabel } from '../followups'
+import { addDays, buildFollowUpLists, deliveryLine, dueChip, replyStateText, serverToday, validateFollowUpForm, dateLabel } from '../followups'
 
 const f = (id, extra = {}) => ({ followup_id: id, session_id: 's1', direction: 'you', status: 'open', due: null, created_at: `2026-12-0${id.length}T10:00:00Z`, ...extra })
 
@@ -44,7 +44,31 @@ describe('follow-up lists', () => {
     expect(l.snoozed.map((x) => x.followup_id)).toEqual(['s1'])
     expect(l.ignoredOthers.map((x) => x.followup_id)).toEqual(['i1'])
     expect(l.ignoredYou).toEqual([])
-    expect(l.next).toEqual([])
+    expect(l.next.map((x) => x.followup_id)).toEqual(['r1']) // a replied item keeps its place; its row shows the reply state
+  })
+  it('lists closed items whose reply never arrived apart', () => {
+    const l = buildFollowUpLists([f('d1', { status: 'done', undelivered_reply: { text: 't' } }), f('d2', { status: 'done' }), f('o1', { undelivered_reply: { text: 't' } })], today)
+    expect(l.undelivered.map((x) => x.followup_id)).toEqual(['d1'])
+    expect(l.next.map((x) => x.followup_id)).toEqual(['o1'])
+  })
+})
+
+describe('reply composer line', () => {
+  const s = (extra) => ({ state: 'active', is_processing: false, queue_paused: false, ...extra })
+  it('says what happens for each session state', () => {
+    expect(deliveryLine(s()).text).toContain('idle')
+    expect(deliveryLine(s({ is_processing: true })).text).toContain('working')
+    expect(deliveryLine(s({ state: 'paused' })).text).toContain('prompt')
+    expect(deliveryLine(s({ state: 'terminated' })).text).toContain('started')
+    expect(deliveryLine(s({ queue_paused: true })).text).toContain('paused')
+    expect(deliveryLine(s({ state: 'error' }))).toMatchObject({ canSend: false })
+    expect(deliveryLine(s()).canSend).toBe(true)
+  })
+  it('words the reply state of a row', () => {
+    expect(replyStateText({ reply: { state: 'queued' } }, s())).toBe('Reply queued')
+    expect(replyStateText({ reply: { state: 'queued' } }, s({ queue_paused: true }))).toContain('paused')
+    expect(replyStateText({ reply: { state: 'delivered' } }, s())).toBe('Reply delivered, waiting for the agent')
+    expect(replyStateText({}, s())).toBe('')
   })
 })
 

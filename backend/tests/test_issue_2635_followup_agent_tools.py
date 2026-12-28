@@ -146,7 +146,8 @@ async def test_update_replied_not_blocked(env):
     fid = (await add(env))["followup_id"]
     env.svc._find("s1", fid)["status"] = "replied"  # AG9 owns the transition into it
     res = await env.tools._update("s1", {"followup_id": fid, "note": "thanks"})
-    assert not res["is_error"] and payload(res)["status"] == "replied"
+    assert not res["is_error"] and payload(res)["status"] == "open"  # an update returns it (AG9)
+    env.svc._find("s1", fid)["status"] = "replied"
     res = await env.tools._close("s1", {"followup_id": fid, "reason": "answered"})
     assert not res["is_error"] and payload(res)["status"] == "done"
 

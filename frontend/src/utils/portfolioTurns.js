@@ -71,6 +71,7 @@ export function startedBy(turn) {
   switch (turn?.trigger) {
     case 'comm': return detail ? `comm from ${detail}` : 'a comm'
     case 'schedule': return detail ? `schedule ${detail}` : 'a schedule'
+    case 'followup_reply': return detail ? `your reply to: ${detail}` : 'your reply to a follow-up'
     case 'queue': return 'the queue'
     default: return 'you'
   }
@@ -386,6 +387,7 @@ export function startLabel(turn) {
   switch (source) {
     case 'comm': return detail.startsWith('relay:') ? 'Slack' : `From ${sm?.sender?.name || detail || 'agent'}`
     case 'schedule': return detail ? `Scheduled: ${detail}` : 'Scheduled'
+    case 'followup_reply': return 'Your reply to a follow-up'
     case 'queue': return 'Queued'
     default: return 'You'
   }
@@ -395,6 +397,11 @@ export function startLabel(turn) {
 export function startText(sm, parseInstruction) {
   if (!sm) return { text: '', received: null, plain: false }
   const raw = typeof sm.text === 'string' ? sm.text : ''
+  if (sm.followup_reply) {
+    // the owner's own words; what the agent received (follow-up context included) is the fold
+    const own = typeof sm.followup_reply.text === 'string' ? sm.followup_reply.text : ''
+    return { text: own || raw, received: own ? raw : null, plain: false, context: sm.followup_reply.what ? `Reply to follow-up: ${sm.followup_reply.what}` : 'Reply to a follow-up' }
+  }
   if (sm.slack) {
     const parsed = sm.slack.kind === 'instruction' && !sm.truncated ? parseInstruction(raw) : null
     return { text: parsed ? parsed.text : raw, received: parsed ? raw : null, plain: true }

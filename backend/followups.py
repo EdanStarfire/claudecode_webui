@@ -6,8 +6,8 @@ flow (AG9) are thin callers. Storage is one ``followups.json`` per session
 (``sessions/{id}/followups.json``), mirrored in memory so the fleet request never reads a
 session history. Follow-up text is never written to logs.
 
-Statuses: ``open``, ``snoozed``, ``replied`` (reserved: AG9 owns the transitions into it),
-``done``, ``ignored``. An operation whose target status already holds is a no-op
+Statuses: ``open``, ``snoozed``, ``replied`` (the owner's reply is queued or delivered and the
+agent has not acted yet; only the reply flow moves an item into it), ``done``, ``ignored``. An operation whose target status already holds is a no-op
 (``changed=False``: no history entry, no event). Everything else that does not fit the
 current status is refused and changes nothing.
 """
@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ MAX_WHAT = 500
 MAX_WHY = 2000
 MAX_WHO = 200
 MAX_REASON = 1000
+MAX_REPLY = 10000  # characters of an owner reply
 MAX_HISTORY = 500  # entries kept per item (oldest dropped)
 
 # A snoozed item returns to ``open`` at this local wall-clock time on its due date.
@@ -50,6 +51,11 @@ SWEEP_INTERVAL_SECONDS = 60.0
 
 DEFAULT_CLOSED_PAGE = 100
 MAX_CLOSED_PAGE = 500
+
+REASON_NO_UPDATE = "No update from the agent after your reply"
+REASON_CANCELLED = "The reply was cancelled before it was delivered."
+REASON_EXPIRED = "The reply expired after 24 hours in the queue."
+REASON_LOST = "The queued reply could not be found after the server restarted."
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EDITABLE = ("what", "why", "who", "due", "direction")
@@ -135,8 +141,26 @@ def _load_file(path: Path) -> list[dict[str, Any]]:
             parse_due(it["due"])
         if not isinstance(it.get("history"), list):
             it["history"] = []
+        it.setdefault("reply", None)
+        it.setdefault("undelivered_reply", None)
         seen.add(it["followup_id"])
     return raw["items"]
+
+
+class ReplyPort(Protocol):
+    """What the reply flow needs from the queue and the session (bound by the coordinator)."""
+
+    def running_sessions(self) -> list[str]: ...
+
+    async def session_status(self, session_id: str) -> dict[str, Any] | None: ...
+
+    async def is_processing(self, session_id: str) -> bool: ...
+
+    async def enqueue(
+        self, session_id: str, content: str, stamp: dict[str, Any], queue_id: str
+    ) -> None: ...
+
+    async def queue_item(self, session_id: str, queue_id: str) -> tuple[str, str | None] | None: ...
 
 
 class FollowUpService:
@@ -156,6 +180,9 @@ class FollowUpService:
         self._items: dict[str, list[dict[str, Any]]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._task: asyncio.Task | None = None
+        self._port: ReplyPort | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self.tool_sessions: set[str] = set()  # sessions launched with the follow-up tools
         self._load_all()
 
     # ------------------------------------------------------------------ persistence
@@ -268,12 +295,16 @@ class FollowUpService:
             item["agent_updated"] = False
 
     def _set_status(
-        self, item: dict[str, Any], new: str, actor: str, reason: str | None
+        self, item: dict[str, Any], new: str, actor: str, reason: str | None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         now = self._iso_now()
-        item["history"].append(
-            {"at": now, "actor": actor, "from": item["status"], "to": new, "reason": reason}
-        )
+        entry = {"at": now, "actor": actor, "from": item["status"], "to": new, "reason": reason}
+        if extra:
+            entry.update(extra)
+        if actor == "agent" and item.get("reply"):
+            entry["after_reply"] = item["reply"]["reply_id"]  # AC19
+        item["history"].append(entry)
         del item["history"][:-MAX_HISTORY]
         item["status"] = new
         if new in CLOSED_STATUSES:
@@ -334,6 +365,8 @@ class FollowUpService:
             "updated_at": now,
             "closed_at": None,
             "agent_updated": False,
+            "reply": None,  # the owner's reply in flight: {reply_id, queue_id, state, text, ...}
+            "undelivered_reply": None,  # a reply that never arrived: {text, reason, ...}
             "revision": 1,
             "history": [],
         }
@@ -414,8 +447,8 @@ class FollowUpService:
     ) -> tuple[dict[str, Any], bool]:
         """The agent's update (AG7): edit what/why/who/due/direction and/or add a note.
 
-        An open or replied item stays in its status; a snoozed one returns to ``open`` at
-        once; an ignored one stays ignored (the item only gets the agent-updated flag, so
+        An open item stays open; a snoozed or replied one returns to ``open`` at
+        once (a reply that is still queued stays tracked); an ignored one stays ignored (the item only gets the agent-updated flag, so
         the owner sees it); a done one is refused. Every applied update adds one history
         entry, carrying the note.
         """
@@ -459,14 +492,18 @@ class FollowUpService:
                 return public_item(item), False
             item.update({k: new[k] for k in _EDITABLE})
             status = item["status"]
-            if status == "snoozed":
+            if status in ("snoozed", "replied"):
                 self._set_status(item, "open", "agent", note or "agent_update")
             else:
-                item["history"].append({
+                entry = {
                     "at": self._iso_now(), "actor": "agent", "from": status, "to": status,
                     "reason": note, "update": True,
-                })
+                }
+                if item.get("reply"):
+                    entry["after_reply"] = item["reply"]["reply_id"]
+                item["history"].append(entry)
                 del item["history"][:-MAX_HISTORY]
+            self._settle_reply(item, "agent_update")
             self._touch(item, "agent")
             self._commit(session_id, item, before)
             return public_item(item), True
@@ -540,6 +577,7 @@ class FollowUpService:
             if until is not None:
                 item["due"] = until
             self._set_status(item, target, actor, reason)
+            self._settle_reply(item, f"{actor}_{target}")
             self._touch(item, actor)
             self._commit(session_id, item, before)
             return public_item(item), True
@@ -574,13 +612,15 @@ class FollowUpService:
     # ------------------------------------------------------------------ reads
 
     def list_fleet(self) -> list[dict[str, Any]]:
-        """Open, snoozed and replied items plus ignored ones the agent updated since the
-        owner last acted. Memory only: never touches a session history."""
+        """Open, snoozed and replied items, ignored ones the agent updated since the owner last
+        acted, and closed ones whose reply never arrived. Memory only: never touches a history."""
         out = []
         for items in self._items.values():
             for it in items:
-                if it["status"] in OPEN_STATUSES or (
-                    it["status"] == "ignored" and it.get("agent_updated")
+                if (
+                    it["status"] in OPEN_STATUSES
+                    or (it["status"] == "ignored" and it.get("agent_updated"))
+                    or it.get("undelivered_reply")
                 ):
                     out.append(public_item(it))
         out.sort(key=lambda i: (i["created_at"], i["followup_id"]))
@@ -632,6 +672,348 @@ class FollowUpService:
 
     async def history(self, session_id: str, followup_id: str) -> list[dict[str, Any]]:
         return copy.deepcopy(self._find(session_id, followup_id)["history"])
+
+    # ------------------------------------------------------------------ replies (AG9)
+
+    def sessions_without_tools(self) -> list[str]:
+        """Running sessions that cannot update or close an item until restarted."""
+        running = self._port.running_sessions() if self._port else []
+        return sorted(sid for sid in running if sid not in self.tool_sessions)
+
+    def bind_reply_port(self, port: ReplyPort) -> None:
+        """The queue side of the reply flow (set by the coordinator)."""
+        self._port = port
+
+    def _reply_entry(self, item: dict[str, Any], reply_id: str) -> dict[str, Any] | None:
+        for entry in reversed(item["history"]):
+            if (entry.get("reply") or {}).get("reply_id") == reply_id:
+                return entry["reply"]
+        return None
+
+    def _note_reply(self, item: dict[str, Any], reply_id: str, **fields: Any) -> None:
+        rec = self._reply_entry(item, reply_id)
+        if rec is not None:
+            rec.update(fields)
+
+    def _settle_reply(self, item: dict[str, Any], outcome: str) -> None:
+        """A delivered reply stops being tracked once the item moved on (a queued one stays: its
+        delivery can still fail and then the owner must be told)."""
+        reply = item.get("reply")
+        if reply and reply["state"] == "delivered":
+            self._note_reply(item, reply["reply_id"], outcome=outcome, ended_at=self._iso_now())
+            item["reply"] = None
+
+    @staticmethod
+    def build_reply_message(item: dict[str, Any], text: str, *, closing: bool, closed: bool) -> str:
+        """The one owner message a reply sends. The owner's text comes last and unchanged, so
+        nothing in it can pass for a line of the header."""
+        lines = [
+            "The owner is replying to one of your follow-ups.",
+            f"Follow-up id: {item['followup_id']}",
+            f"Direction: {'for the owner to act on' if item['direction'] == 'you' else 'waiting on others'}",
+        ]
+        if item.get("who"):
+            lines.append(f"Who: {item['who']}")
+        lines.append(f"What: {item['what']}")
+        if item.get("why"):
+            lines.append(f"Why: {item['why']}")
+        lines.append(f"Due: {item['due'] or 'no date'}")
+        lines.append(f"Created: {item['created_at']} by {'the owner' if item['source'] == 'owner' else 'you'}")
+        if closing:
+            lines.append("Status: the owner has already closed this follow-up with this reply.")
+            lines.append("Nothing needs closing. Add a new follow-up only if something new is needed.")
+        elif closed:
+            lines.append(f"Status: this follow-up is already {item['status']}; the owner sent the reply anyway.")
+        else:
+            lines.append(
+                "Close it with close_followup, change it with update_followup (add a note) or "
+                "record a new follow-up with add_followup, as the reply requires."
+            )
+        lines += ["", "The owner's reply (everything below, unchanged):", text]
+        return "\n".join(lines)
+
+    async def reply(
+        self,
+        session_id: str,
+        followup_id: str,
+        *,
+        text: Any,
+        mark_done: bool = False,
+        send_anyway: bool = False,
+        expected_revision: int | None = None,
+    ) -> dict[str, Any]:
+        """Send the owner's reply to the item's session as one when-idle message.
+
+        "Send reply" moves the item to ``replied``; "Reply and mark done" closes it at once with
+        the text as reason. An already closed item is refused unless ``send_anyway`` (then only
+        the message is sent). Returns the item."""
+        if not isinstance(text, str) or not text.strip():
+            raise FollowUpError("validation", "text: is required", "text")
+        if len(text) > MAX_REPLY:
+            raise FollowUpError(
+                "validation", f"text: cannot exceed {MAX_REPLY} characters", "text", limit=MAX_REPLY
+            )
+        if self._port is None:
+            raise FollowUpError("unavailable", "Replies are not available")
+        status = await self._port.session_status(session_id)
+        if status is None:
+            raise FollowUpError("session_not_found", "Session not found")
+        if status.get("error"):
+            raise FollowUpError(
+                "session_error",
+                "The session is in an error state and cannot receive messages. Restart it first.",
+            )
+        async with self._lock(session_id):
+            item = self._find(session_id, followup_id)
+            self._check_revision(item, expected_revision)
+            if item.get("reply"):
+                raise FollowUpError(
+                    "reply_in_flight", "A reply to this follow-up is already on its way",
+                    current=public_item(item),
+                )
+            closed = item["status"] in CLOSED_STATUSES
+            if closed and not send_anyway:
+                raise FollowUpError(
+                    "closed", self.closed_message(item), status=item["status"],
+                    closed_by=item["closed_by"], close_reason=item["close_reason"],
+                )
+            closing = bool(mark_done) and not closed
+            before = copy.deepcopy(item)
+            reply_id, queue_id, now = str(uuid.uuid4()), str(uuid.uuid4()), self._iso_now()
+            content = self.build_reply_message(item, text, closing=closing, closed=closed)
+            record = {
+                "reply_id": reply_id, "text": text, "mark_done": closing, "sent_at": now,
+                "delivered_at": None, "queue_id": queue_id, "outcome": None,
+            }
+            if closing:
+                self._set_status(item, "done", "owner", text[:MAX_REASON], {"reply": record})
+            elif closed:
+                item["history"].append({
+                    "at": now, "actor": "owner", "from": item["status"], "to": item["status"],
+                    "reason": None, "update": True, "reply": record,
+                })
+            else:
+                self._set_status(item, "replied", "owner", None, {"reply": record})
+            del item["history"][:-MAX_HISTORY]
+            item["reply"] = {
+                "reply_id": reply_id, "queue_id": queue_id, "state": "queued", "text": text,
+                "mark_done": closing, "sent_at": now, "delivered_at": None,
+            }
+            item["undelivered_reply"] = None
+            self._touch(item, "owner")
+            self._commit_silent(session_id, item, before)
+            stamp = {
+                "followup_id": followup_id, "reply_id": reply_id, "what": item["what"][:120],
+                "text": text, "done": closing,
+            }
+            try:
+                # reset_session=False: never let the session's queue setting reset it (AC4)
+                await self._port.enqueue(session_id, content, stamp, queue_id)
+            except Exception as e:
+                item.clear()
+                item.update(before)
+                self._save(session_id)
+                raise FollowUpError(
+                    "reply_not_queued", f"The reply could not be queued: {e}"
+                ) from e
+            self._notify(item)
+            return public_item(item)
+
+    def _commit_silent(self, session_id: str, item: dict[str, Any], before: dict[str, Any]) -> None:
+        try:
+            self._save(session_id)
+        except Exception:
+            item.clear()
+            item.update(before)
+            raise
+
+    async def dismiss_undelivered(
+        self, session_id: str, followup_id: str, *, expected_revision: int | None = None
+    ) -> tuple[dict[str, Any], bool]:
+        """The owner has seen that a reply never arrived (or sent the text again elsewhere)."""
+        async with self._lock(session_id):
+            item = self._find(session_id, followup_id)
+            self._check_revision(item, expected_revision)
+            if not item.get("undelivered_reply"):
+                return public_item(item), False
+            before = copy.deepcopy(item)
+            item["undelivered_reply"] = None
+            self._touch(item, "owner")
+            self._commit(session_id, item, before)
+            return public_item(item), True
+
+    # Queue events. The queue's saved status decides every outcome (never an event name).
+
+    def queue_event(
+        self, event: str, session_id: str, queue_id: str, stamp: dict[str, Any], error: str | None
+    ) -> None:
+        """Called synchronously by the pending store; the work runs in a task so it can never
+        re-enter a lock held by the caller."""
+        try:
+            task = asyncio.get_running_loop().create_task(
+                self._handle_queue_event(event, session_id, queue_id, stamp, error)
+            )
+        except RuntimeError:
+            return
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def drain(self) -> None:
+        while self._tasks:
+            tasks = list(self._tasks)
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self._tasks.difference_update(tasks)
+
+    async def _handle_queue_event(
+        self, event: str, session_id: str, queue_id: str, stamp: dict[str, Any], error: str | None
+    ) -> None:
+        fid, reply_id = stamp.get("followup_id"), stamp.get("reply_id")
+        try:
+            async with self._lock(session_id):
+                try:
+                    item = self._find(session_id, fid)
+                except FollowUpError:
+                    return
+                before = copy.deepcopy(item)
+                changed = await self._apply_queue_event(
+                    item, event, queue_id, reply_id, stamp, error
+                )
+                if changed:
+                    self._touch(item, "system")
+                    self._commit(session_id, item, before)
+        except Exception:
+            logger.exception("Follow-up reply event failed for session %s", session_id)
+
+    async def _apply_queue_event(
+        self, item: dict[str, Any], event: str, queue_id: str, reply_id: str | None,
+        stamp: dict[str, Any], error: str | None,
+    ) -> bool:
+        reply = item.get("reply")
+        if event == "enqueued":
+            # A cancelled or failed reply sent again from the queue list is a NEW queue item
+            # (AC12): the item follows it.
+            undelivered = item.get("undelivered_reply")
+            if reply or not undelivered or undelivered.get("reply_id") != reply_id:
+                return False
+            now = self._iso_now()
+            item["reply"] = {
+                "reply_id": reply_id, "queue_id": queue_id, "state": "queued",
+                "text": undelivered["text"], "mark_done": undelivered["mark_done"],
+                "sent_at": now, "delivered_at": None,
+            }
+            item["undelivered_reply"] = None
+            if item["status"] in ("open", "snoozed") and not undelivered["mark_done"]:
+                self._set_status(item, "replied", "owner", None, {"reply": {
+                    "reply_id": reply_id, "text": undelivered["text"], "mark_done": False,
+                    "sent_at": now, "delivered_at": None, "queue_id": queue_id, "outcome": None,
+                }})
+            else:
+                self._note_reply(item, reply_id, queue_id=queue_id, outcome=None)
+            return True
+        if not reply or reply["queue_id"] != queue_id:
+            return False
+        if event == "delivered":
+            if reply["state"] != "queued":
+                return False
+            now = self._iso_now()
+            reply["state"], reply["delivered_at"] = "delivered", now
+            self._note_reply(item, reply["reply_id"], delivered_at=now)
+            if reply["mark_done"]:
+                item["close_sent"] = True
+            running = await self._port.is_processing(item["session_id"]) if self._port else True
+            if not running:  # the turn already ended
+                self._resolve_ended(item, REASON_NO_UPDATE)
+            return True
+        if event in ("failed", "cancelled"):
+            if reply["state"] != "queued":
+                return False
+            self._return_reply(item, self._undelivered_reason(event, error))
+            return True
+        return False
+
+    @staticmethod
+    def _undelivered_reason(event: str, error: str | None) -> str:
+        if event == "cancelled":
+            return REASON_CANCELLED
+        if error == "expired":
+            return REASON_EXPIRED
+        return f"The reply could not be delivered: {(error or 'unknown error')[:300]}"
+
+    def _return_reply(self, item: dict[str, Any], reason: str) -> None:
+        """A reply that never arrived: the item returns to ``open`` with the reason (unless the
+        owner already moved it), and the text is kept."""
+        reply, now = item["reply"], self._iso_now()
+        item["undelivered_reply"] = {
+            "reply_id": reply["reply_id"], "text": reply["text"], "mark_done": reply["mark_done"],
+            "reason": reason, "at": now,
+        }
+        item["reply"] = None
+        self._note_reply(item, reply["reply_id"], outcome="not_delivered", ended_at=now)
+        if item["status"] == "replied":
+            self._set_status(item, "open", "system", reason)
+
+    def _resolve_ended(self, item: dict[str, Any], reason: str) -> None:
+        """The turn started by the reply is over and the agent did not act on the item."""
+        reply = item["reply"]
+        self._note_reply(
+            item, reply["reply_id"], outcome="no_update", ended_at=self._iso_now()
+        )
+        item["reply"] = None
+        if item["status"] == "replied":
+            self._set_status(item, "open", "system", reason)
+
+    async def turn_ended(self, session_id: str, reason: str = REASON_NO_UPDATE) -> None:
+        """The session's turn ended (result, failure, interrupt) or the session was reset:
+        delivered replies the agent did not act on return their item to ``open``."""
+        if not any(
+            (it.get("reply") or {}).get("state") == "delivered"
+            for it in self._items.get(session_id, [])
+        ):
+            return
+        async with self._lock(session_id):
+            for item in list(self._items.get(session_id, [])):
+                if (item.get("reply") or {}).get("state") != "delivered":
+                    continue
+                before = copy.deepcopy(item)
+                self._resolve_ended(item, reason)
+                self._touch(item, "system")
+                try:
+                    self._commit(session_id, item, before)
+                except Exception:
+                    logger.exception("Could not persist reply outcome for session %s", session_id)
+
+    async def reconcile_replies(self) -> None:
+        """After a restart, from the queue's saved statuses: queued replies stay queued while
+        their item is still pending; everything else resolves. Never leaves ``replied`` for good."""
+        await self.drain()
+        if self._port is None:
+            return
+        for session_id, items in list(self._items.items()):
+            for item in list(items):
+                reply = item.get("reply")
+                if not reply:
+                    continue
+                found = await self._port.queue_item(session_id, reply["queue_id"])
+                async with self._lock(session_id):
+                    reply = item.get("reply")
+                    if not reply:
+                        continue
+                    before = copy.deepcopy(item)
+                    if reply["state"] == "delivered" or (found and found[0] == "delivered"):
+                        reply["state"] = "delivered"
+                        self._resolve_ended(item, REASON_NO_UPDATE)
+                    elif found and found[0] == "pending":
+                        reply["state"] = "queued"
+                        continue
+                    elif found and found[0] in ("failed", "cancelled"):
+                        self._return_reply(item, self._undelivered_reason(found[0], found[1]))
+                    else:
+                        self._return_reply(item, REASON_LOST)
+                    self._touch(item, "system")
+                    try:
+                        self._commit(session_id, item, before)
+                    except Exception:
+                        logger.exception("Could not persist reply recovery for session %s", session_id)
 
     # ------------------------------------------------------------------ lifecycle
 

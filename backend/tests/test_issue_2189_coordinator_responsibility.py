@@ -61,13 +61,15 @@ ALLOWLIST: dict[str, int] = {
     # Issue #2362: 349->350 — one `self._pending_boot = PendingBoot(self)` line.
     # Issue #2550: 351->352 — one `self.global_group_manager = core.global_group_manager` line.
     # Issue #2631: 352->353 — one `self.followups = core.followups` line.
-    "__init__": 353,
+    # Issue #2637: 353->354 — one `FollowUpReplyPort(self).wire()` line.
+    "__init__": 354,
     # --- Orchestration ---
     # Issue #2103: 69->70 — one `await self.relay_service.initialize()` line.
     # Issue #2103 stage 3a: 70->71 — one `await self.relay.inbound.start()` line.
     # Issue #2362: 71->72 — `await self._pending_boot.initialize()` (after the legacy queues)
     # plus `await self._pending_boot.arm()` as the last step, net one line.
-    "initialize": 72,
+    # Issue #2637: 72->73 — one `await self.followups.reconcile_replies()` line.
+    "initialize": 73,
     # Issue #2103 stage 3a: 23->24 — one `await self.relay.inbound.stop()` line.
     # Issue #2362: 24->25 — one `await self._pending_boot.stop()` line.
     "cleanup": 25,
@@ -97,7 +99,8 @@ ALLOWLIST: dict[str, int] = {
     # queue_processor.py and now builds+delivers a Comm through pending_store/
     # delivery_gate directly (the regression-fix site for the inject_timestamp
     # heuristic — see delivery_gate.py's _should_inject_timestamp() docstring).
-    "enqueue_message": 56,
+    # Issue #2637: 56->57 — the preset `comm_id` parameter line.
+    "enqueue_message": 57,
     "get_session_resources": 12,
     "get_mcp_status": 12,
     "get_archive_resources": 13,

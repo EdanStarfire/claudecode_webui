@@ -52,6 +52,10 @@ owner (or from someone outside this conversation), e.g. "please review PR #2420"
 block you. Record one item per distinct ask. Dates are calendar dates as YYYY-MM-DD; every answer
 states today's date so you can compute relative dates.
 
+When the owner replies to an item, you receive a message with its follow-up id: close it
+(close_followup) when the reply resolves it, update it (update_followup, with a note) when
+something is still open, or add a new item. An item left untouched returns to the owner.
+
 Do NOT record: a question you need answered now (ask it in your reply), work you will do
 yourself, or anything when nothing is needed from anyone."""
 

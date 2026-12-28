@@ -1,5 +1,5 @@
 <template>
-  <AagRow :entry="entry">
+  <AagRow :entry="entry" :class="{ 'aag-fu-replied': isReplied }" :data-reply-state="isReplied ? followup.reply?.state || 'queued' : null">
     <template #meta>
       <span class="aag-fu-chip" :data-tone="chip.tone" data-testid="aag-fu-chip">{{ chip.text }}</span>
       <span v-if="followup.status === 'snoozed'" data-testid="aag-fu-snoozed-until">Snoozed until {{ dateLabel(followup.due, today) }}</span>
@@ -7,21 +7,38 @@
       <span v-if="followup.direction === 'others'">Waiting {{ waitingText }}</span>
       <span>{{ followup.source === 'agent' ? 'Asked by the agent' : 'Added by you' }}</span>
       <span v-if="followup.agent_updated" class="aag-fu-updated" data-testid="aag-fu-updated">Updated by agent</span>
+      <span v-if="isReplied" class="aag-fu-reply-state" data-testid="aag-fu-reply-state">{{ replyText }}</span>
     </template>
     <template #detail>
       <p class="aag-fu-what" data-testid="aag-fu-what">{{ followup.what }}</p>
       <p v-if="followup.why" class="aag-fu-why" :title="followup.why" data-testid="aag-fu-why">{{ shorten(followup.why) }}</p>
+      <div v-if="followup.undelivered_reply" class="aag-fu-note aag-fu-undelivered" role="status" data-testid="aag-fu-undelivered">
+        <p class="aag-fu-undelivered-head">{{ undeliveredHead }}</p>
+        <p class="aag-fu-undelivered-reason" data-testid="aag-fu-undelivered-reason">{{ followup.undelivered_reply.reason }}</p>
+        <p v-if="isClosed" class="aag-fu-undelivered-text" data-testid="aag-fu-undelivered-text">{{ followup.undelivered_reply.text }}</p>
+        <div v-if="isClosed" class="aag-fu-buttons">
+          <button type="button" class="aag-btn aag-btn-primary" :disabled="busy" data-testid="aag-fu-resend" @click="actions.resend(followup)">Send again</button>
+          <button type="button" class="aag-btn" :disabled="busy" data-testid="aag-fu-dismiss" @click="actions.dismissUndelivered(followup)">Dismiss</button>
+        </div>
+        <p v-else class="aag-fu-hint">Your text is in the reply box when you choose Respond.</p>
+      </div>
       <p v-if="note" class="aag-fu-note" role="status" data-testid="aag-fu-note">{{ note }}</p>
       <AagFollowUpEditor v-if="editor" :key="editor.key" :followup="followup" :editor="editor" />
     </template>
     <template #actions>
-      <template v-if="followup.status === 'open' || followup.status === 'snoozed'">
+      <template v-if="followup.status === 'replied'">
+        <button type="button" class="aag-ib" v-bind="label('Mark done')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg></button>
+      </template>
+      <template v-else-if="isClosed">
+        <button v-if="followup.undelivered_reply" type="button" class="aag-btn" :disabled="busy" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Reopen</button>
+      </template>
+      <template v-else-if="followup.status === 'open' || followup.status === 'snoozed'">
         <button v-if="followup.status === 'snoozed'" type="button" class="aag-ib" :disabled="busy" v-bind="label('Reopen')" data-testid="aag-fu-reopen" @click="actions.reopen(followup)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg></button>
         <button type="button" class="aag-ib" v-bind="label('Respond to')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg></button>
         <button v-if="hasDue" type="button" class="aag-ib" v-bind="label('Snooze')" :aria-expanded="isOpen('snooze')" data-testid="aag-fu-snooze" @click="toggle('snooze', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></button>
         <button type="button" class="aag-ib" v-bind="label('Ignore')" :aria-expanded="isOpen('ignore')" data-testid="aag-fu-ignore" @click="toggle('ignore', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M6 6l12 12" /></svg></button>
       </template>
-      <button v-else type="button" class="aag-btn" :disabled="busy" :aria-label="`Reopen: ${shorten(followup.what, 60)}`" title="Reopen" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Reopen</button>
+      <button v-if="followup.status === 'ignored' && !followup.undelivered_reply" type="button" class="aag-btn" :disabled="busy" :aria-label="`Reopen: ${shorten(followup.what, 60)}`" title="Reopen" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Reopen</button>
       <button type="button" class="aag-ib aag-ib-primary" data-aag-open v-bind="label('Open session of')" data-testid="aag-open" @click="actions.openSession(followup, $event.currentTarget)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg></button>
     </template>
   </AagRow>
@@ -36,7 +53,7 @@ import { useProjectStore } from '@/stores/project'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { formatDuration } from '@/utils/portfolioLabels'
-import { dateLabel, dueChip, isDate } from '@/utils/followups'
+import { dateLabel, dueChip, isDate, replyStateText } from '@/utils/followups'
 import { shorten } from '@/utils/atAGlance'
 
 // Issue #2636: one follow-up row (both lists and all disclosures). Agent- and owner-written text is shown through text
@@ -56,6 +73,12 @@ const entry = computed(() => ({
   name: (session.value?.name || '').trim() || props.followup.session_id,
   projectName: projectStore.projects.get(session.value?.project_id)?.name || '',
 }))
+const isReplied = computed(() => props.followup.status === 'replied')
+const isClosed = computed(() => props.followup.status === 'done' || props.followup.status === 'ignored')
+const replyText = computed(() => replyStateText(props.followup, session.value))
+const undeliveredHead = computed(() => (isClosed.value
+  ? 'Your reply did not reach the agent.'
+  : 'Your reply was not delivered, so this item is back on the list.'))
 const hasDue = computed(() => isDate(props.followup.due))
 const chip = computed(() => dueChip(props.followup.due, today.value))
 const note = computed(() => actions.notes.value.get(props.followup.followup_id) || '')
@@ -72,7 +95,10 @@ function toggle(kind, event) {
   // one editor per row: opening another kind replaces it
   const id = props.followup.followup_id
   for (const k of ['done', 'snooze', 'ignore']) if (k !== kind && actions.editorOf(k, id)) actions.closeEditor(`${k}:${id}`, { restoreFocus: false })
-  actions.toggleEditor(kind, id, event.currentTarget, { reason: '', date: '' })
+  const f = props.followup
+  actions.toggleEditor(kind, id, event.currentTarget, {
+    reason: '', date: '', reply: f.undelivered_reply?.text || '', snapshot: f, gone: false, closedNotice: '', markDoneOnly: f.status === 'replied',
+  })
 }
 </script>
 
@@ -86,6 +112,13 @@ function toggle(kind, event) {
 .aag-fu-what { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--pf-text); }
 .aag-fu-why { margin: 2px 0 0; font-size: 12px; color: var(--pf-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
 .aag-fu-note { margin: 4px 0 0; padding: 4px 8px; font-size: 12px; border-left: 3px solid var(--pf-st-paused); background: var(--pf-accent-soft); color: var(--pf-text); }
+.aag-row.aag-fu-replied { border: 1px dashed var(--pf-muted); border-radius: 6px; padding: 8px; }
+.aag-fu-reply-state { font-weight: 600; color: var(--pf-text); }
+.aag-fu-undelivered p { margin: 0; }
+.aag-fu-undelivered-reason { color: var(--pf-muted); overflow-wrap: anywhere; }
+.aag-fu-undelivered-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aag-fu-delivery { margin: 0; font-size: 12px; color: var(--pf-text); }
+.aag-fu-delivery-stop { border-left: 3px solid var(--pf-st-error); padding-left: 6px; }
 .aag-fu-faint { color: var(--pf-muted); }
 
 .aag-ib { position: relative; width: var(--hdr-btn-size, 28px); height: var(--hdr-btn-size, 28px); padding: 0; border: 1px solid var(--pf-line); border-radius: var(--hdr-btn-radius, 6px); background: var(--pf-card); color: var(--pf-text); cursor: pointer; }
