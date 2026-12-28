@@ -166,7 +166,9 @@ export function createPortfolioTurnPanel({
     if (token !== openToken || storeKey() !== id) return
     if (e?.status === 'gone' && !state.run) { goneClose(); return }
     if (e?.status !== 'ready') return
-    const target = wantTurn && wantTurn >= 1 && wantTurn <= e.latest ? wantTurn : e.latest
+    // 'waiting' (issue #2633): the turn that owns the open request, else the latest
+    const wanted = wantTurn === 'waiting' ? e.waitingOn : wantTurn
+    const target = wanted && wanted >= 1 && wanted <= e.latest ? wanted : e.latest
     state.number = target
     if (e.latest === 0) return
     if (target !== e.latest) await ensureTurn(target)
