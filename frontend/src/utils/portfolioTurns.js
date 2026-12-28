@@ -41,7 +41,7 @@ export function interruptedBy(turn) {
 /** The status text of the header meta line. */
 export function turnStatusLabel(turn) {
   if (!turn) return ''
-  if (turn.status === 'continued') return `Continued in turn ${turn.continued_in ?? turn.number + 1}`
+  if (turn.status === 'continued') return 'Continued in'
   if (turn.status === 'interrupted') return interruptedBy(turn) === 'restart' ? 'Interrupted: process restarted' : 'Interrupted by user'
   return turnVisual(turn).label
 }
@@ -211,11 +211,11 @@ export function turnNotes(turn, previous, lookup = () => null, waitingOn = null)
     notes.push({ key: 'waiting', text: `Waiting on you in turn ${waitingOn}`, target: waitingOn })
   }
   if (previous && previous.status === 'continued' && previous.continued_in === turn.number) {
-    notes.push({ key: 'from', text: `Continued from turn ${previous.number}`, target: previous.number })
+    notes.push({ key: 'from', lead: 'Continued from', target: previous.number })
   }
   if (turn?.status === 'continued') {
     const to = turn.continued_in ?? turn.number + 1
-    notes.push({ key: 'in', text: `Continued in turn ${to}: a new message arrived while this turn was running`, target: to })
+    notes.push({ key: 'in', lead: 'Continued in', target: to, detail: 'a new message arrived while this turn was running' })
   }
   const follow = turn?.unprompted_segments
   if (Number.isFinite(follow) && follow > 0) {
