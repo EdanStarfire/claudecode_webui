@@ -109,8 +109,15 @@
             <template v-if="showTurn">
               <div v-if="notes.length" class="pf-thins" data-testid="turn-notes">
                 <div v-for="n in notes" :key="n.key" class="pf-thin" :data-note="n.key">
-                  <span aria-hidden="true">↪</span> {{ n.text }}
-                  <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
+                  <span aria-hidden="true">↪</span>
+                  <template v-if="n.lead">
+                    <PortfolioTurnRef :lead="n.lead" :turn="n.target" @jump="ctl.go" />
+                    <span v-if="n.detail" class="pf-thin-detail">{{ n.detail }}</span>
+                  </template>
+                  <template v-else>
+                    {{ n.text }}
+                    <button v-if="n.target" type="button" @click="ctl.go(n.target)">Go to turn {{ n.target }}</button>
+                  </template>
                 </div>
               </div>
               <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
@@ -164,6 +171,7 @@
           :error="ctl.state.replyError"
           :pending="ctl.state.pending"
           :queued="ctl.queued.value"
+          :waiting="ctl.queuedWaiting.value"
           :attachments="ctl.attachmentState.value"
           @expand="ctl.expandReply()"
           @collapse="ctl.collapseReply()"
@@ -173,6 +181,7 @@
           @attach="ctl.attachFiles"
           @remove-attachment="ctl.removeAttachment"
           @open-queue="ctl.openQueue()"
+          @dismiss-waiting="ctl.dismissQueuedWait()"
           @open-session="ctl.openSession()"
         />
         <PortfolioTurnResizer />
@@ -199,6 +208,7 @@ import { headerShowsHeadline, headlineFor, toMs, turnNotes, turnStatusLabel } fr
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
 import { runHeaderText } from '@/utils/portfolioRuns'
+import PortfolioTurnRef from './PortfolioTurnRef.vue'
 import PortfolioTurnSince from './PortfolioTurnSince.vue'
 import PortfolioTurnTray from './PortfolioTurnTray.vue'
 import PortfolioTurnSearch from './PortfolioTurnSearch.vue'

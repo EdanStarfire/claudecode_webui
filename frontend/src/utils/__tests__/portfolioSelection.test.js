@@ -110,7 +110,15 @@ describe('applicable', () => {
     expect(r.start).toEqual(['paused', 'created', 'term'])
     expect(r.midTurn).toEqual(['proc', 'paused'])
     expect(r.unread).toEqual(['idle'])
+    expect(r.read).toEqual([])
     expect(r.projects).toEqual(['p1'])
+  })
+  it('read = finished turn, not unread, not processing (the Mark unread rule)', () => {
+    const fin = { finished_turn_count: 2 }
+    const sess = { a: S('a', fin), b: S('b', fin), c: S('c'), d: S('d', { ...fin, is_processing: true }) }
+    const r = applicable(['a', 'b', 'c', 'd'], (id) => sess[id], { isUnread: (id) => id === 'b' })
+    expect(r.read).toEqual(['a'])
+    expect(r.unread).toEqual(['b'])
   })
   it('ERROR is not startable, TERMINATED is not stoppable, unknown ids are skipped', () => {
     const r = run(['err', 'term', 'ghost'])
