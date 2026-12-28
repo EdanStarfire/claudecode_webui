@@ -287,6 +287,33 @@ describe('selection bar', () => {
   })
 })
 
+describe('Mark unread N (issue #2617)', () => {
+  const read = (id, extra = {}) => sess(id, { finished_turn_count: 1, read_up_to: 1, ...extra })
+  it('marks the selected shown read sessions unread, counts the ones already unread, keeps the selection', async () => {
+    const r = await setup({ sessions: [read('a'), read('b'), unread('u'), sess('c'), read('p', { is_processing: true })], projects: [P('p1', 'Alpha', ['a', 'b', 'u', 'c', 'p'])] })
+    const spy = vi.spyOn(r.sStore, 'markUnread').mockResolvedValue()
+    await enter('a')
+    await click(tid('portfolio-selection-all'))
+    expect(tid('portfolio-selection-mark-unread').textContent.trim()).toBe('Mark unread 2')
+    expect(tid('portfolio-selection-mark-read').textContent.trim()).toBe('Mark read 1')
+    await click(tid('portfolio-selection-mark-unread'))
+    expect(spy.mock.calls.map((c) => c[0]).sort()).toEqual(['a', 'b'])
+    expect(toastTexts()).toContain('Marked 2 unread; 1 already unread')
+    expect(countText()).toBe('5 selected')
+  })
+
+  it('is absent while nothing selected is read; a failure names the sessions', async () => {
+    const r = await setup({ sessions: [unread('u'), read('a'), read('b')], projects: [P('p1', 'Alpha', ['u', 'a', 'b'])] })
+    vi.spyOn(r.sStore, 'markUnread').mockImplementation(async (id) => { if (id === 'b') throw new Error('nope') })
+    await enter('u')
+    expect(tid('portfolio-selection-mark-unread')).toBeNull()
+    await click(row('a')); await click(row('b'))
+    await click(tid('portfolio-selection-mark-unread'))
+    expect(toastTexts()).toContain('Marked 1 of 2 unread; 1 failed: b; 1 already unread')
+    errorSpy.mockClear()
+  })
+})
+
 describe('Mark read N', () => {
   it('marks the selected shown unread sessions, keeps the selection, names the count', async () => {
     const r = await setup({ sessions: [unread('a'), unread('b'), sess('c'), unread('p', { is_processing: true })], projects: [P('p1', 'Alpha', ['a', 'b', 'c', 'p'])] })

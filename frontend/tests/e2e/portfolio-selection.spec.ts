@@ -140,6 +140,12 @@ test.describe('Portfolio selection (#2458)', () => {
     await expect(toasts(page).filter({ hasText: 'Marked 1 read' })).toHaveCount(1);
     await expect(count(page)).toHaveText('3 selected');
 
+    // issue #2617: the read sessions can be marked unread again, same semantics as the single-session action
+    await expect(page.getByTestId('portfolio-selection-mark-unread')).toBeVisible();
+    await page.getByTestId('portfolio-selection-mark-unread').click();
+    await expect(toasts(page).filter({ hasText: /Marked \d+ unread/ })).toHaveCount(1);
+    await expect(count(page)).toHaveText('3 selected');
+
     // Move to group: enabled for one project with groups; the menu lists the group
     await page.getByTestId('portfolio-selection-move').click();
     // all three are unassigned, so Unassigned is omitted (nothing to do there)
@@ -312,6 +318,10 @@ test.describe('Portfolio selection evidence (#2458)', () => {
         await page.getByTestId('portfolio-selection-mark-read').click();
         await expect(toasts(page).filter({ hasText: 'Marked' })).toHaveCount(1);
         await frame(page, theme, 'Mark read toast above the bar', frames, /Marked 1 read/);
+        await expect(page.getByTestId('portfolio-selection-mark-unread')).toBeVisible();
+        await page.getByTestId('portfolio-selection-mark-unread').click();
+        await expect(toasts(page).filter({ hasText: /Marked \d+ unread/ })).toHaveCount(1);
+        await frame(page, theme, 'Mark unread toast above the bar', frames, /Marked \d+ unread/);
 
         // Esc layering: menu above select mode
         await menuBtn(sess(page, ids.running)).click();
