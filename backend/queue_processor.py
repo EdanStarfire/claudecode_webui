@@ -35,6 +35,12 @@ def queue_stamp(queue_id: str, metadata: dict | None) -> dict:
     return stamp
 
 
+def with_queue_stamp(queue_id: str, metadata: dict | None) -> dict:
+    """``metadata`` of a queued comm plus the ``queue`` stamp the delivered user record keeps
+    (issues #2459 / #2613: the turns API reads ``metadata.queue.queue_id``)."""
+    return {**(metadata or {}), "queue": queue_stamp(queue_id, metadata)}
+
+
 def _queue_stamp(item: Any) -> dict:
     return queue_stamp(item.queue_id, item.metadata)
 
