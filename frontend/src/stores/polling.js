@@ -13,6 +13,7 @@ import { useMcpStore } from './mcp'
 import { useMcpConfigStore } from './mcpConfig'
 import { useSecretsStore } from './secrets'
 import { useScheduleStore } from './schedule'
+import { useScheduleHealthStore } from './scheduleHealth'
 import { usePortfolioTrayStore } from './portfolioTray'
 import { useLinksStore } from './links'
 import { usePortfolioStintsStore } from './portfolioStints'
@@ -1245,11 +1246,13 @@ export const usePollingStore = defineStore('polling', () => {
     schedule_updated: (payload) => {
       const scheduleStore = useScheduleStore()
       scheduleStore.handleScheduleEvent(payload.data?.legion_id, payload.data || {})
+      useScheduleHealthStore().onScheduleChanged()  // issue #2638 (AG10)
     },
 
     schedule_execution: (payload) => {
       const scheduleStore = useScheduleStore()
       scheduleStore.handleScheduleExecution(payload.data?.legion_id, payload.data || {})
+      useScheduleHealthStore().onScheduleChanged()  // issue #2638 (AG10)
     },
 
     schedule_monitor_error: (payload) => {

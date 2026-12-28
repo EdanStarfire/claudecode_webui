@@ -2411,7 +2411,7 @@ async def test_issue_1817_pause_schedule_by_name():
     svc.resolve_schedule_for_minion.assert_awaited_once_with(
         "minion-123", schedule_id=None, schedule_name="Daily Report"
     )
-    svc.pause_schedule.assert_awaited_once_with("sched-abc")
+    svc.pause_schedule.assert_awaited_once_with("sched-abc", reason="agent")
 
 
 @pytest.mark.asyncio

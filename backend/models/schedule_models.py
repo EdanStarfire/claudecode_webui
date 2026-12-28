@@ -79,6 +79,20 @@ class Schedule:
     # Issue #2616: when False (default, also for schedules saved before it existed) a finished turn started
     # by this schedule does not make the session unread.
     mark_unread: bool = False
+    # Issue #2638: why the schedule is paused ("owner" | "agent" | "failures") and since when;
+    # None while active. Schedules paused before the field existed are derived in from_dict().
+    paused_reason: str | None = None
+    paused_at: float | None = None
+    # Issue #2638: latest failed run (also set while retrying); cleared by the next good run or resume.
+    last_failure_at: float | None = None
+    last_failure_message: str | None = None
+    # Issue #2638: latest missed run(s) (cause: downtime | still_queued | still_running |
+    # session_busy | session_waiting | session_error); cleared by the next run that starts in time.
+    missed_at: float | None = None
+    missed_cause: str | None = None
+    missed_count: int = 0
+    # Issue #2638: queue item of the latest queued prompt run (for the "still queued" check).
+    last_queue_id: str | None = None
 
     def to_dict(self, metrics: "ScheduleMetrics | None" = None) -> dict[str, Any]:
         """Convert to dictionary for serialization.
@@ -116,6 +130,14 @@ class Schedule:
             "fire_count": self.fire_count,
             "fire_at_source": self.fire_at_source,
             "mark_unread": self.mark_unread,
+            "paused_reason": self.paused_reason,
+            "paused_at": self.paused_at,
+            "last_failure_at": self.last_failure_at,
+            "last_failure_message": self.last_failure_message,
+            "missed_at": self.missed_at,
+            "missed_cause": self.missed_cause,
+            "missed_count": self.missed_count,
+            "last_queue_id": self.last_queue_id,
         }
         # Ephemeral fields (issue #578) - only include when set
         if self.session_config is not None:
@@ -163,6 +185,12 @@ class Schedule:
         data["mark_unread"] = bool(data.get("mark_unread", False))
         # Discard legacy field from old data
         data.pop("current_ephemeral_session_id", None)
+        # Issue #2638: schedules paused before the pause reason existed count as paused by the
+        # owner unless the failure count proves the scheduler paused them (it pauses once the
+        # count passes max_retries).
+        if data["status"] == ScheduleStatus.PAUSED and not data.get("paused_reason"):
+            proven = data.get("failure_count", 0) > data.get("max_retries", 3)
+            data["paused_reason"] = "failures" if proven else "owner"
         return cls(**data)
 
 
@@ -234,7 +262,7 @@ def is_error_status(status: str) -> bool:
 
     Error: failed, timeout, error
     Success: queued, delivered, discarded
-    Ignored: retry (intermediate — the retried fire generates its own record)
+    Ignored: retry (intermediate — the retried fire generates its own record), missed
     """
     return status in {"failed", "timeout", "error"}
 
@@ -309,3 +337,8 @@ def get_next_run(cron_expression: str, base_time: float | None = None) -> float:
     cron = croniter(cron_expression, base)
     next_dt = cron.get_next(datetime)
     return next_dt.timestamp()
+
+
+def get_next_run_after(cron_expression: str, after: float) -> float:
+    """Next cron time strictly after the given timestamp (same as get_next_run with base_time)."""
+    return get_next_run(cron_expression, base_time=after)
