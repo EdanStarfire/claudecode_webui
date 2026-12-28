@@ -301,7 +301,7 @@ export const useUIStore = defineStore('ui', () => {
 
   // Issue #2632: where each side of the Overview | Portfolio switch last was (project scope included), so At a Glance can
   // send the owner back there. Memory only; the target is re-validated against the live projects when used.
-  const lastViewRoutes = ref({ overview: '/', portfolio: '/portfolio' })
+  const lastViewRoutes = ref({ overview: '/overview', portfolio: '/portfolio' })
 
   function setLastViewRoutes(routes) {
     lastViewRoutes.value = { ...lastViewRoutes.value, ...routes }

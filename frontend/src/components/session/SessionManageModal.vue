@@ -333,6 +333,7 @@ import { usePollingStore } from '@/stores/polling'
 import { useMessageStore } from '@/stores/message'
 import { useLegionStore } from '@/stores/legion'
 import { api } from '@/utils/api'
+import { goToStartPage } from '@/utils/startPage'
 import { walkHierarchy, flattenHierarchy, findInHierarchy } from '@/utils/hierarchyUtils'
 
 const router = useRouter()
@@ -613,8 +614,8 @@ async function handleEndSession(force = false) {
     if (sessionStore.currentSessionId === sessionId) {
       await wsStore.disconnectSession()
       sessionStore.currentSessionId = null
-      // Navigate to home only if we ended the currently selected session
-      router.push('/')
+      // Navigate to the start page only if we ended the currently selected session
+      goToStartPage(router, uiStore.viewMode)
     }
     // If ending a different session, stay on current route
   } catch (error) {
@@ -630,8 +631,8 @@ async function handleEndSession(force = false) {
     if (sessionStore.currentSessionId === session.value?.session_id) {
       await wsStore.disconnectSession()
       sessionStore.currentSessionId = null
-      // Navigate to home only if we ended the currently selected session
-      router.push('/')
+      // Navigate to the start page only if we ended the currently selected session
+      goToStartPage(router, uiStore.viewMode)
     }
     // If ending a different session, stay on current route
   }
@@ -685,7 +686,7 @@ async function confirmDeleteSession() {
 
     // Navigate away if we're on the deleted session's page
     if (router.currentRoute.value.params.sessionId === sessionIdToDelete) {
-      router.push('/')
+      goToStartPage(router, uiStore.viewMode)
     }
 
     // Close modal
