@@ -71,7 +71,7 @@ for (const vp of VP_SET) {
       await expect(toggle(p2, 'schedule-mark-unread-edit')).toBeChecked({ timeout: 20_000 });
       await reveal(p2, 'schedule-mark-unread-edit');
       await frame(p2, theme, `${theme} ${vp.name} edit (on)`, frames);
-      await p2.goto('/#/settings/library/schedules');
+      await p2.goto('/#/settings/schedules');
       await expect(p2.getByTestId('schedule-unread-chip')).toHaveCount(1, { timeout: 20_000 });
       await frame(p2, theme, `${theme} ${vp.name} list (chip on the one that marks unread)`, frames);
       await ctx2.close();
