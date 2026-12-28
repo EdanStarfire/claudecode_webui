@@ -11,6 +11,7 @@ import path from 'node:path'
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const FIELD = /\b(last_viewed_at|last_completion_at)\b/
 const ALLOWED = {
+  'utils/atAGlance.js': 'finishedAtMs: finish time label and order of the Unread list',
   'utils/portfolioLabels.js': 'activityMs: newest activity time',
   'components/portfolio/PortfolioSessionRow.vue': 'sinceMs: unread age label',
   'components/project/ProjectOverview.vue': 'lastActive label',

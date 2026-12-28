@@ -3,6 +3,7 @@
     <div class="header-brand">
       <img class="header-logo" src="/favicon-32x32.png" alt="ccWebUI logo" width="20" height="20">
       <h1 class="header-title">ccWebUI</h1>
+      <AtAGlanceButton />
       <PortfolioViewSwitch />
     </div>
     <div class="header-right">
@@ -85,6 +86,7 @@ import { usePollingStore } from '@/stores/polling'
 import { useSessionStore } from '@/stores/session'
 import { useRoute, useRouter } from 'vue-router'
 import TrayDropdown from './TrayDropdown.vue'
+import AtAGlanceButton from './AtAGlanceButton.vue'
 import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
 import { useLongPress } from '@/composables/useLongPress'
 import { flushDebugBuffer } from '@/composables/useDebugBuffer'
@@ -417,6 +419,8 @@ function toggleAudit() {
 @media (max-width: 480px) {
   .header-row1 { padding: 0 8px; }
   .header-brand { gap: 4px; }
+  /* Issue #2632: the At a Glance button joined the brand block; the logo yields so the row still fits 360 px */
+  .header-logo { display: none; }
   .header-right { gap: 3px; }
 }
 

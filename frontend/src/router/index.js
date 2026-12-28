@@ -5,6 +5,7 @@ import NoSessionSelected from '../components/session/NoSessionSelected.vue'
 import SessionView from '../components/session/SessionView.vue'
 import ProjectOverview from '../components/project/ProjectOverview.vue'
 import PortfolioView from '../components/portfolio/PortfolioView.vue'
+import AtAGlanceView from '../components/ataglance/AtAGlanceView.vue'
 import AuditView from '../components/audit/AuditView.vue'
 import AnalyticsView from '../components/analytics/AnalyticsView.vue'
 import SettingsLayout from '../components/settings/SettingsLayout.vue'
@@ -16,6 +17,12 @@ const routes = [
     path: '/',
     name: 'home',
     component: NoSessionSelected
+  },
+  {
+    // Issue #2632 (At a Glance AG2): a section of its own; the Overview / Portfolio choice is untouched while on it.
+    path: '/at-a-glance',
+    name: 'at-a-glance',
+    component: AtAGlanceView
   },
   {
     path: '/audit',
@@ -198,7 +205,27 @@ router.beforeEach((to, from, next) => {
 // Entering /portfolio by any means (switch, URL, redirect) makes Portfolio the chosen view, so the
 // header switch never contradicts the page. After the navigation succeeded (a blocked one changes nothing).
 router.afterEach((to) => {
-  if (to.name === 'portfolio') useUIStore().setViewMode('portfolio')
+  const ui = useUIStore()
+  if (to.name === 'portfolio') ui.setViewMode('portfolio')
+  // Issue #2632: remember where each side of the switch last was (scope included) for the way back from At a Glance.
+  const first = (v) => (Array.isArray(v) ? v[0] : v)
+  if (to.name === 'portfolio') {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(to.query)) {
+      if (['panel', 'turn', 'run'].includes(k) || first(v) == null) continue
+      q.set(k, String(first(v)))
+    }
+    const project = first(to.query.project)
+    ui.setLastViewRoutes({
+      portfolio: q.toString() ? `/portfolio?${q}` : '/portfolio',
+      overview: project ? `/project/${encodeURIComponent(project)}` : '/',
+    })
+  } else if (to.name === 'project') {
+    const id = to.params.projectId
+    ui.setLastViewRoutes({ overview: `/project/${encodeURIComponent(id)}`, portfolio: `/portfolio?project=${encodeURIComponent(id)}` })
+  } else if (to.name === 'home') {
+    ui.setLastViewRoutes({ overview: '/', portfolio: '/portfolio' })
+  }
 })
 
 export default router

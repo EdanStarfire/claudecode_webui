@@ -299,6 +299,14 @@ export const useUIStore = defineStore('ui', () => {
     lastContentRoute.value = path
   }
 
+  // Issue #2632: where each side of the Overview | Portfolio switch last was (project scope included), so At a Glance can
+  // send the owner back there. Memory only; the target is re-validated against the live projects when used.
+  const lastViewRoutes = ref({ overview: '/', portfolio: '/portfolio' })
+
+  function setLastViewRoutes(routes) {
+    lastViewRoutes.value = { ...lastViewRoutes.value, ...routes }
+  }
+
   // Issue #1625: Schedules library grouping mode — persisted
   const schedulesGroupBy = ref(readStorage('schedulesGroupBy', 'legion'))
 
@@ -584,6 +592,7 @@ export const useUIStore = defineStore('ui', () => {
     resumeBatchDelaySeconds,
     sessionRecordingAvailable,
     lastContentRoute,
+    lastViewRoutes,
 
     // Actions
     toggleRightSidebar,
@@ -631,6 +640,7 @@ export const useUIStore = defineStore('ui', () => {
     setResumeBatchDelaySeconds,
     fetchCapabilities,
     setLastContentRoute,
+    setLastViewRoutes,
     setViewMode,
     schedulesGroupBy,
     schedulesCollapsedGroups,
