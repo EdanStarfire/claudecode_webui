@@ -72,7 +72,9 @@ async function open(browser: Browser, theme: Theme, viewport: { width: number; h
   await rewriteSessions(page);
   await page.goto(`/#${hash}`);
   await expect(page.getByTestId('portfolio-rows')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('portfolio-count-paused')).toHaveAccessibleName(ready, { timeout: 20_000 });
+  // issue #2612: phones (< 768 px) have no state chips in the bar; "All sessions · N" tells the sessions are loaded
+  if (viewport.width < 768) await expect(page.getByTestId('portfolio-bar-all')).toContainText('9', { timeout: 20_000 });
+  else await expect(page.getByTestId('portfolio-count-paused')).toHaveAccessibleName(ready, { timeout: 20_000 });
   return { context, page };
 }
 
@@ -112,7 +114,10 @@ const groupRows = (p: Page) => p.locator('[data-testid=portfolio-group-row] .pf-
 const names = (p: Page) => p.locator('[data-testid=portfolio-session-row] .pf-name').allTextContents();
 const pick = async (p: Page, name: string, key: string) => {
   await openPanel(p);
-  await p.getByTestId(`portfolio-view-${name}-${key}`).check({ force: true });
+  // issue #2612: phones have selects (group, sort) and segment buttons (density) instead of radios
+  if (name !== 'density' && (await p.getByTestId(`portfolio-view-${name}-select`).count())) await p.getByTestId(`portfolio-view-${name}-select`).selectOption(key);
+  else if (await p.getByTestId(`portfolio-view-${name}-${key}`).evaluate((el) => el.tagName === 'BUTTON')) await p.getByTestId(`portfolio-view-${name}-${key}`).click();
+  else await p.getByTestId(`portfolio-view-${name}-${key}`).check({ force: true });
 };
 
 test.describe('Portfolio view options (#2440)', () => {
@@ -244,8 +249,8 @@ test.describe('Portfolio view options (#2440)', () => {
     await context.close();
   });
 
-  test('601 px and wider: range buttons in the bar', async ({ browser }) => {
-    const { context, page } = await open(browser, 'light', { width: 601, height: 800 });
+  test('768 px and wider: range buttons in the bar', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', { width: 768, height: 800 });
     await expect(page.getByTestId('portfolio-control-bar').getByTestId('portfolio-range-1w')).toBeVisible();
     await openPanel(page);
     await expect(page.getByTestId('portfolio-options-time-range')).toHaveCount(0);

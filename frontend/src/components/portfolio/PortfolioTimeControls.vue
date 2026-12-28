@@ -90,8 +90,8 @@ function goNow() {
 }
 /* Issue #2612: phones: 32 px zoom buttons keep the bar at one row; on a coarse pointer the 44 px hit area is a transparent ::before */
 @media (max-width: 767.98px) {
-  .pf-control-compact .pf-tc-btn { position: relative; min-width: 30px; height: 32px; padding: 0; }
-  .pf-control-compact .pf-tc-btn::before { content: ''; position: absolute; inset: -6px -3px; }
+  .pf-control-compact .pf-tc-btn { position: relative; min-width: 32px; height: 32px; padding: 0; }
+  .pf-control-compact .pf-tc-btn::before { content: ''; position: absolute; inset: -6px; }
   .pf-control-compact .pf-now-btn { padding: 0 6px; }
 }
 </style>

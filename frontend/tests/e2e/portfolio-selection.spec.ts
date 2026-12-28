@@ -180,10 +180,13 @@ test.describe('Portfolio selection (#2458)', () => {
     await expect(count(page)).toHaveText('2 selected');
 
     // status filter: the stopped one stays selected and visible; the other is hidden and noted
-    await page.getByTestId('portfolio-count-stopped').click();
+    // (issue #2612: on a phone the state pills live in the options panel; the bar shows the chip)
+    await openPanel(page);
+    await page.getByTestId('portfolio-status-stopped').click();
+    await page.getByTestId('portfolio-options-button').click();
     await expect(count(page)).toHaveText('1 selected');
     await expect(page.getByTestId('portfolio-selection-hidden')).toContainText('+1 hidden by filter');
-    await page.getByTestId('portfolio-count-stopped').click();
+    await page.getByTestId('portfolio-bar-status-chip').click();
     await expect(count(page)).toHaveText('2 selected');
 
     // time controls never change the selection; no horizontal page scroll with the bar wrapped
@@ -305,10 +308,19 @@ test.describe('Portfolio selection evidence (#2458)', () => {
         await frame(page, theme, 'range after shift-click', frames, /\d selected/);
 
         // hidden by filter
-        await page.getByTestId('portfolio-count-stopped').click();
+        // (issue #2612: phones pick the state in the options panel and clear it with the bar's chip)
+        const phoneBar = vp.size.width < 768;
+        const toggleStopped = async () => {
+          if (!phoneBar) { await page.getByTestId('portfolio-count-stopped').click(); return; }
+          if (await page.getByTestId('portfolio-bar-status-chip').count()) { await page.getByTestId('portfolio-bar-status-chip').click(); return; }
+          await openPanel(page);
+          await page.getByTestId('portfolio-status-stopped').click();
+          await page.getByTestId('portfolio-options-button').click();
+        };
+        await toggleStopped();
         await frame(page, theme, 'bar: +K hidden by filter', frames, /hidden by filter/);
         await page.getByTestId('portfolio-selection-clear-hidden').click();
-        await page.getByTestId('portfolio-count-stopped').click();
+        await toggleStopped();
 
         // Mark read + Move to group (enabled)
         await page.getByTestId('portfolio-selection-all').click();

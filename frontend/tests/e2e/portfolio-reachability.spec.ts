@@ -55,7 +55,9 @@ async function open(browser: any, size: { width: number; height: number }) {
   });
   await page.goto(`/#/portfolio?project=${ids.project}`);
   await expect(page.getByTestId('portfolio-rows')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('portfolio-count-processing')).toBeVisible({ timeout: 20_000 });
+  // issue #2612: phones (< 768 px) have no state chips in the bar
+  if (size.width < 768) await expect(page.getByTestId('portfolio-bar-all')).toBeVisible({ timeout: 20_000 });
+  else await expect(page.getByTestId('portfolio-count-processing')).toBeVisible({ timeout: 20_000 });
   return { context, page };
 }
 
@@ -70,23 +72,46 @@ const openPanel = async (p: Page) => {
 };
 const noHScroll = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
+// issue #2612: the compact phone panel has selects (group, sort) and segment buttons (density) instead of radios, and no Clear all
+const pickView = async (p: Page, name: string, key: string) => {
+  const sel = p.getByTestId(`portfolio-view-${name}-select`);
+  if (await sel.count()) { await sel.selectOption(key); return; }
+  const el = p.getByTestId(`portfolio-view-${name}-${key}`);
+  if (await el.evaluate((n) => n.tagName === 'BUTTON')) await el.click(); else await el.check({ force: true });
+};
+const clearAll = async (p: Page) => {
+  if (await p.getByTestId('portfolio-clear-all').count()) await p.getByTestId('portfolio-clear-all').click();
+  else { if (await p.getByTestId('portfolio-status-clear').count()) await p.getByTestId('portfolio-status-clear').click(); if (await p.getByTestId('portfolio-search-clear').count()) await p.getByTestId('portfolio-search-clear').click(); }
+};
+
 for (const vp of SIZES) {
+  const phone = vp.size.width < 768;
   test.describe(`Portfolio reachability of the overview controls (${vp.name})`, () => {
     test('R1 status counts and R7 status filters: bar counts filter and restore, the panel lists all six plus All', async ({ browser }) => {
       const { context, page } = await open(browser, vp.size);
-      for (const k of ['processing', 'paused', 'error', 'unread', 'idle', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-count-${k}`)).toBeVisible();
-      await page.getByTestId('portfolio-count-unread').click();
+      if (phone) {
+        // issue #2612: no chip per state in the bar; the panel pill selects, the bar's chip clears
+        await expect(page.getByTestId('portfolio-status-counts')).toHaveCount(0);
+        await openPanel(page);
+        await page.getByTestId('portfolio-status-unread').click();
+        await page.getByTestId('portfolio-options-button').click();
+        await expect(page.getByTestId('portfolio-bar-status-chip')).toBeVisible();
+      } else {
+        for (const k of ['processing', 'paused', 'error', 'unread', 'idle', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-count-${k}`)).toBeVisible();
+        await page.getByTestId('portfolio-count-unread').click();
+      }
       await expect(sessionRows(page)).toHaveCount(1);
       await expect(sess(page, ids.unread)).toBeVisible();
-      await page.getByTestId('portfolio-count-unread').click();
+      if (phone) await page.getByTestId('portfolio-bar-status-chip').click();
+      else await page.getByTestId('portfolio-count-unread').click();
       await expect(sessionRows(page)).toHaveCount(5);
       await openPanel(page);
-      await expect(page.getByTestId('portfolio-status-all')).toBeVisible();
+      if (!phone) await expect(page.getByTestId('portfolio-status-all')).toBeVisible();
       for (const k of ['processing', 'paused', 'error', 'unread', 'quiet', 'stopped']) await expect(page.getByTestId(`portfolio-status-${k}`)).toBeVisible();
       await page.getByTestId('portfolio-status-stopped').click();
       await expect(sessionRows(page)).toHaveCount(1);
       await expect(sess(page, ids.stopped)).toBeVisible();
-      await page.getByTestId('portfolio-clear-all').click();
+      await clearAll(page);
       await expect(sessionRows(page)).toHaveCount(5);
       expect(await noHScroll(page)).toBe(true);
       await context.close();
@@ -110,13 +135,13 @@ for (const vp of SIZES) {
       await page.getByTestId('portfolio-search-input').fill('kid');
       await expect(sessionRows(page)).toHaveCount(1);
       await expect(sessionRows(page).getByTestId('portfolio-caret')).toHaveCount(0);
-      await page.getByTestId('portfolio-clear-all').click();
+      await clearAll(page);
       // density
       const h = async () => (await sess(page, ids.unread).boundingBox())!.height;
       const normal = await h();
-      await page.getByTestId('portfolio-view-density-compact').check({ force: true });
+      await pickView(page, 'density', 'compact');
       await expect.poll(h).toBeLessThan(normal);
-      await page.getByTestId('portfolio-view-density-normal').check({ force: true });
+      await pickView(page, 'density', 'normal');
       await expect.poll(h).toBe(normal);
       await context.close();
     });
@@ -124,17 +149,25 @@ for (const vp of SIZES) {
     test('R5 sort and R6 group: the four sorts and four groupings are selectable and change the list', async ({ browser }) => {
       const { context, page } = await open(browser, vp.size);
       await openPanel(page);
-      for (const k of ['created', 'name', 'activity', 'quiet']) await expect(page.getByTestId(`portfolio-view-sort-${k}`)).toBeVisible();
-      await page.getByTestId('portfolio-view-sort-name').check({ force: true });
-      await expect(page.getByTestId('portfolio-view-sort-name')).toBeChecked();
-      for (const k of ['project', 'status', 'custom', 'none']) await expect(page.getByTestId(`portfolio-view-group-${k}`)).toBeVisible();
-      await page.getByTestId('portfolio-view-group-custom').check({ force: true });
+      if (phone) {
+        // issue #2612: Group and Sort are selects on phones; every option is in the list
+        const sortOpts = await page.getByTestId('portfolio-view-sort-select').locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
+        expect(sortOpts).toEqual(expect.arrayContaining(['created', 'name', 'activity', 'quiet']));
+        const groupOpts = await page.getByTestId('portfolio-view-group-select').locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
+        expect(groupOpts).toEqual(expect.arrayContaining(['project', 'status', 'custom', 'none']));
+      } else {
+        for (const k of ['created', 'name', 'activity', 'quiet']) await expect(page.getByTestId(`portfolio-view-sort-${k}`)).toBeVisible();
+        for (const k of ['project', 'status', 'custom', 'none']) await expect(page.getByTestId(`portfolio-view-group-${k}`)).toBeVisible();
+      }
+      await pickView(page, 'sort', 'name');
+      if (!phone) await expect(page.getByTestId('portfolio-view-sort-name')).toBeChecked();
+      await pickView(page, 'group', 'custom');
       await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name')).toContainText([/Next/, /Unassigned/]);
-      await page.getByTestId('portfolio-view-group-status').check({ force: true });
+      await pickView(page, 'group', 'status');
       await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name').first()).toBeVisible();
-      await page.getByTestId('portfolio-view-group-none').check({ force: true });
+      await pickView(page, 'group', 'none');
       await expect(page.locator('[data-testid=portfolio-group-row]')).toHaveCount(0);
-      await page.getByTestId('portfolio-view-group-project').check({ force: true });
+      await pickView(page, 'group', 'project');
       await expect(projRow(page)).toBeVisible();
       await context.close();
     });

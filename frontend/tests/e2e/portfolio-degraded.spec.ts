@@ -172,7 +172,9 @@ test.describe('Portfolio degraded states (#2487)', () => {
     await rowsReady(page);
     await expect(page.getByTestId('portfolio-stints-notice')).toContainText('Timeline data unavailable');
     expect(await noHScroll(page)).toBe(true);
-    await page.getByTestId('portfolio-status-counts').getByRole('button').first().click(); // controls still respond
+    await page.getByTestId('portfolio-options-button').click(); // controls still respond (issue #2612: phones have no state chips in the bar)
+    await expect(page.getByTestId('portfolio-options-panel')).toBeVisible();
+    await page.getByTestId('portfolio-options-button').click();
     state.mode = 'ok';
     await page.getByTestId('portfolio-stints-retry').click();
     await expect(page.getByTestId('portfolio-stints-notice')).toHaveCount(0);

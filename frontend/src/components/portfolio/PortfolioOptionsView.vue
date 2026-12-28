@@ -14,7 +14,7 @@
           <option v-for="o in groups[0].options" :key="o.key" :value="o.key">{{ o.label }}</option>
         </select>
       </div>
-      <div class="pf-opt-row">
+      <div class="pf-opt-row" data-testid="portfolio-view-sort">
         <label class="pf-opt-rowl" for="pf-view-sort-sel">Sort</label>
         <select id="pf-view-sort-sel" class="pf-opt-select" :value="options.sort.value" data-testid="portfolio-view-sort-select" @change="options.setSort($event.target.value)">
           <option v-for="o in groups[1].options" :key="o.key" :value="o.key">{{ o.label }} ({{ o.hint }})</option>

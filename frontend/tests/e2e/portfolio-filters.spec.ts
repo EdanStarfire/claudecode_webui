@@ -75,7 +75,9 @@ async function open(browser: Browser, theme: Theme, viewport: { width: number; h
   await rewriteSessions(page);
   await page.goto(`/#${hash}`);
   await expect(page.getByTestId('portfolio-rows')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('portfolio-count-paused')).toHaveAccessibleName(ready, { timeout: 20_000 });
+  // issue #2612: phones (< 768 px) have no state chips in the bar; "All sessions · N" tells the sessions are loaded
+  if (viewport.width < 768) await expect(page.getByTestId('portfolio-bar-all')).toContainText('9', { timeout: 20_000 });
+  else await expect(page.getByTestId('portfolio-count-paused')).toHaveAccessibleName(ready, { timeout: 20_000 });
   return { context, page };
 }
 
@@ -221,7 +223,7 @@ test.describe('Portfolio filters (#2439)', () => {
     await context.close();
   });
 
-  test('Custom group filter (#2507) at 360 px: badge, summary line with Clear stay visible with the panel closed, no h-scroll', async ({ browser }) => {
+  test('Custom group filter (#2507) at 360 px: badge, chips with Clear stay visible with the panel closed, no h-scroll', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', PHONE_360);
     await expect(page.getByTestId('portfolio-options-badge')).toHaveCount(0);
     await openPanel(page);
@@ -230,30 +232,28 @@ test.describe('Portfolio filters (#2439)', () => {
     await page.getByTestId('portfolio-options-button').click();
     await expect(page.getByTestId('portfolio-options-panel')).toHaveCount(0);
     await expect(page.getByTestId('portfolio-options-badge')).toHaveText('2');
-    await expect(page.getByTestId('portfolio-scope-summary')).toBeVisible();
-    await expect(page.getByTestId('portfolio-scope-summary')).toContainText('Group: Beta Project › Doing, Alpha Project › Doing');
+    // issue #2612: the bar shows the selection as removable chips (one per kind), scrolling instead of wrapping
+    await expect(page.getByTestId('portfolio-bar-groups-chip')).toBeVisible();
+    await expect(page.getByTestId('portfolio-bar-groups-chip')).toContainText('Beta Project › Doing');
+    await expect(page.getByTestId('portfolio-bar-groups-chip')).toContainText('Alpha Project › Doing');
     expect(await noHScroll(page)).toBe(true);
     await expect(sessionRows(page)).toHaveCount(3);
-    await page.getByTestId('portfolio-summary-clear').click();
+    await page.getByTestId('portfolio-bar-groups-chip').click();
     await expect(sessionRows(page)).toHaveCount(9);
     await expect(page.getByTestId('portfolio-options-badge')).toHaveCount(0);
-    await expect(page.getByTestId('portfolio-scope-summary')).toBeHidden();
+    await expect(page.getByTestId('portfolio-bar-all')).toBeVisible();
     await context.close();
   });
 
-  test('360 px: counts wrap above the time controls, no page scroll, panel is full width', async ({ browser }) => {
+  test('360 px: one-row bar without state chips, no page scroll, panel is full width (#2612)', async ({ browser }) => {
     const { context, page } = await open(browser, 'sensitive-dark', PHONE_360);
     expect(await noHScroll(page)).toBe(true);
     const bar = (await page.getByTestId('portfolio-control-bar').boundingBox())!;
+    expect(bar.height).toBeLessThanOrEqual(52);
+    await expect(page.getByTestId('portfolio-status-counts')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-scope-summary')).toHaveCount(0);
     const time = (await page.getByTestId('portfolio-zoom-group').boundingBox())!;
-    const last = (await count(page, 'stopped').boundingBox())!;
-    expect(last.y + last.height).toBeLessThanOrEqual(time.y + 1);
-    for (const k of ['processing', 'paused', 'error', 'unread', 'idle', 'quiet', 'stopped']) {
-      const b = (await count(page, k).boundingBox())!;
-      expect(b.height).toBeGreaterThanOrEqual(31.5);
-      expect(b.x + b.width).toBeLessThanOrEqual(PHONE_360.width + 0.5);
-    }
-    await expect(page.getByTestId('portfolio-scope-summary')).toBeHidden();
+    expect(time.x + time.width).toBeLessThanOrEqual(PHONE_360.width + 0.5);
     await openPanel(page);
     const panel = (await page.getByTestId('portfolio-options-panel').boundingBox())!;
     expect(panel.x).toBeLessThanOrEqual(bar.x + 1);
