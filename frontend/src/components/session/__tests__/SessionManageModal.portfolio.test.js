@@ -19,6 +19,7 @@ const flush = () => new Promise(r => setTimeout(r, 0))
 const noop = { template: '<div />' }
 const routes = [
   { path: '/', component: noop },
+  { path: '/overview', name: 'home', component: noop },
   { path: '/portfolio', name: 'portfolio', component: noop },
   { path: '/session/:sessionId', name: 'session', component: noop },
   { path: '/project/:projectId', component: noop },
@@ -53,13 +54,13 @@ async function setup({ initialRoute, data = {}, current = true, sessionOverrides
 const click = async (re) => { await fireEvent.click(screen.getByText(re)); await flush() }
 
 describe('End Session: session page (unchanged)', () => {
-  it('terminates, clears the current session and navigates to /', async () => {
+  it('terminates, clears the current session and navigates to the Overview start page', async () => {
     const { router, sessionStore, disconnect } = await setup({ initialRoute: '/session/sess-1' })
     await click(/end session/i)
     expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/sess-1/terminate')
     expect(disconnect).toHaveBeenCalled()
     expect(sessionStore.currentSessionId).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/')
+    expect(router.currentRoute.value.path).toBe('/overview')
   })
 
   it('still navigates away when terminate fails', async () => {
@@ -67,7 +68,7 @@ describe('End Session: session page (unchanged)', () => {
     const { router, sessionStore } = await setup({ initialRoute: '/session/sess-1' })
     await click(/end session/i)
     expect(sessionStore.currentSessionId).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/')
+    expect(router.currentRoute.value.path).toBe('/overview')
   })
 
   it('ending a non-current session stays on the route', async () => {
@@ -93,14 +94,14 @@ describe('Mark Unread: session page (unchanged)', () => {
 })
 
 describe('Delete session (unchanged on the session page)', () => {
-  it('navigates to / when deleting the session whose page is open', async () => {
+  it('navigates to the Overview start page when deleting the session whose page is open', async () => {
     const { router, sessionStore } = await setup({ initialRoute: '/session/sess-1' })
     vi.spyOn(sessionStore, 'deleteSession').mockResolvedValue(['sess-1'])
     await fireEvent.click(screen.getAllByText(/^delete session$/i)[0])
     await flush()
     await fireEvent.click(document.querySelector('.modal-footer .btn-danger'))
     await flush()
-    expect(router.currentRoute.value.path).toBe('/')
+    expect(router.currentRoute.value.path).toBe('/overview')
   })
 })
 
