@@ -130,7 +130,19 @@ for (const theme of THEME_SET) {
       test.setTimeout(180_000);
       const { context, page } = await open(browser, theme, vp.size);
       await openPanel(page, 'sr-live');
-      await snap(page, theme, vp.name, 'a-search-row');
+      await expect(page.getByTestId('turn-search')).toHaveCount(0); // no permanent row: the icon is the only trace
+      const bodyTop = await page.getByTestId('turn-body').evaluate((el) => el.getBoundingClientRect().top);
+      await expect(page.getByTestId('turn-search-open')).toBeVisible();
+      await snap(page, theme, vp.name, 'a-search-closed');
+      await page.getByTestId('turn-menu').click();
+      await expect(page.getByRole('menuitem', { name: 'Search session…' })).toBeVisible();
+      await snap(page, theme, vp.name, 'j-icon-and-menu-entry');
+      await page.getByRole('menuitem', { name: 'Search session…' }).click();
+      await expect(page.getByTestId('turn-search-input')).toBeFocused();
+      await snap(page, theme, vp.name, 'a-search-bar');
+      await page.getByTestId('turn-search-close').click();
+      await expect(page.getByTestId('turn-search')).toHaveCount(0);
+      expect(await page.getByTestId('turn-body').evaluate((el) => el.getBoundingClientRect().top)).toBe(bodyTop); // exact previous layout
 
       await search(page, 'invoice');
       await expect(results(page)).toHaveCount(HITS.length);

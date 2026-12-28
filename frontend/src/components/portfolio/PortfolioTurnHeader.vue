@@ -13,6 +13,12 @@
         <button type="button" class="pf-ib" data-testid="turn-open-session" :aria-label="openLabel || OPEN_SESSION_LABEL" :title="openLabel || OPEN_SESSION_LABEL" @click="$emit('open-session')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
         </button>
+        <button
+          v-if="searchAvailable" type="button" class="pf-ib" :class="{ 'pf-on': searchOpen }" data-testid="turn-search-open" aria-label="Search session" title="Search session"
+          :aria-expanded="searchOpen ? 'true' : 'false'" :aria-controls="searchControls" @click="$emit('search')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l5 5" /></svg>
+        </button>
         <PortfolioMenuButton
           v-if="menu"
           ref="menuBtn"
@@ -119,6 +125,8 @@ import { OPEN_SESSION_LABEL, elapsedSeconds, formatDateTime, formatDuration, hea
 
 // Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
 const props = defineProps({
+  // issue #2618: the search icon (the panel owns the bar)
+  searchAvailable: { type: Boolean, default: false }, searchOpen: { type: Boolean, default: false }, searchControls: { type: String, default: null },
   name: { type: String, default: '' },
   project: { type: String, default: '' },
   turn: { type: Object, default: null },
@@ -150,7 +158,7 @@ const props = defineProps({
   // issue #2548: label of the open-session button in an archived run ("View in archive at this turn"); empty = the live label
   openLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'jump-newest', 'toggle-layout', 'jump-action'])
+const emit = defineEmits(['mark-read', 'open-session', 'step', 'close', 'jump', 'mode-picker', 'jump-newest', 'toggle-layout', 'jump-action', 'search'])
 const modeBtn = ref(null)
 // issue #2585: the Next button itself signals newer turns (count and newest number come from the "New turn" notice); never on a disabled button
 const attn = computed(() => !!props.turn && !!props.newTurn && props.turn.number < props.latest)

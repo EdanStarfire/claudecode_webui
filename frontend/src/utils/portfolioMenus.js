@@ -52,6 +52,8 @@ export function sessionMenuItems(session, { unread = false, project = null, glob
   const stuck = isStuckStopping(session, nowMs)
   const out = [item('open', 'Open session')]
   if (!panel) out.push(item('show-turn', 'Show last turn'))
+  // issue #2618: opens the panel's search bar on demand (no permanent search row)
+  else out.push(item('search-session', 'Search session…'))
   // issue #2593: opens the panel with the resource / link tray; N = files + links (null until the count is known, hidden at 0)
   if (!panel && resourceCount !== undefined && resourceCount !== 0) out.push(item('resources-links', resourceCount === null ? 'Resources and links…' : `Resources and links (${resourceCount})`))
   if (selectable && !panel) {

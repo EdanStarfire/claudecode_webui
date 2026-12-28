@@ -35,6 +35,7 @@
           :run-text="archivedRun ? runBadge : runText"
           :open-label="archivedRun ? 'View in archive at this turn' : ''"
           @jump-action="jumpToPrompt"
+          :search-available="!!searchBase" :search-open="search.isOpen.value" :search-controls="resultsId" @search="toggleSearch"
           :title-id="titleId"
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
@@ -59,8 +60,8 @@
           <button type="button" class="pf-btn pf-sm" data-testid="turn-run-back" @click="ctl.backToCurrent()">Back to current run</button>
         </div>
         <PortfolioTurnSearch
-          v-if="searchBase" ref="searchRowEl" data-no-step :open="search.isOpen.value" :query="search.query.value" :label="archivedRun ? 'Search this run' : 'Search session'" :results-id="resultsId"
-          @open="openSearch" @close="endSearch()" @submit="resultsRef?.focusFirst()" @update:query="(v) => (search.query.value = v)"
+          v-if="searchBase && search.isOpen.value" ref="searchRowEl" data-no-step :query="search.query.value" :label="archivedRun ? 'Search this run' : 'Search session'" :results-id="resultsId"
+          @close="endSearch()" @submit="resultsRef?.focusFirst()" @update:query="(v) => (search.query.value = v)"
         />
         <PortfolioSearchHitBar
           v-if="hit" data-no-step :index="search.currentIndex.value" :total="search.matches.value.length" :has-more="search.hasMore.value" :query="search.query.value"
@@ -597,6 +598,12 @@ function openSearch() {
   search.open()
   nextTick(() => searchRowEl.value?.focusInput())
 }
+// the header icon opens the bar (or returns to its input); the ⋯ menu entry asks through the controller
+function toggleSearch() {
+  if (search.isOpen.value) searchRowEl.value?.focusInput()
+  else openSearch()
+}
+watch(() => ctl.state.searchRequest?.token, () => { if (ctl.state.searchRequest && searchBase.value) toggleSearch() })
 function toggleResults() {
   resultsOpen.value = !resultsOpen.value
   if (resultsOpen.value) nextTick(() => resultsRef.value?.focusFirst())
@@ -609,7 +616,7 @@ function endSearch() {
   stopHighlight()
   const wasOpen = search.isOpen.value
   search.close()
-  if (wasOpen) nextTick(() => searchRowEl.value?.focusButton())
+  if (wasOpen) nextTick(() => panelEl.value?.querySelector('[data-testid="turn-search-open"]')?.focus())
 }
 function openHitInSession() {
   const m = hit.value?.match
