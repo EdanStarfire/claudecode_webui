@@ -31,9 +31,10 @@ import { parseInstruction } from '@/utils/relayInstruction'
 // Issue #2511: the question block, the turn's starting message above the response. Text is sanitised markdown (the
 // session view's renderer) or, for Slack envelopes, plain pre-wrapped text; collapsed beyond a few lines (CSS clamp,
 // fewer lines on a phone, one line while the turn waits on the owner) with Show more, expanded in place. No focus capture.
-const props = defineProps({ turn: { type: Object, required: true } })
+// Issue #2618: `expand` (a search hit lies in this message) opens it in full, once per value change.
+const props = defineProps({ turn: { type: Object, required: true }, expand: { type: Number, default: 0 } })
 const bodyEl = ref(null)
-const expanded = ref(false)
+const expanded = ref(props.expand > 0)
 const overflowing = ref(false)
 const noLayout = ref(true)
 
@@ -71,7 +72,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { ro?.disconnect() })
 // stepping to another turn never keeps the previous expansion or text
-watch(() => [props.turn.number, sm.value?.message_id], () => { expanded.value = false; overflowing.value = false; noLayout.value = true; nextTick(measure) })
+watch(() => props.expand, (n) => { if (n) expanded.value = true })
+watch(() => [props.turn.number, sm.value?.message_id], () => { expanded.value = !!props.expand; overflowing.value = false; noLayout.value = true; nextTick(measure) })
 </script>
 
 <style scoped>

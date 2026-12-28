@@ -191,10 +191,12 @@ describe('sessionMenuItems panel option', () => {
     const s = mk(state, { last_completion_at: '2026-01-01T00:00:00Z', is_processing: state === 'active' })
     const opts = { unread: true, selectable: true, descendants: 2 }
     const row = sessionMenuItems(s, opts).filter((i) => !['show-turn', 'select', 'select-subtree'].includes(i.key))
-    const panel = sessionMenuItems(s, { ...opts, panel: true }).filter((i) => i.key !== 'permission-mode' && i.key !== 'edit')
+    const panel = sessionMenuItems(s, { ...opts, panel: true }).filter((i) => i.key !== 'permission-mode' && i.key !== 'edit' && i.key !== 'search-session')
     expect(panel).toEqual(row.filter((i) => i.key !== 'edit'))
     expect(by(sessionMenuItems(s, { panel: true }), 'open')).toBeTruthy()
     expect(by(sessionMenuItems(s, { panel: true }), 'show-turn')).toBeUndefined()
+    expect(by(sessionMenuItems(s, { panel: true }), 'search-session').label).toBe('Search session…') // issue #2618
+    expect(by(sessionMenuItems(s), 'search-session')).toBeUndefined()
     expect(by(sessionMenuItems(s, { panel: true }), 'select')).toBeUndefined()
     expect(by(sessionMenuItems(s, { panel: true }), 'edit').title).toMatch(/Back returns/)
   })
