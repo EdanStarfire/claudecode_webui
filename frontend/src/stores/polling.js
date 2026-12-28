@@ -1164,6 +1164,9 @@ export const usePollingStore = defineStore('polling', () => {
       useGlobalGroupsStore().applyAssignments(payload.data?.changes)
     },
 
+    // Issue #2630: fleet attention entry of one session; consumed by the At a Glance page (AG4).
+    attention_changed: () => {},
+
     session_deleted: (payload) => {
       const sessionStore = useSessionStore()
       if (payload.data?.session_id) {

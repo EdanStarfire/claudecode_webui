@@ -964,6 +964,12 @@ class BackendApp:
         self.coordinator.add_processing_change_callback(self._on_processing_change)
         self.coordinator.add_session_reset_callback(self._on_session_reset)
         self.coordinator.add_session_deleted_callback(self._on_session_deleted)
+        # Issue #2630: fleet attention stream (prompts, errors, unread headlines)
+        attention = self.coordinator.attention
+        attention.emitter = self._broadcast_attention_changed
+        self.coordinator.add_state_change_callback(self._on_attention_state_change)
+        self.coordinator.add_metadata_change_callback(self._on_attention_metadata_change)
+        attention.start_catch_up()
         self.coordinator.add_tool_call_broadcast_callback(self._on_tool_call_broadcast)
         self.coordinator.set_rate_limit_broadcast_callback(self._broadcast_rate_limits_update)
 
@@ -1539,8 +1545,28 @@ class BackendApp:
                 scope=session_id, backend_id=self.tenant_context.backend_id,
             )
 
+    def _broadcast_attention_changed(self, data: dict) -> None:
+        """Emit attention_changed (issue #2630): one session's new attention entry (None = it
+        needs nothing any more) and the reason."""
+        try:
+            emit(
+                self.ui_queue, QUEUE_UI, "attention_changed", {"data": data},
+                scope=data.get("session_id"), backend_id=self.tenant_context.backend_id,
+            )
+        except Exception:
+            logger.exception("Error appending attention_changed")
+
+    async def _on_attention_state_change(self, state_data: dict) -> None:
+        session_id = state_data.get("session_id")
+        if session_id:
+            self.coordinator.attention.on_state_changed(session_id)
+
+    async def _on_attention_metadata_change(self, session_id: str) -> None:
+        self.coordinator.attention.on_metadata_changed(session_id)
+
     async def _on_session_reset(self, session_id: str):
         """Issue #500: Append session_reset to UI queue so frontend clears stale messages."""
+        await self.coordinator.attention.on_session_reset(session_id)
         try:
             # Issue #2305: pre-reset records must never reappear — restart the session
             # stream's cursor space (in place; new generation => new epoch, which the
@@ -1559,9 +1585,11 @@ class BackendApp:
     async def _on_session_deleted(self, session_id: str):
         """Issue #1986: Broadcast session_deleted so every open tab removes the session."""
         self._broadcast_session_deleted(session_id)
+        self.coordinator.attention.on_session_deleted(session_id)
 
     async def cleanup(self):
         """Cleanup resources"""
+        await self.coordinator.attention.stop()
         # Issue #2391: stop the periodic sidecar sweep
         sweeper = getattr(self, "_sidecar_sweeper", None)
         if sweeper is not None:

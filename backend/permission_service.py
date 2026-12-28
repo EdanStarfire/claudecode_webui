@@ -386,6 +386,10 @@ class PermissionService:
         session_pending = self.pending_by_session.setdefault(session_id, set())
         is_first_pending_for_session = not session_pending
         session_pending.add(request_id)
+        self._attention_raised(
+            session_id, request_id, tool_name, input_params, relay_gate_result is not None,
+            request_time,
+        )
 
         # Set session state to PAUSED while waiting for permission response
         # This provides visual feedback that the session is blocked on user input
@@ -427,10 +431,10 @@ class PermissionService:
             # Issue #1746: Only restore ACTIVE once no sibling request is
             # still open for this session — resolving one agent's request
             # must not clear another agent's still-open PAUSED state.
-            self._discard_pending(session_id, request_id)
+            decision = response.get("behavior")
+            self._discard_pending(session_id, request_id, self._close_reason(response))
             await self._maybe_resume_session(session_id)
 
-            decision = response.get("behavior")
             reasoning = f"User {decision}ed permission"
 
             # Issue #2103: relay prompt answer -> grant + optional policy promotion
@@ -580,6 +584,7 @@ class PermissionService:
             # Issue #2353: the waiting handler task was cancelled (CLI cancel, client
             # disconnect): clear the prompt from the card so nothing stays on screen.
             self.pending_permissions.pop(request_id, None)
+            self._discard_pending(session_id, request_id, "cancelled")
             if deny_card_on_cancel:
                 self._deny_card(session_id, tool_use_id, request_id, tool_name)
             raise
@@ -777,14 +782,42 @@ class PermissionService:
         except Exception:
             logger.exception("Failed to clear abandoned prompt card for %s", tool_name)
 
-    def _discard_pending(self, session_id: str, request_id: str) -> None:
-        """Remove request_id from the per-session open-request set (issue #1746)."""
+    def _discard_pending(
+        self, session_id: str, request_id: str, reason: str = "abandoned"
+    ) -> None:
+        """Remove request_id from the per-session open-request set (issue #1746). ``reason`` is
+        what the attention stream reports (answered, denied, cancelled, abandoned); only the
+        first removal of a request reports."""
         session_pending = self.pending_by_session.get(session_id)
-        if session_pending is None:
-            return
-        session_pending.discard(request_id)
-        if not session_pending:
-            self.pending_by_session.pop(session_id, None)
+        if session_pending is not None:
+            session_pending.discard(request_id)
+            if not session_pending:
+                self.pending_by_session.pop(session_id, None)
+        self._attention_closed(session_id, request_id, reason)
+
+    @staticmethod
+    def _close_reason(response: dict) -> str:
+        """How an answered request ended, for the attention stream."""
+        if response.get("behavior") == "allow":
+            return "answered"
+        why = response.get("reason")
+        if why == "interrupted":
+            return "cancelled"
+        if why in ("terminated", "timeout"):
+            return "abandoned"
+        return "denied"
+
+    def _attention_raised(self, session_id, request_id, tool_name, input_params, relay, raised_at):
+        attention = getattr(self.coordinator, "attention", None)
+        if attention is not None:
+            attention.prompt_raised(
+                session_id, request_id, tool_name, input_params, relay=relay, raised_at=raised_at
+            )
+
+    def _attention_closed(self, session_id: str, request_id: str, reason: str) -> None:
+        attention = getattr(self.coordinator, "attention", None)
+        if attention is not None:
+            attention.prompt_closed(session_id, request_id, reason)
 
     def is_pending_for_session(self, request_id: str, session_id: str) -> bool:
         """Pending AND registered for this session (``request_decision`` registers every request in
@@ -858,6 +891,9 @@ class PermissionService:
                 debug_logger.info(f"Cleaned up {len(request_ids)} pending permissions for session {session_id}")
 
             self.pending_by_session.pop(session_id, None)
+            attention = getattr(self.coordinator, "attention", None)
+            if attention is not None:
+                attention.clear_session_prompts(session_id, "abandoned")
             self._clear_relay_session_state(session_id)
 
         except Exception:
@@ -898,7 +934,7 @@ class PermissionService:
                 debug_logger.info(
                     f"Denied pending permission {request_id} due to interrupt of session {session_id}"
                 )
-            self._discard_pending(session_id, request_id)
+            self._discard_pending(session_id, request_id, "cancelled")
         await self._maybe_resume_session(session_id)
 
     def resolve(self, request_id: str, response: dict) -> bool:
