@@ -326,6 +326,12 @@ class ApplicationService:
     async def get_history_index(self, session_id: str) -> dict:
         return await self.coordinator.get_history_index(session_id)
 
+    async def get_schedule_health(self) -> dict:
+        """Problem schedules of all projects plus the schedule total (issue #2638)."""
+        if not self.coordinator.legion_system:
+            return {"total": 0, "problems": []}
+        return await self.coordinator.legion_system.scheduler_service.get_health()
+
     def get_attention(self) -> dict:
         """Fleet attention data (issue #2630): memory only."""
         return self.coordinator.attention.build_all()
