@@ -51,6 +51,7 @@ import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
 import { useArrivalHighlight } from '@/composables/useArrivalHighlight'
+import { useVanishFocus } from '@/composables/useVanishFocus'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { formatDuration } from '@/utils/portfolioLabels'
 import { shorten, unreadHeadlineText } from '@/utils/atAGlance'
@@ -76,6 +77,7 @@ const rows = computed(() => {
   }
   return [...store.unread, ...pinned]
 })
+useVanishFocus({ sectionKind: 'unread', rowAttr: 'data-aag-row', keys: () => rows.value.map((r) => r.id) })
 function toggleFollowUp(entry, event) {
   followUps.toggleEditor('create', entry.id, event.currentTarget, { what: headlineOf(entry), direction: 'you', who: '', dueChoice: 'none' })
 }
