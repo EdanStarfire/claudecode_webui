@@ -289,7 +289,7 @@ test.describe('Portfolio shell (#2428)', () => {
     await portfolio.focus();
     await page.keyboard.press('ArrowLeft');
     await expect(page.getByRole('radio', { name: 'Overview' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page).toHaveURL(/#\/$/);
+    await expect(page).toHaveURL(/#\/overview$/);
     await page.getByRole('radio', { name: 'Portfolio' }).click();
     await waitPortfolio(page, /Portfolio · 3 sessions/);
     const trigger = page.getByTestId('portfolio-project-select');

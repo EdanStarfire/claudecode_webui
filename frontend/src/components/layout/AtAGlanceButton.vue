@@ -100,7 +100,7 @@ function go() {
 /* narrow header: icon + badge only (the name stays in aria-label) so the row keeps fitting 360 px */
 @media (max-width: 480px) {
   .aag-nav-label { display: none; }
-  .aag-nav-btn { padding: 0 5px; }
+  .aag-nav-btn { padding: 0 4px; }
   /* the badge overlaps the icon corner instead of widening the button */
   .aag-nav-badge { position: absolute; top: -7px; right: -8px; z-index: 1; }
 }

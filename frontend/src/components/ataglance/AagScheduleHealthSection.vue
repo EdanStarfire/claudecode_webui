@@ -78,6 +78,7 @@ import { useScheduleHealthStore } from '@/stores/scheduleHealth'
 import { useUIStore } from '@/stores/ui'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
 import { shorten } from '@/utils/atAGlance'
+import { useVanishFocus } from '@/composables/useVanishFocus'
 import { getRelativeTime } from '@/utils/time'
 
 // Issue #2638 (AG10): failing, auto-paused and missed schedules of all projects, or "All M schedules healthy". Schedules with their
@@ -93,6 +94,7 @@ const CAUSE = {
 }
 
 const store = useScheduleHealthStore()
+useVanishFocus({ sectionKind: 'schedule-health', rowAttr: 'data-schedule-id', keys: () => store.problems.map((p) => p.schedule_id) })
 const uiStore = useUIStore()
 const actions = useAtAGlanceActions()
 const openHistory = ref(new Set())
