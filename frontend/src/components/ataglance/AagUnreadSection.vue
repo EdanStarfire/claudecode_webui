@@ -29,7 +29,7 @@
       <template #actions>
         <button type="button" class="aag-btn" :aria-label="`Mark ${entry.name} read`" data-testid="aag-mark-read" @click="actions.markRead(entry.id)">Mark read</button>
         <button type="button" class="aag-btn" :aria-label="`Follow up on ${entry.name}`" :aria-expanded="!!followUps.editorOf('create', entry.id)" data-testid="aag-follow-up" @click="toggleFollowUp(entry, $event)">Follow up</button>
-        <button type="button" class="aag-btn aag-btn-primary" data-aag-open :aria-label="`Open ${entry.name}`" data-testid="aag-open" @click="actions.open(entry, $event.currentTarget, 'unread')">Open</button>
+        <PortfolioIconButton icon="pane" primary data-aag-open :label="`Open in turn panel: ${entry.name}`" tooltip="Open in turn panel" data-testid="aag-open" @click="actions.open(entry, $event.currentTarget, 'unread')" />
       </template>
       <template #form>
         <AagFollowUpForm v-if="followUps.editorOf('create', entry.id)" :editor="followUps.editorOf('create', entry.id)" :name="entry.name" />
@@ -41,6 +41,7 @@
 <script setup>
 import { computed } from 'vue'
 import AagSection from './AagSection.vue'
+import PortfolioIconButton from '@/components/portfolio/PortfolioIconButton.vue'
 import AagRow from './AagRow.vue'
 import AagFollowUpForm from './AagFollowUpForm.vue'
 import AagAttentionNotice from './AagAttentionNotice.vue'

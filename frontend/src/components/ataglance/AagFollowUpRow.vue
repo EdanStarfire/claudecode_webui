@@ -28,19 +28,19 @@
     </template>
     <template #actions>
       <template v-if="followup.status === 'replied'">
-        <button type="button" class="aag-ib" v-bind="label('Mark done')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg></button>
+        <PortfolioIconButton icon="check" v-bind="label('Mark done')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)" />
       </template>
       <template v-else-if="isClosed">
         <button v-if="followup.undelivered_reply" type="button" class="aag-btn" :disabled="busy" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Reopen</button>
       </template>
       <template v-else-if="followup.status === 'open' || followup.status === 'snoozed'">
-        <button v-if="followup.status === 'snoozed'" type="button" class="aag-ib" :disabled="busy" v-bind="label('Reopen')" data-testid="aag-fu-reopen" @click="actions.reopen(followup)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg></button>
-        <button type="button" class="aag-ib" v-bind="label('Respond to')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg></button>
-        <button v-if="hasDue" type="button" class="aag-ib" v-bind="label('Snooze')" :aria-expanded="isOpen('snooze')" data-testid="aag-fu-snooze" @click="toggle('snooze', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></button>
-        <button type="button" class="aag-ib" v-bind="label('Ignore')" :aria-expanded="isOpen('ignore')" data-testid="aag-fu-ignore" @click="toggle('ignore', $event)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M6 6l12 12" /></svg></button>
+        <PortfolioIconButton v-if="followup.status === 'snoozed'" icon="reopen" :disabled="busy" v-bind="label('Reopen')" data-testid="aag-fu-reopen" @click="actions.reopen(followup)" />
+        <PortfolioIconButton icon="reply" v-bind="label('Respond to')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)" />
+        <PortfolioIconButton v-if="hasDue" icon="alarm" v-bind="label('Snooze')" :aria-expanded="isOpen('snooze')" data-testid="aag-fu-snooze" @click="toggle('snooze', $event)" />
+        <PortfolioIconButton icon="eyeClosed" v-bind="label('Ignore')" :aria-expanded="isOpen('ignore')" data-testid="aag-fu-ignore" @click="toggle('ignore', $event)" />
       </template>
       <button v-if="followup.status === 'ignored' && !followup.undelivered_reply" type="button" class="aag-btn" :disabled="busy" :aria-label="`Reopen: ${shorten(followup.what, 60)}`" title="Reopen" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Reopen</button>
-      <button type="button" class="aag-ib aag-ib-primary" data-aag-open v-bind="label('Open session of')" data-testid="aag-open" @click="actions.openSession(followup, $event.currentTarget)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg></button>
+      <PortfolioIconButton icon="pane" primary data-aag-open v-bind="label('Open in turn panel')" data-testid="aag-open" @click="actions.openSession(followup, $event.currentTarget)" />
     </template>
   </AagRow>
 </template>
@@ -48,6 +48,7 @@
 <script setup>
 import { computed } from 'vue'
 import AagRow from './AagRow.vue'
+import PortfolioIconButton from '@/components/portfolio/PortfolioIconButton.vue'
 import AagFollowUpEditor from './AagFollowUpEditor.vue'
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
@@ -99,7 +100,7 @@ const waitingText = computed(() => {
   return Number.isFinite(t) ? formatDuration(now.value - t) : ''
 })
 
-const label = (verb) => ({ title: verb.replace(/ (to|of)$/, ''), 'aria-label': `${verb}: ${shorten(props.followup.what, 60)}` })
+const label = (verb) => ({ tooltip: verb.replace(/ (to|of)$/, ''), label: `${verb}: ${shorten(props.followup.what, 60)}` })
 function toggle(kind, event) {
   // one editor per row: opening another kind replaces it
   const id = props.followup.followup_id
@@ -131,14 +132,6 @@ function toggle(kind, event) {
 .aag-fu-delivery-stop { border-left: 3px solid var(--pf-st-error); padding-left: 6px; }
 .aag-fu-faint { color: var(--pf-muted); }
 
-.aag-ib { position: relative; width: var(--hdr-btn-size, 28px); height: var(--hdr-btn-size, 28px); padding: 0; border: 1px solid var(--pf-line); border-radius: var(--hdr-btn-radius, 6px); background: var(--pf-card); color: var(--pf-text); cursor: pointer; }
-.aag-ib svg { display: block; margin: auto; width: var(--hdr-icon-size, 16px); height: var(--hdr-icon-size, 16px); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.aag-ib:disabled { opacity: 0.5; cursor: default; }
-.aag-ib:not(:disabled):hover, .aag-ib[aria-expanded='true'] { background: var(--pf-accent-soft); border-color: var(--pf-accent); }
-.aag-ib-primary { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); }
-.aag-ib-primary:not(:disabled):hover { background: var(--pf-accent-btn); }
-.aag-ib:focus-visible { outline: 2px solid var(--pf-accent) !important; outline-offset: 1px; }
-@media (pointer: coarse) { .aag-ib::before { content: ''; position: absolute; inset: -8px; } }
 
 .aag-fu-editor { margin-top: 8px; padding: 8px; border: 1px solid var(--pf-line); border-radius: 6px; display: flex; flex-direction: column; gap: 8px; background: var(--pf-bg); }
 .aag-fu-hint { margin: 0; font-size: 12px; color: var(--pf-muted); }

@@ -326,3 +326,33 @@ describe('Agent update note (issue #2667)', () => {
     expect(never.querySelector('[data-testid="aag-fu-agent-note"]')).toBeNull()
   })
 })
+
+describe('Open in turn panel and the shared icon set (issue #2666)', () => {
+  it('every follow-up row has the Open action and uses the shared icon buttons', async () => {
+    const r = await setup([
+      mkFu({ what: 'open one', due: addDays(today, 3) }),
+      mkFu({ what: 'waiting one', direction: 'others', who: 'Dana', due: today }),
+      mkFu({ what: 'replied one', status: 'replied', reply: { state: 'queued' } }),
+      mkFu({ what: 'snoozed one', status: 'snoozed', due: addDays(today, 4) }),
+    ])
+    await fireEvent.click(r.getAllByRole('button', { name: /^Snoozed \(/ })[0])
+    await flushPromises()
+    const rows = r.getAllByTestId('aag-row')
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      const open = row.querySelector('[data-testid="aag-open"]')
+      expect(open.getAttribute('aria-label')).toMatch(/^Open in turn panel: /)
+      expect(open.getAttribute('title')).toBe('Open in turn panel')
+      expect(open.hasAttribute('data-aag-open')).toBe(true)
+      expect(row.querySelectorAll('.aag-ib')).toHaveLength(0)
+      row.querySelectorAll('.aag-row-actions button, .aag-row-actions a').forEach((b) => {
+        if (b.querySelector('svg')) expect(b.classList.contains('pf-icb')).toBe(true)
+      })
+    }
+    const respond = rows[0].querySelector('[data-testid="aag-fu-respond"]')
+    expect(respond.getAttribute('aria-label')).toBe('Respond to: open one')
+    expect(respond.getAttribute('title')).toBe('Respond')
+    expect(rows[0].querySelector('[data-testid="aag-fu-snooze"]').getAttribute('title')).toBe('Snooze')
+    expect(rows[0].querySelector('[data-testid="aag-fu-ignore"]').getAttribute('title')).toBe('Ignore')
+  })
+})
