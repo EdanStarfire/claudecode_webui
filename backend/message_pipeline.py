@@ -23,11 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from backend.analytics.usage import (
-    _accumulate_subagent_usage,
-    _delta_from_baseline,
-    _normalize_result_usage,
-)
+from backend.analytics.usage import _accumulate_subagent_usage, compute_turn_usage
 from backend.docker_utils import classify_docker_output
 from shared.logging_config import get_logger
 
@@ -445,61 +441,37 @@ class MessagePipeline:
                     # Issue #1125: Record turn usage in analytics DB and broadcast update
                     if self.analytics_store:
                         try:
-                            meta = parsed_message.metadata or {}
-                            usage, model_usage_cost = _normalize_result_usage(
-                                meta.get("usage"), meta.get("model_usage")
-                            )
-                            sdk_cost = meta.get("total_cost_usd")
-                            if sdk_cost is None:
-                                sdk_cost = model_usage_cost
+                            # Issue #2651: read the record's own nested metadata (the
+                            # parser's re-dispatch of a canonical dict drops usage / cost).
+                            meta = _nested_metadata(message_data, parsed_message)
                             # Resolve model via effective config (supports template-linked sessions)
                             # Issue #1929: pop unconditionally so the cache never leaks into
                             # the next turn, regardless of which branch resolves the label.
                             _sdk_model = self._last_turn_model_by_session.pop(session_id, None)
+                            # Issue #1840: subagent (Task/Agent tool) usage accumulated during
+                            # this turn is folded in exactly once by compute_turn_usage.
+                            _sub_accum = self._subagent_usage_by_session.pop(session_id, None)
+                            # Issue #1838/#2651: one shared definition of per-turn usage (also
+                            # used by the usage recovery): `usage` is per-turn, model_usage and
+                            # total_cost_usd are per-process running totals.
+                            turn = compute_turn_usage(
+                                meta, self._usage_baseline_by_session.get(session_id),
+                                _sub_accum, _sdk_model,
+                            )
                             _sinfo = await self.session_manager.get_session_info(session_id)
                             if _sinfo:
                                 _eff = await resolve_effective_config(
                                     _sinfo, self.template_manager, self.profile_manager
                                 )
-                                _model = _resolve_analytics_model_label(_eff, _sdk_model)
+                                _model = _resolve_analytics_model_label(_eff, turn.model)
                             else:
-                                _model = _sdk_model
+                                _model = turn.model
                             turn_seq = await self._coordinator._next_turn_seq(session_id)
-                            # Issue #1838: usage/total_cost_usd are cumulative snapshots
-                            # since subprocess start, not per-turn values — convert to
-                            # true per-turn deltas before recording.
-                            baseline = self._usage_baseline_by_session.get(session_id)
-                            usage_delta, cost_delta, new_baseline = _delta_from_baseline(
-                                usage, sdk_cost, baseline
-                            )
-                            # Issue #1840: fold in any subagent (Task/Agent tool) usage
-                            # accumulated during this turn — structurally disjoint from
-                            # the top-level ResultMessage's own usage above, so this is
-                            # pure addition, never double-counted against it.
-                            _sub_accum = self._subagent_usage_by_session.pop(session_id, None)
-                            if _sub_accum:
-                                for _k, _v in _sub_accum.items():
-                                    usage_delta[_k] = usage_delta.get(_k, 0) + _v
-                                # The subagent's flat cache-write total must also fold
-                                # into the pre-existing cache_creation_input_tokens field
-                                # that record_turn()/compute_cost() key off of first —
-                                # otherwise, whenever the main thread's own turn already
-                                # has a non-zero cache_creation_input_tokens, record_turn's
-                                # `usage.get("cache_creation_input_tokens") or usage.get
-                                # ("cache_write_tokens")` fallback would never reach the
-                                # generic per-key copy above and the subagent's flat total
-                                # would be silently dropped from cost estimation.
-                                _sub_cache_write = _sub_accum.get("cache_write_tokens", 0)
-                                if _sub_cache_write:
-                                    usage_delta["cache_creation_input_tokens"] = (
-                                        usage_delta.get("cache_creation_input_tokens", 0)
-                                        + _sub_cache_write
-                                    )
                             turn_recorded = await self.analytics_store.record_turn(
-                                session_id, turn_seq, _model, usage_delta, cost_delta
+                                session_id, turn_seq, _model, turn.usage, turn.cost
                             )
                             if turn_recorded:
-                                self._usage_baseline_by_session[session_id] = new_baseline
+                                self._usage_baseline_by_session[session_id] = turn.baseline
                             elif _sub_accum:
                                 # Don't lose the subagent's contribution on a failed
                                 # write — restore it (merged with anything that may have
@@ -541,9 +513,6 @@ class MessagePipeline:
                     # sub-agent (Task tool) messages — they carry parent_tool_use_id and
                     # would otherwise clobber the top-level turn's model with whatever
                     # model the sub-agent happened to use.
-                    _msg_meta = parsed_message.metadata or {}
-                    _msg_model = _msg_meta.get('model')
-
                     # Issue #2190 (AC2 tier 2): a usage-limit notice arrives as a
                     # synthetic AssistantMessage (model == "<synthetic>") immediately
                     # before its ResultMessage. Stash it for the result branch's
@@ -553,8 +522,8 @@ class MessagePipeline:
                     # not _msg_meta/parsed_message.metadata — see that helper's
                     # docstring for why the latter can't be trusted for a real
                     # SDK-origin message.
-                    _synth_meta = _nested_metadata(message_data, parsed_message)
-                    if _synth_meta.get('model') == '<synthetic>':
+                    _asst_meta = _nested_metadata(message_data, parsed_message)
+                    if _asst_meta.get('model') == '<synthetic>':
                         _synth_ts = parsed_message.timestamp
                         if isinstance(_synth_ts, str):
                             _synth_ts = datetime.fromisoformat(_synth_ts).timestamp()
@@ -564,12 +533,17 @@ class MessagePipeline:
                             parsed_message.content or '', _synth_ts
                         )
 
-                    if _msg_model and not _msg_meta.get('parent_tool_use_id'):
+                    # Issue #2651: model / parent_tool_use_id / usage come from the record's own
+                    # nested metadata (_asst_meta), not the re-parsed dict.
+                    _msg_model = _asst_meta.get('model')
+                    if _msg_model == '<synthetic>':
+                        _msg_model = None  # a usage-limit notice, not a model that ran the turn
+                    if _msg_model and not _asst_meta.get('parent_tool_use_id'):
                         self._last_turn_model_by_session[session_id] = _msg_model
-                    elif _msg_meta.get('parent_tool_use_id'):
+                    elif _asst_meta.get('parent_tool_use_id'):
                         # Issue #1840: subagent (Task/Agent tool) message — accumulate its
                         # usage instead of using it as a top-level model fallback.
-                        _sub_usage = _msg_meta.get('usage')
+                        _sub_usage = _asst_meta.get('usage')
                         if _sub_usage:
                             self._subagent_usage_by_session[session_id] = _accumulate_subagent_usage(
                                 self._subagent_usage_by_session.get(session_id), _sub_usage

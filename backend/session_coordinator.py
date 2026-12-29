@@ -411,10 +411,9 @@ class SessionCoordinator:
         self.analytics_store = None
         # Per-session turn sequence counters (rehydrated lazily from DB on first use)
         self._turn_seq_by_session: dict[str, int] = {}
-        # Issue #1838: last-seen raw cumulative usage/cost snapshot per session,
-        # used to compute true per-turn deltas from the SDK's cumulative-since-
-        # subprocess-start counters. Reset at every new-SDK-creation epoch boundary.
-        self._usage_baseline_by_session: dict[str, dict[str, float]] = {}
+        # Issue #1838/#2651: last-seen per-process running totals (total_cost_usd, model_usage)
+        # per session, see analytics.usage.compute_turn_usage. Reset at every new-SDK epoch.
+        self._usage_baseline_by_session: dict[str, dict[str, Any]] = {}
         # Issue #1831: SDK-reported model from the most recent assistant message of
         # the current in-flight turn. Cleared once consumed by that turn's result
         # handler, so a turn with no assistant message (e.g. an immediate
@@ -424,8 +423,8 @@ class SessionCoordinator:
         # Issue #1840: running sum of subagent (Task/Agent tool) usage for the
         # in-flight turn, keyed by session. Each subagent AssistantMessage's usage
         # is a per-call delta (unlike the main thread's cumulative snapshots), so
-        # it's summed directly rather than run through _delta_from_baseline().
-        # Popped and merged into the turn's usage_delta on 'result', or flushed as
+        # it's summed directly, never diffed against a running total.
+        # Popped and merged into the turn's usage on 'result', or flushed as
         # a catch-up row on session termination if a run_in_background subagent
         # outlives its originating turn.
         self._subagent_usage_by_session: dict[str, dict[str, float]] = {}

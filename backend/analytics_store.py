@@ -23,6 +23,46 @@ _SESSION_COLS = [
 ]
 
 
+# Issue #2651: shared with the usage recovery. Params: (session_id, model, now, session_id).
+SESSION_AGGREGATE_SQL = """
+INSERT INTO session_usage
+  (session_id, model, turn_count,
+   input_tokens, output_tokens,
+   cache_write_tokens, cache_read_tokens,
+   cache_write_tokens_5m, cache_write_tokens_1h,
+   sdk_total_cost_usd, last_updated)
+SELECT
+  ?,
+  ?,
+  COUNT(*) FILTER (WHERE is_subagent = 0),
+  COALESCE(SUM(input_tokens), 0),
+  COALESCE(SUM(output_tokens), 0),
+  COALESCE(SUM(cache_write_tokens), 0),
+  COALESCE(SUM(cache_read_tokens), 0),
+  COALESCE(SUM(cache_write_tokens_5m), 0),
+  COALESCE(SUM(cache_write_tokens_1h), 0),
+  COALESCE(SUM(COALESCE(sdk_total_cost_usd, 0)), 0),
+  ?
+FROM turn_usage WHERE session_id = ?
+ON CONFLICT(session_id) DO UPDATE SET
+  -- Issue #1840: a termination-time catch-up row (is_subagent=1) may
+  -- carry no resolved model (its _last_turn_model_by_session fallback
+  -- is normally already cleared by the real turn that just completed).
+  -- COALESCE so that row can never regress a session's known model to
+  -- NULL — only a real, non-NULL model label ever overwrites it.
+  model                 = COALESCE(excluded.model, session_usage.model),
+  turn_count            = excluded.turn_count,
+  input_tokens          = excluded.input_tokens,
+  output_tokens         = excluded.output_tokens,
+  cache_write_tokens    = excluded.cache_write_tokens,
+  cache_read_tokens     = excluded.cache_read_tokens,
+  cache_write_tokens_5m = excluded.cache_write_tokens_5m,
+  cache_write_tokens_1h = excluded.cache_write_tokens_1h,
+  sdk_total_cost_usd    = excluded.sdk_total_cost_usd,
+  last_updated          = excluded.last_updated
+"""
+
+
 class AnalyticsStore:
     """Per-session token usage store backed by AnalyticsDB.
 
@@ -95,44 +135,7 @@ class AnalyticsStore:
             # Upsert session aggregate by re-summing from turn_usage so the
             # result is consistent even after idempotent replays.
             await self._db.execute_write(
-                """
-                INSERT INTO session_usage
-                  (session_id, model, turn_count,
-                   input_tokens, output_tokens,
-                   cache_write_tokens, cache_read_tokens,
-                   cache_write_tokens_5m, cache_write_tokens_1h,
-                   sdk_total_cost_usd, last_updated)
-                SELECT
-                  ?,
-                  ?,
-                  COUNT(*) FILTER (WHERE is_subagent = 0),
-                  COALESCE(SUM(input_tokens), 0),
-                  COALESCE(SUM(output_tokens), 0),
-                  COALESCE(SUM(cache_write_tokens), 0),
-                  COALESCE(SUM(cache_read_tokens), 0),
-                  COALESCE(SUM(cache_write_tokens_5m), 0),
-                  COALESCE(SUM(cache_write_tokens_1h), 0),
-                  COALESCE(SUM(COALESCE(sdk_total_cost_usd, 0)), 0),
-                  ?
-                FROM turn_usage WHERE session_id = ?
-                ON CONFLICT(session_id) DO UPDATE SET
-                  -- Issue #1840: a termination-time catch-up row (is_subagent=1) may
-                  -- carry no resolved model (its _last_turn_model_by_session fallback
-                  -- is normally already cleared by the real turn that just completed).
-                  -- COALESCE so that row can never regress a session's known model to
-                  -- NULL — only a real, non-NULL model label ever overwrites it.
-                  model                 = COALESCE(excluded.model, session_usage.model),
-                  turn_count            = excluded.turn_count,
-                  input_tokens          = excluded.input_tokens,
-                  output_tokens         = excluded.output_tokens,
-                  cache_write_tokens    = excluded.cache_write_tokens,
-                  cache_read_tokens     = excluded.cache_read_tokens,
-                  cache_write_tokens_5m = excluded.cache_write_tokens_5m,
-                  cache_write_tokens_1h = excluded.cache_write_tokens_1h,
-                  sdk_total_cost_usd    = excluded.sdk_total_cost_usd,
-                  last_updated          = excluded.last_updated
-                """,
-                (session_id, model, now, session_id),
+                SESSION_AGGREGATE_SQL, (session_id, model, now, session_id)
             )
         except Exception:
             logger.exception("Failed to record turn usage for session %s", session_id)
