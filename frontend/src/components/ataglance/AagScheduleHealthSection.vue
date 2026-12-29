@@ -49,15 +49,16 @@
           data-testid="aag-sh-resume"
           @click="resume(p)"
         >{{ store.resuming.has(p.schedule_id) ? 'Resuming…' : 'Resume' }}</button>
-        <button
+        <PortfolioIconButton
           v-if="p.can_open"
-          type="button"
-          class="aag-btn"
+          icon="pane"
+          primary
           data-aag-open
-          :aria-label="`Open ${p.session_name || 'session'} for ${p.name}`"
+          :label="`Open in turn panel: ${p.session_name || 'session'} for ${p.name}`"
+          tooltip="Open in turn panel"
           data-testid="aag-sh-open"
           @click="open(p, $event.currentTarget)"
-        >Open</button>
+        />
         <button
           type="button"
           class="aag-btn"
@@ -74,6 +75,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AagSection from './AagSection.vue'
+import PortfolioIconButton from '@/components/portfolio/PortfolioIconButton.vue'
 import { useScheduleHealthStore } from '@/stores/scheduleHealth'
 import { useUIStore } from '@/stores/ui'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'

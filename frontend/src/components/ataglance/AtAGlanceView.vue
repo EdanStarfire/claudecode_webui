@@ -113,7 +113,7 @@ useAttentionLoader()
 .aag-row-project { flex: none; max-width: 40%; font-size: 12px; color: var(--pf-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aag-row-meta { font-size: 12px; color: var(--pf-muted); }
 .aag-row-error { margin: 4px 0 0; font-size: 12px; color: var(--pf-text); overflow-wrap: anywhere; }
-.aag-row-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.aag-row-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .aag-arrived { background: var(--pf-accent-soft); }
 @media (prefers-reduced-motion: no-preference) {
   .aag-arrived { animation: aag-arrive 3s ease-out; }
@@ -140,6 +140,8 @@ useAttentionLoader()
 .aag-btn:focus-visible { outline: 2px solid var(--pf-accent) !important; outline-offset: 1px; }
 @media (pointer: coarse) {
   .aag-btn { min-height: 44px; min-width: 44px; padding: 0 14px; }
+  /* icon buttons sit in the same action row as the 44 px text buttons: same visual size, not only the hit area */
+  .aag-row .aag-row-actions .pf-icb { min-width: 44px; height: 44px; }
 }
 
 .aag-undo-wrap { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 1045; width: min(560px, calc(100% - 16px)); pointer-events: none; }

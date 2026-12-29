@@ -6,5 +6,12 @@ export const PORTFOLIO_ICONS = Object.freeze({
   trash: ['M4 7h16', 'M10 11v6', 'M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
   diff: ['M7 3v12', 'M4 12l3 3 3-3', 'M17 21V9', 'M14 12l3-3 3 3'],
   copy: ['M9 9h11v11H9z', 'M5 15V4h11'],
+  // Issue #2666: follow-up actions (shared with At a Glance)
+  reply: ['M9 17l-5-5 5-5', 'M4 12h9a7 7 0 0 1 7 7v1'],
+  pane: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M15 5v14'],
+  alarm: ['M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M12 9v4l2 1.5', 'M3 6l3-3', 'M21 6l-3-3'],
+  eyeClosed: ['M3 10c2.5 4.5 15.5 4.5 18 0', 'M12 14.5V17', 'M7 13.3L5.5 15.5', 'M17 13.3l1.5 2.2'],
+  check: ['M5 12l5 5 9-10'],
+  reopen: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5'],
   paperclip: ['M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.5 17a1.7 1.7 0 0 1-2.4-2.4L14 7.7'],
 })
