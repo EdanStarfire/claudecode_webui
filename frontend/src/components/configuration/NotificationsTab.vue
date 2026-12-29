@@ -165,6 +165,23 @@
         </span>
       </div>
 
+      <div
+        v-if="!nativeSupport.ok"
+        class="small text-danger mb-3"
+        role="alert"
+        data-testid="native-unavailable"
+      >
+        {{ nativeSupport.message }}
+      </div>
+      <div
+        v-else-if="nativeNotificationError"
+        class="small text-danger mb-3"
+        role="alert"
+        data-testid="native-last-error"
+      >
+        Last notification failed: {{ nativeNotificationError }}
+      </div>
+
       <div v-if="config.nativeEnabled" class="ms-3 mb-3">
         <div class="mt-2 mb-2">
           <label class="form-label small mb-1">Events</label>
@@ -189,6 +206,14 @@
         >
           Test Notification
         </button>
+        <div
+          v-if="testError"
+          class="small text-danger mt-2"
+          role="alert"
+          data-testid="native-test-error"
+        >
+          {{ testError }}
+        </div>
       </div>
     </template>
     <template v-else>
@@ -258,7 +283,9 @@ import {
   isNativeNotificationAvailable,
   getNativePermission,
   requestNativePermission,
-  testNativeNotification
+  testNativeNotification,
+  getNativeSupport,
+  nativeNotificationError
 } from '@/composables/useNotifications'
 import { useNotificationTrayStore } from '@/stores/notificationTray'
 
@@ -272,6 +299,8 @@ const voices = ref([])
 const ttsAvailable = ref(isTTSAvailable())
 const nativeAvailable = ref(isNativeNotificationAvailable())
 const nativePermission = ref(getNativePermission())
+const nativeSupport = ref(getNativeSupport())
+const testError = ref('')
 
 function toggle(field, event) {
   emit('update:config', { ...props.config, [field]: event.target.checked })
@@ -318,8 +347,13 @@ function toggleNativeEvent(key, event) {
   emit('update:config', { ...props.config, nativeEvents })
 }
 
-function onTestNativeNotification() {
-  testNativeNotification()
+async function onTestNativeNotification() {
+  testError.value = ''
+  try {
+    await testNativeNotification()
+  } catch (e) {
+    testError.value = e.message || 'Could not show the test notification.'
+  }
 }
 
 function toggleTrayEvent(key, event) {

@@ -6,6 +6,13 @@
  * Singleton AudioContext shared across all callers.
  */
 
+import {
+  getNativeSupport,
+  nativeNotificationError,
+  notificationTargetUrl,
+  showNativeNotification
+} from '@/utils/nativeNotifications'
+
 const STORAGE_KEY = 'webui-notification-settings'
 const CROSS_TAB_STORAGE_KEY = 'webui-native-notif-lastfired'
 const CROSS_TAB_SUPPRESS_WINDOW_MS = 2000
@@ -268,6 +275,8 @@ export function isNativeNotificationAvailable() {
   return typeof Notification !== 'undefined'
 }
 
+export { getNativeSupport, nativeNotificationError }
+
 /**
  * Get the current native notification permission state.
  * @returns {'unsupported' | 'default' | 'granted' | 'denied'}
@@ -319,11 +328,12 @@ function fireNativeNotification(eventType, context) {
   const templateFn = TTS_TEMPLATES[eventType]
   const body = templateFn ? templateFn(context) : ''
 
-  try {
-    new Notification(title, { body, tag: eventType })
-  } catch (e) {
-    console.warn('Failed to fire native notification:', e)
-  }
+  showNativeNotification(title, { body, tag: eventType, url: notificationTargetUrl(context) })
+    .then(() => { nativeNotificationError.value = null })
+    .catch((e) => {
+      nativeNotificationError.value = e.message
+      console.warn('Failed to fire native notification:', e)
+    })
 }
 
 /**
@@ -464,15 +474,15 @@ export function testTTS(text = 'This is a test notification') {
 }
 
 /**
- * Fire a test native notification. Only fires if permission is currently granted.
+ * Fire a test native notification through the service worker. Rejects with a
+ * NativeNotificationError (readable `message`) when it cannot be shown.
  */
-export function testNativeNotification() {
-  if (getNativePermission() !== 'granted') return
-  try {
-    new Notification('Claude WebUI', { body: 'This is a test notification', tag: 'test' })
-  } catch (e) {
-    console.warn('Failed to fire test native notification:', e)
-  }
+export async function testNativeNotification() {
+  await showNativeNotification('Claude WebUI', {
+    body: 'This is a test notification',
+    tag: 'test',
+    renotify: true
+  })
 }
 
 /**
