@@ -13,6 +13,7 @@ import { useBackgroundTasksStore } from './backgroundTasks'
 import { useDraftStore } from './drafts'
 import { useDiffStore } from './diff'
 import { useLinksStore } from './links'
+import { useMcpStore } from './mcp'
 import { pushDebugEvent } from '../composables/useDebugBuffer'
 
 /**
@@ -606,6 +607,12 @@ export const useSessionStore = defineStore('session', () => {
           // Can't proceed without session data
           return
         }
+      }
+
+      // MCP status is only fetched for displayed sessions (polling.js skips others), so a
+      // session that went active while not current needs its fetch on selection.
+      if (session?.state === 'active') {
+        useMcpStore().fetchMcpStatus(sessionId)
       }
 
       // Lazy-fetch effective config for template-linked sessions (#1248)

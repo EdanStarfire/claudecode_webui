@@ -649,6 +649,21 @@ describe('session store', () => {
     })
   })
 
+  describe('selectSession MCP status (#2654)', () => {
+    it.each([['active', 1], ['paused', 0]])('state %s fetches %i time(s)', async (state, calls) => {
+      const { useSessionStore } = await import('@/stores/session')
+      const { useMcpStore } = await import('@/stores/mcp')
+      const store = useSessionStore()
+      const spy = vi.spyOn(useMcpStore(), 'fetchMcpStatus').mockResolvedValue()
+      store.sessions.set('sess-m', makeSession({ session_id: 'sess-m', state }))
+      apiMock.get.mockResolvedValue({ messages: [], total_count: 0, has_more: false })
+
+      await store.selectSession('sess-m')
+
+      expect(spy).toHaveBeenCalledTimes(calls)
+    })
+  })
+
   describe('selectSession deep-link failure classification (#1977)', () => {
     it('a mocked 404 sets a permanent (not-found) deepLinkFailure', async () => {
       const { useSessionStore } = await import('@/stores/session')
