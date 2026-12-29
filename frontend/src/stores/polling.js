@@ -926,6 +926,12 @@ export const usePollingStore = defineStore('polling', () => {
     }
   }
 
+  function isMcpStatusDisplayed(sessionId) {
+    if (useSessionStore().currentSessionId === sessionId) return true
+    const modal = useUIStore().currentModal
+    return modal?.name === 'session-info' && modal.data?.sessionId === sessionId
+  }
+
   // ========== OUTBOUND REST ACTIONS ==========
   async function sendMessage(content, metadata) {
     const sessionStore = useSessionStore()
@@ -1073,7 +1079,9 @@ export const usePollingStore = defineStore('polling', () => {
           })
         }
 
-        if (newState === 'active') {
+        // Only sessions whose MCP data is shown (current session, open session-info modal);
+        // selectSession() fetches when another session becomes current.
+        if (newState === 'active' && isMcpStatusDisplayed(changedSessionId)) {
           useMcpStore().fetchMcpStatus(changedSessionId)
         }
 
