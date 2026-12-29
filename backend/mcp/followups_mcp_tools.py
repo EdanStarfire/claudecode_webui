@@ -215,7 +215,7 @@ changes nothing and tells you who closed it and why.
     def _view(item: dict[str, Any]) -> dict[str, Any]:
         keys = (
             "followup_id", "direction", "who", "what", "why", "due", "status", "source",
-            "agent_updated", "created_at", "updated_at", "closed_by", "close_reason", "closed_at",
+            "agent_updated", "agent_note", "created_at", "updated_at", "closed_by", "close_reason", "closed_at",
         )
         return {k: item.get(k) for k in keys if k in item}
 

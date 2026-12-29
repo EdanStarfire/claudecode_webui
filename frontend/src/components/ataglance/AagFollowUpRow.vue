@@ -12,6 +12,7 @@
     <template #detail>
       <p class="aag-fu-what" data-testid="aag-fu-what">{{ followup.what }}</p>
       <p v-if="followup.why" class="aag-fu-why" :title="followup.why" data-testid="aag-fu-why">{{ shorten(followup.why) }}</p>
+      <p v-if="agentNote" class="aag-fu-agent-note" :title="agentNote.text" data-testid="aag-fu-agent-note">Updated by agent: {{ agentNote.text }}<template v-if="agentNoteAge"> · {{ agentNoteAge }} ago</template></p>
       <div v-if="followup.undelivered_reply" class="aag-fu-note aag-fu-undelivered" role="status" data-testid="aag-fu-undelivered">
         <p class="aag-fu-undelivered-head">{{ undeliveredHead }}</p>
         <p class="aag-fu-undelivered-reason" data-testid="aag-fu-undelivered-reason">{{ followup.undelivered_reply.reason }}</p>
@@ -85,6 +86,14 @@ const note = computed(() => actions.notes.value.get(props.followup.followup_id) 
 const busy = computed(() => actions.busy(props.followup.followup_id))
 const editor = computed(() => ['done', 'snooze', 'ignore'].map((k) => actions.editorOf(k, props.followup.followup_id)).find(Boolean) || null)
 const isOpen = (kind) => !!actions.editorOf(kind, props.followup.followup_id)
+const agentNote = computed(() => {
+  const n = props.followup.agent_note
+  return n && typeof n.text === 'string' && n.text ? n : null
+})
+const agentNoteAge = computed(() => {
+  const t = Date.parse(agentNote.value?.at || '')
+  return Number.isFinite(t) ? formatDuration(now.value - t) : ''
+})
 const waitingText = computed(() => {
   const t = Date.parse(props.followup.created_at || '')
   return Number.isFinite(t) ? formatDuration(now.value - t) : ''
@@ -111,6 +120,7 @@ function toggle(kind, event) {
 .aag-fu-updated { font-weight: 600; color: var(--pf-text); }
 .aag-fu-what { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--pf-text); }
 .aag-fu-why { margin: 2px 0 0; font-size: 12px; color: var(--pf-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.aag-fu-agent-note { margin: 2px 0 0; font-size: 12px; color: var(--pf-text); overflow-wrap: anywhere; white-space: pre-wrap; }
 .aag-fu-note { margin: 4px 0 0; padding: 4px 8px; font-size: 12px; border-left: 3px solid var(--pf-st-paused); background: var(--pf-accent-soft); color: var(--pf-text); }
 .aag-row.aag-fu-replied { border: 1px dashed var(--pf-muted); border-radius: 6px; padding: 8px; }
 .aag-fu-reply-state { font-weight: 600; color: var(--pf-text); }
