@@ -1127,6 +1127,38 @@ describe('polling store - UI-stream evicted/reset consistency (issue #2065 AC7)'
     })
   })
 
+  it('skipping the first-poll marker drops no event emitted between the bootstrap load and the first poll (#2655)', async () => {
+    const { usePollingStore } = await import('@/stores/polling')
+    const { useUIStore } = await import('@/stores/ui')
+    const pollingStore = usePollingStore()
+    const uiStore = useUIStore()
+    mockAppDataEndpoints()
+    uiStore.setAppDataStatus('loaded')
+    const setRateLimitsSpy = vi.spyOn(uiStore, 'setRateLimits')
+    // The local queue holds what arrived after the bootstrap cursor (ids > since) in order; the Frontend appends its
+    // marker when this first poll arrives, so it sits after the in-window event and before later ones.
+    sequencedPollMock([
+      {
+        ui: {
+          events: [
+            { type: 'rate_limits_update', data: { requests_remaining: 1 } },
+            { type: 'stream_reset', data: { old_epoch: '', new_epoch: 'fe' } },
+            { type: 'rate_limits_update', data: { requests_remaining: 2 } },
+          ],
+          next_cursor: 9,
+        },
+        sessions: {},
+      },
+    ])
+
+    pollingStore.startUIPolling(7)
+    await flush()
+    pollingStore.stopUIPolling()
+
+    expect(setRateLimitsSpy.mock.calls.map(c => c[0].requests_remaining)).toEqual([1, 2])
+    expect(apiMock.get.mock.calls.some(c => c[0] === '/api/sessions')).toBe(false)
+  })
+
   it('a normal response with no evicted/reset still dispatches its UI events as before', async () => {
     const { usePollingStore } = await import('@/stores/polling')
     const { useUIStore } = await import('@/stores/ui')
