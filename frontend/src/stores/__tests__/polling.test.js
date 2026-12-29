@@ -201,6 +201,34 @@ describe('polling store', () => {
     }
   )
 
+  // Issue #2654: MCP status is fetched only for displayed sessions.
+  describe('mcp-status fetch on state_change to active (#2654)', () => {
+    async function run(currentId, modal) {
+      const { useMcpStore } = await import('@/stores/mcp')
+      const { useSessionStore } = await import('@/stores/session')
+      const { useUIStore } = await import('@/stores/ui')
+      const spy = vi.spyOn(useMcpStore(), 'fetchMcpStatus').mockResolvedValue()
+      useSessionStore().currentSessionId = currentId
+      if (modal) {
+        const ui = useUIStore()
+        ui.activeModal = 'session-info'
+        ui.modalData = { sessionId: modal }
+      }
+      await runStateChangeSequence('sess-a', [{ state: 'active' }])
+      return spy
+    }
+
+    it('skips a session that is not displayed', async () => {
+      expect(await run('sess-other', null)).not.toHaveBeenCalled()
+    })
+    it('fetches for the current session', async () => {
+      expect(await run('sess-a', null)).toHaveBeenCalledWith('sess-a')
+    })
+    it('fetches for the session shown in the info modal', async () => {
+      expect(await run('sess-other', 'sess-a')).toHaveBeenCalledWith('sess-a')
+    })
+  })
+
   // Issue #2184: same shape as runStateChangeSequence, but for processing_change
   // events — the backend no longer emits state_change for is_processing-only
   // transitions (AC1), so the task_complete notify trigger now rides this stream.
