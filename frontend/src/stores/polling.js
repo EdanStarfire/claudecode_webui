@@ -250,6 +250,7 @@ export const usePollingStore = defineStore('polling', () => {
   const legionRetryCount = ref(0)    // stub
 
   let uiCursor = 0
+  let firstBootstrapBatchPending = false
 
   // Issue #2161: one-shot fast-probe flag. True for exactly the next request built by
   // startPolling()'s loop after a fresh connect() or a subscription-set change detected
@@ -463,6 +464,9 @@ export const usePollingStore = defineStore('polling', () => {
   async function startPolling(initialCursor = 0) {
     if (conn.state.value !== 'idle') return
     uiCursor = initialCursor
+    // A bootstrap cursor means the app data was loaded in the same step (App.vue), so the
+    // Frontend's own first-poll `stream_reset` marker (old_epoch "") asks for nothing new.
+    firstBootstrapBatchPending = initialCursor > 0
     startAppDataRetryWatcher()
     const myGeneration = conn.connect()
     // Issue #2161 (AC1): covers "first request after connect" — including the very
@@ -568,6 +572,8 @@ export const usePollingStore = defineStore('polling', () => {
 
   // Processes the UI stream's batch. Returns true if a resync (evicted/reset) happened.
   async function _processUIBatch(uiBatch, myGeneration) {
+    const firstBootstrapBatch = firstBootstrapBatchPending
+    firstBootstrapBatchPending = false
     if (uiBatch.evicted) {
       // Issue #2065 AC7: an evicted cursor can't be trusted to deliver a gapless slice, so
       // re-fetch the UI stream's own ground truth (projects + sessions) instead of risking a
@@ -594,6 +600,10 @@ export const usePollingStore = defineStore('polling', () => {
     if (uiBatch.events && uiBatch.events.length > 0) {
       let sawStreamReset = false
       for (const event of uiBatch.events) {
+        if (event.type === 'stream_reset' && firstBootstrapBatch && event.data?.old_epoch === ''
+            && useUIStore().appDataStatus === 'loaded') {
+          continue
+        }
         if (event.type === 'stream_reset') {
           // Epic #1990 stage 5a (AC7): a Backend restart made explicit. Stop treating the
           // remainder of this batch as normal incremental updates — they're already-new-

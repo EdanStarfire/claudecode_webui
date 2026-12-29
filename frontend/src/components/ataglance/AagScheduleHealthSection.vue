@@ -99,10 +99,13 @@ const uiStore = useUIStore()
 const actions = useAtAGlanceActions()
 const openHistory = ref(new Set())
 
-onMounted(() => store.activate())
+// While the app data is still loading the watcher below loads the list when it arrives: one request on a cold load.
+onMounted(() => store.activate(uiStore.appDataStatus !== 'loading' || store.status === 'loaded'))
 onBeforeUnmount(() => store.deactivate())
 // After a lost connection the app data is loaded again; the schedule list follows it.
 watch(() => uiStore.appDataStatus, (s, prev) => { if (s === 'loaded' && prev && prev !== 'loaded') store.load() })
+// A failed app data load must not leave the section waiting for it.
+watch(() => uiStore.appDataStatus, (s) => { if (s === 'failed' && store.status === 'idle') store.load() })
 
 const sectionStatus = computed(() => (store.status === 'loaded' ? 'loaded' : store.status === 'failed' ? 'failed' : 'loading'))
 const healthy = computed(() => Math.max(0, store.total - store.problems.length))

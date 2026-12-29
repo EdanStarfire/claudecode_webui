@@ -44,9 +44,10 @@ export const useScheduleHealthStore = defineStore('scheduleHealth', () => {
     return inFlight
   }
 
-  function activate() {
+  /** `loadNow = false`: the caller loads once the app data is there (one request on a cold load). */
+  function activate(loadNow = true) {
     active += 1
-    if (active === 1 || status.value === 'idle' || status.value === 'failed') load()
+    if (loadNow && (active === 1 || status.value === 'idle' || status.value === 'failed')) load()
   }
   function deactivate() {
     active = Math.max(0, active - 1)
