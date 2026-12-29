@@ -50,7 +50,12 @@ describe('computeFilteredTotals (issue #1833)', () => {
       makeRow({ session_id: 's2', session_name: 'expensive', estimated_cost_usd: 5 }),
     ]
     const totals = computeFilteredTotals(rows)
-    expect(totals.top_session).toEqual({ session_id: 's2', session_name: 'expensive', estimated_cost_usd: 5 })
+    expect(totals.top_session).toEqual({ session_id: 's2', session_name: 'expensive', deleted: false, estimated_cost_usd: 5 })
+  })
+
+  it('carries the deleted flag of the top session (issue #2660)', () => {
+    const totals = computeFilteredTotals([makeRow({ session_id: 'd', session_name: 'Gone', deleted: true, estimated_cost_usd: 9 })])
+    expect(totals.top_session.deleted).toBe(true)
   })
 
   it('returns null top_session and zeroed totals for an empty input', () => {

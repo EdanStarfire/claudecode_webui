@@ -230,6 +230,7 @@ def compute_session_totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
         totals["top_session"] = {
             "session_id": top["session_id"],
             "session_name": top.get("session_name"),
+            "deleted": bool(top.get("deleted")),
             "estimated_cost_usd": top.get("estimated_cost_usd"),
         }
 

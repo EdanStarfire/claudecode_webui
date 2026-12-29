@@ -8,6 +8,7 @@
       <!-- Session name + turn id -->
       <div class="flex-grow-1 min-w-0">
         <span class="fw-semibold">{{ turn.session_name || turn.session_id?.slice(0, 8) }}</span>
+        <DeletedTag v-if="turn.session_deleted" />
         <span class="text-muted small ms-2">{{ turnLabel }}</span>
       </div>
       <!-- Counts -->
@@ -44,6 +45,7 @@
 </template>
 
 <script setup>
+import DeletedTag from '@/components/common/DeletedTag.vue'
 import { ref, computed } from 'vue'
 import { useAuditStore } from '../../stores/audit.js'
 import EventRow from './EventRow.vue'

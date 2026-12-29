@@ -3,6 +3,7 @@
     <span class="lifecycle-icon">⬡</span>
     <span class="flex-grow-1">
       <span v-if="event.session_name" class="fw-semibold">{{ event.session_name }}</span>
+      <DeletedTag v-if="event.session_deleted" />
       <span v-else class="text-muted">{{ event.session_id?.slice(0, 8) }}</span>
       <span class="ms-1">{{ displayStatus }}</span>
     </span>
@@ -11,6 +12,7 @@
 </template>
 
 <script setup>
+import DeletedTag from '@/components/common/DeletedTag.vue'
 import { computed } from 'vue'
 
 const props = defineProps({

@@ -12,12 +12,13 @@
         </span>
       </div>
       <div v-if="event.summary" class="event-summary text-truncate small mt-1">{{ event.summary }}</div>
-      <div v-if="event.session_name" class="text-muted" style="font-size:0.7rem">{{ event.session_name }}</div>
+      <div v-if="event.session_name" class="text-muted" style="font-size:0.7rem">{{ event.session_name }}<DeletedTag v-if="event.session_deleted" /></div>
     </div>
   </div>
 </template>
 
 <script setup>
+import DeletedTag from '@/components/common/DeletedTag.vue'
 import { computed } from 'vue'
 import { getEventTypeBtnClass, getEventTypeBgClass } from '../../utils/auditColors.js'
 
