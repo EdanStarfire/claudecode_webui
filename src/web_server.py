@@ -69,6 +69,9 @@ DEFAULT_EXEMPT_PATHS = frozenset({
     '/favicon.ico', '/favicon-16x16.png', '/favicon-32x32.png',
     '/apple-touch-icon.png', '/android-chrome-192x192.png', '/android-chrome-512x512.png',
     '/site.webmanifest', '/robots.txt',
+    # Notification service worker script: the browser fetches it without the Authorization
+    # header (and it holds no secrets), so it must load without the token.
+    '/sw.js',
 })
 
 
