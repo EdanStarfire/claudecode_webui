@@ -3945,13 +3945,12 @@ class TestCreateEphemeralSession:
 
 
 class TestIssue1838UsageBaselineReset:
-    """The per-turn usage delta baseline must reset exactly on start_session()'s
-    new-SDK-creation path (initial start/resume/restart/reset), and never on the
-    "already running" early-return path — an authoritative lifecycle boundary,
-    not value-trend inference (issue #1838)."""
+    """Issue #2658: the per-turn usage baseline survives start_session()'s new-SDK-creation path
+    (resume/restart carry the CLI's running totals on; a fresh process is recognised from the
+    result itself by compute_turn_usage) and the "already running" early return."""
 
     @pytest.mark.asyncio
-    async def test_start_session_resets_baseline_on_new_sdk_creation(
+    async def test_start_session_keeps_baseline_on_new_sdk_creation(
         self, temp_coordinator, sample_session_config
     ):
         coordinator = temp_coordinator
@@ -3962,13 +3961,13 @@ class TestIssue1838UsageBaselineReset:
         mock_sdk_instance.is_running = Mock(return_value=False)  # is_running() is sync on the real SDK
         coordinator.set_sdk_factory(Mock(return_value=mock_sdk_instance))
 
-        # Seed a stale baseline as if a prior epoch had already recorded usage.
+        # A baseline left by the previous epoch's last recorded turn.
         coordinator._usage_baseline_by_session[session_id] = {"cost": 999.0}
 
         success = await coordinator.start_session(session_id)
 
         assert success is True
-        assert session_id not in coordinator._usage_baseline_by_session
+        assert coordinator._usage_baseline_by_session[session_id] == {"cost": 999.0}
 
     @pytest.mark.asyncio
     async def test_start_session_early_return_does_not_reset_baseline(
