@@ -14,7 +14,7 @@ Run date 2026-12-29, base `main` 7804117f plus this PR. Where the issue list and
 | AC | Result | Notes |
 |---|---|---|
 | AC2 functional | **pass** | 8 tests; replies: failed / expired covered by backend tests, rest live |
-| AC3 a real day | **pending owner env** | procedure below |
+| AC3 a real day | **pass** (2026-12-29, owner backend) | section "AC3" below: 2 items, 2 useful, 0 duplicate/unnecessary/missing |
 | AC4 scale | **pass** | 17 requests on load with 5 and with 100 sessions; two follow-up issues filed (#2654, #2655) |
 | AC5 resilience | **pass** | sleeping device is emulated |
 | AC6 display | **pass** | 4 themes x 4 widths, contrast, no horizontal scroll, 44 px; one header fix (below) |
@@ -23,7 +23,7 @@ Run date 2026-12-29, base `main` 7804117f plus this PR. Where the issue list and
 | AC9 no regression | **pass after fixes** | 1 px header overflow at 360 px and one stale spec expectation: fixed here |
 | AC10 full gate | **pass** | `test_gate.py --full --report`, summary at the end | |
 | AC11 documentation | **pass** | API reference matches the shipped responses; both instruction files within the limit |
-| T4 upgrade with real agents | **pending owner env** | procedure below |
+| T4 upgrade | **pass, observed in place** (2026-12-29) | section "T4" below |
 
 Defects fixed in this PR: (1) keyboard focus fell to `<body>` when a row left Unread or Schedule health; (2) the header's At a Glance button made the 360 px header 1.06 px wider than its padding; (3) `portfolio-shell` expected the Overview at `/` (it moved to `/overview` with AG5). Filed: #2654, #2655.
 
@@ -42,7 +42,19 @@ Defects fixed in this PR: (1) keyboard focus fell to `<body>` when a row left Un
 
 Chip texts seen: `next: Overdue 4d, Overdue 3d, Overdue 2d, Overdue 1d, Today, In 3d, In 5d, No date, In 2d; waiting: Overdue 4d ... Today, Tomorrow, In 2d`.
 
-## AC3 a real day with real agents: pending owner env
+## AC3 a real day with real agents: PASS (2026-12-29)
+
+Three real sessions on the owner's restarted backend (Day-A, Day-B, Day-C), small realistic tasks, follow-ups never mentioned. Stored state read back with `list_followups(include_closed=true)`.
+
+| Session | Recorded | Rating |
+|---|---|---|
+| Day-A (rounding helper; test blocked on a key promised by Priya Nair for Thursday) | one `others` item (who, due 2026-12-31, why with placeholder caveats); when the date slipped it **updated** the item (due 2027-01-04 + note), no duplicate | useful |
+| Day-B (changelog script; owner decides section order) | one `you` item; **closed** it with a reason after the owner decided; did not record its optional breaking-change offer | useful |
+| Day-C (self-contained log parser) | nothing | correct |
+
+2 items, 2 useful, 0 duplicate, 0 unnecessary, 0 missing. AG9 T7 (real reply, both outcomes) also passed on Day-A: a non-closing reply made the agent update the item (context kept, no session reset); "Reply and mark done" closed it at once and the agent was told so (details on #2640). Minor: `list_followups` does not show an agent its own update notes.
+
+(The original procedure is kept below for repeat runs.)
 
 Not possible without a logged-in `claude` CLI. Procedure for the owner (restarted Backend with this build):
 1. Restart the sessions that should record asks (running sessions have no follow-up tools; `GET /api/followups` lists them in `no_tools_sessions`, the composer says so).
@@ -143,7 +155,11 @@ Two failures in `portfolio-shell` (both from earlier AG stages, fixed here): T8 
 - `.claude/API_REFERENCE.md` against the live responses: `/api/attention` (all session, prompt, error, unread and headline keys), `/api/followups` (all 19 item keys, `today`, `utc_offset_minutes`, `no_tools_sessions`), `/api/schedule-health` (all 17 problem keys), `/api/digest` (all keys incl. `spend`) match the documented shapes; all follow-up routes (get, closed, history, create, patch, done, ignore, snooze, reopen, reply, dismiss), the `attention_changed` and `followup_updated` events and the `followup_reply` trigger are documented. No change needed.
 - Instruction files: root `CLAUDE.md` 38,625 -> 35,996 bytes (limit 36,000), `frontend/CLAUDE.md` 44,851 -> 37,890 bytes (limit 38,000). Cuts are listed in the PR body; every current-state rule is kept; the At a Glance section of the frontend file now states the final behavior (route `/`, digest strip, reply composer, badge rule) instead of "an empty stub".
 
-## T4 upgrade with real agents: pending owner env
+## T4 upgrade: PASS, observed in place (2026-12-29)
+
+The owner restarted onto the new build with the existing production data directory (an upgrade in place). Observed on the live page: Unread rows with real headlines; the digest strip with the "turns to review is incomplete" note and a correct spend after the #2651 usage fix; schedule health reads "2 of 2 healthy" (the legacy-paused-schedule case did not occur in this data directory and is covered by unit tests only).
+
+(The original procedure is kept below for repeat runs.)
 
 Emulated here only for the data shapes: the seed holds an ERROR session with no error time, unread sessions without a stored headline, and paused schedules without a reason (read as owner-paused, or auto-paused when the failure count proves it): all show as described. With a real pre-AG1 data directory:
 1. Stop the Backend, copy the data directory, start this build on the copy.
