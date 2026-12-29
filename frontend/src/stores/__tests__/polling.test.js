@@ -1090,6 +1090,43 @@ describe('polling store - UI-stream evicted/reset consistency (issue #2065 AC7)'
     expect(apiMock.get).toHaveBeenCalledWith('/api/sessions')
   })
 
+  // Issue #2655: the Frontend's own first-poll marker (old_epoch "") right after a bootstrap load asks for nothing new.
+  describe.each([
+    ['Frontend first-poll marker after the bootstrap load', '', 7, 'loaded', false],
+    ['Backend epoch change', 'e1', 7, 'loaded', true],
+    ['marker without a bootstrap cursor', '', 0, 'loaded', true],
+    ['marker while the app data is not loaded', '', 7, 'failed', true],
+  ])('first UI batch: %s (#2655)', (_name, oldEpoch, cursor, appData, resyncs) => {
+    it(resyncs ? 'resyncs the app data' : 'skips the resync and keeps the rest of the batch', async () => {
+      const { usePollingStore } = await import('@/stores/polling')
+      const { useUIStore } = await import('@/stores/ui')
+      const pollingStore = usePollingStore()
+      const uiStore = useUIStore()
+      mockAppDataEndpoints()
+      uiStore.setAppDataStatus(appData)
+      const setRateLimitsSpy = vi.spyOn(uiStore, 'setRateLimits')
+      sequencedPollMock([
+        {
+          ui: {
+            events: [
+              { type: 'stream_reset', data: { old_epoch: oldEpoch, new_epoch: 'e2' } },
+              { type: 'rate_limits_update', data: { requests_remaining: 5 } },
+            ],
+            next_cursor: 9,
+          },
+          sessions: {},
+        },
+      ])
+
+      pollingStore.startUIPolling(cursor)
+      await flush()
+      pollingStore.stopUIPolling()
+
+      expect(apiMock.get.mock.calls.some(c => c[0] === '/api/sessions')).toBe(resyncs)
+      expect(setRateLimitsSpy.mock.calls.length).toBe(resyncs ? 0 : 1)
+    })
+  })
+
   it('a normal response with no evicted/reset still dispatches its UI events as before', async () => {
     const { usePollingStore } = await import('@/stores/polling')
     const { useUIStore } = await import('@/stores/ui')
