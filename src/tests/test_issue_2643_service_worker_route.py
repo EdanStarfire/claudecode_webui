@@ -29,3 +29,36 @@ async def test_issue_2643_sw_headers_and_no_token_needed():
     assert "notificationclick" in resp.text
     assert "addEventListener('fetch'" not in resp.text and "caches." not in resp.text
     assert protected.status_code in (200, 401)  # the middleware is active in this app
+
+
+@pytest.mark.asyncio
+async def test_issue_2643_exemption_is_exactly_get_sw_js():
+    """Only the exact path /sw.js skips auth; other paths, methods and traversal do not."""
+    app = FastAPI()
+    app.add_middleware(AuthMiddleware, auth_token="secret")
+    app.include_router(core.build_router(object()))
+
+    @app.get("/api/private")
+    async def private():
+        return {"ok": True}
+
+    sw_like = {p for p in DEFAULT_EXEMPT_PATHS if "sw" in p}
+    assert sw_like == {"/sw.js"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+        assert (await client.get("/sw.js")).status_code == 200
+        # Other methods on the exempt path never reach a handler that changes anything.
+        for method in ("POST", "PUT", "DELETE", "PATCH"):
+            assert (await client.request(method, "/sw.js")).status_code == 405
+        for path in (
+            "/sw.js/",
+            "/sw.js/x",
+            "/sw.jsx",
+            "/sw.js/../api/private",
+            "/sw.js/..%2fapi/private",
+            "/%2e/sw.js",
+            "/api/private",
+        ):
+            resp = await client.get(path)
+            assert resp.status_code == 401, path
+        assert (await client.get("/api/private", headers={"Authorization": "Bearer secret"})).status_code == 200
