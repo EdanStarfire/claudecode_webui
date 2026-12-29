@@ -23,7 +23,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import AagSection from './AagSection.vue'
 import AagFollowUpRow from './AagFollowUpRow.vue'
 import AagFollowUpDisclosure from './AagFollowUpDisclosure.vue'
@@ -46,5 +46,9 @@ const status = computed(() => {
   return store.status === 'failed' ? 'failed' : store.status === 'loaded' ? 'loaded' : 'loading'
 })
 const retry = () => (uiStore.appDataStatus === 'loaded' ? store.fetchFollowups() : usePollingStore().loadAppData())
-onMounted(() => store.ensureLoaded())
+// While the app data loads, `loadAppData` fetches the follow-ups itself (one request on a cold load).
+// The same call once the app data is there covers a follow-up fetch that did not happen with it.
+const loadIfIdle = () => { if (uiStore.appDataStatus !== 'loading') store.ensureLoaded() }
+onMounted(loadIfIdle)
+watch(() => uiStore.appDataStatus, loadIfIdle)
 </script>
