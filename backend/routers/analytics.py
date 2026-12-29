@@ -1,6 +1,7 @@
-"""Analytics usage endpoint: GET /api/analytics/usage (issue #1132)."""
+"""Analytics usage endpoints: GET /api/analytics/usage (issue #1132), usage recovery report (#2651)."""
 from __future__ import annotations
 
+import asyncio
 import time
 
 from fastapi import APIRouter, HTTPException, Query
@@ -125,5 +126,22 @@ def build_router(webui) -> APIRouter:
                 "buckets": buckets,
                 "totals": totals,
             }
+
+    @router.get("/api/analytics/usage-recovery")
+    @handle_exceptions("analytics usage recovery")
+    async def get_usage_recovery_report(session_id: str | None = Query(default=None)):
+        """Issue #2651: read-only dry run of the usage recovery (per-model discovery + totals).
+
+        Same report as ``python -m backend.analytics.usage_recovery --discover --json``; writes
+        nothing. The scan runs in a worker thread and can take minutes on large data directories.
+        """
+        from ..analytics.usage_recovery import build_report
+
+        if _db() is None:
+            return _unavailable()
+        config = webui.tenant_context.load_config()
+        return await asyncio.to_thread(
+            build_report, webui.tenant_context.data_dir, config, session=session_id
+        )
 
     return router

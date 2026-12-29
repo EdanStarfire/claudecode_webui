@@ -3963,7 +3963,7 @@ class TestIssue1838UsageBaselineReset:
         coordinator.set_sdk_factory(Mock(return_value=mock_sdk_instance))
 
         # Seed a stale baseline as if a prior epoch had already recorded usage.
-        coordinator._usage_baseline_by_session[session_id] = {"total_cost_usd": 999.0}
+        coordinator._usage_baseline_by_session[session_id] = {"cost": 999.0}
 
         success = await coordinator.start_session(session_id)
 
@@ -3993,12 +3993,12 @@ class TestIssue1838UsageBaselineReset:
         # Now the SDK reports as running, so the second call takes the
         # "already running" early return and must not touch the baseline.
         mock_sdk_instance.is_running.return_value = True
-        coordinator._usage_baseline_by_session[session_id] = {"total_cost_usd": 42.0}
+        coordinator._usage_baseline_by_session[session_id] = {"cost": 42.0}
 
         success = await coordinator.start_session(session_id)
 
         assert success is True
-        assert coordinator._usage_baseline_by_session[session_id] == {"total_cost_usd": 42.0}
+        assert coordinator._usage_baseline_by_session[session_id] == {"cost": 42.0}
 
 
 class TestIssue1838RecordTurnFailurePreservesBaseline:
@@ -4022,7 +4022,7 @@ class TestIssue1838RecordTurnFailurePreservesBaseline:
 
         message_callback = coordinator._create_message_callback(session_id)
 
-        # Turn 1: cumulative usage since subprocess start = 100 input tokens, $10.00.
+        # Turn 1: 100 input tokens (per-turn `usage`), running cost total $10.00.
         await message_callback({
             "type": "result",
             "timestamp": 1700000000.0,
@@ -4034,28 +4034,26 @@ class TestIssue1838RecordTurnFailurePreservesBaseline:
         # The failed write must leave no baseline behind.
         assert session_id not in coordinator._usage_baseline_by_session
 
-        # Turn 2: cumulative usage since subprocess start = 250 input tokens, $22.50.
+        # Turn 2: 150 input tokens (per-turn `usage`), running cost total $22.50.
         await message_callback({
             "type": "result",
             "timestamp": 1700000010.0,
             "session_id": session_id,
-            "usage": {"input_tokens": 250, "output_tokens": 0},
+            "usage": {"input_tokens": 150, "output_tokens": 0},
             "total_cost_usd": 22.5,
         })
 
-        # Turn 2's delta must be computed against the un-advanced (still-absent)
-        # baseline, so it equals the FULL raw cumulative value (250 / $22.50) —
-        # naturally including turn 1's un-recorded 100 tokens / $10.00, not just
-        # the 150 / $12.50 that turn 2 alone contributed.
+        # Turn 2's cost is computed against the un-advanced (still-absent) baseline,
+        # so it equals the full running total ($22.50), naturally including turn 1's
+        # un-recorded $10.00. Tokens are per-turn values and are recorded as reported.
         assert coordinator.analytics_store.record_turn.call_count == 2
         second_call_args = coordinator.analytics_store.record_turn.call_args_list[1].args
         _, _, _, usage_delta_arg, cost_delta_arg = second_call_args
-        assert usage_delta_arg["input_tokens"] == 250
+        assert usage_delta_arg["input_tokens"] == 150
         assert cost_delta_arg == 22.5
 
-        # And the baseline is now correctly advanced to the latest cumulative value.
-        assert coordinator._usage_baseline_by_session[session_id]["input_tokens"] == 250
-        assert coordinator._usage_baseline_by_session[session_id]["total_cost_usd"] == 22.5
+        # And the baseline is now correctly advanced to the latest running total.
+        assert coordinator._usage_baseline_by_session[session_id]["cost"] == 22.5
 
 
 class TestIssue1842TemplateIdPatchResolutionParity:
