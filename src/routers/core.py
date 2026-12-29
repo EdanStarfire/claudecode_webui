@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from shared.exception_handlers import handle_exceptions
 
@@ -29,6 +29,22 @@ def build_router(webui) -> APIRouter:
                 headers={"Cache-Control": "no-cache, no-store, must-revalidate"}
             )
         return HTMLResponse(content=webui._default_html(), status_code=200)
+
+    @router.get("/sw.js")
+    @handle_exceptions("serve service worker")
+    async def service_worker():
+        """Notification service worker: root scope, JS MIME type, never cached."""
+        sw_file = Path(__file__).parent.parent.parent / "frontend" / "dist" / "sw.js"
+        if not sw_file.exists():
+            return Response(status_code=404)
+        return FileResponse(
+            sw_file,
+            media_type="text/javascript",
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Service-Worker-Allowed": "/",
+            },
+        )
 
     @router.get("/health")
     @handle_exceptions("health check")
