@@ -118,6 +118,25 @@ def _dominant_model(per_model: dict[str, dict]) -> str | None:
     return best
 
 
+def _process_state(new_models: dict, usage_in: Mapping | None, sub_accum: dict | None) -> str | None:
+    """Whether this result opens a FRESH CLI process or CONTINUES one, from the result itself.
+
+    A resumed process (restart, Backend restart, resume) carries the previous process's running
+    totals on, a fresh one (new session, reset, crash without resume) starts them at this turn, and
+    the launch record does not say which. On a fresh process's first turn the ``model_usage``
+    running totals equal the turn's own ``usage`` plus its subagent usage; a continued process has
+    more. ``None`` when the result carries no per-turn ``usage`` or no ``model_usage``.
+    """
+    if not new_models or usage_in is None:
+        return None
+    running = sum(row[k] for row in new_models.values() for k in _TOKEN_FIELDS)
+    own = sum(_nonneg_int(usage_in.get(k)) for k in _TOKEN_FIELDS)
+    if sub_accum:
+        own += sum(int(sub_accum.get(k, 0)) for k in (
+            "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_write_tokens"))
+    return "fresh" if running <= own else "continued"
+
+
 def compute_turn_usage(
     meta: Mapping | None,
     baseline: dict[str, Any] | None,
@@ -128,31 +147,23 @@ def compute_turn_usage(
 
     ``meta`` is the result record's own (nested) ``metadata``. Current SDK output: ``usage`` holds
     THIS turn's own values (recorded as they are); only ``model_usage`` and ``total_cost_usd`` are
-    running totals per CLI process, converted here against ``baseline`` (the previous totals of the
-    same process, ``None`` at a process's first turn). When ``usage`` has no tokens (older/partial
-    results) the tokens come from the ``model_usage`` difference instead. Subagent usage
-    (``sub_accum``, the sum of the turn's subagent assistant messages) is added exactly once.
+    running totals per CLI process, converted here against ``baseline`` (the previous result's
+    totals, kept across process launches; ``None`` when unknown). A resumed process continues the
+    previous totals, a fresh one restarts them (``_process_state``): a fresh process's turn takes
+    the totals as they are; any other turn that reports ``model_usage`` is differenced against the
+    baseline, and with no baseline (or totals that went down: a resumed process restores older
+    totals) its cost and per-model split are unknown (``None`` / empty, never a whole-session
+    total). When ``usage`` has no tokens (older/partial results) the tokens
+    come from the ``model_usage`` difference instead. Subagent usage (``sub_accum``, the sum of the
+    turn's subagent assistant messages) is added exactly once.
     """
     meta = meta if isinstance(meta, Mapping) else {}
     base = baseline or {}
-    prev_models: dict = base.get("models") or {}
     new_models = _model_usage_totals(meta.get("model_usage"))
-
-    per_model: dict[str, dict] = {}
-    for name, cur in new_models.items():
-        prev = prev_models.get(name) or {}
-        row = {k: int(_running_delta(cur[k], prev.get(k, 0))) for k in _TOKEN_FIELDS}
-        row["cost"] = _running_delta(cur["cost"], prev.get("cost", 0.0)) if cur["has_cost"] else None
-        per_model[name] = row
-
     usage_in = meta.get("usage")
-    usage: dict[str, Any]
-    if isinstance(usage_in, Mapping) and any(_nonneg_int(usage_in.get(k)) for k in _TOKEN_FIELDS):
-        usage = {k: _nonneg_int(usage_in.get(k)) for k in _TOKEN_FIELDS}
-        usage.update(_split_cache_write(usage_in))
-    else:
-        usage = {k: sum(r[k] for r in per_model.values()) for k in _TOKEN_FIELDS}
-
+    has_usage = isinstance(usage_in, Mapping) and any(
+        _nonneg_int(usage_in.get(k)) for k in _TOKEN_FIELDS)
+    state = _process_state(new_models, usage_in if has_usage else None, sub_accum)
     # Cost: total_cost_usd (else the model_usage cost sum) is a running total per process.
     total = meta.get("total_cost_usd")
     if not isinstance(total, (int, float)) or isinstance(total, bool):
@@ -160,15 +171,44 @@ def compute_turn_usage(
             sum(c["cost"] for c in new_models.values())
             if any(c["has_cost"] for c in new_models.values()) else None
         )
+    if state == "fresh":
+        base = {}  # this turn's running totals are its own values
+        known = True
+    elif not new_models:
+        known = True  # nothing to judge the process by: the running-total rules alone apply
+    else:
+        # A continued (or undeterminable) process needs the previous totals; totals that went
+        # DOWN were restored by a resumed process, not started from zero: unknown either way.
+        has_base = "cost" in base or bool(base.get("models"))
+        prev_cost = base.get("cost")
+        went_down = prev_cost is not None and total is not None and total < prev_cost
+        known = has_base and not went_down
+    prev_models: dict = base.get("models") or {}
+
+    per_model: dict[str, dict] = {}
+    if known:
+        for name, cur in new_models.items():
+            prev = prev_models.get(name) or {}
+            row = {k: int(_running_delta(cur[k], prev.get(k, 0))) for k in _TOKEN_FIELDS}
+            row["cost"] = _running_delta(cur["cost"], prev.get("cost", 0.0)) if cur["has_cost"] else None
+            per_model[name] = row
+
+    usage: dict[str, Any]
+    if has_usage:
+        usage = {k: _nonneg_int(usage_in.get(k)) for k in _TOKEN_FIELDS}
+        usage.update(_split_cache_write(usage_in))
+    else:
+        usage = {k: sum(r[k] for r in per_model.values()) for k in _TOKEN_FIELDS}
+
     cost: float | None = None
     new_base: dict[str, Any] = dict(base)
     if total is not None:
-        cost = _running_delta(float(total), float(base.get("cost") or 0.0))
+        if known:
+            cost = _running_delta(float(total), float(base.get("cost") or 0.0))
         new_base["cost"] = float(total)
     if new_models:
         # Only models reported this turn move; a model absent from this turn keeps its total.
         new_base["models"] = {**prev_models, **new_models}
-
     if sub_accum:
         for k, v in sub_accum.items():
             usage[k] = usage.get(k, 0) + v

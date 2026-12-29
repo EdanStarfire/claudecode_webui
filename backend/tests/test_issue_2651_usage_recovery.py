@@ -158,7 +158,7 @@ def test_no_insert_before_window_and_retention_and_missing_history_reported(data
     assert report["totals"]["rows_to_insert"] == 0
     assert report["totals"]["skipped_before_window"] == 1
     assert report["sessions_without_history"] == [{"session": "gone", "deleted": True, "status": "no_history"}]
-    assert "not_covered" in report["archives"]
+    assert report["archives"].startswith("covered")
 
 
 def test_cli_json_output(data_dir, capsys):

@@ -250,7 +250,6 @@ class SessionLauncher:
     _launch_snapshots = property(lambda self: self._coordinator._launch_snapshots)
     _storage_managers = property(lambda self: self._coordinator._storage_managers)
     _session_recorders = property(lambda self: self._coordinator._session_recorders)
-    _usage_baseline_by_session = property(lambda self: self._coordinator._usage_baseline_by_session)
     _turn_seq_by_session = property(lambda self: self._coordinator._turn_seq_by_session)
     _last_turn_model_by_session = property(lambda self: self._coordinator._last_turn_model_by_session)
     _subagent_usage_by_session = property(lambda self: self._coordinator._subagent_usage_by_session)
@@ -1307,11 +1306,11 @@ class SessionLauncher:
             if self._coordinator.permission_service is not None:
                 self._coordinator.permission_service.cleanup_pending_for_session(session_id)
 
-            # Issue #1838: a new SDK subprocess starts its own cumulative usage/cost
-            # counters from zero, so the per-turn delta baseline must reset here too —
-            # this fires on every genuine new-epoch creation (initial start, resume,
-            # restart, reset) and never on the "already running" early return above.
-            self._usage_baseline_by_session.pop(session_id, None)
+            # Issue #2658: the per-turn usage baseline is NOT reset on a new SDK epoch. A
+            # resumed CLI process (restart, resume) carries its running usage/cost totals on;
+            # a fresh one (reset) restarts them, and compute_turn_usage tells the two apart
+            # from the result itself. Resetting here turned a resumed process's first turn
+            # into the whole session's running cost.
 
             # Initialize callback lists if not exists (preserve existing callbacks)
             if session_id not in self._message_callbacks:
