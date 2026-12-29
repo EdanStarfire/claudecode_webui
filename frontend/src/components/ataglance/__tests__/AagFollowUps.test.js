@@ -305,3 +305,24 @@ describe('Reply to a follow-up (issue #2637)', () => {
     expect(r.queryByTestId('aag-fu-undelivered')).toBeNull()
   })
 })
+
+describe('Agent update note (issue #2667)', () => {
+  it('shows the latest note as plain text with its age, only on items that have one', async () => {
+    const at = new Date(Date.now() - 3 * 3600 * 1000).toISOString()
+    const r = await setup([
+      mkFu({ what: 'with note', agent_updated: true, agent_note: { text: '<b>vendor</b> answers Friday', at } }),
+      mkFu({ what: 'snoozed', status: 'snoozed', due: addDays(today, 2), agent_note: { text: 'moved', at } }),
+      mkFu({ what: 'never updated', agent_note: null }),
+      mkFu({ what: 'ignored', status: 'ignored', agent_updated: true, agent_note: { text: 'still needed', at } }),
+    ])
+    const notes = [...r.container.querySelectorAll('[data-testid="aag-fu-agent-note"]')]
+    expect(notes.map((n) => n.textContent.trim())).toEqual(expect.arrayContaining([
+      'Updated by agent: <b>vendor</b> answers Friday · 3h ago',
+      'Updated by agent: moved · 3h ago',
+    ]))
+    expect(notes.every((n) => !n.querySelector('b'))).toBe(true)
+    const rows = [...r.container.querySelectorAll('[data-testid="aag-fu-what"]')]
+    const never = rows.find((n) => n.textContent === 'never updated').closest('.aag-row')
+    expect(never.querySelector('[data-testid="aag-fu-agent-note"]')).toBeNull()
+  })
+})

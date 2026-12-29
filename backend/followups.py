@@ -120,9 +120,30 @@ def _check_others(item: dict[str, Any]) -> None:
             raise FollowUpError("validation", "due: is required when direction is 'others'", "due")
 
 
+_PLACEHOLDER_NOTE = "agent_update"  # stored as the reason of a note-less status-returning update
+
+
+def latest_agent_note(item: dict[str, Any]) -> dict[str, str] | None:
+    """The agent's newest note (``text`` <= MAX_REASON characters, ``at``), derived from the
+    history entries: the single source. ``None`` when the agent never left one."""
+    for entry in reversed(item.get("history") or []):
+        if entry.get("actor") != "agent":
+            continue
+        if not (entry.get("update") or (
+            entry.get("to") == "open" and entry.get("from") in ("snoozed", "replied")
+        )):
+            continue
+        text = entry.get("reason")
+        if isinstance(text, str) and text and text != _PLACEHOLDER_NOTE:
+            return {"text": text[:MAX_REASON], "at": entry.get("at")}
+    return None
+
+
 def public_item(item: dict[str, Any]) -> dict[str, Any]:
-    """The item without its history (fleet and event payloads)."""
-    return {k: copy.deepcopy(v) for k, v in item.items() if k != "history"}
+    """The item without its history, plus its latest agent note (fleet and event payloads)."""
+    out = {k: copy.deepcopy(v) for k, v in item.items() if k != "history"}
+    out["agent_note"] = latest_agent_note(item)
+    return out
 
 
 def _load_file(path: Path) -> list[dict[str, Any]]:
@@ -493,7 +514,7 @@ class FollowUpService:
             item.update({k: new[k] for k in _EDITABLE})
             status = item["status"]
             if status in ("snoozed", "replied"):
-                self._set_status(item, "open", "agent", note or "agent_update")
+                self._set_status(item, "open", "agent", note or _PLACEHOLDER_NOTE)
             else:
                 entry = {
                     "at": self._iso_now(), "actor": "agent", "from": status, "to": status,
