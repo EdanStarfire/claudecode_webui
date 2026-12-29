@@ -15,6 +15,7 @@ from ..analytics.aggregator import (
     compute_bucket_totals,
     compute_session_totals,
 )
+from ..analytics.archive_names import get_archive_name_index
 from ..config_manager import PricingConfig
 
 _VALID_GROUP_BY = {"session", "hour", "day"}
@@ -48,6 +49,7 @@ def build_router(webui) -> APIRouter:
             sm = webui.service.get_session_manager()
         except AttributeError:
             return
+        gone: list[dict] = []
         for row in rows:
             sid = row["session_id"]
             # Issue #1941: source the deleted signal from the row's own
@@ -58,15 +60,33 @@ def build_router(webui) -> APIRouter:
             # archived-but-not-deleted sessions), so deleted_at is the single
             # source of truth.
             if row.get("deleted_at") is not None:
-                row["session_name"] = "(deleted)"
+                gone.append(row)
                 continue
             info = await sm.get_session_info(sid)
             if info is None:
-                row["session_name"] = "(deleted)"
+                gone.append(row)
             else:
                 row["session_name"] = getattr(info, "name", None) or sid[:8]
                 row["is_minion"] = getattr(info, "is_minion", False) or False
                 row["parent_session_id"] = getattr(info, "parent_overseer_id", None)
+        if not gone:
+            return
+        # Issue #2660: a deleted session keeps its last archived name.
+        try:
+            archived = await get_archive_name_index(sm.data_dir).alookup_many(
+                r["session_id"] for r in gone
+            )
+        except Exception:
+            archived = {}
+        for row in gone:
+            row["deleted"] = True
+            identity = archived.get(row["session_id"])
+            if identity is None:
+                row["session_name"] = "(deleted)"
+                continue
+            row["session_name"] = identity.name
+            row["is_minion"] = identity.parent_session_id is not None
+            row["parent_session_id"] = identity.parent_session_id
 
     @router.get("/api/analytics/usage")
     @handle_exceptions("analytics usage")

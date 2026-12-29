@@ -41,7 +41,8 @@
         <div class="card-body">
           <div class="card-label">Top Spender</div>
           <div class="card-value top-name" :title="totals?.top_session?.session_name">
-            {{ totals?.top_session?.session_name || '—' }}
+            <span class="top-name-text">{{ totals?.top_session?.session_name || '—' }}</span>
+            <DeletedTag v-if="totals?.top_session?.deleted && totals.top_session.session_name !== '(deleted)'" />
           </div>
           <div class="card-sub" v-if="totals?.top_session?.estimated_cost_usd != null">
             {{ formatCost(totals.top_session.estimated_cost_usd) }}
@@ -53,6 +54,7 @@
 </template>
 
 <script setup>
+import DeletedTag from '@/components/common/DeletedTag.vue'
 import { computed } from 'vue'
 import { useAnalyticsStore } from '@/stores/analytics'
 import { formatCost, formatTokens } from '@/utils/analytics'
@@ -90,10 +92,18 @@ const totalTokens = computed(() => {
 }
 .top-name {
   font-size: 14px;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+.top-name-text {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
+}
+.top-name :deep(.deleted-tag) {
+  flex-shrink: 0;
 }
 .card-sub {
   font-size: 11px;

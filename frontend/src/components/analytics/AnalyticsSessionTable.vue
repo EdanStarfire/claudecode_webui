@@ -38,6 +38,7 @@
             <td>
               <span v-if="row.is_minion" class="minion-indent">↳</span>
               <span class="session-name" :title="row.session_name">{{ row.session_name || row.session_id.slice(0, 8) }}</span>
+              <DeletedTag v-if="row.deleted && row.session_name !== '(deleted)'" />
               <span v-if="row.is_minion" class="badge bg-secondary ms-1" title="Minion session">minion</span>
             </td>
             <td class="model-cell">{{ row.model ? formatModelLabel(row.model, row.rates_known) : '—' }}</td>
@@ -62,6 +63,7 @@
 </template>
 
 <script setup>
+import DeletedTag from '@/components/common/DeletedTag.vue'
 import { ref, computed } from 'vue'
 import { useAnalyticsStore } from '@/stores/analytics'
 import { formatCost, formatTokens, formatModelLabel } from '@/utils/analytics'

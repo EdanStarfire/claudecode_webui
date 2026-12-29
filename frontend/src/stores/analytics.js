@@ -32,6 +32,7 @@ export function computeFilteredTotals(rows) {
     totals.top_session = {
       session_id: top.session_id,
       session_name: top.session_name,
+      deleted: !!top.deleted,
       estimated_cost_usd: top.estimated_cost_usd,
     }
   }
