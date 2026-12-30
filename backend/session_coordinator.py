@@ -322,7 +322,7 @@ class SessionCoordinator:
         self._session_reset_callbacks: list[Callable] = []
         self._session_deleted_callbacks: list[Callable] = []
         self._tool_call_broadcast_callbacks: list[Callable] = []
-        FollowUpReplyPort(self).wire()  # issue #2637: owner replies to follow-ups
+        self._followup_reply_port = FollowUpReplyPort(self).wire()  # issue #2637: owner replies
 
 
         # Track applied permission updates for state management
@@ -637,6 +637,7 @@ class SessionCoordinator:
     def _apply_history_index_feed(self, storage_manager, session_id: str) -> None:
         """Issue #2030 (stage 2): feed every durable append to the session's history index."""
         self._session_query.attach_history_index_feed(storage_manager, session_id)
+        self._followup_reply_port.attach_feed(storage_manager, session_id)  # after the index feed
 
     def _apply_audit_writer(self, storage_manager, session_id: str) -> None:
         """Configure audit callbacks on a newly created DataStorageManager."""
@@ -1447,6 +1448,7 @@ class SessionCoordinator:
         await self.flush_unflushed_subagent_usage(session_id, allow_retry=False)
         await self._mark_analytics_deleted(session_id)
         await self._notify_session_deleted(session_id)
+        await self._followup_reply_port.settle_delete(session_id, True)  # issue #2670
 
     async def _mark_analytics_deleted(self, session_id: str) -> None:
         """Step 4 continued: mark analytics deleted (issue #1941), tolerating failure."""
@@ -1482,6 +1484,7 @@ class SessionCoordinator:
             await self._delete_legion_schedules_for_session(session_id)
             self._unregister_capability_registry(session_id, session_info, project)
             await self._teardown_sdk_before_archive(session_id, session_info)
+            await self._followup_reply_port.preserve(session_id, session_info, project)
             await self._archive_session_before_delete(
                 session_id, session_info, project, archive_reason, len(deleted_ids)
             )
@@ -1491,11 +1494,11 @@ class SessionCoordinator:
             await self.relay.inbound.on_session_deleted(session_id)  # issue #2103: drop thread records
             success = await self._finalize_session_manager_delete(session_id)
             if success:
-                await self.followups.on_session_deleted(session_id)  # issue #2631
                 deleted_ids.append(session_id)
             return {"success": success, "deleted_session_ids": deleted_ids}
         except Exception:
             logger.exception(f"Failed to delete integrated session {session_id}")
+            await self._followup_reply_port.settle_delete(session_id, False)
             return {"success": False, "deleted_session_ids": deleted_ids}
 
     async def find_project_for_session(self, session_id: str) -> ProjectInfo | None:
@@ -1887,11 +1890,11 @@ class SessionCoordinator:
 
     async def record_reset_audit(self, session_id: str, kind: str, source: str) -> None:
         """Issue #2537: audit row of a reset / clear (source owner | queue | clear), never raises."""
+        await self._followup_reply_port.advance_run(session_id, source)  # the next run (#2670)
         if self._audit_writer is None:
             return
         try:
-            info = await self.session_manager.get_session_info(session_id)
-            project = getattr(info, "project_id", None)
+            project = getattr(await self.session_manager.get_session_info(session_id), "project_id", None)
             self._audit_writer.record_reset(session_id, project, kind, source)
         except Exception:
             coord_logger.exception(f"Reset audit row failed for {session_id} (non-fatal)")

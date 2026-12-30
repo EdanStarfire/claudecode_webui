@@ -81,7 +81,9 @@ ALLOWLIST: dict[str, int] = {
     # Issue #2267 AC1: delete_session shrank 208->37 — now an orchestrator
     # calling the 11 step-split helpers below, in order, inside one try/except.
     # Issue #2103 stage 3a: 37->38 — one `await self.relay.inbound.on_session_deleted(...)` line.
-    "delete_session": 38,
+    # Issue #2670: 38->39 — preserve the follow-ups before removal (+1), settle them in the
+    # except path (+1), the success branch lost its follow-up line (-1).
+    "delete_session": 39,
     "send_message": 65,
     "interrupt_session": 63,
     "set_permission_mode": 55,

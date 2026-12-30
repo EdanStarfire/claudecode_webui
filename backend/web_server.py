@@ -1110,6 +1110,10 @@ class BackendApp:
         self._sidecar_sweeper.start()
 
         # Issue #2631: return due snoozed follow-ups (also those that came due while down)
+        # Issue #2670: closed follow-ups follow the analytics retention setting (read live)
+        self.coordinator.followups.retention_days = (
+            lambda: self.tenant_context.load_config().analytics.retention_days
+        )
         self.coordinator.followups.start()
 
         self._ready = True
