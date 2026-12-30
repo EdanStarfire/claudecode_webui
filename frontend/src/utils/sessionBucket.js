@@ -16,10 +16,13 @@ const BY_STATUS_KEY = { processing: 'working', starting: 'working', paused: 'wai
 /** Bucket of a displayStatus key (`processing|starting|paused|error|idle|stopped`). */
 export const bucketOfStatusKey = (key) => BY_STATUS_KEY[key] || 'off'
 
+/** Bucket of a session whatever its ephemeral flag (callers that already excluded ephemeral ones). */
+export const stateBucket = (session) => bucketOfStatusKey(displayStatus(session).key)
+
 /** @returns {'working'|'waiting'|'error'|'idle'|'off'|null} null for a missing or ephemeral session */
 export function sessionBucket(session) {
   if (!session || typeof session !== 'object' || session.is_ephemeral) return null
-  return bucketOfStatusKey(displayStatus(session).key)
+  return stateBucket(session)
 }
 
 /** The accent buckets present in `sessions` (any iterable), in the fixed order working, waiting, error. */
