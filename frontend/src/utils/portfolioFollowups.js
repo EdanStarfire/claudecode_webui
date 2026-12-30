@@ -67,16 +67,21 @@ export function actionsOf(item) {
   return out.sort((a, b) => a.at - b.at) // stable: the creation stays first on equal times
 }
 
-/** The number of actions of an item including the creation (a cut history still counts every entry). */
+/**
+ * The number of actions of an item: the creation plus its owner and agent history entries. System entries (an item returning from
+ * snooze or from a reply that got no update) stay in the list but are not actions (the Follow-ups page and report count the same
+ * way). A cut history adds its hidden older entries (`action_count` is the full count of entries), whose actors are not known.
+ */
 export function actionCountOf(item) {
-  const have = Array.isArray(item?.history) ? item.history.length : 0
-  return (Number.isInteger(item?.action_count) ? Math.max(item.action_count, have) : have) + 1
+  const history = Array.isArray(item?.history) ? item.history : []
+  const hidden = Number.isInteger(item?.action_count) ? Math.max(item.action_count - history.length, 0) : 0
+  return 1 + hidden + history.filter((h) => h && (h.actor === 'owner' || h.actor === 'agent')).length
 }
 
 /** One tray item: the follow-up plus its actions, its last action and its flat lower-cased search key (title + action text). */
 export function buildTrayItem(item) {
   const actions = actionsOf(item)
-  const last = actions[actions.length - 1]
+  const last = actions.findLast((a) => a.actor === 'owner' || a.actor === 'agent') // the creation is never a system entry
   return {
     item, id: item.followup_id, title: text(item.what), open: isOpenStatus(item.status), actions, last, count: actionCountOf(item),
     truncated: item.actions_truncated === true, key: [text(item.what), ...actions.map((a) => a.text)].join('\n').toLowerCase(),

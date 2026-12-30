@@ -128,10 +128,6 @@
               <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
               <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :now-ms="now" :expand="expandFinal" />
-              <p v-if="trayHint" class="pf-tray-hint" data-testid="turn-tray-hint">
-                Nothing registered in this turn.
-                <button type="button" class="pf-link-btn" data-testid="turn-tray-hint-open" @click="trayOpen = trayCounts.resources ? 'resources' : 'links'">Open resources and links</button>
-              </p>
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
               <PortfolioTurnFollowups v-if="turnFollowups.length" :items="turnFollowups" :marked-id="markedFollowup" :now-ms="now" @open="openTrayAt" />
@@ -440,7 +436,6 @@ const trayCounts = computed(() => {
 })
 const turnResourceIds = computed(() => new Set((turn.value?.resources || []).map((r) => r.resource_id)))
 // a turn with nothing of its own says so and offers the tray (a live session only: archived turns carry no resources)
-const trayHint = computed(() => !archivedRun.value && showTurn.value && turn.value && !turn.value.resources?.length && !turn.value.links?.length && trayCounts.value.resources + trayCounts.value.links > 0)
 const loadTray = () => (ctl.state.sessionId ? trayStore.load(ctl.state.sessionId, trayArchive.value) : null)
 let loadedTrayKey = '' // the controller already cleared its session by the time the panel unmounts, so remember it here
 watch(trayEntryKey, (key) => {
@@ -798,9 +793,6 @@ const onToggleLayout = () => mode.toggle()
 @keyframes pf-tp-in { from { transform: translateX(100%); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pf-tp-panel { animation: none; } }
 .pf-tp-bodywrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.pf-tray-hint { margin: 0; font-size: 13px; color: var(--pf-muted); }
-.pf-link-btn { padding: 0; border: 0; background: none; color: var(--pf-accent); text-decoration: underline; cursor: pointer; font: inherit; }
-.pf-link-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 .pf-tp-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 14px; overscroll-behavior: contain; }
 .pf-tp-body:focus { outline: 0; }
 .pf-runbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 7px 14px; border-bottom: 1px solid var(--pf-line); background: color-mix(in srgb, var(--pf-run-past) 70%, var(--pf-card)); border-left: 4px solid var(--pf-run-tick); }
