@@ -10,6 +10,7 @@ const HISTORY_LIMIT = 10
 
 export const useScheduleHealthStore = defineStore('scheduleHealth', () => {
   const total = ref(0)
+  const nextRun = ref(null) // epoch seconds of the next active schedule run (issue #2681), null when none
   const problems = ref([])
   const status = ref('idle') // idle | loading | loaded | failed
   const history = ref(new Map()) // schedule_id -> { status: 'loading'|'loaded'|'failed', items: [] }
@@ -30,6 +31,7 @@ export const useScheduleHealthStore = defineStore('scheduleHealth', () => {
         const data = await api.get('/api/schedule-health')
         total.value = Number(data?.total) || 0
         problems.value = Array.isArray(data?.problems) ? data.problems : []
+        nextRun.value = Number.isFinite(data?.next_run) ? data.next_run : null
         status.value = 'loaded'
       } catch {
         status.value = 'failed'
@@ -93,5 +95,5 @@ export const useScheduleHealthStore = defineStore('scheduleHealth', () => {
     }
   }
 
-  return { total, problems, status, history, resuming, load, activate, deactivate, onScheduleChanged, loadHistory, resume }
+  return { total, nextRun, problems, status, history, resuming, load, activate, deactivate, onScheduleChanged, loadHistory, resume }
 })

@@ -20,6 +20,7 @@ from . import (
     files,
     filesystem,
     fleet,
+    fleet_status,
     followups,
     global_groups,
     hooks,
@@ -49,6 +50,7 @@ def register_all(app: FastAPI, webui) -> None:
     """Register all backend domain routers with the FastAPI app."""
     app.include_router(analytics.build_router(webui))
     app.include_router(attention.build_router(webui))
+    app.include_router(fleet_status.build_router(webui))
     app.include_router(audit.build_router(webui))
     app.include_router(client_debug.build_router(webui))
     app.include_router(config.build_router(webui))

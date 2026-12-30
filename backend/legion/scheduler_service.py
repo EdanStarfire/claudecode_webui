@@ -1675,7 +1675,16 @@ class SchedulerService:
                                  and await _name("session", s.minion_id)),
             })
         problems.sort(key=lambda p: (rank[p["kind"]], -(p["at"] or 0)))
-        return {"total": total, "problems": problems}
+        return {"total": total, "problems": problems, "next_run": self._next_active_run()}
+
+    def _next_active_run(self) -> float | None:
+        """Earliest `next_run` (epoch) of an active schedule (issue #2681); internal auto-resume ones never count."""
+        runs = [
+            s.next_run for s in self._schedules.values()
+            if s.schedule_type != "auto_resume" and s.status == ScheduleStatus.ACTIVE
+            and s.next_run is not None
+        ]
+        return min(runs) if runs else None
 
     @staticmethod
     def _classify(s: Schedule) -> tuple[str, float | None] | None:

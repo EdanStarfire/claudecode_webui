@@ -129,6 +129,20 @@ def build_router(webui) -> APIRouter:
                     raise ValueError("followups.completed_keep_days must be 1, 3, 7 or 14")
                 config.followups.completed_keep_days = val
 
+        # Merge at_a_glance section (issue #2681)
+        if "at_a_glance" in body:
+            from ..config_manager import QUIET_MINUTES_MAX, QUIET_MINUTES_MIN
+            glance_body = body["at_a_glance"]
+            if "quiet_threshold_minutes" in glance_body:
+                val = glance_body["quiet_threshold_minutes"]
+                if isinstance(val, bool) or not isinstance(val, int) \
+                        or not QUIET_MINUTES_MIN <= val <= QUIET_MINUTES_MAX:
+                    raise ValueError(
+                        "at_a_glance.quiet_threshold_minutes must be a whole number from "
+                        f"{QUIET_MINUTES_MIN} to {QUIET_MINUTES_MAX}"
+                    )
+                config.at_a_glance.quiet_threshold_minutes = val
+
         # Merge pricing section (issue #1125)
         if "pricing" in body:
             from ..config_manager import ModelRates
