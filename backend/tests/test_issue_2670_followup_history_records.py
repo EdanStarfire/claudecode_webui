@@ -644,3 +644,17 @@ async def test_delete_session_keeps_followups_with_names_and_cascades(coordinato
     # a restart of the service reads the records back
     again = FollowUpService(coordinator.session_manager.sessions_dir, None)
     assert {i["followup_id"] for i in again.list_kept()} == set(kept)
+
+
+async def test_owner_observer_still_notified_alongside_turn_and_run(tmp_path):
+    svc, port, _ = make(tmp_path)
+    seen = []
+    svc.owner_observer = lambda kind, sid, **info: seen.append((kind, sid, info["followup_id"]))
+    item = await svc.create("s1", actor="agent", what="x")
+    fid = item["followup_id"]
+    await svc.agent_update("s1", fid, changes={}, note="n")
+    await svc.complete("s1", fid, actor="owner")
+    assert [k for k, _s, _f in seen] == ["agent_change", "owner_done"]
+    hist = await svc.history("s1", fid)
+    assert (hist[0]["turn"], hist[0]["run"]) == (3, 1)  # the agent update
+    assert (hist[1]["turn"], hist[1]["run"]) == (None, None)  # the owner's done
