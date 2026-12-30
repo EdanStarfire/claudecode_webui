@@ -188,6 +188,8 @@ class AttentionService:
                 {"text": one_line(stored["text"], HEADLINE_MAX_CHARS), "rule": stored.get("rule")} if stored else None
             ),
             "headline_missing": stored is None,
+            "latest_turn": stored.get("turn_number") if stored else None,
+            "trigger": stored.get("trigger") if stored else None,
             "finished_at": _epoch_iso(stored.get("finished_at")) if stored else None,
         }
 
@@ -283,6 +285,8 @@ class AttentionService:
                 "text": one_line(headline.get("text"), HEADLINE_MAX_CHARS),
                 "rule": headline.get("rule"),
                 "finished_at": found.get("finished_at"),
+                "turn_number": found.get("turn"),
+                "trigger": found.get("trigger"),
                 "turn": count,
                 "result_id": result_id,
             })
@@ -308,8 +312,9 @@ class AttentionService:
                     continue
                 if not is_unread(info.finished_turn_count, info.read_up_to):
                     continue
-                if self._stored_headline(info) is not None:
-                    continue
+                stored = self._stored_headline(info)
+                if stored is not None and "trigger" in stored:
+                    continue  # stored before the trigger was kept: read once more
                 self._attempted.add(info.session_id)
                 done += 1
                 await self.record_turn_finished(info.session_id)
