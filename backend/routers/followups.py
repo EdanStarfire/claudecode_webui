@@ -1,11 +1,13 @@
 """Follow-up endpoints (issue #2631): thin layer over ``FollowUpService``."""
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from shared.exception_handlers import handle_exceptions
 
-from ..followups import FollowUpError
+from .. import followup_report as report
+from ..followups import DIRECTIONS, FollowUpError
 
 _STATUS = {
     "validation": 422,
@@ -82,6 +84,107 @@ def build_router(webui) -> APIRouter:
             "followups": svc.list_fleet(), **svc.clock(),
             "no_tools_sessions": svc.sessions_without_tools(),
         }
+
+    def _invalid(field: str, message: str) -> HTTPException:
+        return HTTPException(
+            status_code=422, detail={"code": "validation", "message": message, "field": field}
+        )
+
+    def _page(limit: int, offset: int) -> tuple[int, int]:
+        if limit < 1 or limit > report.MAX_PAGE or offset < 0:
+            raise _invalid("limit", f"limit must be 1..{report.MAX_PAGE} and offset >= 0")
+        return limit, offset
+
+    def _period(days: int) -> report.Period:
+        if days not in report.PERIOD_DAYS:
+            raise _invalid("days", "days must be 7, 14 or 30")
+        return report.Period(svc.today(), days)
+
+    def _keep_days(webui_cfg) -> int:
+        return webui_cfg.followups.completed_keep_days
+
+    @router.get("/api/followups/closed")
+    @handle_exceptions("recently closed follow-ups")
+    async def recently_closed(days: int | None = None, limit: int = 50, offset: int = 0):
+        """Done and ignored follow-ups of the whole fleet (deleted sessions included, read-only)
+        closed within the last `days` whole local days (default: the "keep completed items for"
+        setting), newest close first. Memory only, no history reads."""
+        limit, offset = _page(limit, offset)
+        keep = _keep_days(webui.tenant_context.load_config())
+        days = keep if days is None else days
+        if days < 1 or days > 14:
+            raise _invalid("days", "days must be 1..14")
+        since = report.keep_since(svc.today(), days)
+        body = report.recently_closed(svc.iter_records(), since, limit, offset)
+        return JSONResponse(
+            {**body, "days": days, "keep_days": keep, "since": since, **svc.clock()},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/followups/actions")
+    @handle_exceptions("follow-up actions")
+    async def actions(
+        days: int = report.DEFAULT_PERIOD_DAYS,
+        q: str | None = None,
+        person: str | None = None,
+        session: str | None = None,
+        project: str | None = None,
+        status: str | None = None,
+        direction: str | None = None,
+        limit: int = report.DEFAULT_PAGE,
+        offset: int = 0,
+    ):
+        """Follow-ups with at least one action in the period (7, 14 or 30 whole local days),
+        most actions first, paged and filtered; each row carries `action_count` for the period."""
+        period = _period(days)
+        limit, offset = _page(limit, offset)
+        try:
+            statuses = report.parse_statuses(status)
+        except ValueError as e:
+            raise _invalid("status", str(e)) from e
+        if direction is not None and direction not in DIRECTIONS:
+            raise _invalid("direction", "direction must be 'you' or 'others'")
+        for field, value in (("q", q), ("person", person), ("session", session), ("project", project)):
+            if value is not None and len(value) > report.MAX_QUERY:
+                raise _invalid(field, f"{field} is limited to {report.MAX_QUERY} characters")
+        body = report.actions_list(
+            svc.iter_records(), period, q=q, person=person, session=session, project=project,
+            statuses=statuses, direction=direction, limit=limit, offset=offset,
+        )
+        return JSONResponse(
+            {
+                **body, "days": days, "start_ts": period.lo, "end_ts": period.hi,
+                "start": period.dates[0].isoformat(), "end": period.dates[-1].isoformat(),
+                **svc.clock(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/followups/report")
+    @handle_exceptions("follow-up report")
+    async def followup_report(days: int = report.DEFAULT_PERIOD_DAYS):
+        """One aggregate for 7, 14 or 30 whole local days: completed / new / median close time,
+        follow-up responses, prompts answered, turns started and "agent asked first", the same
+        totals for the period before (when the data covers it), per-day and per-session counts,
+        the items with actions and the open items without. 503 when analytics is unavailable."""
+        from ..analytics.owner_actions import owner_actions_status
+
+        period = _period(days)
+        db = getattr(webui, "analytics_db", None)
+        if db is None or not db._initialized:
+            return JSONResponse(
+                status_code=503, content={"detail": "Analytics subsystem not available"}
+            )
+        cfg = webui.tenant_context.load_config()
+        status = await owner_actions_status(db, cfg.analytics.retention_days, svc.now_ts())
+        owner_per_day, owner_per_session = await report.owner_action_counts(db, period)
+        side = report.followup_side(svc.iter_records(), period)
+        body = report.build_report(
+            side, owner_per_day, owner_per_session, period, status["complete_from"], svc.names_for
+        )
+        body["recording_since"] = status["recording_since"]
+        body.update(svc.clock())
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     @router.get("/api/sessions/{session_id}/followups/closed")
     @handle_exceptions("list closed follow-ups")
