@@ -130,11 +130,12 @@ describe('tray row', () => {
     expect(tid('turn-tray')).toBe(null)
     expect(tid('turn-tray-hint')).toBe(null)
   })
-  it('a turn without items says so and offers the tray', async () => {
+  it('a turn without items shows no hint and the tray buttons still open the lists', async () => {
     listRes = [grp('r1', 'Plan')]
     await setup(); await openRow('a')
-    expect(tid('turn-tray-hint').textContent).toContain('Nothing registered in this turn')
-    await click(tid('turn-tray-hint-open'))
+    expect(tid('turn-tray-hint')).toBe(null)
+    expect(tid('turn-panel')?.textContent ?? document.body.textContent).not.toContain('Nothing registered in this turn')
+    await click(trayBtn('resources'))
     expect(tid('tray-dropdown')).not.toBe(null)
   })
 })
