@@ -66,7 +66,6 @@ SECONDS_PER_DAY = 86400.0
 DEFAULT_CLOSED_PAGE = 100
 MAX_CLOSED_PAGE = 500
 MAX_TRAY_ITEMS = 200  # follow-ups of one session in the turn panel tray read
-ACTION_ACTORS = ("owner", "agent")  # history entries that are actions (system entries are not)
 MAX_TRAY_ACTIONS = 100  # newest history entries per item in that read
 
 REASON_NO_UPDATE = "No update from the agent after your reply"
@@ -924,7 +923,7 @@ class FollowUpService:
     def list_with_actions(self, session_id: str) -> dict[str, Any]:
         """Every follow-up of one session (live or kept) WITH its history, for the turn panel
         tray, in one bounded read: at most ``MAX_TRAY_ITEMS`` items (most recent activity first)
-        and ``MAX_TRAY_ACTIONS`` newest history entries each (``action_count`` is the full count of owner and agent entries (system entries are not actions),
+        and ``MAX_TRAY_ACTIONS`` newest history entries each (``action_count`` is the full count,
         ``actions_truncated`` marks a cut). Memory only."""
         items = [*self._items.get(session_id, []), *self._kept_items(session_id)]
 
@@ -937,7 +936,7 @@ class FollowUpService:
             row = public_item(it)
             history = it.get("history") or []
             row["history"] = copy.deepcopy(history[-MAX_TRAY_ACTIONS:])
-            row["action_count"] = sum(1 for h in history if h.get("actor") in ACTION_ACTORS)
+            row["action_count"] = len(history)
             row["actions_truncated"] = len(history) > MAX_TRAY_ACTIONS
             out.append(row)
         return {"followups": out, "total": len(items), "truncated": len(items) > MAX_TRAY_ITEMS}

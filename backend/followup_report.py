@@ -25,7 +25,6 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from .followups import (
-    ACTION_ACTORS,
     CLOSED_STATUSES,
     OPEN_STATUSES,
     STATUSES,
@@ -45,6 +44,7 @@ MAX_SESSION_ROWS = 500  # per-session rows in the report; the rest is summed int
 MAX_QUERY = 200  # characters of a search term
 ORDERS = ("actions", "latest")
 
+ACTION_ACTORS = ("owner", "agent")
 OWNER_ACTION_CLASSES = ("followup_response", "prompt_answered", "turn_started")
 
 

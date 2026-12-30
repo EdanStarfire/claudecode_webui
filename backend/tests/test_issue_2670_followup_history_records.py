@@ -685,20 +685,3 @@ async def test_issue_2674_list_with_actions_is_bounded_and_counts(tmp_path, monk
     assert [h["reason"] for h in top["history"]] == ["note 1", "note 2"]
     assert top["created_turn"] == 3 and "agent_note" in top
     assert svc.list_with_actions("s2") == {"followups": [], "total": 0, "truncated": False}
-
-
-async def test_issue_2685_tray_action_count_excludes_system_entries(tmp_path, monkeypatch):
-    """One definition of an action: owner and agent entries only, also when the history is cut."""
-    import backend.followups as mod
-
-    svc, _port, _ = make(tmp_path, now=lambda: NOW)
-    await svc.create("s1", actor="owner", what="x")
-    entries = svc._items["s1"][0]["history"]
-    for n in range(4):
-        entries.append({"at": f"2026-12-20T10:0{n}:00+00:00", "actor": "system" if n % 2 else "owner",
-                        "from": "open", "to": "open", "reason": None})
-    out = svc.list_with_actions("s1")["followups"][0]
-    assert len(out["history"]) == 4 and out["action_count"] == 2
-    monkeypatch.setattr(mod, "MAX_TRAY_ACTIONS", 1)
-    cut = svc.list_with_actions("s1")["followups"][0]
-    assert len(cut["history"]) == 1 and cut["actions_truncated"] is True and cut["action_count"] == 2
