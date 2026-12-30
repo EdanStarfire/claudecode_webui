@@ -289,6 +289,24 @@ def normalize_retention_days(value) -> int:
     return max(value, MIN_ANALYTICS_RETENTION_DAYS)
 
 
+COMPLETED_KEEP_DAYS_CHOICES = (1, 3, 7, 14)
+DEFAULT_COMPLETED_KEEP_DAYS = 3
+
+
+def normalize_completed_keep_days(value) -> int:
+    """Stored value -> one of the allowed choices; anything else reads as the default."""
+    if isinstance(value, bool) or value not in COMPLETED_KEEP_DAYS_CHOICES:
+        return DEFAULT_COMPLETED_KEEP_DAYS
+    return value
+
+
+@dataclass
+class FollowupsConfig:
+    """Issue #2672: how long the Completed section keeps closed follow-ups (days, 1/3/7/14)."""
+
+    completed_keep_days: int = DEFAULT_COMPLETED_KEEP_DAYS
+
+
 @dataclass
 class AppConfig:
     networking: NetworkingConfig = field(default_factory=NetworkingConfig)
@@ -302,6 +320,7 @@ class AppConfig:
     history_retention: HistoryRetentionConfig = field(default_factory=HistoryRetentionConfig)
     performance: PerformanceConfig = field(default_factory=PerformanceConfig)
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
+    followups: FollowupsConfig = field(default_factory=FollowupsConfig)
 
     @classmethod
     def from_dict(cls, data: dict) -> "AppConfig":
@@ -401,6 +420,12 @@ class AppConfig:
                 analytics_data.get("retention_days", DEFAULT_ANALYTICS_RETENTION_DAYS)
             ),
         )
+        followups_data = data.get("followups", {})
+        followups = FollowupsConfig(
+            completed_keep_days=normalize_completed_keep_days(
+                followups_data.get("completed_keep_days", DEFAULT_COMPLETED_KEEP_DAYS)
+            )
+        )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
         return cls(
@@ -415,6 +440,7 @@ class AppConfig:
             history_retention=history_retention,
             performance=performance,
             analytics=analytics,
+            followups=followups,
         )
 
     def to_dict(self) -> dict:
@@ -518,6 +544,13 @@ class AppConfig:
                 ),
                 "history_backfill": self.analytics.history_backfill,
                 "retention_days": self.analytics.retention_days,
+            },
+            "followups": {
+                "_comment": (
+                    "Issue #2672: completed_keep_days = how long the Completed section keeps "
+                    "closed follow-ups (1, 3, 7 or 14; default 3)."
+                ),
+                "completed_keep_days": self.followups.completed_keep_days,
             },
         }
 

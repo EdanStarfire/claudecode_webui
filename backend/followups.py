@@ -253,6 +253,8 @@ class FollowUpService:
         self._tasks: set[asyncio.Task] = set()
         self.tool_sessions: set[str] = set()  # sessions launched with the follow-up tools
         self.retention_days: Callable[[], int] | None = None  # set by the web server (live)
+        # sync (session_id) -> (session_name, project_id, project_name) of a live session, or None
+        self.name_lookup: Callable[[str], tuple[str | None, str | None, str | None] | None] | None = None
         self._task_maint: asyncio.Task | None = None
         # deleted sessions' records: {session_id: {"meta": {...}, "items": [...]}} (read-only)
         self._kept: dict[str, dict[str, Any]] = {}
@@ -381,6 +383,10 @@ class FollowUpService:
     def today(self) -> date:
         """Today's date in the server's local time zone."""
         return self._today()
+
+    def now_ts(self) -> float:
+        """Epoch seconds of the service clock."""
+        return self._now().timestamp()
 
     def clock(self) -> dict[str, Any]:
         """The server's local date and UTC offset, so a client in another time zone can
@@ -874,6 +880,59 @@ class FollowUpService:
 
     async def history(self, session_id: str, followup_id: str) -> list[dict[str, Any]]:
         return copy.deepcopy(self._find_any(session_id, followup_id)["history"])
+
+    def names_for(self, session_id: str) -> dict[str, Any]:
+        """Session and project names of a live or deleted session (``None`` when unknown)."""
+        rec = self._kept.get(session_id)
+        if rec is not None:
+            meta = rec["meta"]
+            return {
+                "session_name": meta.get("session_name"), "project_id": meta.get("project_id"),
+                "project_name": meta.get("project_name"), "deleted": True,
+            }
+        found = None
+        if self.name_lookup is not None:
+            try:
+                found = self.name_lookup(session_id)
+            except Exception:
+                found = None
+        return {
+            "session_name": found[0] if found else None,
+            "project_id": found[1] if found else None,
+            "project_name": found[2] if found else None,
+            "deleted": False,
+        }
+
+    def iter_records(self):
+        """Every stored item with where it lives, memory only (the fleet-wide history views):
+        ``(item, names)`` with ``names = {session_name, project_id, project_name, deleted}``.
+        The items are the live objects: callers must not change them or keep them across an
+        ``await``. Deleted sessions' records carry the names stored at deletion."""
+        for sid, items in self._items.items():
+            if not items:
+                continue
+            found = None
+            if self.name_lookup is not None:
+                try:
+                    found = self.name_lookup(sid)
+                except Exception:
+                    found = None
+            names = {
+                "session_name": found[0] if found else None,
+                "project_id": found[1] if found else None,
+                "project_name": found[2] if found else None,
+                "deleted": False,
+            }
+            for it in items:
+                yield it, names
+        for rec in self._kept.values():
+            meta = rec["meta"]
+            names = {
+                "session_name": meta.get("session_name"), "project_id": meta.get("project_id"),
+                "project_name": meta.get("project_name"), "deleted": True,
+            }
+            for it in rec["items"]:
+                yield it, names
 
     def list_kept(self) -> list[dict[str, Any]]:
         """Every follow-up of a deleted session (open or closed), read-only, memory only: each
