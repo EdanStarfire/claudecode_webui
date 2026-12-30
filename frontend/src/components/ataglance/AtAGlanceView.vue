@@ -17,6 +17,7 @@
           <div class="aag-col" data-testid="aag-col-left">
             <AagBlockingSection />
             <AagNextActionsSection />
+            <AagCompletedSection />
           </div>
           <div class="aag-col" data-testid="aag-col-right">
             <AagUnreadSection />
@@ -42,6 +43,7 @@ import TurnPanelLayer from '../portfolio/TurnPanelLayer.vue'
 import AagBlockingSection from './AagBlockingSection.vue'
 import AagUnreadSection from './AagUnreadSection.vue'
 import AagNextActionsSection from './AagNextActionsSection.vue'
+import AagCompletedSection from './AagCompletedSection.vue'
 import AagWaitingSection from './AagWaitingSection.vue'
 import AagScheduleHealthSection from './AagScheduleHealthSection.vue'
 import AagDigestStrip from './AagDigestStrip.vue'

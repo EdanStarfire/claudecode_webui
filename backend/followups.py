@@ -165,10 +165,50 @@ def latest_agent_note(item: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
+def closing_entry(item: dict[str, Any]) -> dict[str, Any] | None:
+    """The history entry of the latest close (the newest one that moved the item to its status)."""
+    for entry in reversed(item.get("history") or ()):
+        if entry.get("to") == item.get("status"):
+            return entry
+    return None
+
+
+def closed_how(item: dict[str, Any]) -> str:
+    """How the item was closed: ``reply`` (a reply with mark done), ``owner``, ``agent``,
+    ``system``; derived from the closing history entry."""
+    closing = closing_entry(item)
+    if closing is not None and closing.get("reply"):
+        return "reply"
+    by = item.get("closed_by")
+    return by if by in ("owner", "agent", "system") else "system"
+
+
+def last_reply_info(item: dict[str, Any]) -> dict[str, Any] | None:
+    """The newest owner reply without its text: ``{reply_id, turn, run, mark_done, outcome}``
+    (``turn``/``run`` of the turn its message opened, ``None`` until it started; ``outcome`` is
+    the settled result, ``agent_done`` / ``agent_update`` / ``no_update`` / ..., else ``None``)."""
+    for entry in reversed(item.get("history") or ()):
+        reply = entry.get("reply")
+        if isinstance(reply, dict):
+            return {
+                "reply_id": reply.get("reply_id"),
+                "turn": entry.get("turn"),
+                "run": entry.get("run"),
+                "mark_done": bool(reply.get("mark_done")),
+                "outcome": reply.get("outcome"),
+            }
+    return None
+
+
 def public_item(item: dict[str, Any]) -> dict[str, Any]:
-    """The item without its history, plus its latest agent note (fleet and event payloads)."""
+    """The item without its history, plus its latest agent note (fleet and event payloads), how
+    it was closed and its latest reply (turn and result, no text)."""
     out = {k: copy.deepcopy(v) for k, v in item.items() if k != "history"}
     out["agent_note"] = latest_agent_note(item)
+    closed = item.get("status") in CLOSED_STATUSES
+    out["closed_how"] = closed_how(item) if closed else None
+    out["closed_after_reply"] = bool(closed and (closing_entry(item) or {}).get("after_reply"))
+    out["last_reply"] = last_reply_info(item)
     out.setdefault("session_deleted", False)
     return out
 

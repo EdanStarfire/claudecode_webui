@@ -13,5 +13,6 @@ export const PORTFOLIO_ICONS = Object.freeze({
   eyeClosed: ['M3 10c2.5 4.5 15.5 4.5 18 0', 'M12 14.5V17', 'M7 13.3L5.5 15.5', 'M17 13.3l1.5 2.2'],
   check: ['M5 12l5 5 9-10'],
   reopen: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5'],
+  history: ['M4 6h16', 'M4 12h16', 'M4 18h10'],
   paperclip: ['M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.5 17a1.7 1.7 0 0 1-2.4-2.4L14 7.7'],
 })
