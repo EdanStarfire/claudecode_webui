@@ -1,8 +1,8 @@
 <template>
-  <AagRow :entry="entry" :class="{ 'aag-fu-replied': isReplied }" :data-reply-state="isReplied ? followup.reply?.state || 'queued' : null">
+  <AagRow :entry="entry" :class="{ 'aag-fu-replied': isReplied, 'aag-fu-snoozed': followup.status === 'snoozed' }" :data-reply-state="isReplied ? followup.reply?.state || 'queued' : null">
     <template #meta>
       <span class="aag-fu-chip" :data-tone="chip.tone" data-testid="aag-fu-chip">{{ chip.text }}</span>
-      <span v-if="followup.status === 'snoozed'" data-testid="aag-fu-snoozed-until">Snoozed until {{ dateLabel(followup.due, today) }}</span>
+      <span v-if="followup.status === 'snoozed'" data-testid="aag-fu-snoozed-until">Snoozed, returns {{ dateLabel(followup.due, today) }}</span>
       <span v-if="followup.direction === 'others' && followup.who" data-testid="aag-fu-who">Waiting on {{ followup.who }}</span>
       <span v-if="followup.direction === 'others'">Waiting {{ waitingText }}</span>
       <span>{{ followup.source === 'agent' ? 'Asked by the agent' : 'Added by you' }}</span>
@@ -34,7 +34,7 @@
         <button v-if="followup.undelivered_reply" type="button" class="aag-btn" :disabled="busy" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Reopen</button>
       </template>
       <template v-else-if="followup.status === 'open' || followup.status === 'snoozed'">
-        <PortfolioIconButton v-if="followup.status === 'snoozed'" icon="reopen" :disabled="busy" v-bind="label('Reopen')" data-testid="aag-fu-reopen" @click="actions.reopen(followup)" />
+        <button v-if="followup.status === 'snoozed'" type="button" class="aag-btn" :disabled="busy" :aria-label="`Bring back now: ${shorten(followup.what, 60)}`" title="Bring back now" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Bring back now</button>
         <PortfolioIconButton icon="reply" v-bind="label('Respond to')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)" />
         <PortfolioIconButton v-if="hasDue" icon="alarm" v-bind="label('Snooze')" :aria-expanded="isOpen('snooze')" data-testid="aag-fu-snooze" @click="toggle('snooze', $event)" />
         <PortfolioIconButton icon="eyeClosed" v-bind="label('Ignore')" :aria-expanded="isOpen('ignore')" data-testid="aag-fu-ignore" @click="toggle('ignore', $event)" />
@@ -118,6 +118,9 @@ function toggle(kind, event) {
 .aag-fu-chip[data-tone='today'] { border-color: var(--pf-accent); font-weight: 600; }
 .aag-row[data-kind='followup'] .aag-row-meta > span + span::before { content: '·'; margin: 0 6px; }
 .aag-row[data-kind='followup'] .aag-row-meta > .aag-fu-chip + span::before { content: ''; margin: 0; }
+.aag-fu-snoozed .aag-row-line, .aag-fu-snoozed .aag-row-meta, .aag-fu-snoozed .aag-fu-what, .aag-fu-snoozed .aag-fu-why, .aag-fu-snoozed .pf-dot-wrap { opacity: 0.68; }
+.aag-fu-snoozed-block { margin-top: 12px; border-top: 1px solid var(--pf-line); padding-top: 8px; }
+.aag-fu-subtitle { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--pf-muted); }
 .aag-fu-updated { font-weight: 600; color: var(--pf-text); }
 .aag-fu-what { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--pf-text); }
 .aag-fu-why { margin: 2px 0 0; font-size: 12px; color: var(--pf-muted); overflow-wrap: anywhere; white-space: pre-wrap; }

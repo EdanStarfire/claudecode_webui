@@ -151,3 +151,38 @@ export function replyStateText(followup, session) {
   if (reply.state === 'delivered') return 'Reply delivered, waiting for the agent'
   return session?.queue_paused ? 'Reply queued; the session queue is paused' : 'Reply queued'
 }
+
+export const KEEP_DAYS = Object.freeze([1, 3, 7, 14])
+
+/** "How it was closed" line of a Completed row (`closed_how`, `closed_after_reply`, `status` of the closed row / item). */
+export function closedHowText(f) {
+  const ignored = f.status === 'ignored'
+  if (f.closed_how === 'reply') return 'You replied and closed it'
+  if (f.closed_how === 'agent') return f.closed_after_reply ? 'Agent acted on your reply and closed it' : 'Agent closed it'
+  if (f.closed_how === 'owner') return ignored ? 'You ignored it' : 'You closed it'
+  return ignored ? 'Ignored automatically' : 'Closed automatically'
+}
+
+/** Who gave the reason: "you" or "the agent" (the system gives none worth naming). */
+export const reasonGiver = (f) => (f.closed_by === 'agent' ? 'the agent' : f.closed_by === 'owner' ? 'you' : 'the system')
+
+/** Result of the latest reply for the Unread tag: `{kind, text}` or null while it is unknown. */
+export function replyResult(lastReply) {
+  const o = lastReply?.outcome
+  if (o === 'agent_done' || o === 'agent_ignored') return { kind: 'closed', text: 'The agent closed it' }
+  if (o === 'agent_update') return { kind: 'updated', text: 'The agent updated it (still open)' }
+  if (o === 'no_update') return { kind: 'none', text: 'No update to it' }
+  if (lastReply?.mark_done) return { kind: 'closed', text: 'Closed with your reply' }
+  return null
+}
+
+/** One History entry as a sentence: who did what. */
+export function historyLine(entry) {
+  const who = entry.actor === 'agent' ? 'Agent' : entry.actor === 'owner' ? 'You' : 'System'
+  const to = entry.to
+  if (entry.reply) return entry.reply.mark_done ? `${who} replied and marked it done` : `${who} replied`
+  if (entry.update) return `${who} updated it`
+  if (entry.from === to) return `${who} changed it`
+  const verb = { done: 'closed it', ignored: 'ignored it', snoozed: 'snoozed it', replied: 'replied', open: entry.from === 'replied' || entry.from === 'snoozed' ? 'brought it back' : 'reopened it' }[to]
+  return `${who} ${verb || `set it to ${to}`}`
+}
