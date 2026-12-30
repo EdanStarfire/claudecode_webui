@@ -93,7 +93,7 @@ describe('Your next actions / Waiting on others (issue #2636)', () => {
     await fireEvent.click(r.getByTestId('aag-fu-snooze-tomorrow'))
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith('/api/sessions/s1/followups/f1/snooze', { until: addDays(today, 1), expected_revision: 1 })
-    expect(r.getByTestId('aag-disclosure-snoozed').textContent).toContain('Snoozed (1)')
+    expect(r.getByTestId('aag-snoozed').textContent).toContain('Snoozed (1)')
   })
 
   it('a revision conflict shows the current state, tells the user and keeps the typed text', async () => {
@@ -335,7 +335,6 @@ describe('Open in turn panel and the shared icon set (issue #2666)', () => {
       mkFu({ what: 'replied one', status: 'replied', reply: { state: 'queued' } }),
       mkFu({ what: 'snoozed one', status: 'snoozed', due: addDays(today, 4) }),
     ])
-    await fireEvent.click(r.getAllByRole('button', { name: /^Snoozed \(/ })[0])
     await flushPromises()
     const rows = r.getAllByTestId('aag-row')
     expect(rows).toHaveLength(4)

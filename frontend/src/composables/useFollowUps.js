@@ -273,12 +273,12 @@ export function provideFollowUpActions({ host, toast, markRead }) {
   /** `until` is a date after today (the caller offers only such dates; the server refuses anything else). */
   const snooze = (f, until, editor) => change(f, 'snooze', { until }, editor)
 
-  function openSession(f, opener) {
+  function openSession(f, opener, turn = null) {
     const fallback = () => {
       const { neighbour, heading } = focusFallback(f.followup_id)
       return neighbour?.querySelector('button') || heading
     }
-    host.openPanel(f.session_id, { opener, fallback })
+    host.openPanel(f.session_id, { opener, fallback, turn })
   }
 
   /** Follow up form: create the follow-up, then mark the session read. A retry after a failed mark-read never creates twice. */

@@ -24,7 +24,16 @@ from collections.abc import Iterable, Iterator
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from .followups import CLOSED_STATUSES, OPEN_STATUSES, STATUSES, _ts, latest_agent_note
+from .followups import (
+    CLOSED_STATUSES,
+    OPEN_STATUSES,
+    STATUSES,
+    _ts,
+    closed_how,
+    closing_entry,
+    last_reply_info,
+    latest_agent_note,
+)
 
 PERIOD_DAYS = (7, 14, 30)
 DEFAULT_PERIOD_DAYS = 7
@@ -99,20 +108,6 @@ def _iso(ts: float | None) -> str | None:
     return None if ts is None else datetime.fromtimestamp(ts).astimezone().isoformat()
 
 
-def closed_how(item: dict[str, Any]) -> str:
-    """How the item was closed: ``reply`` (a reply with mark done), ``owner``, ``agent``,
-    ``system``; derived from the closing history entry."""
-    closing = None
-    for entry in reversed(item.get("history") or ()):
-        if entry.get("to") == item.get("status"):
-            closing = entry
-            break
-    if closing is not None and closing.get("reply"):
-        return "reply"
-    by = item.get("closed_by")
-    return by if by in ("owner", "agent", "system") else "system"
-
-
 def row(item: dict[str, Any], names: dict[str, Any]) -> dict[str, Any]:
     """The plain-text row shared by the three views (no history, no reply text)."""
     note = latest_agent_note(item)
@@ -156,6 +151,9 @@ def recently_closed(
     for _closed, _fid, item, names in found[offset:offset + limit]:
         r = row(item, names)
         r["closed_how"] = closed_how(item)
+        r["closed_after_reply"] = bool((closing_entry(item) or {}).get("after_reply"))
+        r["agent_updated"] = bool(item.get("agent_updated"))
+        r["last_reply"] = last_reply_info(item)
         r["sent_to_session"] = bool(item.get("close_sent"))
         out.append(r)
     return {"followups": out, "total": len(found)}

@@ -25,6 +25,9 @@
       </template>
       <template #detail>
         <p class="aag-headline" :class="{ 'aag-headline-missing': !headlineOf(entry) }" :title="headlineOf(entry) || undefined" data-testid="aag-headline">{{ headlineOf(entry) || fallbackOf(entry) }}</p>
+        <p v-if="tagOf(entry.id)" class="aag-reply-tag" data-testid="aag-reply-tag">
+          Answers your reply to “{{ tagOf(entry.id).what }}”<template v-if="tagOf(entry.id).result">{{ ' ' }}<span class="aag-reply-result" :data-result="tagOf(entry.id).result.kind" data-testid="aag-reply-result">· {{ tagOf(entry.id).result.text }}</span></template>
+        </p>
       </template>
       <template #actions>
         <button type="button" class="aag-btn" :aria-label="`Mark ${entry.name} read`" data-testid="aag-mark-read" @click="actions.markRead(entry.id)">Mark read</button>
@@ -53,6 +56,7 @@ import { useProjectStore } from '@/stores/project'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
 import { useArrivalHighlight } from '@/composables/useArrivalHighlight'
 import { useVanishFocus } from '@/composables/useVanishFocus'
+import { useReplyTags } from '@/composables/useReplyTags'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { formatDuration } from '@/utils/portfolioLabels'
 import { shorten, unreadHeadlineText } from '@/utils/atAGlance'
@@ -78,6 +82,7 @@ const rows = computed(() => {
   }
   return [...store.unread, ...pinned]
 })
+const { tagOf } = useReplyTags(() => rows.value.map((r) => r.id))
 useVanishFocus({ sectionKind: 'unread', rowAttr: 'data-aag-row', keys: () => rows.value.map((r) => r.id) })
 function toggleFollowUp(entry, event) {
   followUps.toggleEditor('create', entry.id, event.currentTarget, { what: headlineOf(entry), direction: 'you', who: '', dueChoice: 'none' })
@@ -91,6 +96,8 @@ const fallbackOf = (entry) => unreadHeadlineText(attentionOf(entry), store.atten
 
 <style>
 .aag-headline { margin: 4px 0 0; font-size: 13px; color: var(--pf-text); overflow-wrap: anywhere; display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.aag-reply-tag { margin: 4px 0 0; font-size: 12px; color: var(--pf-text); overflow-wrap: anywhere; }
+.aag-reply-result { font-weight: 600; }
 .aag-headline-missing { color: var(--pf-muted); font-style: italic; }
 </style>
 

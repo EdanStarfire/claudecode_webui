@@ -12,9 +12,12 @@
     <AagFollowUpRow v-for="f in lists.undelivered" :key="`undelivered-${f.followup_id}`" :followup="f" />
     <AagFollowUpRow v-for="f in lists.next" :key="f.followup_id" :followup="f" />
     <template #after>
-      <AagFollowUpDisclosure v-if="lists.snoozed.length" name="snoozed" title="Snoozed" :count="lists.snoozed.length">
-        <AagFollowUpRow v-for="f in lists.snoozed" :key="f.followup_id" :followup="f" />
-      </AagFollowUpDisclosure>
+      <div v-if="lists.snoozed.length" class="aag-fu-snoozed-block" data-testid="aag-snoozed">
+        <h3 class="aag-fu-subtitle">Snoozed ({{ lists.snoozed.length }})</h3>
+        <ul class="aag-list">
+          <AagFollowUpRow v-for="f in lists.snoozed" :key="f.followup_id" :followup="f" />
+        </ul>
+      </div>
       <AagFollowUpDisclosure v-if="lists.ignoredYou.length" name="ignored" title="Ignored but updated" :count="lists.ignoredYou.length">
         <AagFollowUpRow v-for="f in lists.ignoredYou" :key="f.followup_id" :followup="f" />
       </AagFollowUpDisclosure>
