@@ -92,6 +92,7 @@ import AtAGlanceButton from './AtAGlanceButton.vue'
 import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
 import FollowupsButton from './FollowupsButton.vue'
 import { useLongPress } from '@/composables/useLongPress'
+import { accentGradient } from '@/utils/accentGradient'
 import { presentAccentBuckets, BUCKET_LABELS } from '@/utils/sessionBucket'
 import { flushDebugBuffer } from '@/composables/useDebugBuffer'
 
@@ -189,22 +190,7 @@ const connectionAriaLabel = computed(() => `Connection status: ${CONNECTION_LABE
 const accentActive = computed(() => uiStore.appDataStatus === 'loaded'
   && wsStore.uiState === 'connected' && !backendChannelState.value)
 const accentStates = computed(() => (accentActive.value ? presentAccentBuckets(sessionStore.sessions.values()) : []))
-const ACCENT_TOKEN = { working: '--pf-st-processing', waiting: '--pf-st-paused', error: '--pf-st-error' }
-const ACCENT_BLEND = 4 // percent of the width each blend takes; interpolated in oklab so no other state's hue appears
-const accentStyle = computed(() => {
-  if (!accentActive.value) return null
-  const list = accentStates.value
-  const colors = list.length ? list.map((b) => `var(${ACCENT_TOKEN[b]})`) : ['var(--pf-st-stopped)']
-  const n = colors.length
-  const stops = []
-  colors.forEach((c, i) => {
-    const from = i === 0 ? 0 : (i / n) * 100 + ACCENT_BLEND / 2
-    const to = i === n - 1 ? 100 : ((i + 1) / n) * 100 - ACCENT_BLEND / 2
-    stops.push(`${c} ${from}%`, `${c} ${to}%`)
-  })
-  const line = `linear-gradient(to right in oklab, ${stops.join(', ')})`
-  return { '--hdr-accent-line': line }
-})
+const accentStyle = computed(() => (accentActive.value ? { '--hdr-accent-line': accentGradient(accentStates.value) } : null))
 const accentText = computed(() => {
   if (!accentActive.value) return ''
   return accentStates.value.length
@@ -280,12 +266,15 @@ function toggleAudit() {
   position: relative;
 }
 
-/* Issue #2682: muted tint (24%) and a 2 px line in full colour along the bottom edge, both drawn from the same
+/* Issue #2682: muted tint (--pf-tint-bar) and a 2 px line in full colour along the bottom edge, both drawn from the same
    gradient in pseudo-elements, so the 42 px height and the controls' stacking do not change. */
+.header-row1.has-accent { background: var(--bs-body-bg); }
 .header-row1.has-accent::before,
 .header-row1.has-accent::after { content: ''; position: absolute; left: 0; right: 0; pointer-events: none; background: var(--hdr-accent-line); }
-.header-row1.has-accent::before { top: 0; bottom: 0; opacity: 0.24; }
-.header-row1.has-accent::after { bottom: 0; height: 2px; }
+.header-row1.has-accent::before { top: 0; bottom: 0; opacity: var(--pf-tint-bar); }
+.header-row1.has-accent::after { bottom: 0; height: 3px; }
+/* icons that carry their own hue (link blue, theme toggle) take the body-text colour on a tint so they hold 3:1 on every state mix */
+.header-row1.has-accent .settings-btn, .header-row1.has-accent .nav-active, .header-row1.has-accent .theme-toggle-btn { color: var(--bs-emphasis-color); }
 .header-row1 > * { position: relative; z-index: 1; }
 .header-row1 > .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 

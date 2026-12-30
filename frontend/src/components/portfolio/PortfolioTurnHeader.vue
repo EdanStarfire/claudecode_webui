@@ -198,13 +198,13 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 </script>
 
 <style scoped>
-.pf-tp-head { --pf-hs: var(--pf-st-stopped); --pf-hs-pct: 7%; flex: none; padding: 8px 14px; background: color-mix(in srgb, var(--pf-hs) var(--pf-hs-pct), var(--pf-header)); border-bottom: 1px solid var(--pf-line); box-shadow: inset 0 -2px 0 var(--pf-hs); }
-/* issue #2682: running purple, waiting yellow, error red (16 % tint), idle green and off / archived gray (fainter 7 %) */
-.pf-hs-working { --pf-hs: var(--pf-st-processing); --pf-hs-pct: 16%; }
-.pf-hs-waiting { --pf-hs: var(--pf-st-paused); --pf-hs-pct: 16%; }
-.pf-hs-error { --pf-hs: var(--pf-st-error); --pf-hs-pct: 16%; }
+.pf-tp-head { --pf-muted: color-mix(in srgb, var(--pf-text) 97%, var(--pf-bg)); --pf-hs: var(--pf-st-stopped); --pf-hs-pct: var(--pf-tint-head); flex: none; padding: 8px 14px; background: color-mix(in srgb, var(--pf-hs) var(--pf-hs-pct), var(--pf-bg)); border-bottom: 1px solid var(--pf-line); box-shadow: inset 0 -3px 0 var(--pf-hs); }
+/* issue #2682: running purple, waiting yellow, error red (strong tint), idle green, off / archived gray (a little fainter) */
+.pf-hs-working { --pf-hs: var(--pf-st-processing);  }
+.pf-hs-waiting { --pf-hs: var(--pf-st-paused);  }
+.pf-hs-error { --pf-hs: var(--pf-st-error);  }
 .pf-hs-idle { --pf-hs: var(--pf-st-idle); }
-.pf-hs-off, .pf-hs-archived { --pf-hs: var(--pf-st-stopped); }
+.pf-hs-off, .pf-hs-archived { --pf-hs: var(--pf-st-stopped); --pf-hs-pct: var(--pf-tint-head-off); }
 .pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

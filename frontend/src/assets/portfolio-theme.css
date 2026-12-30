@@ -79,9 +79,15 @@
 [data-bs-theme="dark"],
 [data-bs-theme="sensitive-dark"] {
   --pf-card: var(--bs-secondary-bg);
+  --pf-tint-bar: 0.4;
+  --pf-tint-head: 36%;
+  --pf-tint-head-off: 24%;
 }
 
 [data-bs-theme="light"] {
+  --pf-tint-bar: 0.4;
+  --pf-tint-head: 24%;
+  --pf-tint-head-off: 14%;
   --pf-accent-btn: #0b5ed7;
   --pf-on-accent: #ffffff;
   --pf-st-processing: #7c3aed;
@@ -104,6 +110,9 @@
 }
 
 [data-bs-theme="sensitive-light"] {
+  --pf-tint-bar: 0.4;
+  --pf-tint-head: 24%;
+  --pf-tint-head-off: 14%;
   --pf-accent-btn: #b71c1c;
   --pf-on-accent: #ffffff;
   --pf-st-processing: #6d28d9;
