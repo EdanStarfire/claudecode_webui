@@ -762,7 +762,10 @@ class SessionQuery:
             isinstance(headline, dict) and headline.get("text")
         ):
             return None
-        return {"headline": headline, "finished_at": turn.get("ended_at")}
+        return {
+            "headline": headline, "finished_at": turn.get("ended_at"),
+            "turn": turn.get("number"), "trigger": turn.get("trigger"),
+        }
 
     @staticmethod
     def _later_turn_waiting(turn: dict[str, Any], waiting_on: int) -> dict[str, Any]:

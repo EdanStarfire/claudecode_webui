@@ -225,6 +225,7 @@ async def test_stored_headline_equals_turns_api(tmp_path, kind):
     found = await coordinator.latest_turn_headline(SID)
     assert found["headline"] == api["headline"]
     assert found["finished_at"] == api["ended_at"]
+    assert found["turn"] == api["number"] and found["trigger"] == api["trigger"]
 
 
 async def test_record_turn_finished_stores_and_reports(tmp_path):
@@ -251,6 +252,26 @@ async def test_record_turn_finished_stores_and_reports(tmp_path):
     # the next finished turn invalidates it until recomputed
     info.finished_turn_count, info.last_counted_result_id = 3, "r3"
     assert svc.entry_for(info)["unread"]["headline_missing"] is True
+
+
+async def test_unread_part_carries_turn_and_trigger_and_catch_up_refills_old_rows(tmp_path):
+    sm = await make_sm(tmp_path, "s1")
+    info = make_unread(sm, "s1", 2)
+
+    async def reader(sid):
+        return {"headline": {"text": "Done", "rule": "short_message"}, "finished_at": None,
+                "turn": 2, "trigger": "followup_reply"}
+
+    svc = AttentionService(sm, headline_reader=reader)
+    assert svc.entry_for(info)["unread"]["trigger"] is None  # unknown until stored
+    assert await svc.record_turn_finished("s1")
+    unread = svc.entry_for(info)["unread"]
+    assert unread["trigger"] == "followup_reply" and unread["latest_turn"] == 2
+    # a headline stored before the trigger was kept is read once more by the catch-up
+    del info.finished_headline["trigger"]
+    svc.start_catch_up()
+    await svc._catch_up_task
+    assert svc.entry_for(info)["unread"]["trigger"] == "followup_reply"
 
 
 async def test_read_state_change_event_and_new_turn_keeps_headline_of_finished(tmp_path):
