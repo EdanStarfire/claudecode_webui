@@ -282,6 +282,7 @@ class BackendApp:
         self.audit_writer = self._audit_writer
         self.history_backfill = None  # issue #2437: set in initialize() when enabled
         self.analytics_retention = None  # issue #2619: set in initialize()
+        self.owner_action_backfill = None  # issue #2671: set in initialize()
         # EventQueue to wake long-poll on new audit events
         self.audit_queue = EventQueue()
 
@@ -1033,6 +1034,16 @@ class BackendApp:
                 lambda sid: bool(getattr(_sm._active_sessions.get(sid), "is_ephemeral", False))
             )
             _sm.add_completion_callback(self._audit_writer.on_turn_completion)  # issue #2639
+            _oa = self._audit_writer.owner_actions  # issue #2671
+            if _oa is not None:
+                _oa.set_project_lookup(
+                    lambda sid: getattr(_sm._active_sessions.get(sid), "project_id", None)
+                )
+                _oa.finished_turns = lambda sid: getattr(
+                    _sm._active_sessions.get(sid), "finished_turn_count", None
+                )
+                _oa.open_followups = self.coordinator.followups.open_ids
+                self.coordinator.followups.owner_observer = _oa.on_followup_event
             _sm.add_processing_change_callback(self._audit_writer.on_session_processing_change)
             self._watchdog.on_alert.append(self._on_watchdog_alert_audit)
             self.coordinator.legion_system.comm_router.audit_writer = self._audit_writer
@@ -1066,6 +1077,19 @@ class BackendApp:
             except Exception:
                 logger.exception("History backfill failed to start (non-fatal)")
                 self.history_backfill = None
+            # Issue #2671: owner actions backfill (certain classes only; same switch)
+            try:
+                if self.tenant_context.load_config().analytics.history_backfill:
+                    from .analytics.owner_actions_backfill import OwnerActionBackfill
+
+                    self.owner_action_backfill = OwnerActionBackfill(
+                        self._analytics_db, self.coordinator.session_manager,
+                        lambda: self.tenant_context.load_config().analytics.retention_days,
+                    )
+                    self.owner_action_backfill.start()
+            except Exception:
+                logger.exception("Owner action backfill failed to start (non-fatal)")
+                self.owner_action_backfill = None
         except Exception:
             logger.exception("Audit subsystem failed to initialize — audit will be unavailable")
             self._audit_writer = AuditWriter(None)
@@ -1617,6 +1641,8 @@ class BackendApp:
             await self.analytics_retention.stop()
         if getattr(self, "history_backfill", None) is not None:
             await self.history_backfill.stop()
+        if getattr(self, "owner_action_backfill", None) is not None:
+            await self.owner_action_backfill.stop()
         # Issue #1130: Stop session watchdog service
         if self._watchdog is not None:
             await self._watchdog.stop()
