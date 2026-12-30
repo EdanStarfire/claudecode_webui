@@ -188,7 +188,13 @@ describe('Reply to a follow-up (issue #2637)', () => {
     const it1 = mkFu({ what: 'Review the PR', revision: 3 })
     const r = await setup([it1], [mkSession('s1', { is_processing: true })])
     await open(r)
-    expect(r.getByTestId('aag-fu-reply-target').textContent).toContain('Review the PR')
+    // issue #2691: the form does not repeat the text; the row above shows it, and the field is described for screen readers
+    expect(r.getByTestId('aag-fu-what').textContent).toBe('Review the PR')
+    expect(r.getByTestId('aag-fu-editor-done').textContent).not.toMatch(/Reply to .* about:/)
+    expect(r.getByTestId('aag-fu-editor-done').querySelectorAll('.aag-fu-hint')).toHaveLength(1) // only the caption
+    expect(r.getByTestId('aag-fu-reply-target').className).toContain('visually-hidden')
+    const describedBy = r.getByTestId('aag-fu-reply-text').getAttribute('aria-describedby').split(' ')
+    expect(describedBy).toContain(r.getByTestId('aag-fu-reply-target').id)
     expect(r.getByTestId('aag-fu-delivery').textContent).toContain('working')
     await fireEvent.click(r.getByTestId('aag-fu-send-reply'))
     expect(r.getByTestId('aag-fu-field-error').textContent).toContain('Write the reply first') // text is required
@@ -282,6 +288,7 @@ describe('Reply to a follow-up (issue #2637)', () => {
     r.fu.upsert({ ...it1, status: 'done', revision: 2 })
     await flushPromises()
     expect(r.getByTestId('aag-fu-gone')).toBeTruthy()
+    expect(r.getByTestId('aag-fu-what').textContent).toBe('vanishing') // the row with its text stays above the form
     expect(r.getByTestId('aag-fu-reply-text').value).toBe('do not lose me')
     expect(r.getByTestId('aag-fu-send-anyway')).toBeTruthy()
   })
