@@ -131,11 +131,13 @@ def build_router(webui) -> APIRouter:
         project: str | None = None,
         status: str | None = None,
         direction: str | None = None,
+        order: str = "actions",
         limit: int = report.DEFAULT_PAGE,
         offset: int = 0,
     ):
         """Follow-ups with at least one action in the period (7, 14 or 30 whole local days),
-        most actions first, paged and filtered; each row carries `action_count` for the period."""
+        most actions first (`order=latest`: latest action first), paged and filtered; each row
+        carries `action_count` for the period."""
         period = _period(days)
         limit, offset = _page(limit, offset)
         try:
@@ -144,12 +146,14 @@ def build_router(webui) -> APIRouter:
             raise _invalid("status", str(e)) from e
         if direction is not None and direction not in DIRECTIONS:
             raise _invalid("direction", "direction must be 'you' or 'others'")
+        if order not in report.ORDERS:
+            raise _invalid("order", "order must be 'actions' or 'latest'")
         for field, value in (("q", q), ("person", person), ("session", session), ("project", project)):
             if value is not None and len(value) > report.MAX_QUERY:
                 raise _invalid(field, f"{field} is limited to {report.MAX_QUERY} characters")
         body = report.actions_list(
             svc.iter_records(), period, q=q, person=person, session=session, project=project,
-            statuses=statuses, direction=direction, limit=limit, offset=offset,
+            statuses=statuses, direction=direction, order=order, limit=limit, offset=offset,
         )
         return JSONResponse(
             {

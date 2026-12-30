@@ -93,12 +93,12 @@ describe('Report', () => {
 
 describe('All', () => {
   const LIST = { followups: [item({ followup_id: 'a', what: 'Older', last_action_at: '2026-12-26T10:00:00+00:00' }), item({ followup_id: 'b', what: 'Newer', last_action_at: '2026-12-29T10:00:00+00:00' })], total: 2, start_ts: 1798070400, end_ts: 1798675200, start: '2026-12-24', end: '2026-12-30' }
-  it('lists the latest action first and sends the filters as parameters', async () => {
+  it('lists the rows in server order and sends order=latest and the filters as parameters', async () => {
     apiGet.mockResolvedValue(LIST)
     mountPage(FhAll, { days: 14 })
     await flushPromises()
-    expect([...document.querySelectorAll('[data-testid="fh-row"] [data-testid="fh-open"]')].map((e) => e.textContent)).toEqual(['Newer', 'Older'])
-    expect(apiGet.mock.calls[0][1].params).toMatchObject({ days: 14, limit: 200, offset: 0 })
+    expect([...document.querySelectorAll('[data-testid="fh-row"] [data-testid="fh-open"]')].map((e) => e.textContent)).toEqual(['Older', 'Newer'])
+    expect(apiGet.mock.calls[0][1].params).toMatchObject({ days: 14, limit: 50, offset: 0, order: 'latest' })
     await fireEvent.click(document.querySelector('[data-testid="fh-direction-others"]'))
     await flushPromises()
     expect(apiGet.mock.calls.at(-1)[1].params).toMatchObject({ direction: 'others' })

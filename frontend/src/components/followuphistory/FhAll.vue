@@ -55,7 +55,7 @@
       </li>
     </ul>
     <p v-if="store.total > store.rows.length && store.listStatus === 'ready'" class="fh-note" data-testid="fh-more-note">
-      Showing {{ store.rows.length }} of {{ store.total }}; the loaded ones are ordered by latest action.
+      Showing {{ store.rows.length }} of {{ store.total }}.
       <button type="button" class="fh-btn" :disabled="store.moreLoading" data-testid="fh-more" @click="store.loadMore()">Load more</button>
     </p>
   </div>
@@ -68,7 +68,7 @@ import { STATUSES, dayTime, plural, projectLabel, sessionLabel, splitActions, wh
 import { STATUS_LABELS } from '@/utils/portfolioFollowups'
 import FhTitle from './FhTitle.vue'
 
-// Issue #2675: the All view. One request per filter change (`/api/followups/actions`, up to 200 rows, newest action first); the history of a
+// Issue #2675: the All view. One request per filter change (`/api/followups/actions`, 50 per page, latest action first from the server); the history of a
 // row is read only when it is expanded and shows the actions of the period, the rest behind "Show N earlier". The text is plain.
 const props = defineProps({ days: { type: Number, required: true } })
 const store = useFollowupHistoryStore()

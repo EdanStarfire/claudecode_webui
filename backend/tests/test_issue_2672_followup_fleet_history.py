@@ -237,9 +237,24 @@ def test_actions_list_filters_and_paging(svc, db):
     page = c.get("/api/followups/actions?limit=2&offset=2").json()
     assert len(page["followups"]) == 2 and page["total"] == 5
     assert c.get("/api/followups/actions?limit=0").status_code == 422
+    assert c.get("/api/followups/actions?order=bogus").status_code == 422
     assert c.get("/api/followups/actions?status=bogus").status_code == 422
     first = body["followups"][0]
     assert first["action_count"] == 4 and "history" not in first
+
+
+def test_actions_list_order_latest_pages_stably(svc, db):
+    c = client(svc, db)
+    by_actions = c.get("/api/followups/actions?days=14").json()["followups"]
+    latest = c.get("/api/followups/actions?days=14&order=latest").json()["followups"]
+    assert {r["followup_id"] for r in latest} == {r["followup_id"] for r in by_actions}
+    keys = [(r["last_action_at"], r["action_count"], r["followup_id"]) for r in latest]
+    assert keys == sorted(keys, reverse=True)
+    paged = []
+    for off in range(0, len(latest), 2):
+        paged += c.get(f"/api/followups/actions?days=14&order=latest&limit=2&offset={off}").json()["followups"]
+    assert [r["followup_id"] for r in paged] == [r["followup_id"] for r in latest]
+    assert c.get("/api/followups/actions?days=14&order=actions").json()["followups"] == by_actions
 
 
 def test_recently_closed(svc, db):

@@ -1,13 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { apiGet } from '@/utils/api'
-import { DEFAULT_PERIOD, mergeRows, sortLatest } from '@/utils/followupHistory'
+import { DEFAULT_PERIOD, appendRows } from '@/utils/followupHistory'
 
 // Issue #2675: data of the Follow-ups page. Report = ONE request (`GET /api/followups/report`), All = ONE request per filter change
-// (`GET /api/followups/actions`, newest page first, more pages on demand), history of one row only when it is expanded. No per-session
+// (`GET /api/followups/actions?order=latest`, one page of 50, more pages on demand), history of one row only when it is expanded. No per-session
 // request, whatever the number of sessions. Never throws; a newer request supersedes an older one. `followup_updated` refetches the
 // visible view (debounced) while the page is mounted (`watching`).
-const PAGE = 200
+const PAGE = 50
 const REFRESH_MS = 600
 
 export const useFollowupHistoryStore = defineStore('followupHistory', () => {
@@ -41,7 +41,7 @@ export const useFollowupHistoryStore = defineStore('followupHistory', () => {
   }
 
   const listParams = (days, f, offset) => ({
-    days, limit: PAGE, offset,
+    days, limit: PAGE, offset, order: 'latest',
     ...(f.q?.trim() ? { [f.field || 'q']: f.q.trim() } : {}),
     ...(f.status?.length && f.status.length < 5 ? { status: f.status.join(',') } : {}),
     ...(f.direction ? { direction: f.direction } : {}),
@@ -53,7 +53,7 @@ export const useFollowupHistoryStore = defineStore('followupHistory', () => {
     try {
       const body = await apiGet('/api/followups/actions', { params: listParams(days, filters, 0) })
       if (token !== listToken) return
-      rows.value = sortLatest(body.followups || [])
+      rows.value = body.followups || []
       total.value = body.total ?? rows.value.length
       period.value = { start_ts: body.start_ts, end_ts: body.end_ts, start: body.start, end: body.end }
       listStatus.value = 'ready'
@@ -70,7 +70,7 @@ export const useFollowupHistoryStore = defineStore('followupHistory', () => {
     moreLoading.value = true
     try {
       const body = await apiGet('/api/followups/actions', { params: listParams(last.days, last.filters, rows.value.length) })
-      if (token === listToken) { rows.value = mergeRows(rows.value, body.followups || []); total.value = body.total ?? total.value }
+      if (token === listToken) { rows.value = appendRows(rows.value, body.followups || []); total.value = body.total ?? total.value }
     } catch { /* the button stays; retry by pressing it again */ } finally { moreLoading.value = false }
   }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  buildCopyText, buildTiles, compareText, dayName, durationText, groupByProject, mergeRows, parsePeriod, parseView, sortLatest, splitActions, stepRows,
+  buildCopyText, buildTiles, compareText, dayName, durationText, groupByProject, appendRows, parsePeriod, parseView, splitActions, stepRows,
   ACTIVITY_SERIES,
 } from '../followupHistory'
 
@@ -61,11 +61,10 @@ describe('lists', () => {
     const r = stepRows([{ session_name: 'a', turn_started: 1, followup_response: 9, prompt_answered: 0 }, { session_name: 'b', turn_started: 4, followup_response: 0, prompt_answered: 0 }])
     expect(r.map((x) => x.session_name)).toEqual(['b', 'a'])
   })
-  it('sorts by latest action and merges a page without duplicates', () => {
-    const a = { followup_id: 'a', what: 'a', last_action_at: '2026-12-28T10:00:00+00:00' }
-    const b = { followup_id: 'b', what: 'b', last_action_at: '2026-12-29T10:00:00+00:00' }
-    expect(sortLatest([a, b]).map((r) => r.followup_id)).toEqual(['b', 'a'])
-    expect(mergeRows([a], [a, b]).map((r) => r.followup_id)).toEqual(['b', 'a'])
+  it('appends a later page without listing an item twice', () => {
+    const a = { followup_id: 'a' }
+    const b = { followup_id: 'b' }
+    expect(appendRows([a], [a, b]).map((r) => r.followup_id)).toEqual(['a', 'b'])
   })
   it('accessible name of a day names every value', () => {
     expect(dayName({ date: '2026-12-28', turn_started: 3, followup_response: 1 }, ACTIVITY_SERIES)).toMatch(/Dec 28: 3 turns started, 1 follow-up responses$/)

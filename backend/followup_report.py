@@ -42,6 +42,7 @@ MAX_PAGE = 200
 TOP_ITEMS = 10  # rows per list in the report (counts are complete)
 MAX_SESSION_ROWS = 500  # per-session rows in the report; the rest is summed into ``other``
 MAX_QUERY = 200  # characters of a search term
+ORDERS = ("actions", "latest")
 
 ACTION_ACTORS = ("owner", "agent")
 OWNER_ACTION_CLASSES = ("followup_response", "prompt_answered", "turn_started")
@@ -176,11 +177,12 @@ def actions_list(
     project: str | None = None,
     statuses: frozenset[str] | None = None,
     direction: str | None = None,
+    order: str = "actions",
     limit: int = DEFAULT_PAGE,
     offset: int = 0,
 ) -> dict[str, Any]:
     """Items with at least one action in the period, filtered, most actions first (then latest
-    action), paged. An item without an action in the period is never returned."""
+    action), or with ``order="latest"`` latest action first (then most actions), paged. An item without an action in the period is never returned."""
     q, person = (q or "").strip().lower(), (person or "").strip().lower()
     session, project = (session or "").strip().lower(), (project or "").strip().lower()
     found = []
@@ -211,7 +213,10 @@ def actions_list(
             ):
                 continue
         found.append((count, last, item["followup_id"], item, names))
-    found.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
+    if order == "latest":
+        found.sort(key=lambda t: (t[1], t[0], t[2]), reverse=True)
+    else:
+        found.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
     out = []
     for count, last, _fid, item, names in found[offset:offset + limit]:
         r = row(item, names)

@@ -158,17 +158,10 @@ export function dayName(day, series) {
   return `${weekdayShort(day.date)}, ${shortDate(day.date)}: ${parts.join(', ')}`
 }
 
-/** Rows newest action first (ties by title, then id). */
-export function sortLatest(rows) {
-  const at = (r) => Date.parse(r.last_action_at || '') || 0
-  return [...rows].sort((a, b) => at(b) - at(a) || (a.what || '').localeCompare(b.what || '') || (a.followup_id < b.followup_id ? -1 : 1))
-}
-
-/** Merge a later page into the loaded rows (an item once), then sort by latest action. */
-export function mergeRows(have, more) {
-  const seen = new Map(have.map((r) => [r.followup_id, r]))
-  for (const r of more) seen.set(r.followup_id, r)
-  return sortLatest([...seen.values()])
+/** Append a later page (the server orders by latest action): an item that is already listed keeps its place. */
+export function appendRows(have, more) {
+  const seen = new Set(have.map((r) => r.followup_id))
+  return [...have, ...more.filter((r) => !seen.has(r.followup_id))]
 }
 
 /**
