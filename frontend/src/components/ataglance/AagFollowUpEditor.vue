@@ -17,7 +17,6 @@
     </template>
     <template v-else-if="editor.kind === 'done'">
       <template v-if="!editor.markDoneOnly">
-        <p class="aag-fu-hint" :id="hintId" data-testid="aag-fu-reply-target">Reply to <strong>{{ sessionName }}</strong> about: {{ followup.what }}</p>
       <p v-if="editor.gone" class="aag-fu-note" role="status" data-testid="aag-fu-gone">This follow-up is no longer open (it was closed or removed while you were writing). Your text is kept; you can still send it.</p>
       <p v-if="editor.closedNotice" class="aag-fu-note" role="status" data-testid="aag-fu-closed-notice">{{ editor.closedNotice }}</p>
       <p class="aag-fu-delivery" role="status" :class="{ 'aag-fu-delivery-stop': !line.canSend }" data-testid="aag-fu-delivery">{{ line.text }}</p>
@@ -29,7 +28,8 @@
       <p v-else class="aag-fu-hint" :id="hintId">Your reply is already on its way. Marking this done sends nothing more.</p>
       <div class="aag-fu-field">
         <label :for="replyId">{{ editor.markDoneOnly ? 'Reason (optional)' : 'Your reply or reason' }}</label>
-        <textarea :id="replyId" ref="first" v-model="editor.reply" class="aag-fu-input" rows="3" :maxlength="editor.markDoneOnly ? REASON_MAX : undefined" :aria-invalid="!!editor.errors?.reply" :aria-describedby="captionId" data-testid="aag-fu-reply-text"></textarea>
+        <textarea :id="replyId" ref="first" v-model="editor.reply" class="aag-fu-input" rows="3" :maxlength="editor.markDoneOnly ? REASON_MAX : undefined" :aria-invalid="!!editor.errors?.reply" :aria-describedby="editor.markDoneOnly ? captionId : `${targetId} ${captionId}`" data-testid="aag-fu-reply-text"></textarea>
+        <span v-if="!editor.markDoneOnly" :id="targetId" class="visually-hidden" data-testid="aag-fu-reply-target">Replying to {{ sessionName }} about: {{ followup.what }}</span>
         <p v-if="editor.errors?.reply" class="aag-fu-error" data-testid="aag-fu-field-error">{{ editor.errors.reply }}</p>
       </div>
       <div class="aag-fu-buttons" @focusin="onFocus" @mouseover="onFocus" @mouseleave="caption = ''">
@@ -85,6 +85,7 @@ const today = actions.today
 const uid = Math.random().toString(36).slice(2, 8)
 const hintId = `aag-fu-hint-${uid}`
 const reasonId = `aag-fu-reason-${uid}`
+const targetId = `aag-fu-target-${uid}`
 const captionId = `aag-fu-caption-${uid}`
 const caption = ref('')
 const CAPTIONS = {
