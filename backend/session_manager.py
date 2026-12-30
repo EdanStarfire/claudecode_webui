@@ -142,6 +142,12 @@ class SessionInfo:
 
     # Watchdog activity tracking (issue #1130) — in-memory only on hot path
     last_activity_at: datetime | None = None
+    # Issue #2681: the running turn as the At a Glance status line shows it (runtime only, never persisted
+    # or in the payload): when it started, what started it (kind + sender/schedule name) and the tool in use.
+    processing_since: datetime | None = None
+    turn_started_by: str | None = None
+    turn_started_by_name: str | None = None
+    turn_activity: str | None = None
 
     # Unread state tracking (issue #1513)
     last_completion_at: datetime | None = None  # Set when a result message is stored
@@ -195,6 +201,13 @@ class SessionInfo:
     # "started_at": <iso>, "completed_at": <iso>|None, "error": <str>|None,
     # "materialized_tool_calls": <int>}.
     message_migration_status: dict[str, Any] | None = None
+
+    def clear_turn_runtime(self) -> None:
+        """Issue #2681: forget the running turn's start, trigger and activity label."""
+        self.processing_since = None
+        self.turn_started_by = None
+        self.turn_started_by_name = None
+        self.turn_activity = None
 
     def __post_init__(self):
         if self.secret_placeholders is None:
@@ -1071,6 +1084,7 @@ class SessionManager:
                     return True
 
                 session.is_processing = new_processing
+                session.clear_turn_runtime()
                 await self._update_session_state(session_id, new_state)
                 session_logger.info(f"Recovered session {session_id} to TERMINATED")
                 return True
@@ -1115,6 +1129,7 @@ class SessionManager:
                 session.is_processing = transition_processing(
                     session.is_processing, LifecycleEvent.ERROR_OCCURRED
                 )
+                session.clear_turn_runtime()
                 await self._update_session_state(
                     session_id,
                     SessionState.ERROR,
@@ -1155,6 +1170,7 @@ class SessionManager:
                     return True
 
                 session.is_processing = new_processing
+                session.processing_since = datetime.now(UTC)
                 session.updated_at = datetime.now(UTC)
                 await self._persist_processing_state_only(session_id)
                 await self._notify_processing_change_callbacks(session_id, new_processing)
@@ -1184,6 +1200,7 @@ class SessionManager:
                     return True
 
                 session.is_processing = new_processing
+                session.clear_turn_runtime()
                 session.updated_at = datetime.now(UTC)
                 await self._persist_processing_state_only(session_id)
                 await self._notify_processing_change_callbacks(session_id, new_processing)
@@ -1843,6 +1860,21 @@ class SessionManager:
             except Exception as e:
                 logger.error(f"Failed to update latest message for session {session_id}: {e}")
                 return False
+
+    def note_turn_trigger(self, session_id: str, kind: str, name: str | None) -> None:
+        """Issue #2681: remember what started the running turn (first message of the turn wins; a message
+        folded into a running turn keeps it). In memory only, hot path safe; cleared when the turn ends."""
+        session = self._active_sessions.get(session_id)
+        if session and session.turn_started_by is None:
+            session.turn_started_by = kind
+            session.turn_started_by_name = name
+            session.turn_activity = "Thinking"
+
+    def note_turn_activity(self, session_id: str, label: str) -> None:
+        """Issue #2681: short label of what the running turn is doing (a tool NAME or a fixed phrase, never content)."""
+        session = self._active_sessions.get(session_id)
+        if session:
+            session.turn_activity = label
 
     def note_turn_origin(self, session_id: str, quiet: bool) -> None:
         """Issue #2616: remember whether the newest display-user message started a turn whose

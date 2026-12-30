@@ -4,6 +4,7 @@
       <div class="aag-page">
         <h1 class="aag-title">At a Glance</h1>
         <!-- Slots of the later stages (hidden until built): each is its own component; a stage replaces only its own file. -->
+        <AagStatusLine />
         <AagDigestStrip />
         <section v-if="firstUse" class="aag-section aag-first-use" aria-labelledby="aag-first-use-title" data-testid="aag-first-use">
           <h2 id="aag-first-use-title" class="aag-section-title">Welcome</h2>
@@ -46,6 +47,7 @@ import AagNextActionsSection from './AagNextActionsSection.vue'
 import AagCompletedSection from './AagCompletedSection.vue'
 import AagWaitingSection from './AagWaitingSection.vue'
 import AagScheduleHealthSection from './AagScheduleHealthSection.vue'
+import AagStatusLine from './AagStatusLine.vue'
 import AagDigestStrip from './AagDigestStrip.vue'
 import AagUndoBar from './AagUndoBar.vue'
 import { useAttentionLoader } from '@/composables/useAttentionLoader'

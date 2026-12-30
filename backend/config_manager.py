@@ -307,6 +307,27 @@ class FollowupsConfig:
     completed_keep_days: int = DEFAULT_COMPLETED_KEEP_DAYS
 
 
+QUIET_MINUTES_MIN = 1
+QUIET_MINUTES_MAX = 120
+DEFAULT_QUIET_MINUTES = 10
+
+
+def normalize_quiet_minutes(value) -> int:
+    """Stored value -> whole minutes 1..120; anything else reads as the default."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return DEFAULT_QUIET_MINUTES
+    if not QUIET_MINUTES_MIN <= value <= QUIET_MINUTES_MAX:
+        return DEFAULT_QUIET_MINUTES
+    return value
+
+
+@dataclass
+class AtAGlanceConfig:
+    """Issue #2681: minutes without activity after which a working session is flagged quiet."""
+
+    quiet_threshold_minutes: int = DEFAULT_QUIET_MINUTES
+
+
 @dataclass
 class AppConfig:
     networking: NetworkingConfig = field(default_factory=NetworkingConfig)
@@ -321,6 +342,7 @@ class AppConfig:
     performance: PerformanceConfig = field(default_factory=PerformanceConfig)
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
     followups: FollowupsConfig = field(default_factory=FollowupsConfig)
+    at_a_glance: AtAGlanceConfig = field(default_factory=AtAGlanceConfig)
 
     @classmethod
     def from_dict(cls, data: dict) -> "AppConfig":
@@ -426,6 +448,12 @@ class AppConfig:
                 followups_data.get("completed_keep_days", DEFAULT_COMPLETED_KEEP_DAYS)
             )
         )
+        at_a_glance_data = data.get("at_a_glance", {})
+        at_a_glance = AtAGlanceConfig(
+            quiet_threshold_minutes=normalize_quiet_minutes(
+                at_a_glance_data.get("quiet_threshold_minutes", DEFAULT_QUIET_MINUTES)
+            )
+        )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
         return cls(
@@ -441,6 +469,7 @@ class AppConfig:
             performance=performance,
             analytics=analytics,
             followups=followups,
+            at_a_glance=at_a_glance,
         )
 
     def to_dict(self) -> dict:
@@ -551,6 +580,13 @@ class AppConfig:
                     "closed follow-ups (1, 3, 7 or 14; default 3)."
                 ),
                 "completed_keep_days": self.followups.completed_keep_days,
+            },
+            "at_a_glance": {
+                "_comment": (
+                    "Issue #2681: quiet_threshold_minutes = minutes without activity after which "
+                    "a working session is flagged quiet (hint only; 1 to 120, default 10)."
+                ),
+                "quiet_threshold_minutes": self.at_a_glance.quiet_threshold_minutes,
             },
         }
 

@@ -329,8 +329,33 @@ class ApplicationService:
     async def get_schedule_health(self) -> dict:
         """Problem schedules of all projects plus the schedule total (issue #2638)."""
         if not self.coordinator.legion_system:
-            return {"total": 0, "problems": []}
+            return {"total": 0, "problems": [], "next_run": None}
         return await self.coordinator.legion_system.scheduler_service.get_health()
+
+    def get_fleet_status(self, quiet_threshold_minutes: int) -> dict:
+        """Fleet activity for the At a Glance status line (issue #2681): memory only, no content."""
+        sessions = []
+        for info in self.coordinator.session_manager.snapshot_sessions():
+            if info.is_ephemeral:
+                continue
+            since = info.processing_since if info.is_processing else None
+            if info.last_activity_at is None and since is None:
+                continue
+            sessions.append({
+                "session_id": info.session_id,
+                "last_activity_at": info.last_activity_at.timestamp() if info.last_activity_at else None,
+                "processing_since": since.timestamp() if since else None,
+                "doing": info.turn_activity if info.is_processing else None,
+                "started_by": info.turn_started_by if info.is_processing else None,
+                "started_by_name": info.turn_started_by_name if info.is_processing else None,
+            })
+        sessions.sort(key=lambda e: e["session_id"])
+        return {
+            "schema_version": 1,
+            "generated_at": time.time(),
+            "quiet_threshold_minutes": quiet_threshold_minutes,
+            "sessions": sessions,
+        }
 
     def get_attention(self) -> dict:
         """Fleet attention data (issue #2630): memory only."""
