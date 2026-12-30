@@ -32,6 +32,8 @@ def queue_stamp(queue_id: str, metadata: dict | None) -> dict:
         value = meta.get(key)
         if isinstance(value, str) and value:
             stamp[key] = value[:120]
+    if meta.get("owner_sent") is True:  # issue #2671: the owner queued it (REST queue endpoint)
+        stamp["owner"] = True
     return stamp
 
 

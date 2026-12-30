@@ -164,4 +164,18 @@ def build_router(webui) -> APIRouter:
             build_report, webui.tenant_context.data_dir, config, session=session_id
         )
 
+    @router.get("/api/analytics/owner-actions/status")
+    @handle_exceptions("owner actions status")
+    async def get_owner_actions_status():
+        """Issue #2671: from when the owner-action data is complete, and the backfill coverage."""
+        from ..analytics.owner_actions import owner_actions_status
+
+        db = _db()
+        if db is None:
+            return _unavailable()
+        days = webui.tenant_context.load_config().analytics.retention_days
+        return JSONResponse(
+            await owner_actions_status(db, days), headers={"Cache-Control": "no-store"}
+        )
+
     return router
