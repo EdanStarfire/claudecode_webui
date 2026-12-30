@@ -26,13 +26,13 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
   session_id, project_id | null, state,
   prompts: [{request_id, kind: "permission"|"question"|"relay", tool, summary, raised_at}],   // oldest first
   error: null | {message | null, at | null, at_known, resume_at | null},
-  unread: null | {finished_turns, read_up_to, headline: {text, rule} | null, headline_missing, finished_at | null}
+  unread: null | {finished_turns, read_up_to, headline: {text, rule} | null, headline_missing, finished_at | null, latest_turn | null, trigger | null}
 }]}
 ```
 
 - `summary` follows the turn headline rule (`history_turn_text.compute_headline`, e.g. `Wants to run Bash: <command line>`, the first question for questions).
 - `error.at` is when the session last entered ERROR (persisted, replaced by a newer error, cleared on leaving ERROR); `at_known: false` (`at: null`) for an ERROR that predates the feature. `resume_at` is the planned auto-resume time, if any.
-- `unread.headline` is the headline of the latest finished turn, equal to the turns API's (`GET /api/sessions/{id}/turns`), stored when the turn finishes. `headline_missing: true` until it is known (sessions unread at upgrade are filled by a bounded background catch-up; the request never waits). `finished_at` is `null` while the headline is missing.
+- `unread.headline` is the headline of the latest finished turn, equal to the turns API's (`GET /api/sessions/{id}/turns`), stored when the turn finishes. `headline_missing: true` until it is known (sessions unread at upgrade are filled by a bounded background catch-up; the request never waits). `finished_at` is `null` while the headline is missing. `latest_turn` / `trigger` are the turns-API `number` / `trigger` (`user|comm|schedule|followup_reply|queue`) of that same latest finished turn, stored with the headline (`null` while it is missing); they let the At a Glance reply tag ("Answers your reply to ...") be confirmed without a per-session turns request: the tag shows when `trigger` is `followup_reply` and `latest_turn` equals the `last_reply.turn` of the follow-up.
 - Prompts are in memory: a restart lists none. Clients reload this endpoint after a lost connection or a `stream_reset`; the result is the full state.
 
 Event (ui queue): `attention_changed` `{data: {session_id, reason, attention}}`, where `attention` is that session's complete entry above (replace the client's entry), or `null` when the session no longer needs anything (remove it). `reason`: `prompt_raised`, `prompt_answered`, `prompt_denied`, `prompt_cancelled`, `prompt_abandoned`, `error_entered`, `error_cleared`, `headline_changed`, `read_state_changed`, `state_changed`, `session_reset`, `session_deleted`. Emitted only when the entry changed (a reset always).
