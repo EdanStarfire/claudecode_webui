@@ -29,6 +29,13 @@ describe('actionsOf', () => {
     expect(a[2]).toMatchObject({ text: '', verb: 'Reopened' })
     expect(a[3]).toMatchObject({ verb: 'Returned from snooze', who: 'System', sent: null })
   })
+  it('issue #2676: a reply that ended without an update returns the item "Back to open", not "from snooze"', () => {
+    const a = actionsOf(item({ history: [
+      h(1, { actor: 'owner', from: 'open', to: 'replied', reply: { text: 'a', delivered_at: at(2) } }),
+      { at: at(3), actor: 'system', from: 'replied', to: 'open', reason: 'No update from the agent after your reply', turn: null, run: null },
+    ] }))
+    expect(a[2]).toMatchObject({ verb: 'Back to open', who: 'System', text: 'No update from the agent after your reply' })
+  })
   it('reply states: queued and not delivered; a mark-done reply', () => {
     const a = actionsOf(item({ history: [
       h(1, { actor: 'owner', to: 'replied', reply: { text: 'a' } }),
