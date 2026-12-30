@@ -119,6 +119,16 @@ def build_router(webui) -> APIRouter:
                     )
                 config.analytics.retention_days = val
 
+        # Merge followups section (issue #2672)
+        if "followups" in body:
+            from ..config_manager import COMPLETED_KEEP_DAYS_CHOICES
+            followups_body = body["followups"]
+            if "completed_keep_days" in followups_body:
+                val = followups_body["completed_keep_days"]
+                if isinstance(val, bool) or val not in COMPLETED_KEEP_DAYS_CHOICES:
+                    raise ValueError("followups.completed_keep_days must be 1, 3, 7 or 14")
+                config.followups.completed_keep_days = val
+
         # Merge pricing section (issue #1125)
         if "pricing" in body:
             from ..config_manager import ModelRates

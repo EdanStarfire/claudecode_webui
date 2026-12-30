@@ -132,6 +132,15 @@ def build_core_managers(
     project_manager = ProjectManager(data_dir)
     global_group_manager = GlobalGroupManager(data_dir)
     followups = FollowUpService(session_manager.sessions_dir, session_manager.get_session_info)
+
+    def _followup_names(session_id: str):
+        info = session_manager.peek_session(session_id)
+        if info is None:
+            return None
+        project = project_manager._active_projects.get(info.project_id) if info.project_id else None
+        return info.name, info.project_id, project.name if project else None
+
+    followups.name_lookup = _followup_names
     message_parser = MessageParser()
     message_processor = MessageProcessor(message_parser)
 
