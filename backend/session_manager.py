@@ -156,6 +156,10 @@ class SessionInfo:
     # Issue #2550: optional global group (definitions in data/global_groups.json). A dangling id
     # reads as ungrouped. Never feeds notification/unread logic.
     global_group_id: str | None = None
+    # Run of the session: 1 + the number of owner resets (follow-up history records it next to the
+    # turn, since turn numbers restart after a reset). None = a pre-existing session not yet
+    # counted; the coordinator initialises it once from the audit reset rows.
+    run_number: int | None = None
     last_counted_result_id: str | None = None  # record id of the last counted result (dedupe)
     # Issue #2630: when the session last entered ERROR (None = unknown, e.g. a pre-upgrade ERROR)
     # and the headline of its latest finished turn {text, rule, finished_at, turn, result_id}.
@@ -264,6 +268,7 @@ class SessionInfo:
             "secret_placeholders": self.secret_placeholders,
             "session_id": self.session_id,
             "slug": self.slug,
+            "run_number": self.run_number,
             "state": self.state.value,
             "state_changed_at": self.state_changed_at.isoformat() if self.state_changed_at else None,
             "template_id": self.template_id,
@@ -359,6 +364,9 @@ class SessionInfo:
                 data[_k] = None
         data.setdefault("finished_turn_count", None)
         data.setdefault("read_up_to", None)
+        _run = data.get("run_number")
+        if isinstance(_run, bool) or not isinstance(_run, int) or _run < 1:
+            data["run_number"] = None
         data.setdefault("last_counted_result_id", None)
         data.setdefault("global_group_id", None)
         data.setdefault("secret_fetch_token", None)
@@ -392,6 +400,7 @@ class SessionInfo:
             "links", "last_timestamp_injection_date", "message_schema_version",
             "message_migration_status", "finished_turn_count", "read_up_to",
             "last_counted_result_id", "global_group_id", "error_at", "finished_headline",
+            "run_number",
         }
         for k in list(data.keys()):
             if k not in known:
@@ -782,6 +791,7 @@ class SessionManager:
             message_schema_version=CURRENT_MESSAGE_SCHEMA_VERSION,
             finished_turn_count=0,  # issue #2488: new sessions start migrated at 0/0
             read_up_to=0,
+            run_number=1,
         )
 
         try:
@@ -2072,6 +2082,16 @@ class SessionManager:
             except Exception as e:
                 logger.error(f"Failed to delete session {session_id}: {e}")
                 return False
+
+    async def set_run_number(self, session_id: str, run_number: int) -> bool:
+        """Persist the session's run number (no metadata notification: not user-visible state)."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if not session:
+                return False
+            session.run_number = run_number
+            await self._persist_session_state(session_id)
+            return True
 
     async def update_session_order(self, session_id: str, order: int) -> bool:
         """Update session order"""

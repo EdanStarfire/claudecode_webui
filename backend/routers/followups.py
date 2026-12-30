@@ -17,6 +17,7 @@ _STATUS = {
     "session_error": 409,
     "closed": 409,
     "reply_in_flight": 409,
+    "session_deleted": 409,
     "reply_not_queued": 409,
     "unavailable": 503,
 }

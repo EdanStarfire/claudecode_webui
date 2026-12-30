@@ -10,6 +10,14 @@ Statuses: ``open``, ``snoozed``, ``replied`` (the owner's reply is queued or del
 agent has not acted yet; only the reply flow moves an item into it), ``done``, ``ignored``. An operation whose target status already holds is a no-op
 (``changed=False``: no history entry, no event). Everything else that does not fit the
 current status is refused and changes nothing.
+
+History records (issue #2670): an agent action (add, update, close) records ``turn`` and ``run`` in
+its history entry (an added item: ``created_turn`` / ``created_run``); a reply records the turn it
+started (set when its message opens that turn). Owner and system entries record ``turn`` and ``run``
+as ``null``. Turn numbers restart after a reset, so the run (1 + owner resets) is recorded with
+every turn. A deleted session keeps its follow-ups in ``followup_records/{session_id}.json`` (read-only,
+with the session and project names); closed items are pruned by age from the close
+(``analytics.retention_days``), open items of existing sessions never.
 """
 
 from __future__ import annotations
@@ -30,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 FILE_NAME = "followups.json"
 FILE_VERSION = 1
+KEPT_DIR = "followup_records"  # next to ``sessions/``: follow-ups of deleted sessions
 
 STATUSES = ("open", "snoozed", "replied", "done", "ignored")
 DIRECTIONS = ("you", "others")
@@ -48,6 +57,11 @@ MAX_HISTORY = 500  # entries kept per item (oldest dropped)
 # A snoozed item returns to ``open`` at this local wall-clock time on its due date.
 SNOOZE_RETURN_TIME = time(8, 0)
 SWEEP_INTERVAL_SECONDS = 60.0
+
+MAINTENANCE_INTERVAL_SECONDS = 6 * 3600.0  # retention pruning and turn backfill, like analytics
+PRUNE_BATCH = 200  # items removed per write
+PRUNE_PAUSE_SECONDS = 0.05
+SECONDS_PER_DAY = 86400.0
 
 DEFAULT_CLOSED_PAGE = 100
 MAX_CLOSED_PAGE = 500
@@ -89,6 +103,16 @@ def parse_due(value: Any, field: str = "due") -> date:
 def snooze_return_at(due: date) -> datetime:
     """Local moment a snoozed item with this due date returns to ``open``."""
     return datetime.combine(due, SNOOZE_RETURN_TIME).astimezone()
+
+
+def _ts(value: Any) -> float | None:
+    """Epoch seconds of an ISO timestamp, ``None`` when absent or unreadable."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        return None
 
 
 def _clean_text(
@@ -143,15 +167,25 @@ def public_item(item: dict[str, Any]) -> dict[str, Any]:
     """The item without its history, plus its latest agent note (fleet and event payloads)."""
     out = {k: copy.deepcopy(v) for k, v in item.items() if k != "history"}
     out["agent_note"] = latest_agent_note(item)
+    out.setdefault("session_deleted", False)
     return out
 
 
-def _load_file(path: Path) -> list[dict[str, Any]]:
+def _read_doc(path: Path) -> dict[str, Any]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
         raise ValueError("unexpected document shape")
+    _check_items(raw["items"])
+    return raw
+
+
+def _load_file(path: Path) -> list[dict[str, Any]]:
+    return _read_doc(path)["items"]
+
+
+def _check_items(items: list[Any]) -> None:
     seen: set[str] = set()
-    for it in raw["items"]:
+    for it in items:
         if not isinstance(it, dict) or not isinstance(it.get("followup_id"), str):
             raise ValueError("bad item")
         if it["followup_id"] in seen or it.get("status") not in STATUSES:
@@ -164,8 +198,12 @@ def _load_file(path: Path) -> list[dict[str, Any]]:
             it["history"] = []
         it.setdefault("reply", None)
         it.setdefault("undelivered_reply", None)
+        # Issue #2670: a file from before the turn records has neither; the one-time backfill
+        # (``turn_backfill`` false) places what it can.
+        it.setdefault("created_turn", None)
+        it.setdefault("created_run", None)
+        it.setdefault("turn_backfill", False)
         seen.add(it["followup_id"])
-    return raw["items"]
 
 
 class ReplyPort(Protocol):
@@ -182,6 +220,14 @@ class ReplyPort(Protocol):
     ) -> None: ...
 
     async def queue_item(self, session_id: str, queue_id: str) -> tuple[str, str | None] | None: ...
+
+    async def position(self, session_id: str) -> tuple[int, int] | None:
+        """``(turn, run)`` the session is in now, ``None`` when unknown (optional)."""
+        ...
+
+    async def turn_windows(self, session_id: str, earliest: float) -> dict[str, Any] | None:
+        """The current run's turns back to ``earliest``, ``None`` when unreadable (optional)."""
+        ...
 
 
 class FollowUpService:
@@ -204,7 +250,13 @@ class FollowUpService:
         self._port: ReplyPort | None = None
         self._tasks: set[asyncio.Task] = set()
         self.tool_sessions: set[str] = set()  # sessions launched with the follow-up tools
+        self.retention_days: Callable[[], int] | None = None  # set by the web server (live)
+        self._task_maint: asyncio.Task | None = None
+        # deleted sessions' records: {session_id: {"meta": {...}, "items": [...]}} (read-only)
+        self._kept: dict[str, dict[str, Any]] = {}
+        self._preserved: dict[str, dict[str, Any]] = {}  # written before a delete, not yet final
         self._load_all()
+        self._load_kept_all()
 
     # ------------------------------------------------------------------ persistence
 
@@ -238,6 +290,68 @@ class FollowUpService:
         for it in items:
             it["session_id"] = session_id
         self._items[session_id] = items
+
+    def _kept_dir(self) -> Path:
+        return self.sessions_dir.parent / KEPT_DIR
+
+    def _kept_file(self, session_id: str) -> Path:
+        return self._kept_dir() / f"{session_id}.json"
+
+    def _load_kept_all(self) -> None:
+        """Records of deleted sessions. A file whose session directory still exists is the leftover
+        of a delete that did not complete: dropped (the live file is the truth)."""
+        folder = self._kept_dir()
+        if not folder.is_dir():
+            return
+        for path in sorted(folder.glob("*.json")):
+            sid = path.stem
+            if (self.sessions_dir / sid).is_dir():
+                try:
+                    path.unlink()
+                except OSError:
+                    logger.exception("Could not remove stale follow-up record of session %s", sid)
+                continue
+            try:
+                doc = _read_doc(path)
+                meta = doc.get("session")
+                if not isinstance(meta, dict):
+                    raise ValueError("no session block")
+            except Exception as e:
+                aside = path.with_name(
+                    f"{sid}.corrupt-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S%f')}.bak"
+                )
+                logger.warning(
+                    "Unreadable follow-up record of deleted session %s (%s); keeping it as %s",
+                    sid, type(e).__name__, aside.name,
+                )
+                try:
+                    os.replace(path, aside)
+                except OSError:
+                    logger.exception("Could not move aside follow-up record of session %s", sid)
+                continue
+            self._adopt_kept(sid, meta, doc["items"])
+
+    def _adopt_kept(self, session_id: str, meta: dict[str, Any], items: list[dict[str, Any]]) -> None:
+        for it in items:
+            it.update(
+                session_id=session_id, session_deleted=True,
+                session_name=meta.get("session_name"), project_id=meta.get("project_id"),
+                project_name=meta.get("project_name"), session_deleted_at=meta.get("deleted_at"),
+            )
+        self._kept[session_id] = {"meta": meta, "items": items}
+
+    def _write_kept(self, session_id: str, meta: dict[str, Any], items: list[dict[str, Any]]) -> None:
+        path = self._kept_file(session_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(
+                {"version": FILE_VERSION, "session": meta, "items": items},
+                f, ensure_ascii=False, sort_keys=True, indent=2,
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
 
     def _save(self, session_id: str) -> None:
         path = self._file(session_id)
@@ -288,10 +402,37 @@ class FollowUpService:
             )
 
     def _find(self, session_id: str, followup_id: str) -> dict[str, Any]:
+        """An item of a live session (every operation that changes something goes through here)."""
         for it in self._items.get(session_id, []):
             if it["followup_id"] == followup_id:
                 return it
+        if any(it["followup_id"] == followup_id for it in self._kept_items(session_id)):
+            raise FollowUpError(
+                "session_deleted", "The session was deleted: its follow-ups are read-only"
+            )
         raise FollowUpError("not_found", "Follow-up not found")
+
+    def _find_any(self, session_id: str, followup_id: str) -> dict[str, Any]:
+        """An item of a live or deleted session (reads only)."""
+        for it in [*self._items.get(session_id, []), *self._kept_items(session_id)]:
+            if it["followup_id"] == followup_id:
+                return it
+        raise FollowUpError("not_found", "Follow-up not found")
+
+    def _kept_items(self, session_id: str) -> list[dict[str, Any]]:
+        return (self._kept.get(session_id) or {}).get("items", [])
+
+    async def _position(self, session_id: str, actor: str) -> tuple[int, int] | None:
+        """``(turn, run)`` of an agent action; owner and system actions record none. Never raises
+        and never waits on a lock: a failure just records no turn."""
+        fn = getattr(self._port, "position", None) if actor == "agent" else None
+        if fn is None:
+            return None
+        try:
+            return await fn(session_id)
+        except Exception:
+            logger.warning("Turn of a follow-up action unavailable for session %s", session_id)
+            return None
 
     @staticmethod
     def _check_actor(actor: str) -> None:
@@ -317,10 +458,13 @@ class FollowUpService:
 
     def _set_status(
         self, item: dict[str, Any], new: str, actor: str, reason: str | None,
-        extra: dict[str, Any] | None = None,
+        extra: dict[str, Any] | None = None, pos: tuple[int, int] | None = None,
     ) -> None:
         now = self._iso_now()
-        entry = {"at": now, "actor": actor, "from": item["status"], "to": new, "reason": reason}
+        entry = {
+            "at": now, "actor": actor, "from": item["status"], "to": new, "reason": reason,
+            "turn": pos[0] if pos else None, "run": pos[1] if pos else None,
+        }
         if extra:
             entry.update(extra)
         if actor == "agent" and item.get("reply"):
@@ -388,10 +532,16 @@ class FollowUpService:
             "agent_updated": False,
             "reply": None,  # the owner's reply in flight: {reply_id, queue_id, state, text, ...}
             "undelivered_reply": None,  # a reply that never arrived: {text, reason, ...}
+            "created_turn": None,  # issue #2670: turn / run of an agent-created item
+            "created_run": None,
+            "turn_backfill": False,
             "revision": 1,
             "history": [],
         }
         _check_others(item)
+        pos = await self._position(session_id, actor)
+        item["created_turn"], item["created_run"] = pos if pos else (None, None)
+        item["turn_backfill"] = True  # born with its record: nothing to place later
         async with self._lock(session_id):
             self._items.setdefault(session_id, []).append(item)
             try:
@@ -417,6 +567,7 @@ class FollowUpService:
         if unknown:
             field = sorted(unknown)[0]
             raise FollowUpError("validation", f"{field}: cannot be edited", field)
+        pos = await self._position(session_id, actor)
         async with self._lock(session_id):
             item = self._find(session_id, followup_id)
             self._check_revision(item, expected_revision)
@@ -454,7 +605,7 @@ class FollowUpService:
             item.update({k: new[k] for k in _EDITABLE})
             self._touch(item, actor)
             if item["status"] == "snoozed" and item["due"] is None:
-                self._set_status(item, "open", actor, "due_cleared")
+                self._set_status(item, "open", actor, "due_cleared", pos=pos)
             self._commit(session_id, item, before)
             return public_item(item), True
 
@@ -483,6 +634,7 @@ class FollowUpService:
                 "validation", "Nothing to update: pass at least one of what, why, who, due, "
                 "direction or note", "note",
             )
+        pos = await self._position(session_id, "agent")
         async with self._lock(session_id):
             item = self._find(session_id, followup_id)
             if item["status"] == "done":
@@ -514,11 +666,12 @@ class FollowUpService:
             item.update({k: new[k] for k in _EDITABLE})
             status = item["status"]
             if status in ("snoozed", "replied"):
-                self._set_status(item, "open", "agent", note or _PLACEHOLDER_NOTE)
+                self._set_status(item, "open", "agent", note or _PLACEHOLDER_NOTE, pos=pos)
             else:
                 entry = {
                     "at": self._iso_now(), "actor": "agent", "from": status, "to": status,
                     "reason": note, "update": True,
+                    "turn": pos[0] if pos else None, "run": pos[1] if pos else None,
                 }
                 if item.get("reply"):
                     entry["after_reply"] = item["reply"]["reply_id"]
@@ -542,7 +695,7 @@ class FollowUpService:
         )
 
     async def get(self, session_id: str, followup_id: str) -> dict[str, Any]:
-        return public_item(self._find(session_id, followup_id))
+        return public_item(self._find_any(session_id, followup_id))
 
     def list_session(self, session_id: str) -> list[dict[str, Any]]:
         """Open, snoozed and replied items of one session, oldest first."""
@@ -567,6 +720,7 @@ class FollowUpService:
     ) -> tuple[dict[str, Any], bool]:
         self._check_actor(actor)
         reason = _clean_text(reason, "reason", MAX_REASON)
+        pos = await self._position(session_id, actor)
         async with self._lock(session_id):
             item = self._find(session_id, followup_id)
             self._check_revision(item, expected_revision)
@@ -597,7 +751,7 @@ class FollowUpService:
             before = copy.deepcopy(item)
             if until is not None:
                 item["due"] = until
-            self._set_status(item, target, actor, reason)
+            self._set_status(item, target, actor, reason, pos=pos)
             self._settle_reply(item, f"{actor}_{target}")
             self._touch(item, actor)
             self._commit(session_id, item, before)
@@ -684,7 +838,10 @@ class FollowUpService:
     ) -> dict[str, Any]:
         limit = max(1, min(int(limit), MAX_CLOSED_PAGE))
         offset = max(0, int(offset))
-        closed = [it for it in self._items.get(session_id, []) if it["status"] in CLOSED_STATUSES]
+        closed = [
+            it for it in [*self._items.get(session_id, []), *self._kept_items(session_id)]
+            if it["status"] in CLOSED_STATUSES
+        ]
         closed.sort(key=lambda i: (i["closed_at"] or "", i["followup_id"]), reverse=True)
         return {
             "followups": [public_item(i) for i in closed[offset:offset + limit]],
@@ -692,7 +849,15 @@ class FollowUpService:
         }
 
     async def history(self, session_id: str, followup_id: str) -> list[dict[str, Any]]:
-        return copy.deepcopy(self._find(session_id, followup_id)["history"])
+        return copy.deepcopy(self._find_any(session_id, followup_id)["history"])
+
+    def list_kept(self) -> list[dict[str, Any]]:
+        """Every follow-up of a deleted session (open or closed), read-only, memory only: each
+        carries ``session_deleted: true``, the session and project names at deletion and
+        ``session_deleted_at``. Never part of ``list_fleet``."""
+        out = [public_item(it) for rec in self._kept.values() for it in rec["items"]]
+        out.sort(key=lambda i: (i["created_at"], i["followup_id"]))
+        return out
 
     # ------------------------------------------------------------------ replies (AG9)
 
@@ -811,7 +976,7 @@ class FollowUpService:
             elif closed:
                 item["history"].append({
                     "at": now, "actor": "owner", "from": item["status"], "to": item["status"],
-                    "reason": None, "update": True, "reply": record,
+                    "reason": None, "update": True, "reply": record, "turn": None, "run": None,
                 })
             else:
                 self._set_status(item, "replied", "owner", None, {"reply": record})
@@ -847,6 +1012,37 @@ class FollowUpService:
             item.clear()
             item.update(before)
             raise
+
+    def track_task(self, task: asyncio.Task) -> None:
+        """Keep a background task until it ends (``drain`` waits for it)."""
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def reply_started(
+        self, session_id: str, followup_id: str, reply_id: str, turn: int, run: int
+    ) -> bool:
+        """The reply's message opened turn ``turn`` of run ``run``: record it on the reply's
+        history entry (the newest one of that reply; once, so a repeat is a no-op). Changes
+        neither the revision nor the status, and sends no event."""
+        async with self._lock(session_id):
+            try:
+                item = self._find(session_id, followup_id)
+            except FollowUpError:
+                return False
+            for entry in reversed(item["history"]):
+                if (entry.get("reply") or {}).get("reply_id") != reply_id:
+                    continue
+                if entry.get("turn") is not None:
+                    return False
+                before = copy.deepcopy(item)
+                entry["turn"], entry["run"] = turn, run
+                try:
+                    self._commit_silent(session_id, item, before)
+                except Exception:
+                    logger.exception("Could not persist the turn of a reply for session %s", session_id)
+                    return False
+                return True
+        return False
 
     async def dismiss_undelivered(
         self, session_id: str, followup_id: str, *, expected_revision: int | None = None
@@ -1038,10 +1234,57 @@ class FollowUpService:
 
     # ------------------------------------------------------------------ lifecycle
 
-    async def on_session_deleted(self, session_id: str) -> None:
-        """The file goes with the session directory; drop the in-memory copy."""
+    async def preserve_for_delete(
+        self, session_id: str, *, session_name: str | None = None,
+        project_id: str | None = None, project_name: str | None = None,
+    ) -> None:
+        """Called before a session is deleted: write its follow-ups, with the names, outside the
+        session directory. Raises when it cannot (the delete then does not go on)."""
         async with self._lock(session_id):
-            self._items.pop(session_id, None)
+            items = self._items.get(session_id)
+            if not items:
+                return
+            meta = {
+                "session_id": session_id, "session_name": session_name, "project_id": project_id,
+                "project_name": project_name, "deleted_at": self._iso_now(),
+            }
+            self._write_kept(session_id, meta, items)
+            self._preserved[session_id] = meta
+
+    async def discard_preserved(self, session_id: str) -> None:
+        """The delete failed: drop what ``preserve_for_delete`` wrote, unless the session
+        directory is already gone (then the record is the only copy and stays)."""
+        async with self._lock(session_id):
+            if self._preserved.pop(session_id, None) is None:
+                return
+            if not self._file(session_id).parent.is_dir():
+                return
+            try:
+                self._kept_file(session_id).unlink(missing_ok=True)
+            except OSError:
+                logger.exception("Could not remove the preserved follow-ups of session %s", session_id)
+
+    async def on_session_deleted(
+        self, session_id: str, *, session_name: str | None = None,
+        project_id: str | None = None, project_name: str | None = None,
+    ) -> None:
+        """The session is gone: its follow-ups become read-only records of the deleted session
+        (the names come from ``preserve_for_delete``, else from the arguments)."""
+        async with self._lock(session_id):
+            items = self._items.pop(session_id, None)
+            meta = self._preserved.pop(session_id, None)
+            if items:
+                if meta is None:
+                    meta = {
+                        "session_id": session_id, "session_name": session_name,
+                        "project_id": project_id, "project_name": project_name,
+                        "deleted_at": self._iso_now(),
+                    }
+                self._adopt_kept(session_id, meta, items)
+                try:  # final state (an agent may have acted since the preserve)
+                    self._write_kept(session_id, meta, items)
+                except Exception:
+                    logger.exception("Could not write follow-up records of deleted session %s", session_id)
         self._locks.pop(session_id, None)
 
     async def sweep_snoozes(self) -> list[str]:
@@ -1074,6 +1317,221 @@ class FollowUpService:
                 returned.append(fid)
         return returned
 
+    # ------------------------------------------------------------------ retention (#2670)
+
+    def _newest_record_ts(self) -> float:
+        """Newest time on any stored follow-up record (the retention anchor)."""
+        newest = 0.0
+        groups = [*self._items.values(), *(rec["items"] for rec in self._kept.values())]
+        for items in groups:
+            for it in items:
+                for key in ("created_at", "updated_at", "closed_at", "session_deleted_at"):
+                    newest = max(newest, _ts(it.get(key)) or 0.0)
+        return newest
+
+    @staticmethod
+    def _closed_ts(item: dict[str, Any]) -> float | None:
+        return _ts(item.get("closed_at")) or _ts(item.get("updated_at"))
+
+    def _expired_live(self, item: dict[str, Any], cutoff: float) -> bool:
+        """A closed item of an existing session, closed before ``cutoff``. Items the owner still
+        has to see (an undelivered reply, an ignored item the agent updated, a reply in flight)
+        are not pruned: they are part of the fleet view and leave no event when removed."""
+        if item["status"] not in CLOSED_STATUSES:
+            return False
+        if item.get("reply") or item.get("undelivered_reply"):
+            return False
+        if item["status"] == "ignored" and item.get("agent_updated"):
+            return False
+        closed = self._closed_ts(item)
+        return closed is not None and closed < cutoff
+
+    def _expired_kept(self, item: dict[str, Any], cutoff: float) -> bool:
+        """A record of a deleted session: counted from the close, an open one from the deletion."""
+        base = (
+            self._closed_ts(item) if item["status"] in CLOSED_STATUSES
+            else _ts(item.get("session_deleted_at"))
+        )
+        return base is not None and base < cutoff
+
+    async def prune_retention(self, days: int) -> int:
+        """Remove follow-up records older than ``days``: closed items of existing sessions and
+        records of deleted sessions (see ``_expired_*``); open items of existing sessions never.
+        The cutoff is anchored to the newest stored record (never later than now), like the
+        analytics retention: a forward clock jump or an idle install cannot wipe the records.
+        Bounded: ``PRUNE_BATCH`` items per write, a pause between writes. Returns the number
+        of items removed."""
+        newest = self._newest_record_ts()
+        if newest <= 0.0 or days < 1:
+            return 0
+        cutoff = min(self._now().timestamp(), newest) - days * SECONDS_PER_DAY
+        removed = 0
+        for sid in list(self._items):
+            while True:
+                async with self._lock(sid):
+                    items = self._items.get(sid) or []
+                    batch = [it for it in items if self._expired_live(it, cutoff)][:PRUNE_BATCH]
+                    if not batch:
+                        break
+                    gone = {id(it) for it in batch}
+                    self._items[sid] = [it for it in items if id(it) not in gone]
+                    try:
+                        self._save(sid)
+                    except Exception:
+                        self._items[sid] = items
+                        logger.exception("Follow-up retention could not write session %s", sid)
+                        break
+                    removed += len(batch)
+                if len(batch) < PRUNE_BATCH:
+                    break
+                await asyncio.sleep(PRUNE_PAUSE_SECONDS)
+        for sid in list(self._kept):
+            while True:
+                async with self._lock(sid):
+                    rec = self._kept.get(sid)
+                    if rec is None:
+                        break
+                    items = rec["items"]
+                    batch = [it for it in items if self._expired_kept(it, cutoff)][:PRUNE_BATCH]
+                    if not batch:
+                        break
+                    gone = {id(it) for it in batch}
+                    keep = [it for it in items if id(it) not in gone]
+                    try:
+                        if keep:
+                            self._write_kept(sid, rec["meta"], keep)
+                        else:
+                            self._kept_file(sid).unlink(missing_ok=True)
+                    except Exception:
+                        logger.exception("Follow-up retention could not write deleted session %s", sid)
+                        break
+                    if keep:
+                        rec["items"] = keep
+                    else:
+                        del self._kept[sid]
+                    removed += len(batch)
+                if len(batch) < PRUNE_BATCH:
+                    break
+                await asyncio.sleep(PRUNE_PAUSE_SECONDS)
+        if removed:
+            logger.info("follow-up retention: removed %d records older than %d days", removed, days)
+        return removed
+
+    # ------------------------------------------------------------------ turn backfill (#2670)
+
+    @staticmethod
+    def _window_turn(windows: dict[str, Any], at: float) -> int | None:
+        """The turn whose span clearly contains ``at`` (inside its start and end, or inside the
+        one still running), else ``None``: an idle gap, an earlier run or a turn of unknown end
+        is never guessed."""
+        for w in windows["turns"]:  # newest first, not overlapping
+            start, end = w.get("started_at"), w.get("ended_at")
+            if start is None or at < start:
+                continue
+            if end is not None:
+                return w["number"] if at <= end else None
+            return w["number"] if w.get("status") in ("running", "waiting_on_you") else None
+        return None
+
+    @staticmethod
+    def _backfill_targets(item: dict[str, Any]) -> list[tuple[dict[str, Any], float | None]]:
+        """Entries without the ``turn`` key that can be placed (agent actions by time, replies by
+        the queue item that started the turn), as ``(entry, time)``."""
+        out = []
+        for entry in item["history"]:
+            if "turn" in entry:
+                continue
+            if entry.get("actor") == "agent" or entry.get("reply"):
+                out.append((entry, _ts(entry.get("at"))))
+        return out
+
+    async def backfill_turns(self) -> int:
+        """One-time placement of ``turn`` / ``run`` on records written before they existed, for
+        sessions that still exist: an agent action gets the turn of the current run whose span
+        clearly contains its time, a reply the turn opened by its queue item; everything else
+        stays without one (``null``). Each item is marked done (``turn_backfill``) once its
+        session's turns could be read; an unreadable session is retried at the next cycle.
+        Idempotent; no revision change, no event. Returns the number of entries placed."""
+        fn = getattr(self._port, "turn_windows", None)
+        if fn is None:
+            return 0
+        placed = 0
+        for sid in list(self._items):
+            todo = [it for it in self._items.get(sid, []) if not it.get("turn_backfill")]
+            if not todo:
+                continue
+            times = [t for it in todo for _e, t in self._backfill_targets(it) if t is not None]
+            if any(it["source"] == "agent" and it.get("created_turn") is None for it in todo):
+                times += [t for it in todo if (t := _ts(it.get("created_at"))) is not None]
+            try:
+                windows = await fn(sid, min(times)) if times else {"run": None, "turns": []}
+            except Exception:
+                logger.warning("Turn backfill could not read the turns of session %s", sid)
+                continue
+            if windows is None:
+                continue
+            async with self._lock(sid):
+                items = self._items.get(sid) or []
+                before = copy.deepcopy(items)
+                n = 0
+                for it in items:
+                    if it.get("turn_backfill"):
+                        continue
+                    n += self._place_item(it, windows)
+                    it["turn_backfill"] = True
+                try:
+                    self._save(sid)
+                except Exception:
+                    self._items[sid] = before
+                    logger.exception("Turn backfill could not write session %s", sid)
+                    continue
+                placed += n
+            await asyncio.sleep(PRUNE_PAUSE_SECONDS)
+        return placed
+
+    def _place_item(self, item: dict[str, Any], windows: dict[str, Any]) -> int:
+        run, placed = windows.get("run"), 0
+        if item["source"] == "agent" and item.get("created_turn") is None:
+            at = _ts(item.get("created_at"))
+            turn = self._window_turn(windows, at) if at is not None else None
+            if turn is not None and run is not None:
+                item["created_turn"], item["created_run"] = turn, run
+                placed += 1
+        for entry, at in self._backfill_targets(item):
+            turn = None
+            if entry.get("reply") and entry.get("actor") == "owner":
+                qid = (entry["reply"] or {}).get("queue_id")
+                turn = next(
+                    (w["number"] for w in windows["turns"] if qid and w.get("queue_id") == qid), None
+                )
+            elif entry.get("actor") == "agent" and at is not None:
+                turn = self._window_turn(windows, at)
+            known = turn is not None and run is not None
+            entry["turn"], entry["run"] = (turn, run) if known else (None, None)
+            placed += 1 if known else 0
+        for entry in item["history"]:
+            entry.setdefault("turn", None)
+            entry.setdefault("run", None)
+        return placed
+
+    async def _maintenance_loop(self) -> None:
+        while True:
+            try:
+                days = self.retention_days() if self.retention_days else None
+                if days:
+                    await self.prune_retention(int(days))
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Follow-up retention failed")
+            try:
+                await self.backfill_turns()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Follow-up turn backfill failed")
+            await asyncio.sleep(MAINTENANCE_INTERVAL_SECONDS)
+
     async def _sweep_loop(self) -> None:
         while True:
             try:
@@ -1085,11 +1543,15 @@ class FollowUpService:
     def start(self) -> None:
         if self._task is None:
             self._task = asyncio.create_task(self._sweep_loop())
+        if self._task_maint is None:
+            self._task_maint = asyncio.create_task(self._maintenance_loop())
 
     async def stop(self) -> None:
-        task, self._task = self._task, None
-        if task is not None:
+        tasks = [t for t in (self._task, self._task_maint) if t is not None]
+        self._task = self._task_maint = None
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             try:
                 await task
             except asyncio.CancelledError:
