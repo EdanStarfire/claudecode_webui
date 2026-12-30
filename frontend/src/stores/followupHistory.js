@@ -27,6 +27,7 @@ export const useFollowupHistoryStore = defineStore('followupHistory', () => {
 
   async function loadReport(days, { silent = false } = {}) {
     const token = ++reportToken
+    if (!silent) report.value = null // another period: never show the numbers of the previous one
     if (!silent || !report.value) reportStatus.value = 'loading'
     try {
       const body = await apiGet('/api/followups/report', { params: { days } })
@@ -56,7 +57,8 @@ export const useFollowupHistoryStore = defineStore('followupHistory', () => {
       total.value = body.total ?? rows.value.length
       period.value = { start_ts: body.start_ts, end_ts: body.end_ts, start: body.start, end: body.end }
       listStatus.value = 'ready'
-      histories.value = new Map()
+      if (!silent) histories.value = new Map()
+      else for (const r of rows.value) if (histories.value.has(r.followup_id)) loadHistory(r, { force: true }) // expanded rows stay current
     } catch {
       if (token === listToken) listStatus.value = 'error'
     }
@@ -72,12 +74,12 @@ export const useFollowupHistoryStore = defineStore('followupHistory', () => {
     } catch { /* the button stays; retry by pressing it again */ } finally { moreLoading.value = false }
   }
 
-  async function loadHistory(row) {
+  async function loadHistory(row, { force = false } = {}) {
     const id = row.followup_id
     const have = histories.value.get(id)
-    if (have && have.status !== 'error') return
+    if (have && have.status !== 'error' && !force) return
     const put = (v) => { const m = new Map(histories.value); m.set(id, v); histories.value = m }
-    put({ status: 'loading', history: [] })
+    if (!have || !force) put({ status: 'loading', history: [] })
     try {
       const body = await apiGet(`/api/sessions/${encodeURIComponent(row.session_id)}/followups/${encodeURIComponent(id)}/history`)
       put({ status: 'ready', history: Array.isArray(body?.history) ? body.history : [] })

@@ -136,7 +136,7 @@ import FhTitle from './FhTitle.vue'
 const props = defineProps({ days: { type: Number, required: true } })
 const store = useFollowupHistoryStore()
 const actions = inject('fhActions')
-const report = computed(() => (store.reportStatus === 'ready' || store.report ? store.report : null))
+const report = computed(() => store.report)
 const status = computed(() => store.reportStatus)
 const tiles = computed(() => buildTiles(report.value))
 const completedGroups = computed(() => groupByProject(report.value?.completed_with_actions.items))

@@ -17,10 +17,10 @@ export const parseView = (v) => ((Array.isArray(v) ? v[0] : v) === 'all' ? 'all'
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export { plural }
 
-/** A local calendar date 'YYYY-MM-DD' (or an epoch in seconds) as a Date at local noon (DST-safe day arithmetic). */
+/** A date-only 'YYYY-MM-DD' as a Date at local noon (DST-safe), an ISO timestamp or an epoch in seconds as that moment. */
 export function localDate(value) {
   if (typeof value === 'number') return new Date(value * 1000)
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof value === 'string' ? value : '')
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof value === 'string' ? value : '')
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12)
   const t = Date.parse(typeof value === 'string' ? value : '')
   return Number.isFinite(t) ? new Date(t) : null
