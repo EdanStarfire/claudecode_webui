@@ -5,6 +5,6 @@ export function startPagePath(viewMode) {
 }
 
 export function goToStartPage(router, viewMode) {
-  if (router.currentRoute.value.name === 'at-a-glance') return
+  if (['at-a-glance', 'followups'].includes(router.currentRoute.value.name)) return
   router.push(startPagePath(viewMode))
 }

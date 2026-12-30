@@ -3,6 +3,8 @@ import { fireEvent } from '@testing-library/vue'
 import { flushPromises } from '@vue/test-utils'
 import { renderWithStores } from '@/test-utils/render'
 import PortfolioView from '@/components/portfolio/PortfolioView.vue'
+import TurnPanelLayer from '@/components/portfolio/TurnPanelLayer.vue'
+import { provideTurnPanelHost } from '@/composables/useTurnPanelHost'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -229,5 +231,32 @@ describe('follow-ups tray', () => {
     await click(tid('turn-older')); await click(tid('turn-older')); await click(tid('turn-older'))
     await vi.waitFor(() => expect(tid('turn-meta').textContent).toContain('Turn 1'))
     expect(tid('turn-followups')).toBe(null)
+  })
+})
+
+// Issue #2675: the Follow-ups page opens a session at one follow-up: the tray opens at it and the panel goes to the latest turn with an action in the period.
+describe('open at a follow-up (issue #2675)', () => {
+  const Host = { components: { TurnPanelLayer }, setup() { const host = provideTurnPanelHost({ routeName: 'portfolio' }); window.__host = host; return { attrs: host.hostRootAttrs } }, template: '<div v-bind="attrs"><TurnPanelLayer /></div>' }
+  const openAt = async (endMinute) => {
+    const r = renderWithStores(Host, { routes, initialRoute: '/portfolio' })
+    await r.router.isReady(); await r.router.push('/portfolio')
+    useProjectStore(r.pinia).projects = new Map([['p1', P('p1', 'Alpha', ['a'])]])
+    useSessionStore(r.pinia).sessions = new Map([['a', sess('a', { finished_turn_count: 4, read_up_to: 4 })]])
+    useUIStore(r.pinia).setAppDataStatus('loaded')
+    await flushPromises()
+    window.__host.ctl.open('a', { tray: 'followups', followup: { id: 'f1', startTs: new Date(at(0)).getTime() / 1000, endTs: new Date(at(endMinute)).getTime() / 1000 } })
+    await vi.waitFor(() => expect(dropdown()).not.toBe(null))
+    await flushPromises()
+  }
+  it('goes to the latest turn with an action inside the period and opens the tray at the follow-up', async () => {
+    await openAt(25) // the reply on turn 4 is after the period: the update on turn 3 is the latest action inside it
+    await vi.waitFor(() => expect(tid('turn-meta').textContent).toContain('Turn 3'))
+    expect(rowOf('f1').querySelector('[data-testid="fu-actions"]')).not.toBe(null)
+    expect(rowOf('f1').classList.contains('pf-fur-marked')).toBe(true)
+  })
+  it('a period that holds the reply lands on turn 4', async () => {
+    await openAt(60)
+    await vi.waitFor(() => expect(tid('turn-meta').textContent).toContain('Turn 4'))
+    expect(rowOf('f1').classList.contains('pf-fur-marked')).toBe(true)
   })
 })

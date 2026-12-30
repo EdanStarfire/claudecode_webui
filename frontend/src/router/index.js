@@ -6,6 +6,7 @@ import SessionView from '../components/session/SessionView.vue'
 import ProjectOverview from '../components/project/ProjectOverview.vue'
 import PortfolioView from '../components/portfolio/PortfolioView.vue'
 import AtAGlanceView from '../components/ataglance/AtAGlanceView.vue'
+import FollowupHistoryView from '../components/followuphistory/FollowupHistoryView.vue'
 import AuditView from '../components/audit/AuditView.vue'
 import AnalyticsView from '../components/analytics/AnalyticsView.vue'
 import SettingsLayout from '../components/settings/SettingsLayout.vue'
@@ -27,6 +28,12 @@ const routes = [
     path: '/overview',
     name: 'home',
     component: NoSessionSelected
+  },
+  {
+    // Issue #2675: the Follow-ups page (Report / All, `?view=` and `?days=`), a section of its own like At a Glance.
+    path: '/followups',
+    name: 'followups',
+    component: FollowupHistoryView
   },
   {
     path: '/audit',

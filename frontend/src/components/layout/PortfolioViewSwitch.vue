@@ -46,7 +46,7 @@ const router = useRouter()
 const projectStore = useProjectStore()
 const buttons = []
 
-const onAtAGlance = computed(() => route.name === 'at-a-glance')
+const onAtAGlance = computed(() => route.name === 'at-a-glance' || route.name === 'followups')
 
 function targetFromAtAGlance(mode) {
   const resolved = router.resolve(uiStore.lastViewRoutes[mode] || (mode === 'portfolio' ? '/portfolio' : '/overview'))
