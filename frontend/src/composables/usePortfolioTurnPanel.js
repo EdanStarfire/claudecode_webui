@@ -321,10 +321,17 @@ export function createPortfolioTurnPanel({
     if (state.sessionId) startLoad(state.sessionId, wantTurn)
   }
   /** "Back to current run": Back when the run was pushed by this panel, else drop the param. */
-  function backToCurrent() {
+  function backToCurrent({ turn: wantTurn = null } = {}) {
     if (!state.run) return
     if (runPushed) { runPushed = false; router.back() } else router.replace({ query: queryWith(state.sessionId, null) })
-    leaveRunState()
+    leaveRunState(wantTurn)
+  }
+  /** Issue #2674: open a turn of the current run (`archive` null) or of an earlier run (`archive` = its run-list entry), from wherever the panel is. */
+  function openTurnAt({ turn, archive = null }) {
+    if (!state.open || !Number.isInteger(turn)) return
+    if (archive && state.run?.archiveId !== archive.archiveId) openRun(archive, { turn })
+    else if (!archive && state.run) backToCurrent({ turn })
+    else go(turn)
   }
   /** Route prefix of the tool call detail of the viewed turn (live or archived run); null until a turn is shown. */
   const detailBase = computed(() => {
@@ -773,7 +780,7 @@ export function createPortfolioTurnPanel({
 
   return {
     state, entry, turn, since, isLatest, waiting, ownsPrompt, waitingOn, pointsElsewhere, goToWaiting, canMarkRead, previousTurn,
-    open, close, step, go, requestSearch, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
+    open, close, step, go, requestSearch, showNew, retry, markRead, openSession, detailBase, openRun, openRunNumber, openTurnAt, backToCurrent, runList, loadRuns, openQueue: () => openSession({ queue: true }),
     answers, answeredEntries, permissionDraft, setPermissionDraft, questionDraft, setQuestionDraft, keptDraft, answer, activePrompt, shownPrompts,
     reply, replyVisible, replyExpanded, draft, setDraft, attachmentState, attachFiles, removeAttachment, attachResource, expandReply, collapseReply, sendReply, queued, queuedWaiting, dismissQueuedWait,
     getOpener: () => opener,

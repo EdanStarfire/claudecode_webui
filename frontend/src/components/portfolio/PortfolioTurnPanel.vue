@@ -69,7 +69,7 @@
           @next="stepHit(1)" @prev="stepHit(-1)" @results="toggleResults" @clear="endSearch()" @open-session="openHitInSession"
         />
         <PortfolioTurnTray
-          ref="trayRowEl" v-model:open="trayOpen" :resources="trayCounts.resources" :links="trayCounts.links" :dialog-id="trayDialogId"
+          ref="trayRowEl" v-model:open="trayOpen" :resources="trayCounts.resources" :links="trayCounts.links" :followups="fuCounts" :dialog-id="trayDialogId"
         />
         <div class="pf-tp-bodywrap">
         <PortfolioSearchResults
@@ -79,10 +79,15 @@
           @select="selectResult" @load-more="search.loadMore()" @retry="search.rerun()"
         />
         <PortfolioTrayDropdown
-          v-if="trayOpen && trayEntry && trayCounts.resources + trayCounts.links > 0"
+          v-if="(trayOpen === 'resources' || trayOpen === 'links') && trayEntry && trayCounts.resources + trayCounts.links > 0"
           :key="trayEntryKey + trayOpen" :kind="trayOpen" :entry-key="trayEntryKey" :session-id="ctl.state.sessionId" :archive="trayArchive"
           :turn-resource-ids="turnResourceIds" :focus-token="trayFocusToken" :dialog-id="trayDialogId"
           @close="closeTray(true)" @add="addToChat" @retry="loadTray"
+        />
+        <PortfolioFollowupsDropdown
+          v-if="trayOpen === 'followups' && fuCounts.total > 0"
+          :key="`fu${ctl.state.sessionId}`" :session-id="ctl.state.sessionId" :now-ms="now" :live-run="liveRun" :runs="runInfos" :focus-request="fuFocus"
+          :dialog-id="trayDialogId" @close="closeTray(true)" @retry="fuStore.load(ctl.state.sessionId)" @open-turn="onFollowupTurn"
         />
         <div ref="bodyEl" class="pf-tp-body" tabindex="-1" role="region" :aria-label="bodyLabel" data-testid="turn-body">
           <div class="pf-sr" role="status" aria-live="polite" data-testid="turn-live">{{ liveText }}</div>
@@ -129,6 +134,7 @@
               </p>
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
+              <PortfolioTurnFollowups v-if="turnFollowups.length" :items="turnFollowups" :marked-id="markedFollowup" :now-ms="now" @open="openTrayAt" />
               <PortfolioTurnTools v-if="turn.tool_calls?.length" :calls="turn.tool_calls" :total-count="turn.tool_calls_total" :truncated="turn.tool_calls_truncated" :answered="answeredViews" :detail-base="ctl.detailBase.value" :reveal="reveal" @open-session="(id) => ctl.openSession({ msg: id })" />
               <PortfolioAnsweredQuestions v-for="e in answered.after" :key="e.tool_use_id" :view="viewOf(e)" />
               <!-- issue #2544: reading order = question, the agent's latest message, then what it asks of the owner, at the end where it happened -->
@@ -219,6 +225,10 @@ import { usePortfolioSearchStore } from '@/stores/portfolioSearch'
 import { applyHighlight, clearHighlight } from '@/search/highlightMatch'
 import { elsewhereText, fieldOccurrence, hitTarget, parseCursor } from '@/utils/portfolioSearch'
 import PortfolioTrayDropdown from './PortfolioTrayDropdown.vue'
+import PortfolioFollowupsDropdown from './PortfolioFollowupsDropdown.vue'
+import PortfolioTurnFollowups from './PortfolioTurnFollowups.vue'
+import { usePortfolioFollowupsStore } from '@/stores/portfolioFollowups'
+import { actionsInTurn, trayCounts as followupCounts } from '@/utils/portfolioFollowups'
 import { usePortfolioTrayStore, trayKey } from '@/stores/portfolioTray'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'
 import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
@@ -458,6 +468,45 @@ watch(() => ctl.state.trayRequest?.token, () => {
   }
   if (!apply()) { const stop = watch(trayCounts, () => { if (apply()) stop() }); setTimeout(stop, 5000) }
 }, { immediate: true })
+
+// Issue #2674: the follow-ups button, tray and per-turn list. Data = the portfolioFollowups entry of the viewed session (all runs; one
+// bounded read, reloaded by `followup_updated`). A turn link closes the tray and opens that turn (the current run, or an earlier run's
+// archive); `marked` names the follow-up it came from and shows in that turn's list until the panel moves to another turn.
+const fuStore = usePortfolioFollowupsStore()
+const fuRows = computed(() => (ctl.state.sessionId ? fuStore.entryOf(ctl.state.sessionId)?.rows || [] : []))
+const fuCounts = computed(() => followupCounts(fuRows.value))
+const liveRun = computed(() => (runList.value?.status === 'ready' ? runList.value.run : null))
+const runInfos = computed(() => runList.value?.runs || [])
+const viewedRun = computed(() => (archivedRun.value ? ctl.state.run?.number ?? null : liveRun.value))
+const turnFollowups = computed(() => (showTurn.value ? actionsInTurn(fuRows.value, viewedRun.value, ctl.state.number) : []))
+const fuFocus = ref(null)
+const marked = ref(null) // {id, run, turn}
+const markedFollowup = computed(() => (marked.value && marked.value.run === viewedRun.value && marked.value.turn === ctl.state.number ? marked.value.id : null))
+let loadedFollowupsId = ''
+watch(() => ctl.state.sessionId, (id) => {
+  if (loadedFollowupsId) fuStore.clear(loadedFollowupsId)
+  loadedFollowupsId = id || ''
+  marked.value = null
+  if (id) fuStore.load(id)
+}, { immediate: true })
+onBeforeUnmount(() => { if (loadedFollowupsId) fuStore.clear(loadedFollowupsId) })
+watch([viewedRun, () => ctl.state.number], () => {
+  if (marked.value && viewedRun.value != null && ctl.state.number != null && !markedFollowup.value) marked.value = null
+})
+watch([markedFollowup, showTurn], ([id, shown]) => {
+  if (id && shown) nextTick(() => bodyEl.value?.querySelector('[data-testid="turn-followups"] [data-followup-id].pf-tfu-marked')?.scrollIntoView?.({ block: 'nearest' }))
+})
+watch(trayOpen, (o) => { if (o === 'followups' && ctl.state.sessionId) fuStore.load(ctl.state.sessionId) })
+function openTrayAt(id) {
+  fuFocus.value = { id, token: (fuFocus.value?.token || 0) + 1 }
+  trayOpen.value = 'followups'
+}
+function onFollowupTurn({ action, link }) {
+  marked.value = { id: action.followupId, run: link.run, turn: link.turn }
+  closeTray(false)
+  ctl.openTurnAt({ turn: link.turn, archive: link.archive })
+  nextTick(() => bodyEl.value?.focus({ preventScroll: true }))
+}
 usePortfolioEscLayer({ id: 'resourceTray', priority: ESC_PRIORITY.resourceTray, isOpen: () => !!trayOpen.value, close: () => closeTray(true) })
 
 // Issue #2618: search over the viewed session (or archived run). The server search is the composable's `serverOnly` mode; a hit is

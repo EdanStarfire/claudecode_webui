@@ -83,6 +83,7 @@ Rules: an operation whose target status already holds is a no-op (`changed: fals
 |--------|------|------|--------|
 | `GET` | `/api/followups` | | Fleet request, no history reads: `{followups: [item], today (server local date), utc_offset_minutes}` with open, snoozed and replied items, ignored ones with `agent_updated` and closed ones with an `undelivered_reply`; the clock lets a client in another time zone place due dates against the server's day |
 | `GET` | `/api/sessions/{id}/followups/closed` | `?limit=100 (<=500)&offset` | `{followups: [item], total}` done/ignored, newest closed first |
+| `GET` | `/api/sessions/{id}/followups/with-actions` | | Issue #2674 (turn panel tray): every follow-up of the session (live, or kept after deletion) WITH its history in one read: `{followups: [item + {history, action_count, actions_truncated}], total, truncated}`, most recent activity first, at most 200 items and the newest 100 history entries each (`action_count` = full count). Agent-created items have no creation entry (see `created_turn` / `created_run`) |
 | `GET` | `/api/sessions/{id}/followups/{fid}/history` | | `{history: [{at, actor, from, to, reason, turn, run, reply?: {reply_id, text, mark_done, sent_at, delivered_at, queue_id, outcome}, after_reply?}]}` |
 | `POST` | `/api/sessions/{id}/followups` | `{what, direction?="you", who?, why?, due?}` | `{success, followup}` |
 | `PATCH` | `/api/sessions/{id}/followups/{fid}` | any of `what, why, who, due, direction` (null clears who/why/due), `expected_revision?` | `{success, followup, changed}` |

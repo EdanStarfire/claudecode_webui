@@ -191,6 +191,13 @@ def build_router(webui) -> APIRouter:
     async def list_closed(session_id: str, limit: int = 100, offset: int = 0):
         return await svc.list_closed(session_id, limit, offset)
 
+    @router.get("/api/sessions/{session_id}/followups/with-actions")
+    @handle_exceptions("list follow-ups with actions")
+    async def list_with_actions(session_id: str):
+        """Every follow-up of the session with its actions (history), bounded; for the turn
+        panel tray."""
+        return svc.list_with_actions(session_id)
+
     @router.get("/api/sessions/{session_id}/followups/{followup_id}/history")
     @handle_exceptions("follow-up history")
     async def history(session_id: str, followup_id: str):
