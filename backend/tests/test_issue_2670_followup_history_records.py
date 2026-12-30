@@ -658,3 +658,25 @@ async def test_owner_observer_still_notified_alongside_turn_and_run(tmp_path):
     hist = await svc.history("s1", fid)
     assert (hist[0]["turn"], hist[0]["run"]) == (3, 1)  # the agent update
     assert (hist[1]["turn"], hist[1]["run"]) == (None, None)  # the owner's done
+
+
+# ------------------------------------------------------------------ tray read (issue #2674)
+
+
+async def test_issue_2674_list_with_actions_is_bounded_and_counts(tmp_path, monkeypatch):
+    import backend.followups as mod
+
+    monkeypatch.setattr(mod, "MAX_TRAY_ITEMS", 2)
+    monkeypatch.setattr(mod, "MAX_TRAY_ACTIONS", 2)
+    svc, port, _ = make(tmp_path)
+    ids = [(await svc.create("s1", actor="agent", what=f"item {n}"))["followup_id"] for n in range(3)]
+    for n in range(3):
+        await svc.agent_update("s1", ids[2], changes={}, note=f"note {n}")
+    out = svc.list_with_actions("s1")
+    assert out["total"] == 3 and out["truncated"] is True and len(out["followups"]) == 2
+    top = out["followups"][0]
+    assert top["followup_id"] == ids[2]  # most recent activity first
+    assert top["action_count"] == 3 and top["actions_truncated"] is True
+    assert [h["reason"] for h in top["history"]] == ["note 1", "note 2"]
+    assert top["created_turn"] == 3 and "agent_note" in top
+    assert svc.list_with_actions("s2") == {"followups": [], "total": 0, "truncated": False}

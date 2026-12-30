@@ -1,5 +1,5 @@
 <template>
-  <div v-if="resources + links > 0" class="pf-tray-row" role="toolbar" aria-label="Session resources and links" data-testid="turn-tray">
+  <div v-if="resources + links + followups.total > 0" class="pf-tray-row" role="toolbar" aria-label="Session resources, links and follow-ups" data-testid="turn-tray">
     <button
       v-if="resources > 0"
       ref="resBtn" type="button" class="pf-tray-btn" :class="{ 'pf-tray-on': open === 'resources' }" data-testid="tray-resources"
@@ -14,24 +14,34 @@
       :aria-label="`Links, ${links} ${links === 1 ? 'item' : 'items'}`"
       @click="$emit('update:open', open === 'links' ? null : 'links')"
     >Links <span class="pf-tray-n">{{ links }}</span></button>
+    <button
+      v-if="followups.total > 0"
+      ref="fuBtn" type="button" class="pf-tray-btn" :class="{ 'pf-tray-on': open === 'followups' }" data-testid="tray-followups"
+      aria-haspopup="dialog" :aria-expanded="open === 'followups' ? 'true' : 'false'" :aria-controls="open === 'followups' ? dialogId : null"
+      :aria-label="`Follow-ups, ${countsText(followups)}`"
+      @click="$emit('update:open', open === 'followups' ? null : 'followups')"
+    >Follow-ups <span class="pf-tray-n" data-testid="tray-followups-count">{{ countsText(followups) }}</span></button>
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
+import { countsText } from '@/utils/portfolioFollowups'
 
-// Issue #2593: the button row under the header ("Resources N" / "Links N", each only when it has items). The dropdown
+// Issue #2593: the button row under the header ("Resources N" / "Links N" / issue #2674 "Follow-ups N open · M done", each only when it has items). The dropdown
 // itself is PortfolioTrayDropdown, mounted by the panel inside the body wrapper so it never covers the header or the reply bar.
 defineProps({
   resources: { type: Number, default: 0 },
   links: { type: Number, default: 0 },
+  followups: { type: Object, default: () => ({ open: 0, done: 0, total: 0 }) }, // issue #2674
   open: { type: String, default: null },
   dialogId: { type: String, default: 'pf-tray-dialog' },
 })
 defineEmits(['update:open'])
 const resBtn = ref(null)
 const lnkBtn = ref(null)
-defineExpose({ focusButton: (kind) => (kind === 'links' ? lnkBtn.value : resBtn.value)?.focus({ preventScroll: true }) })
+const fuBtn = ref(null)
+defineExpose({ focusButton: (kind) => (kind === 'links' ? lnkBtn.value : kind === 'followups' ? fuBtn.value : resBtn.value)?.focus({ preventScroll: true }) })
 </script>
 
 <style scoped>

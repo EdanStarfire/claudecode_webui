@@ -15,6 +15,7 @@ import { useSecretsStore } from './secrets'
 import { useScheduleStore } from './schedule'
 import { useScheduleHealthStore } from './scheduleHealth'
 import { usePortfolioTrayStore } from './portfolioTray'
+import { usePortfolioFollowupsStore } from './portfolioFollowups'
 import { useLinksStore } from './links'
 import { usePortfolioStintsStore } from './portfolioStints'
 import { usePortfolioRunsStore } from './portfolioRuns'
@@ -1197,6 +1198,7 @@ export const usePollingStore = defineStore('polling', () => {
     // Issues #2631 / #2636: one event per follow-up change (create, edit, status change, snooze return).
     followup_updated: (payload) => {
       useFollowUpsStore().upsert(payload.data?.followup)
+      usePortfolioFollowupsStore().onUpdated(payload.data?.followup) // issue #2674: the turn panel tray reloads its actions
     },
 
     session_deleted: (payload) => {
