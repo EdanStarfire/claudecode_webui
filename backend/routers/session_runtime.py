@@ -75,6 +75,9 @@ def build_router(webui) -> APIRouter:
         resolved = webui.service.resolve_permission(request_id, response)
         if not resolved:
             raise HTTPException(status_code=409, detail="Permission already resolved")
+        writer = getattr(webui, "audit_writer", None)
+        if writer is not None:  # issue #2671: the owner answered a prompt (never raises)
+            writer.record_prompt_answered(session_id, request_id)
         return {"success": True}
 
     # ==================== PROXY LOG ENDPOINTS (Issue #1102) ====================

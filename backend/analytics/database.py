@@ -114,6 +114,38 @@ CREATE TABLE IF NOT EXISTS digest_meta (
   value REAL NOT NULL
 );
 
+-- Issue #2671: one row per owner action, stored once when it happens. No text, ids only. ``key``
+-- is the idempotence key shared by live recording and the history backfill (msg:<message id>,
+-- reply:<reply id>, prompt:<request id>, done:<follow-up id>:<closed at>).
+CREATE TABLE IF NOT EXISTS owner_actions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts         REAL NOT NULL,
+  session_id TEXT NOT NULL,
+  project_id TEXT,
+  class      TEXT NOT NULL,
+  key        TEXT NOT NULL UNIQUE,
+  source     TEXT NOT NULL DEFAULT 'live'
+);
+CREATE INDEX IF NOT EXISTS idx_owner_actions_ts ON owner_actions(ts);
+CREATE INDEX IF NOT EXISTS idx_owner_actions_session ON owner_actions(session_id, ts);
+
+-- Sessions whose current run already had its first turn (excluded from the report).
+CREATE TABLE IF NOT EXISTS owner_action_runs (
+  session_id TEXT PRIMARY KEY,
+  first_ts   REAL NOT NULL
+);
+
+-- Per-session coverage of the owner-action backfill.
+CREATE TABLE IF NOT EXISTS owner_action_backfill (
+  session_id TEXT PRIMARY KEY,
+  status     TEXT NOT NULL,
+  history_id TEXT,
+  scan_size  INTEGER NOT NULL DEFAULT 0,
+  rows       INTEGER NOT NULL DEFAULT 0,
+  algo_version INTEGER NOT NULL DEFAULT 1,
+  updated_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS session_usage (
   session_id            TEXT PRIMARY KEY,
   model                 TEXT,
@@ -200,6 +232,10 @@ class AnalyticsDB:
         self._write_conn.executescript(_DDL)
         self._write_conn.execute(
             "INSERT OR IGNORE INTO digest_meta (key, value) VALUES ('unread_tracking_since', ?)",
+            (time.time(),),
+        )
+        self._write_conn.execute(
+            "INSERT OR IGNORE INTO digest_meta (key, value) VALUES ('owner_actions_since', ?)",
             (time.time(),),
         )
         for table, column, ddl_fragment in _MIGRATIONS:
@@ -305,7 +341,8 @@ class AnalyticsDB:
     # Retention helpers (issue #2619)
     # ------------------------------------------------------------------
 
-    _PRUNE_TARGETS = {"audit_events": "timestamp", "turn_usage": "ts", "unread_turns": "ts"}
+    _PRUNE_TARGETS = {"audit_events": "timestamp", "turn_usage": "ts", "unread_turns": "ts",
+                      "owner_actions": "ts"}
 
     async def prune_batch(self, table: str, cutoff: float, limit: int) -> int:
         """Delete up to ``limit`` rows of ``table`` older than ``cutoff``; one short lock hold."""

@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from ..models.messages import LegacyMessageFormatError
+from .owner_actions import OwnerActionRecorder
 from .turn_tracker import TurnTracker
 
 if TYPE_CHECKING:
@@ -68,6 +69,10 @@ class AuditWriter:
         self.on_flush: Callable[[], Awaitable[None]] | None = None
         self._session_lookup: Callable[[str], tuple[str, str | None] | None] | None = None
         self._ephemeral_lookup: Callable[[str], bool] | None = None
+        # Issue #2671: owner actions (what started each turn, prompts answered)
+        self.owner_actions: OwnerActionRecorder | None = (
+            OwnerActionRecorder(db) if db is not None else None
+        )
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -91,6 +96,8 @@ class AuditWriter:
             except asyncio.CancelledError:
                 pass
         await self._flush_now()
+        if self.owner_actions is not None:
+            await self.owner_actions.flush()
         logger.info("AuditWriter stopped")
 
     async def flush(self) -> None:
@@ -123,6 +130,8 @@ class AuditWriter:
         leaves ephemeral sessions out of its counts, so their permission and lifecycle rows
         carry ``eph: 1`` in ``extra_json``."""
         self._ephemeral_lookup = lookup
+        if self.owner_actions is not None:
+            self.owner_actions.is_ephemeral = lookup
 
     async def on_turn_completion(
         self, session_id: str, marked_unread: bool, is_ephemeral: bool = False
@@ -139,6 +148,15 @@ class AuditWriter:
         except Exception:
             logger.exception("AuditWriter.on_turn_completion error (non-fatal)")
 
+    def record_prompt_answered(self, session_id: str, request_id: str) -> None:
+        """The owner answered a permission prompt or question (issue #2671). Never raises."""
+        if self.owner_actions is None:
+            return
+        try:
+            self.owner_actions.prompt_answered(session_id, request_id)
+        except Exception:
+            logger.exception("AuditWriter.record_prompt_answered error (non-fatal)")
+
     async def on_session_processing_change(self, session_id: str, is_processing: bool) -> None:
         """Called by SessionManager when only ``is_processing`` flipped (issue #2430).
 
@@ -147,7 +165,11 @@ class AuditWriter:
         Writes the same lifecycle row shape (and shares the dedupe cache) as a state change.
         Never raises: a failure here must not affect turn handling.
         """
-        if self._db is None or self._session_lookup is None:
+        if self._db is None:
+            return
+        if not is_processing and self.owner_actions is not None:
+            self.owner_actions.turn_ended(session_id)  # interrupt / failure end a turn too
+        if self._session_lookup is None:
             return
         try:
             found = self._session_lookup(session_id)
@@ -170,6 +192,8 @@ class AuditWriter:
         # Close any open turn when session terminates
         if state_name in ("terminated", "error"):
             self._tracker.on_result(session_id)
+            if self.owner_actions is not None:
+                self.owner_actions.turn_ended(session_id)
             self._session_state_cache.pop(session_id, None)
         self._enqueue(
             session_id=session_id,
@@ -195,6 +219,8 @@ class AuditWriter:
         """
         if self._db is None:
             return
+        if source == "owner" and self.owner_actions is not None:
+            self.owner_actions.reset(session_id)  # issue #2671: a new run, first turn excluded
         try:
             self._enqueue_with_ts(
                 ts if ts is not None else time.time(), None, session_id, project_id, None, None,
@@ -241,8 +267,15 @@ class AuditWriter:
         # Track turns
         if msg_type == "user":
             self._tracker.on_user_message(session_id)
+            if self.owner_actions is not None:
+                try:
+                    await self.owner_actions.on_user_record(session_id, msg, timestamp)
+                except Exception:
+                    logger.exception("owner action recording failed (non-fatal)")
         elif msg_type in ("result", "session_end"):
             self._tracker.on_result(session_id)
+            if self.owner_actions is not None:
+                self.owner_actions.turn_ended(session_id)
 
         turn_id = self._tracker.current_turn_id(session_id)
 

@@ -804,7 +804,8 @@ class ApplicationService:
     ) -> dict:
         return await self.coordinator.enqueue_message(
             session_id=session_id, content=content,
-            reset_session=reset_session, metadata=metadata,
+            reset_session=reset_session,
+            metadata={**(metadata or {}), "owner_sent": True},  # issue #2671: an owner message
         )
 
     async def get_queue(self, session_id: str, limit: int = 100, offset: int = 0) -> dict:

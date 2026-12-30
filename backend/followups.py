@@ -244,6 +244,8 @@ class FollowUpService:
         self._session_lookup = session_lookup
         self._now = now_fn
         self.emit: Callable[[dict[str, Any]], None] | None = None  # set by the web server
+        # (kind, session_id, **info): owner actions and agent changes for analytics (#2671)
+        self.owner_observer: Callable[..., None] | None = None
         self._items: dict[str, list[dict[str, Any]]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._task: asyncio.Task | None = None
@@ -487,6 +489,21 @@ class FollowUpService:
             raise
         self._notify(item)
 
+    def open_ids(self, session_id: str) -> set[str]:
+        """Ids of the session's open or snoozed follow-ups (memory only)."""
+        return {
+            it["followup_id"] for it in self._items.get(session_id, [])
+            if it["status"] in ("open", "snoozed")
+        }
+
+    def _observe(self, kind: str, session_id: str, **info: Any) -> None:
+        if self.owner_observer is None:
+            return
+        try:
+            self.owner_observer(kind, session_id, **info)
+        except Exception:
+            logger.exception("Error in follow-up observer")
+
     def _notify(self, item: dict[str, Any]) -> None:
         if self.emit is None:
             return
@@ -680,6 +697,7 @@ class FollowUpService:
             self._settle_reply(item, "agent_update")
             self._touch(item, "agent")
             self._commit(session_id, item, before)
+            self._observe("agent_change", session_id, followup_id=followup_id)
             return public_item(item), True
 
     @staticmethod
@@ -755,6 +773,12 @@ class FollowUpService:
             self._settle_reply(item, f"{actor}_{target}")
             self._touch(item, actor)
             self._commit(session_id, item, before)
+            if actor == "agent":
+                self._observe("agent_change", session_id, followup_id=followup_id)
+            elif actor == "owner" and target == "done":
+                self._observe(
+                    "owner_done", session_id, followup_id=followup_id, closed_at=item["closed_at"]
+                )
             return public_item(item), True
 
     async def complete(self, session_id, followup_id, *, actor, reason=None, expected_revision=None):
@@ -1135,6 +1159,7 @@ class FollowUpService:
             now = self._iso_now()
             reply["state"], reply["delivered_at"] = "delivered", now
             self._note_reply(item, reply["reply_id"], delivered_at=now)
+            self._observe("reply_delivered", item["session_id"], reply_id=reply["reply_id"])
             if reply["mark_done"]:
                 item["close_sent"] = True
             running = await self._port.is_processing(item["session_id"]) if self._port else True
