@@ -30,7 +30,7 @@ function verbOf(entry) {
   if (to === 'ignored') return 'Ignored'
   if (to === 'snoozed') return 'Snoozed'
   if (to === 'open') {
-    if (actor === 'system') return 'Returned from snooze'
+    if (actor === 'system') return from === 'snoozed' ? 'Returned from snooze' : 'Back to open'
     if (actor === 'agent' && (from === 'snoozed' || from === 'replied')) return 'Updated'
     return 'Reopened'
   }

@@ -1,6 +1,6 @@
 # Frontend Guide — Vue 3 + Pinia + Vite
 
-Frontend-only guidance. Shared rules live in the root [CLAUDE.md](../CLAUDE.md): "Architecture", "Commands and Testing" ("Process Management - REQUIRED PATTERN", "Running Tests" = the PR test gate and gate lock), "Development Requirements - REQUIRED" (ruff), "History, Portfolio and Read State" (read-state counter model, turns API and stints API contracts); they are not repeated here. Tool handlers: [TOOL_HANDLERS.md](../TOOL_HANDLERS.md). Test details: [TESTING.md](./TESTING.md).
+Frontend-only guidance. Shared rules live in the root [CLAUDE.md](../CLAUDE.md): "Architecture", "Commands and Testing" (process management, the PR test gate and gate lock), ruff, "History, Portfolio and Read State" (read-state counter model, turns and stints API contracts); they are not repeated here. Tool handlers: [TOOL_HANDLERS.md](../TOOL_HANDLERS.md). Test details: [TESTING.md](./TESTING.md).
 
 **Keep this file small**: rules, not history (see the root CLAUDE.md note); delete text of removed features; a statement that cannot be checked against the code does not belong here.
 
@@ -15,7 +15,7 @@ npm run test:e2e       # Playwright (tests/e2e/*.spec.ts)
 ```
 
 - **`frontend/dist/` is tracked and served by the backend**. A PR that changes `frontend/src` rebuilds dist (`npm run build`) and commits it; docs-only PRs do not build. There is no `static/` directory: never create, edit or reference build output outside `frontend/dist/`.
-- **Heavy commands run under the gate lock**: `flock -x <repo>/worktrees/.gate.lock <cmd>` (vitest, the test gate, each Playwright run), started with `run_in_background` and an explicit timeout. Run **each e2e spec file separately** (`npx playwright test <spec>`), never the whole suite at once. The PR gate is `uv run python scripts/test_gate.py --run` (root CLAUDE.md); it runs vitest when `frontend/` changed.
+- Heavy commands (vitest, the gate, each Playwright run) run under the gate lock (root CLAUDE.md, "Running Tests"). Run **each e2e spec file separately** (`npx playwright test <spec>`), never the whole suite at once.
 - Equivalence suites (`src/stores/__tests__/*Equivalence.test.js`, `message.scale.test.js`) read the gitignored `backend/tests/fixtures/generated/`: run `uv run pytest backend/tests/test_equivalence_replay_generation.py` first, and again when `backend/tests/fixtures/raw/` changes.
 - Playwright (`playwright.config.ts`) starts a real Backend with the mock SDK (`--mock-sdk --no-auth`) and Vite; env: `E2E_BACKEND_PORT`, `E2E_FRONTEND_PORT`, `E2E_DATA_DIR` (default `data-e2e/`), `E2E_SHOTS_DIR` (evidence frames / contact sheets). `reuseExistingServer` is on outside CI.
 - **UI PR evidence**: a PR that changes visible UI attaches real-app screenshots (production build or dev server against a real Backend) at desktop and 360/390 px, in each affected theme, and names the e2e spec that produced them.
