@@ -1,5 +1,6 @@
 <template>
-  <div class="header-row1">
+  <div class="header-row1" :class="{ 'has-accent': accentActive }" :style="accentStyle" :title="accentTitle" data-testid="header-accent" :data-accent="accentActive ? accentStates.join(' ') || 'none' : null">
+    <span class="pf-sr" role="status" aria-live="polite" data-testid="header-accent-live">{{ accentText }}</span>
     <div class="header-brand">
       <img class="header-logo" src="/favicon-32x32.png" alt="ccWebUI logo" width="20" height="20">
       <h1 class="header-title">ccWebUI</h1>
@@ -91,6 +92,7 @@ import AtAGlanceButton from './AtAGlanceButton.vue'
 import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
 import FollowupsButton from './FollowupsButton.vue'
 import { useLongPress } from '@/composables/useLongPress'
+import { presentAccentBuckets, BUCKET_LABELS } from '@/utils/sessionBucket'
 import { flushDebugBuffer } from '@/composables/useDebugBuffer'
 
 const uiStore = useUIStore()
@@ -182,6 +184,35 @@ const CONNECTION_LABELS = {
 }
 const connectionAriaLabel = computed(() => `Connection status: ${CONNECTION_LABELS[combinedConnectionState.value]}`)
 
+// Issue #2682: the bar takes the colour of the fleet states that are present (never counts). No accent before the
+// first load or while the backend cannot be reached, so it never reads as "nothing running".
+const accentActive = computed(() => uiStore.appDataStatus === 'loaded'
+  && wsStore.uiState === 'connected' && !backendChannelState.value)
+const accentStates = computed(() => (accentActive.value ? presentAccentBuckets(sessionStore.sessions.values()) : []))
+const ACCENT_TOKEN = { working: '--pf-st-processing', waiting: '--pf-st-paused', error: '--pf-st-error' }
+const ACCENT_BLEND = 4 // percent of the width each blend takes; interpolated in oklab so no other state's hue appears
+const accentStyle = computed(() => {
+  if (!accentActive.value) return null
+  const list = accentStates.value
+  const colors = list.length ? list.map((b) => `var(${ACCENT_TOKEN[b]})`) : ['var(--pf-st-stopped)']
+  const n = colors.length
+  const stops = []
+  colors.forEach((c, i) => {
+    const from = i === 0 ? 0 : (i / n) * 100 + ACCENT_BLEND / 2
+    const to = i === n - 1 ? 100 : ((i + 1) / n) * 100 - ACCENT_BLEND / 2
+    stops.push(`${c} ${from}%`, `${c} ${to}%`)
+  })
+  const line = `linear-gradient(to right in oklab, ${stops.join(', ')})`
+  return { '--hdr-accent-line': line }
+})
+const accentText = computed(() => {
+  if (!accentActive.value) return ''
+  return accentStates.value.length
+    ? `Fleet states present: ${accentStates.value.map((b) => BUCKET_LABELS[b]).join(', ')}`
+    : 'Fleet states present: none running, waiting or in error'
+})
+const accentTitle = computed(() => accentText.value || null)
+
 // Issue #1931: right-click/long-press the connection indicator to submit the debug ring buffer.
 const justSubmitted = ref(false)
 let justSubmittedTimer = null
@@ -246,7 +277,17 @@ function toggleAudit() {
   padding: 0 16px;
   flex-shrink: 0;
   z-index: 100;
+  position: relative;
 }
+
+/* Issue #2682: muted tint (24%) and a 2 px line in full colour along the bottom edge, both drawn from the same
+   gradient in pseudo-elements, so the 42 px height and the controls' stacking do not change. */
+.header-row1.has-accent::before,
+.header-row1.has-accent::after { content: ''; position: absolute; left: 0; right: 0; pointer-events: none; background: var(--hdr-accent-line); }
+.header-row1.has-accent::before { top: 0; bottom: 0; opacity: 0.24; }
+.header-row1.has-accent::after { bottom: 0; height: 2px; }
+.header-row1 > * { position: relative; z-index: 1; }
+.header-row1 > .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .header-brand {
   display: flex;
