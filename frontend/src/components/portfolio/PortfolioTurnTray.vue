@@ -33,7 +33,7 @@ import { countsText } from '@/utils/portfolioFollowups'
 defineProps({
   resources: { type: Number, default: 0 },
   links: { type: Number, default: 0 },
-  followups: { type: Object, default: () => ({ open: 0, done: 0, total: 0 }) }, // issue #2674
+  followups: { type: Object, default: () => ({ open: 0, done: 0, total: 0 }) },
   open: { type: String, default: null },
   dialogId: { type: String, default: 'pf-tray-dialog' },
 })

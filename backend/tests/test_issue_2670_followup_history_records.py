@@ -668,8 +668,13 @@ async def test_issue_2674_list_with_actions_is_bounded_and_counts(tmp_path, monk
 
     monkeypatch.setattr(mod, "MAX_TRAY_ITEMS", 2)
     monkeypatch.setattr(mod, "MAX_TRAY_ACTIONS", 2)
-    svc, port, _ = make(tmp_path)
-    ids = [(await svc.create("s1", actor="agent", what=f"item {n}"))["followup_id"] for n in range(3)]
+    clock = [NOW]
+    svc, port, _ = make(tmp_path, now=lambda: clock[0])
+    ids = []
+    for n in range(3):
+        clock[0] = NOW + timedelta(minutes=n)
+        ids.append((await svc.create("s1", actor="agent", what=f"item {n}"))["followup_id"])
+    clock[0] = NOW + timedelta(hours=1)
     for n in range(3):
         await svc.agent_update("s1", ids[2], changes={}, note=f"note {n}")
     out = svc.list_with_actions("s1")
