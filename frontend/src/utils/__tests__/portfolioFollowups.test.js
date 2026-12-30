@@ -82,8 +82,8 @@ describe('issue #2685: one definition of an action', () => {
   it('the last action is the last owner or agent one; system entries only stay in the list', () => {
     expect(buildTrayItem(twice).last).toMatchObject({ verb: 'Replied', who: 'You' })
   })
-  it('a cut history adds its hidden older entries to the visible owner and agent ones', () => {
-    expect(actionCountOf(item({ history: [h(1), { ...system(2) }], action_count: 12, actions_truncated: true }))).toBe(1 + 10 + 1)
+  it('a cut history uses the server count of owner and agent entries (system entries excluded there)', () => {
+    expect(actionCountOf(item({ history: [h(1), { ...system(2) }], action_count: 11, actions_truncated: true }))).toBe(1 + 11)
   })
 })
 
