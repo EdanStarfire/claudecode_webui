@@ -5,6 +5,7 @@
       <h1 class="header-title">ccWebUI</h1>
       <AtAGlanceButton />
       <PortfolioViewSwitch />
+      <FollowupsButton />
     </div>
     <div class="header-right">
       <div
@@ -88,6 +89,7 @@ import { useRoute, useRouter } from 'vue-router'
 import TrayDropdown from './TrayDropdown.vue'
 import AtAGlanceButton from './AtAGlanceButton.vue'
 import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
+import FollowupsButton from './FollowupsButton.vue'
 import { useLongPress } from '@/composables/useLongPress'
 import { flushDebugBuffer } from '@/composables/useDebugBuffer'
 
@@ -422,6 +424,10 @@ function toggleAudit() {
   /* Issue #2632: the At a Glance button joined the brand block; the logo yields so the row still fits 360 px */
   .header-logo { display: none; }
   .header-right { gap: 3px; }
+}
+/* Issue #2675: the Follow-ups entry joined the brand block; below 400 px the header icon buttons shrink a little (the 44 px coarse target is a ::before) so 360 px still fits */
+@media (max-width: 400px) {
+  .header-row1 { --hdr-btn-size: 23px; }
 }
 
 

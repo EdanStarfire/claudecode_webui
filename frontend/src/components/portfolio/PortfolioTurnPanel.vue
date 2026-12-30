@@ -228,7 +228,7 @@ import PortfolioTrayDropdown from './PortfolioTrayDropdown.vue'
 import PortfolioFollowupsDropdown from './PortfolioFollowupsDropdown.vue'
 import PortfolioTurnFollowups from './PortfolioTurnFollowups.vue'
 import { usePortfolioFollowupsStore } from '@/stores/portfolioFollowups'
-import { actionsInTurn, trayCounts as followupCounts } from '@/utils/portfolioFollowups'
+import { actionsInTurn, resolveTurnLink, trayCounts as followupCounts } from '@/utils/portfolioFollowups'
 import { usePortfolioTrayStore, trayKey } from '@/stores/portfolioTray'
 import PortfolioTurnStart from './PortfolioTurnStart.vue'
 import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
@@ -459,6 +459,7 @@ function closeTray(focusBack = false) {
 watch(() => ctl.state.trayRequest?.token, () => {
   const req = ctl.state.trayRequest
   if (!req) return
+  if (req.kind === 'followups') { nextTick(() => applyFollowupRequest(req.followup)); return }
   const apply = () => {
     const c = trayCounts.value
     if (c.resources + c.links === 0) return false
@@ -506,6 +507,33 @@ function onFollowupTurn({ action, link }) {
   closeTray(false)
   ctl.openTurnAt({ turn: link.turn, archive: link.archive })
   nextTick(() => bodyEl.value?.focus({ preventScroll: true }))
+}
+// Issue #2675: the Follow-ups page opens a session at one follow-up ({id, startTs, endTs}, epoch seconds): the tray opens at that item and the
+// panel goes to the latest turn with an action of it in the period (else its latest action with a turn), from data already loaded here.
+function applyFollowupRequest(f) {
+  if (!f?.id) return
+  const apply = () => {
+    const row = fuRows.value.find((r) => r.id === f.id)
+    const runs = runList.value?.status
+    if (!row || (runs !== 'ready' && runs !== 'error')) return false
+    const linkOf = (a) => (a.turn ? resolveTurnLink(a, liveRun.value, runInfos.value) : null)
+    const latest = (list) => list.filter(linkOf).sort((a, b) => b.at - a.at)[0] || null
+    const lo = (f.startTs ?? 0) * 1000
+    const hi = (f.endTs ?? Infinity) * 1000
+    const action = latest(row.actions.filter((a) => a.at >= lo && a.at < hi)) || latest(row.actions)
+    const link = action ? linkOf(action) : null
+    if (link) {
+      marked.value = { id: f.id, run: link.run, turn: link.turn }
+      if (link.kind === 'run') {
+        const stop = watch(trayEntryKey, () => { stop(); nextTick(() => openTrayAt(f.id)) })
+        setTimeout(stop, 5000)
+      }
+      ctl.openTurnAt({ turn: link.turn, archive: link.archive })
+    }
+    if (!link || link.kind !== 'run') nextTick(() => openTrayAt(f.id))
+    return true
+  }
+  if (!apply()) { const stop = watch([fuRows, runList], () => { if (apply()) stop() }); setTimeout(stop, 5000) }
 }
 usePortfolioEscLayer({ id: 'resourceTray', priority: ESC_PRIORITY.resourceTray, isOpen: () => !!trayOpen.value, close: () => closeTray(true) })
 

@@ -63,7 +63,7 @@ function walk(dir, out = []) {
 function portfolioFiles() {
   return walk(SRC)
     .filter((f) => /\.(vue|js|css)$/.test(f) && !/\.test\.js$/.test(f))
-    .filter((f) => /portfolio|ataglance|at-a-glance/i.test(path.relative(SRC, f)))
+    .filter((f) => /portfolio|ataglance|at-a-glance|followuphistory|followups?button/i.test(path.relative(SRC, f)))
     .filter((f) => !ALLOWLIST.includes(path.relative(SRC, f).split(path.sep).join('/')))
 }
 

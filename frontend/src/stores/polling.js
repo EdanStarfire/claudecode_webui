@@ -16,6 +16,7 @@ import { useScheduleStore } from './schedule'
 import { useScheduleHealthStore } from './scheduleHealth'
 import { usePortfolioTrayStore } from './portfolioTray'
 import { usePortfolioFollowupsStore } from './portfolioFollowups'
+import { useFollowupHistoryStore } from './followupHistory'
 import { useLinksStore } from './links'
 import { usePortfolioStintsStore } from './portfolioStints'
 import { usePortfolioRunsStore } from './portfolioRuns'
@@ -1199,6 +1200,7 @@ export const usePollingStore = defineStore('polling', () => {
     followup_updated: (payload) => {
       useFollowUpsStore().upsert(payload.data?.followup)
       usePortfolioFollowupsStore().onUpdated(payload.data?.followup) // issue #2674: the turn panel tray reloads its actions
+      useFollowupHistoryStore().onUpdated() // issue #2675: the Follow-ups page refreshes the shown view
     },
 
     session_deleted: (payload) => {

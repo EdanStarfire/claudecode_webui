@@ -55,7 +55,7 @@ export function createPortfolioTurnPanel({
   let searchToken = 0
   // issue #2618: the panel's "Search session…" menu entry asks the open panel to show its search bar
   const requestSearch = () => { state.searchRequest = { token: ++searchToken } }
-  const requestTray = (tray, focusFilter) => { state.trayRequest = tray ? { token: ++trayToken, kind: tray, focusFilter: !!focusFilter } : null }
+  const requestTray = (tray, focusFilter, extra = null) => { state.trayRequest = tray ? { token: ++trayToken, kind: tray, focusFilter: !!focusFilter, ...(extra || {}) } : null }
   const runs = runsStore || usePortfolioRunsStore()
   let runPushed = false
   // issue #2461 (P12): per request id, what became of the owner's answer in this panel:
@@ -176,10 +176,10 @@ export function createPortfolioTurnPanel({
   }
 
   // ---- open / close ----------------------------------------------------------------------------------
-  function open(sessionId, { opener: el = null, fallback: fb = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null, tray = null, focusFilter = false } = {}) {
+  function open(sessionId, { opener: el = null, fallback: fb = null, turn: wantTurn = null, fromUrl = false, run: wantRun = null, tray = null, focusFilter = false, followup = null } = {}) {
     if (!sessionId || !sessionStore.getSession(sessionId)) return
     // already open for this session: a tray request (row menu) still opens the tray
-    if (state.open && state.sessionId === sessionId) { if (tray) requestTray(tray, focusFilter); return }
+    if (state.open && state.sessionId === sessionId) { if (tray) requestTray(tray, focusFilter, followup && { followup }); return }
     clearTimers()
     resetAnswers()
     opener = el
@@ -196,7 +196,7 @@ export function createPortfolioTurnPanel({
       else { router.push({ query: queryWith(sessionId, null) }); pushedEntry = true }
     }
     runPushed = false
-    requestTray(tray, focusFilter)
+    requestTray(tray, focusFilter, followup && { followup })
     if (wantRun) openRunFromUrl(wantRun, wantTurn)
     else startLoad(sessionId, wantTurn)
   }
