@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { actionsOf, actionsInTurn, buildTrayItem, countsText, filterTrayRows, resolveTurnLink, sortTrayItems, trayCounts } from '@/utils/portfolioFollowups'
+import { actionCountOf, actionsOf, actionsInTurn, buildTrayItem, countsText, filterTrayRows, resolveTurnLink, sortTrayItems, trayCounts } from '@/utils/portfolioFollowups'
 
 // Issue #2674
 const at = (m) => new Date(Date.UTC(2026, 11, 20, 10, m)).toISOString()
@@ -63,6 +63,27 @@ describe('tray rows', () => {
   })
   it('counts every action including a cut history', () => {
     expect(buildTrayItem(item({ history: [h(1)], action_count: 250, actions_truncated: true })).count).toBe(251)
+  })
+})
+
+describe('issue #2685: one definition of an action', () => {
+  // an owner-created item with two replies that both ended without an agent update: 3 actions (the Follow-ups page and /api/followups/actions), not 5
+  const system = (m) => ({ at: at(m), actor: 'system', from: 'replied', to: 'open', reason: 'No update from the agent after your reply', turn: null, run: null })
+  const twice = item({ source: 'owner', created_turn: null, created_run: null, history: [
+    h(1, { actor: 'owner', from: 'open', to: 'replied', reply: { text: 'one' } }), system(2),
+    h(3, { actor: 'owner', from: 'open', to: 'replied', reply: { text: 'two' } }), system(4),
+  ] })
+  it('counts the creation and owner and agent entries, not system entries (5 entries listed, 3 actions)', () => {
+    const row = buildTrayItem(twice)
+    expect(row.actions.map((a) => a.verb)).toEqual(['Added', 'Replied', 'Back to open', 'Replied', 'Back to open'])
+    expect(row.count).toBe(3)
+    expect(actionCountOf(twice)).toBe(3)
+  })
+  it('the last action is the last owner or agent one; system entries only stay in the list', () => {
+    expect(buildTrayItem(twice).last).toMatchObject({ verb: 'Replied', who: 'You' })
+  })
+  it('a cut history adds its hidden older entries to the visible owner and agent ones', () => {
+    expect(actionCountOf(item({ history: [h(1), { ...system(2) }], action_count: 12, actions_truncated: true }))).toBe(1 + 10 + 1)
   })
 })
 

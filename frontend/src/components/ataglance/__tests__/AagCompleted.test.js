@@ -8,7 +8,7 @@ import { useProjectStore } from '@/stores/project'
 import { useUIStore } from '@/stores/ui'
 import { useFollowUpsStore } from '@/stores/followups'
 import { useAtAGlanceStore } from '@/stores/atAGlance'
-import { api } from '@/utils/api'
+import { api, apiGet } from '@/utils/api'
 import { addDays, serverToday } from '@/utils/followups'
 
 vi.mock('@/utils/api', () => ({
@@ -36,12 +36,12 @@ const mkClosed = (extra = {}) => mkFu({
   closed_at: new Date(Date.now() - 3600000).toISOString(), session_name: 'Session s1', project_name: 'Alpha', ...extra,
 })
 
-async function setup({ open = [], closed = [], sessions = [mkSession('s1')], attention = [], turns = [] } = {}) {
+async function setup({ open = [], closed = [], sessions = [mkSession('s1')], attention = [] } = {}) {
+  apiGet.mockImplementation(async (url) => (url === '/api/attention' ? { schema_version: 1, sessions: attention } : {}))
   api.get.mockImplementation(async (url) => {
     if (url.startsWith('/api/followups/closed')) return { followups: closed, total: closed.length, days: 3, keep_days: 3 }
     if (url.startsWith('/api/followups')) return { followups: open, utc_offset_minutes: -new Date().getTimezoneOffset() }
     if (url.includes('/history')) return { history: [] }
-    if (url.includes('/turns')) return { turns }
     return {}
   })
   const r = renderWithStores({ template: '<AtAGlanceView />', components: { AtAGlanceView } }, { routes, initialRoute: '/at-a-glance' })
@@ -148,25 +148,41 @@ describe('Snoozed items (issue #2673)', () => {
 })
 
 describe('Reply tag on Unread (issue #2673)', () => {
-  const attention = (finished) => [{ session_id: 's1', unread: { finished_turns: finished, headline: { text: 'Finished the work' } } }]
+  const attention = (turn, trigger) => [{ session_id: 's1', unread: { finished_turns: turn, headline: { text: 'Finished the work' }, latest_turn: turn, trigger } }]
   const unreadSession = mkSession('s1', { finished_turn_count: 4, read_up_to: 3 })
   const cases = [
     ['agent_done', 'The agent closed it'],
     ['agent_update', 'The agent updated it (still open)'],
     ['no_update', 'No update to it'],
   ]
-  const latest = (number, trigger) => [{ number, trigger }]
   for (const [outcome, text] of cases) {
     it(`shows "${outcome}" as "${text}"`, async () => {
       const item = mkFu({ what: 'Ship it', last_reply: { reply_id: 'r1', turn: 4, run: 2, mark_done: false, outcome } })
-      const r = await setup({ open: [item], sessions: [unreadSession], attention: attention(4), turns: latest(4, 'followup_reply') })
+      const r = await setup({ open: [item], sessions: [unreadSession], attention: attention(4, 'followup_reply') })
+      expect(api.get.mock.calls.some(([u]) => u.includes('/turns'))).toBe(false)
       expect(r.getByTestId('aag-reply-tag').textContent).toContain('Answers your reply to “Ship it”')
       expect(r.getByTestId('aag-reply-result').textContent).toContain(text)
     })
   }
   it('no tag when the latest turn was not started by the reply', async () => {
     const item = mkFu({ last_reply: { reply_id: 'r1', turn: 4, run: 2, mark_done: false, outcome: 'no_update' } })
-    const r = await setup({ open: [item], sessions: [unreadSession], attention: attention(5), turns: latest(5, 'user') })
+    const r = await setup({ open: [item], sessions: [unreadSession], attention: attention(5, 'user') })
     expect(r.queryByTestId('aag-reply-tag')).toBeNull()
+  })
+  it('cold load makes the same requests with 0 and with 100 reply-tagged Unread sessions', async () => {
+    const run = async (n) => {
+      vi.clearAllMocks()
+      const ids = Array.from({ length: n }, (_, i) => `r${i}`)
+      const sessions = ids.map((id) => mkSession(id, { finished_turn_count: 4, read_up_to: 3 }))
+      const open = ids.map((id) => mkFu({ session_id: id, last_reply: { reply_id: `rp${id}`, turn: 4, run: 2, mark_done: false, outcome: 'no_update' } }))
+      const att = ids.map((id) => ({ session_id: id, unread: { finished_turns: 4, headline: { text: 'x' }, latest_turn: 4, trigger: 'followup_reply' } }))
+      const r = await setup({ open, sessions, attention: att })
+      expect(r.queryAllByTestId('aag-reply-tag')).toHaveLength(n)
+      return [...api.get.mock.calls, ...apiGet.mock.calls].map(([u]) => u).sort()
+    }
+    const zero = await run(0)
+    const many = await run(100)
+    expect(many.some((u) => u.includes('/turns'))).toBe(false)
+    expect(many).toEqual(zero)
   })
 })

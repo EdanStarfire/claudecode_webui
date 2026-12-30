@@ -35,6 +35,8 @@ from .background_tasks import (
 from .claude_sdk import ResultError
 from .config_resolution import resolve_effective_config
 from .history_index import is_display_user
+from .history_turn_text import one_line
+from .history_turns import classify_trigger
 from .models.messages import _message_dict_to_record
 from .settings_conflicts import format_conflicts
 from .task_registry import TASK_LIFECYCLE_SUBTYPES
@@ -54,6 +56,27 @@ AUTO_RESUME_FALLBACK_DELAY_SECONDS = 60 * 60
 # (e.g. LiteLLM catalog aliases). Matched exactly at the start of the line, including
 # the closing bracket, so other `[claude-code:*]` signals are unaffected.
 UNRECOGNIZED_MODEL_STDERR_PREFIX = "[claude-code:unrecognized_model]"
+
+
+ACTIVITY_MAX_CHARS = 40
+
+
+def turn_activity_label(parsed_message: Any) -> str | None:
+    """Issue #2681: "Bash" while a tool runs, "Writing the answer" after assistant text, "Thinking" once a tool
+    returned or after thinking only. Tool names only, shortened; None for messages that say nothing about it."""
+    kind = parsed_message.type.value
+    meta = parsed_message.metadata if isinstance(parsed_message.metadata, dict) else {}
+    if kind == "assistant":
+        uses = meta.get("tool_uses")
+        if isinstance(uses, list) and uses:
+            name = uses[-1].get("name") if isinstance(uses[-1], dict) else None
+            if isinstance(name, str) and name.strip():
+                return one_line(name, ACTIVITY_MAX_CHARS)
+        text = (parsed_message.content or "").strip()
+        return "Writing the answer" if text and text != "Assistant response" else "Thinking"
+    if kind == "user" and (meta.get("has_tool_results") or meta.get("tool_results")):
+        return "Thinking"
+    return None
 
 
 @dataclass
@@ -261,6 +284,16 @@ class MessagePipeline:
                     self.session_manager.note_turn_origin(
                         session_id, bool(_meta.get('schedule_id')) and _meta.get('schedule_mark_unread') is not True
                     )
+                    # Issue #2681: what started the turn, from this message's own metadata (no history read)
+                    _kind, _detail = classify_trigger(message_data)
+                    if _kind == "comm" and (_detail or "").startswith("relay:"):
+                        _kind, _detail = "relay", _detail[len("relay:"):]
+                    self.session_manager.note_turn_trigger(session_id, _kind, _detail)
+
+                # Issue #2681: tool NAME in use (or a fixed phrase) for the status line; never input, output or text
+                _activity = turn_activity_label(parsed_message)
+                if _activity:
+                    self.session_manager.note_turn_activity(session_id, _activity)
 
                 # Track latest meaningful message (issue #291, issue #1497)
                 # Only track user and assistant messages — system messages are SDK runtime
