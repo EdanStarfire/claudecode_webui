@@ -415,7 +415,9 @@ class TestScheduleHealth:
         resp = await client.get("/api/schedule-health")
         assert resp.status_code == 200
         assert resp.headers["cache-control"] == "no-store"
-        assert resp.json() == {"total": 1, "problems": []}
+        body = resp.json()
+        assert (body["total"], body["problems"]) == (1, [])
+        assert isinstance(body["next_run"], float)  # issue #2681: the active schedule's next run
 
         # Owner pause: not a problem, and the reason is recorded
         paused = await client.post(f"/api/legions/{lid}/schedules/{sched['schedule_id']}/pause")
