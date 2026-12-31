@@ -64,6 +64,7 @@ from .session_manager import STOPPED_STATES, SessionInfo, SessionState
 from .session_query import SessionQuery
 from .session_recorder import SessionRecorder
 from .session_resources import SessionResources
+from .summarizer import SummarizerService
 from .task_registry import TaskLegRegistry
 from .tenant_context import TenantContext
 from .timestamp_injection import maybe_inject_timestamp
@@ -324,6 +325,7 @@ class SessionCoordinator:
         self._session_deleted_callbacks: list[Callable] = []
         self._tool_call_broadcast_callbacks: list[Callable] = []
         self._followup_reply_port = FollowUpReplyPort(self).wire()  # issue #2637: owner replies
+        self.summarizer = SummarizerService(self)  # issue #2723: hidden summarizer project
 
 
         # Track applied permission updates for state management
@@ -668,6 +670,7 @@ class SessionCoordinator:
     async def initialize(self):
         """Initialize the session coordinator"""
         try:
+            self.summarizer.refresh_flags()  # issue #2723: before any event can be emitted
             await self.session_manager.initialize()
             await self._repair_crash_orphaned_tool_calls()
             await self.project_manager.initialize()
@@ -902,6 +905,7 @@ class SessionCoordinator:
         parent_overseer_id: str | None = None,
         overseer_level: int = 0,
         can_spawn_minions: bool = True,
+        system_kind: str | None = None,
     ) -> str:
         """Create a new Claude Code session with integrated components (within a project)"""
         try:
@@ -934,6 +938,7 @@ class SessionCoordinator:
                 parent_overseer_id=parent_overseer_id,
                 overseer_level=overseer_level,
                 can_spawn_minions=can_spawn_minions,
+                system_kind=system_kind,
             )
 
             # If template-linked, diff creation-time config against template defaults
@@ -1922,8 +1927,10 @@ class SessionCoordinator:
     async def get_session_info(self, session_id: str) -> dict[str, Any] | None:
         return await self._session_query.get_session_info(session_id)
 
-    async def list_sessions(self, limit: int = 500, offset: int = 0) -> dict[str, Any]:
-        return await self._session_query.list_sessions(limit, offset)
+    async def list_sessions(
+        self, limit: int = 500, offset: int = 0, *, for_browser: bool = False,
+    ) -> dict[str, Any]:
+        return await self._session_query.list_sessions(limit, offset, for_browser=for_browser)
 
     # ==================== TASK LEG REGISTRY (Issue #1746) ====================
 

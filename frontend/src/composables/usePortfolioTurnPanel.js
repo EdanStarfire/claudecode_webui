@@ -100,7 +100,8 @@ export function createPortfolioTurnPanel({
   // (a prompt kept on screen with its notice, e.g. "Answered elsewhere", also owns the slot: the answer block and the bar never render together)
   // a prompt we answered ourselves stays visible as "Answer sent" (issue 2484) but no longer owns the slot: the bar is usable again
   const answerBlockShown = () => shownPrompts.value.some((p) => answers[p.requestId]?.phase !== 'answered')
-  const replyVisible = computed(() => !state.run && !!turn.value && isLatest.value && !ownsPrompt.value && !answerBlockShown())
+  // Issue #2723: a system (summarizer) session takes no reply; the debug view is read-only.
+  const replyVisible = computed(() => !state.run && !!turn.value && isLatest.value && !ownsPrompt.value && !answerBlockShown() && !sessionStore.getSession(state.sessionId)?.system_kind)
   const replyExpanded = computed(() => state.replyOpen && replyVisible.value && reply.value.enabled)
   const canMarkRead = computed(() => !state.run && !!state.sessionId && !waiting.value && sessionStore.isUnreviewed(state.sessionId))
   const previousTurn = computed(() => {

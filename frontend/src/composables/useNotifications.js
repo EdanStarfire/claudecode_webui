@@ -6,6 +6,8 @@
  * Singleton AudioContext shared across all callers.
  */
 
+import { isSystem } from '@/utils/systemKind'
+import { useSessionStore } from '@/stores/session'
 import { resolveNotificationTurn } from '@/utils/notificationTarget'
 import {
   getNativeSupport,
@@ -404,6 +406,14 @@ function processTTSQueue() {
   window.speechSynthesis.speak(utterance)
 }
 
+function isSystemSession(sessionId) {
+  try {
+    return isSystem(useSessionStore().getSession(sessionId))
+  } catch {
+    return false // no active Pinia (unit tests of the pure helpers)
+  }
+}
+
 /**
  * Main notification entry point.
  *
@@ -411,6 +421,8 @@ function processTTSQueue() {
  * @param {object} context - Event-specific context (toolName, sessionName, etc.)
  */
 export function notify(eventType, context = {}) {
+  // Issue #2723: a summarizer (system) session never notifies, the debug view or not
+  if (context.sessionId && isSystemSession(context.sessionId)) return
   const settings = getSettings()
 
   const soundChannelActive = (settings.soundEnabled || settings.ttsEnabled) && settings.events[eventType]

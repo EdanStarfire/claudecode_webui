@@ -360,6 +360,7 @@ const APP_ITEMS = [
   { to: '/settings/notifications', icon: '🎵', label: 'Notifications',   sectionKey: 'notifications' },
   { to: '/settings/read-aloud',    icon: '👄', label: 'Read Aloud',      sectionKey: 'read-aloud' },
   { to: '/settings/pricing',       icon: '💰', label: 'Token Pricing',   sectionKey: 'pricing' },
+  { to: '/settings/summarizer',    icon: '📝', label: 'Summarizer',      sectionKey: 'summarizer' },
 ]
 
 const libraryItems = [

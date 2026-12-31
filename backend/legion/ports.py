@@ -122,6 +122,7 @@ class LegionCoordinatorPort(Protocol):
         parent_overseer_id: str | None = None,
         overseer_level: int = 0,
         can_spawn_minions: bool = True,
+        system_kind: str | None = None,
     ) -> str: ...
 
     async def delete_session(self, session_id: str, archive_reason: str = "user_deleted") -> dict: ...

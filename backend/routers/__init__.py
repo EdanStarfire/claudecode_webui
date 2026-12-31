@@ -41,6 +41,7 @@ from . import (
     session_runtime,
     sessions,
     skills,
+    summarizer,
     system,
     templates,
 )
@@ -74,6 +75,7 @@ def register_all(app: FastAPI, webui) -> None:
     app.include_router(mcp.build_router(webui))
     app.include_router(hooks.build_router(webui))
     app.include_router(schedules.build_router(webui))
+    app.include_router(summarizer.build_router(webui))
     app.include_router(system.build_router(webui))
     app.include_router(diff.build_router(webui))
     app.include_router(digest.build_router(webui))

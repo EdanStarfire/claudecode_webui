@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { api } from '../utils/api'
 import { compareAgents } from '../utils/agentSort'
+import { isSystem } from '../utils/systemKind'
 
 /**
  * Issue #1828: shared reason ordering for the cross-project attention badge, used by both
@@ -16,8 +17,11 @@ export const ATTENTION_REASON_ORDER = ['waiting', 'unread', 'error']
 export const useProjectStore = defineStore('project', () => {
   // ========== STATE ==========
 
-  // Projects map (projectId -> ProjectData)
+  // Projects map (projectId -> ProjectData). Issue #2723: ordinary projects only; every list and
+  // picker reads this one, so system projects (the debug view) never leak into them.
   const projects = ref(new Map())
+  // System projects (the summarizer, debug view only); read by the Portfolio and the session views.
+  const systemProjects = ref(new Map())
 
   // Current project selection (for Legion timeline/hierarchy views)
   const currentProjectId = ref(null)
@@ -34,6 +38,13 @@ export const useProjectStore = defineStore('project', () => {
       .sort((a, b) => a.order - b.order)
   )
 
+  // Issue #2723: what the Portfolio lists: ordinary projects, then the system ones (marked there).
+  const portfolioProjects = computed(() => new Map([...projects.value, ...systemProjects.value]))
+  const portfolioOrderedProjects = computed(() => [
+    ...orderedProjects.value,
+    ...Array.from(systemProjects.value.values()).sort((a, b) => a.order - b.order),
+  ])
+
   // ========== ACTIONS ==========
 
   /**
@@ -43,10 +54,12 @@ export const useProjectStore = defineStore('project', () => {
     try {
       const data = await api.get('/api/projects')
 
-      // Clear and rebuild projects map
+      // Clear and rebuild the projects maps (system projects apart, issue #2723)
       projects.value.clear()
+      systemProjects.value = new Map()
       data.projects.forEach(project => {
-        projects.value.set(project.project_id, project)
+        if (isSystem(project)) systemProjects.value.set(project.project_id, project)
+        else projects.value.set(project.project_id, project)
       })
 
       console.log(`Loaded ${projects.value.size} projects`)
@@ -105,6 +118,10 @@ export const useProjectStore = defineStore('project', () => {
    * Update project locally (from WebSocket or after API call)
    */
   function updateProjectLocal(projectId, updates) {
+    if (isSystem(updates) || systemProjects.value.has(projectId)) {
+      systemProjects.value = new Map(systemProjects.value).set(projectId, { ...systemProjects.value.get(projectId), ...updates })
+      return
+    }
     const project = projects.value.get(projectId)
     if (project) {
       Object.assign(project, updates)
@@ -330,7 +347,15 @@ export const useProjectStore = defineStore('project', () => {
    * Get project by ID
    */
   function getProject(projectId) {
-    return projects.value.get(projectId)
+    return projects.value.get(projectId) || systemProjects.value.get(projectId)
+  }
+
+  /** Issue #2723: forget a project (also the debug view's, when it is switched off). */
+  function removeProjectLocal(projectId) {
+    projects.value.delete(projectId)
+    projects.value = new Map(projects.value)
+    if (systemProjects.value.delete(projectId)) systemProjects.value = new Map(systemProjects.value)
+    if (currentProjectId.value === projectId) currentProjectId.value = null
   }
 
   /**
@@ -367,11 +392,14 @@ export const useProjectStore = defineStore('project', () => {
   return {
     // State
     projects,
+    systemProjects,
     currentProjectId,
 
     // Computed
     currentProject,
     orderedProjects,
+    portfolioProjects,
+    portfolioOrderedProjects,
 
     // Actions
     fetchProjects,
@@ -383,6 +411,7 @@ export const useProjectStore = defineStore('project', () => {
     reorderProjects,
     reorderSessionsInProject,
     getProject,
+    removeProjectLocal,
     getStatusBarSegments,
     getAttentionSummary,
     projectHasUnreviewed,

@@ -53,6 +53,7 @@
       <PortfolioStatusDot :status="status" :unread="row.unread" />
       <span v-if="row.hasChildren" class="pf-crown" title="Has child sessions" aria-hidden="true">&#9819;</span>
       <span class="pf-name" data-pf-name :data-name-tip="name" :data-name-desc="tooltip">{{ name }}</span>
+      <PortfolioSystemChip v-if="row.systemKind" quiet-on-phone />
       <span v-if="row.projectName" class="pf-chip pf-chip-project" :title="`Project: ${row.projectName}`" data-testid="portfolio-project-chip">{{ row.projectName }}</span>
       <span v-if="row.globalGroupName" class="pf-chip pf-chip-global" :title="`Global group: ${row.globalGroupName}`" data-testid="portfolio-global-chip">{{ row.globalGroupName }}</span>
       <span v-if="role" class="pf-role" :title="role">— {{ role }}</span>
@@ -107,6 +108,7 @@ import { displayStatus } from '@/utils/portfolioStatus'
 import { activityMs, sessionLabel } from '@/utils/portfolioLabels'
 import { stintSummary } from '@/utils/portfolioTimeline'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
+import PortfolioSystemChip from './PortfolioSystemChip.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
 import PortfolioRunChip from './PortfolioRunChip.vue'

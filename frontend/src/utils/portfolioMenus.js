@@ -80,6 +80,12 @@ export function sessionMenuItems(session, { unread = false, globalGroups = null,
     out.push(item('stop', 'Stop', { danger: true, ...(status === 'starting' ? { disabled: true, hint: 'Starting…' } : {}) }))
   }
 
+  // Issue #2723: a system (summarizer) session is read-only apart from Start / Restart / Stop and Reset, so a typed
+  // message, a setting or a group move cannot mix with a job.
+  if (session.system_kind) {
+    out.push(divider('d1'), item('reset', 'Reset…', { danger: true, hint: status === 'starting' ? 'Starting…' : undefined, disabled: status === 'starting' }))
+    return out
+  }
   out.push(divider('d1'), item('edit', 'Edit session…', panel ? { title: 'Opens the settings; Back returns to this panel' } : {}), item('manage', 'Manage session…'))
   // issue #2485: the turn panel adds the permission mode picker (the Portfolio row has no such entry)
   if (panel) {

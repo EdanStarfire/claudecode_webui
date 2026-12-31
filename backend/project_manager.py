@@ -55,6 +55,10 @@ class ProjectInfo:
     fleet_stopped_session_ids: list[str] = None
     fleet_stopped_processing_ids: list[str] = None
 
+    # Issue #2723: marks a system project (``"summarizer"``). Its own marker, never the
+    # ephemeral flag of its sessions; None for every ordinary project.
+    system_kind: str | None = None
+
     def __post_init__(self):
         if self.created_at is None:
             self.created_at = datetime.now(UTC)
@@ -110,6 +114,7 @@ class ProjectInfo:
             data['fleet_stopped_session_ids'] = []
         if 'fleet_stopped_processing_ids' not in data:
             data['fleet_stopped_processing_ids'] = []
+        data.setdefault('system_kind', None)
         project = cls(**data)
         project.legacy_groups = legacy
         return project
@@ -177,7 +182,8 @@ class ProjectManager:
         name: str,
         working_directory: str,
         order: int | None = None,
-        max_concurrent_minions: int = 20
+        max_concurrent_minions: int = 20,
+        system_kind: str | None = None,
     ) -> ProjectInfo:
         """Create a new project with unique ID."""
         project_id = str(uuid.uuid4())
@@ -200,7 +206,8 @@ class ProjectManager:
             created_at=now,
             updated_at=now,
             order=order,
-            max_concurrent_minions=max_concurrent_minions
+            max_concurrent_minions=max_concurrent_minions,
+            system_kind=system_kind,
         )
 
         try:

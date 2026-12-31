@@ -269,10 +269,19 @@ class SessionQuery:
             logger.exception(f"Failed to get session info for {session_id}")
             return None
 
-    async def list_sessions(self, limit: int = 500, offset: int = 0) -> dict[str, Any]:
-        """List all sessions with their current status, paginated."""
+    async def list_sessions(
+        self, limit: int = 500, offset: int = 0, *, for_browser: bool = False,
+    ) -> dict[str, Any]:
+        """List all sessions with their current status, paginated.
+
+        ``for_browser`` leaves out the summarizer sessions while the debug view is off
+        (issue #2723); internal callers (event queues at boot) get every session.
+        """
         try:
             sessions = await self.session_manager.list_sessions()
+            if for_browser:
+                summarizer = self._coordinator.summarizer
+                sessions = [s for s in sessions if not summarizer.hidden(s)]
             all_sessions = []
             for session_info in sessions:
                 entry = session_info.to_dict()

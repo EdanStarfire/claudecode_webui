@@ -94,6 +94,8 @@ def build_router(webui) -> APIRouter:
         if request.project_id:
             if not await webui.service.validate_project_exists(request.project_id):
                 raise HTTPException(status_code=404, detail="Project not found")
+            if await webui.service.is_system_project(request.project_id):  # issue #2723
+                raise HTTPException(status_code=409, detail="Agents cannot be added to a system project")
 
         # Issue #630: Validate additional directories
         validated_dirs = _validate_additional_directories(

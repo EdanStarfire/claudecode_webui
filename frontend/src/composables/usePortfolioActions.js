@@ -170,6 +170,20 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
         return withPending(sessionId, async () => {
           try { await sessionStore.terminateSession(sessionId); toast.push({ kind: 'success', text: `Force stopped ${name}` }) } catch (e) { fail('force stop', e) }
         })
+      case 'reset':
+        // Issue #2723: the debug view's only destructive action; the job and nothing else is cleared (no archive is written)
+        confirm.ask({
+          id: `reset:${sessionId}`, kind: 'reset', danger: true, confirmLabel: 'Confirm reset',
+          text: `Reset ${name}? Its latest job is cleared and nothing is archived.`,
+          onConfirm: () => withPending(sessionId, async () => {
+            try {
+              const res = await sessionStore.resetSession(sessionId)
+              if (res?.success === false) fail('reset', new Error(res.error || res.detail || 'Failed to reset session'))
+              else toast.push({ kind: 'success', text: `Reset ${name}` })
+            } catch (e) { fail('reset', e) }
+          }),
+        }, { returnFocus: ctx?.returnFocus ?? ctx?.opener ?? null })
+        return
       case 'restart':
         return withPending(sessionId, async () => {
           try {

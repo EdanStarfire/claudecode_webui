@@ -212,7 +212,7 @@ const rowFilter = computed(() =>
 
 const buildModel = (collapsedSet) =>
   buildPortfolioRows({
-    projects: projectStore.orderedProjects,
+    projects: projectStore.portfolioOrderedProjects,
     sessions: allSessions.value,
     scope: props.scope,
     collapsed: collapsedSet,

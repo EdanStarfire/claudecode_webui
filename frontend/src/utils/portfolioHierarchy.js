@@ -92,7 +92,7 @@ function layout(lists, hier, compare) {
  *   (`shownIds.length === shown`); `projectOf` = session id -> project id (NO_PROJECT_ID for none).
  */
 export function buildPortfolioRows({ projects, sessions, scope, collapsed, compare, isUnread = () => false, filter = null, grouping = 'project', globalGroups = [] }) {
-  const assigned = assignSessions(projects, sessions)
+  const assigned = assignSessions(projects, sessions, { includeSystem: true })
   const projGroups = groupByProject(projects, assigned, scope)
   const projectOf = new Map()
   for (const g of projGroups) for (const s of g.list) projectOf.set(s.session_id, { id: g.id, name: g.name })
@@ -123,7 +123,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
       const key = sessionKey(s.session_id)
       const open = filter || !hierarchical ? true : !collapsed.has(key)
       rows.push({
-        type: 'session', key, id: s.session_id, session: s, projectId: projectOf.get(s.session_id)?.id ?? g?.projectId ?? null, depth,
+        type: 'session', key, id: s.session_id, session: s, ...(s.system_kind ? { systemKind: s.system_kind } : {}), projectId: projectOf.get(s.session_id)?.id ?? g?.projectId ?? null, depth,
         ...(g ? {} : { level: depth }),
         hasChildren: children.length > 0, childCount: children.length,
         descendantCount: children.length ? descendants(s.session_id) : 0,
@@ -162,7 +162,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
     const expanded = !collapsed.has(g.key)
     rows.push({
-      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, cwd: g.cwd, projectId: g.projectId, ...(g.groupId ? { groupId: g.groupId } : {}), depth: 0,
+      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, cwd: g.cwd, projectId: g.projectId, ...(g.groupId ? { groupId: g.groupId } : {}), ...(g.systemKind ? { systemKind: g.systemKind } : {}), depth: 0,
       synthetic: !!g.synthetic, expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items, unreadCount,
       ...(g.kind === 'global' ? { programTotal: g.programTotal } : {}),
     })

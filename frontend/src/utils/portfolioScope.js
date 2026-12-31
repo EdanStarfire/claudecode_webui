@@ -30,15 +30,18 @@ const validId = (v) => typeof v === 'string' && v.length > 0
 /**
  * Assign each non-ephemeral session to a project: session.project_id if that project exists, else
  * the project listing it in session_ids, else the synthetic "No project" bucket.
+ * `includeSystem` (issue #2723, the Portfolio only) also keeps the system sessions (the summarizer's debug
+ * view); At a Glance and the fleet status never pass it, so they stay out of both.
  * @returns {Map<string, object[]>} projectId (or NO_PROJECT_ID) -> sessions
  */
-export function assignSessions(projects, sessions) {
+export function assignSessions(projects, sessions, { includeSystem = false } = {}) {
   const byId = new Map(projects.map((p) => [p.project_id, p]))
   const listed = new Map()
   for (const p of projects) for (const sid of p.session_ids || []) if (!listed.has(sid)) listed.set(sid, p.project_id)
   const out = new Map()
   for (const s of sessions) {
-    if (!s || !validId(s.session_id) || s.is_ephemeral) continue
+    if (!s || !validId(s.session_id)) continue
+    if (s.is_ephemeral && !(includeSystem && s.system_kind)) continue
     const pid = byId.has(s.project_id) ? s.project_id : listed.get(s.session_id) || NO_PROJECT_ID
     if (!out.has(pid)) out.set(pid, [])
     out.get(pid).push(s)
@@ -58,7 +61,7 @@ function countList(sessionList) {
  * assigned to it.
  */
 export function sessionsInScope(scope, projects, sessionsMap) {
-  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()))
+  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()), { includeSystem: true })
   if (scope === ALL_SCOPE || !scope) return Array.from(assigned.values()).flat()
   return assigned.get(scope) || []
 }
@@ -73,7 +76,7 @@ export function countSessions(scope, projects, sessionsMap) {
 
 /** Per-project session totals for the dropdown: Map(projectId -> total). */
 export function projectCounts(projects, sessionsMap) {
-  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()))
+  const assigned = assignSessions(Array.from(projects.values()), Array.from(sessionsMap.values()), { includeSystem: true })
   const out = new Map()
   for (const id of projects.keys()) out.set(id, (assigned.get(id) || []).length)
   return out

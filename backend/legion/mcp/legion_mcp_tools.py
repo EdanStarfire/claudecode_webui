@@ -1764,6 +1764,8 @@ class LegionMCPTools:
         try:
             # Get all templates from TemplateManager
             templates = await self.system.template_manager.list_templates()
+            hidden_ids = await self.system.session_port.summarizer.template_ids()  # issue #2723
+            templates = [t for t in templates if t.template_id not in hidden_ids]
 
             # Handle empty case
             if not templates:

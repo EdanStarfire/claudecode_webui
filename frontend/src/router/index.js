@@ -173,6 +173,11 @@ const routes = [
     component: SettingsLayout
   },
   {
+    path: '/settings/summarizer',
+    name: 'settings-summarizer',
+    component: SettingsLayout
+  },
+  {
     path: '/settings/providers',
     name: 'settings-providers',
     component: SettingsLayout

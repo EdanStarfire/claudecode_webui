@@ -191,7 +191,7 @@ const isDeletedAgent = computed(() => {
   if (sessionStore.ghostAgents.get(sessionStore.currentSessionId)) return true
   // Ephemeral sessions (schedule-owned) behave like deleted agents for navigation
   const sess = sessionStore.getSession(sessionStore.currentSessionId)
-  if (sess?.is_ephemeral) return true
+  if (sess?.is_ephemeral && !sess.system_kind) return true  // issue #2723: a system session has no archives
   return false
 })
 
@@ -233,7 +233,7 @@ function jumpToActive() {
   const sid = route.params.sessionId || route.params.agentId
   const sess = sessionStore.getSession(sid)
   // For deleted or ephemeral agents, go to latest archive instead of live session
-  const shouldShowArchive = !sess || sess.is_ephemeral
+  const shouldShowArchive = !sess || (sess.is_ephemeral && !sess.system_kind)
   if (shouldShowArchive && archives.value.length > 0) {
     const latest = archives.value[archives.value.length - 1]
     router.push(archiveRoute(sid, latest.archive_id))

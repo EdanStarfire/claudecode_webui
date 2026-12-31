@@ -89,22 +89,22 @@ const globalGroupsStore = useGlobalGroupsStore()
 watch([loaded, () => globalGroupsStore.loaded], ([ok, ggOk]) => {
   if (ok) {
     collapse.prune(collapseKeyExists({
-      projects: projectStore.projects, sessions: sessionStore.sessions, globalGroups: globalGroupsStore.groups, globalLoaded: ggOk,
+      projects: projectStore.portfolioProjects, sessions: sessionStore.sessions, globalGroups: globalGroupsStore.groups, globalLoaded: ggOk,
     }))
   }
 }, { immediate: true })
 const resolved = computed(() =>
-  resolveScope(route.query.project, projectStore.projects, loaded.value)
+  resolveScope(route.query.project, projectStore.portfolioProjects, loaded.value)
 )
 // Issue #2439 (P6): status filter + search, instance state (cleared when the page unmounts, kept on scope change).
 // Issue #2441 (P8): menus, toasts, the confirmation bar and the fleet operations (instance state).
 const projectIdsInScope = computed(() => {
-  const all = projectStore.orderedProjects.filter((p) => (p.session_ids || []).length > 0).map((p) => p.project_id)
+  const all = projectStore.portfolioOrderedProjects.filter((p) => (p.session_ids || []).length > 0).map((p) => p.project_id)
   return resolved.value.scope === ALL_SCOPE ? all : all.filter((id) => id === resolved.value.scope)
 })
 // One assignment feeds the footer counts, the rows and the status counts (footer == rows == counts).
 const scopeSessions = computed(() =>
-  sessionsInScope(resolved.value.scope, projectStore.projects, sessionStore.sessions)
+  sessionsInScope(resolved.value.scope, projectStore.portfolioProjects, sessionStore.sessions)
 )
 // Issue #2553: plus the global group filter; its options follow the scope sessions.
 // Issue #2716: the project filter is the address (`?project=`), set through the router.
@@ -112,7 +112,7 @@ providePortfolioFilters(
   computed(() => globalGroupOptions(globalGroupsStore.groups, scopeSessions.value, resolved.value.scope)),
   {
     id: computed(() => resolved.value.scope),
-    name: computed(() => projectStore.projects.get(resolved.value.scope)?.name || ''),
+    name: computed(() => projectStore.portfolioProjects.get(resolved.value.scope)?.name || ''),
     set(id) { if ((id || ALL_SCOPE) !== resolved.value.scope) router.push(projectLocation(id)) },
   },
 )
@@ -190,7 +190,7 @@ watch(
 
 const scopeName = computed(() => {
   if (resolved.value.scope === ALL_SCOPE) return 'all projects'
-  return projectStore.projects.get(resolved.value.scope)?.name || 'this project'
+  return projectStore.portfolioProjects.get(resolved.value.scope)?.name || 'this project'
 })
 
 const showRows = computed(() => loaded.value && counts.value.total > 0)
@@ -198,7 +198,7 @@ const showRows = computed(() => loaded.value && counts.value.total > 0)
 const placeholderText = computed(() => {
   if (uiStore.appDataStatus === 'loading') return 'Loading projects…'
   if (uiStore.appDataStatus === 'failed') return 'Projects could not be loaded.'
-  if (projectStore.projects.size === 0) {
+  if (projectStore.portfolioProjects.size === 0) {
     return 'No projects yet. Use New project in the options menu to create one.'
   }
   return `No sessions in ${scopeName.value} yet.`

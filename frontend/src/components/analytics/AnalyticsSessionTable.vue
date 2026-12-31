@@ -34,6 +34,22 @@
           </tr>
         </thead>
         <tbody>
+          <tr v-if="store.summarizerRow" class="summarizer-row" data-testid="analytics-summarizer-row">
+            <td>
+              <span class="session-name">Summarizer</span>
+              <span class="badge bg-secondary ms-1" title="Hidden system sessions that write summaries">system · {{ store.summarizerRow.session_count }} {{ store.summarizerRow.session_count === 1 ? 'session' : 'sessions' }}</span>
+            </td>
+            <td class="model-cell">{{ store.summarizerRow.model ? formatModelLabel(store.summarizerRow.model, store.summarizerRow.rates_known) : '—' }}</td>
+            <td class="text-end">{{ store.summarizerRow.turn_count }}</td>
+            <td class="text-end">{{ formatTokens(store.summarizerRow.input_tokens) }}</td>
+            <td class="text-end">{{ formatTokens(store.summarizerRow.output_tokens) }}</td>
+            <td class="text-end d-none d-md-table-cell">{{ formatTokens(store.summarizerRow.cache_write_tokens) }}</td>
+            <td class="text-end d-none d-md-table-cell">{{ formatTokens(store.summarizerRow.cache_read_tokens) }}</td>
+            <td class="text-end cost-cell">
+              <span :class="{ 'unknown-rate': !store.summarizerRow.rates_known }" data-testid="analytics-summarizer-cost">{{ formatCost(store.summarizerRow.estimated_cost_usd) }}</span>
+            </td>
+            <td class="text-end d-none d-md-table-cell text-muted small">{{ formatLastActive(store.summarizerRow.last_active) }}</td>
+          </tr>
           <tr v-for="row in sortedRows" :key="row.session_id" :class="{ 'minion-row': row.is_minion }">
             <td>
               <span v-if="row.is_minion" class="minion-indent">↳</span>
@@ -88,7 +104,7 @@ function sortIcon(key) {
 }
 
 const sortedRows = computed(() => {
-  const rows = [...store.filteredSessionRows]
+  const rows = store.filteredSessionRows.filter(r => !r.system_kind)
   const key = sortKey.value
   const dir = sortAsc.value ? 1 : -1
   return rows.sort((a, b) => {
@@ -107,6 +123,7 @@ function formatLastActive(ts) {
 </script>
 
 <style scoped>
+.summarizer-row { border-bottom: 2px solid var(--bs-border-color); font-style: normal; }
 .session-table-panel {
   background: var(--bs-secondary-bg);
   border: 1px solid var(--bs-border-color);

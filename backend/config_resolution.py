@@ -15,6 +15,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from .session_config import CONFIG_FIELDS, SessionConfig
+from .summarizer import is_system, lockdown_config
 from .template_manager import TemplateManager
 
 if TYPE_CHECKING:
@@ -177,7 +178,12 @@ async def resolve_effective_config(
     # Filter orphaned keys (fields removed from CONFIG_FIELDS in a future release)
     known = {k: v for k, v in config_data.items() if k in CONFIG_FIELDS}
     known["template_id"] = session_info.template_id
-    return SessionConfig(**known)
+    effective = SessionConfig(**known)
+    if is_system(session_info):
+        # Issue #2723: every consumer (launch, archive, distillation, the settings view) sees the
+        # lockdown, applied after the cascade so no tier can lift it.
+        effective = lockdown_config(effective)
+    return effective
 
 
 async def archive_on_reset_delete_enabled(

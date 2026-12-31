@@ -22,6 +22,7 @@ def mock_coordinator():
     coordinator.mcp_config_manager = MagicMock()
     coordinator.oauth_manager = MagicMock()
     coordinator.template_manager = MagicMock()
+    coordinator.summarizer.hidden = MagicMock(return_value=False)  # issue #2723: nothing is a system item
 
     coordinator.project_manager.create_project = AsyncMock()
     coordinator.project_manager.list_projects = AsyncMock()

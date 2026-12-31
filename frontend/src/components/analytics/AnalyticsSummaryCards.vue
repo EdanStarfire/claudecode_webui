@@ -5,6 +5,9 @@
         <div class="card-body">
           <div class="card-label">Total Cost</div>
           <div class="card-value">{{ formatCost(totals?.estimated_cost_usd) }}</div>
+          <div v-if="store.summarizerRow" class="card-sub" data-testid="analytics-summarizer-total">
+            of which summarizer {{ formatCost(store.summarizerRow.estimated_cost_usd) }}
+          </div>
           <div v-if="totals?.default_rate_models?.length" class="card-sub card-note" data-testid="cost-default-rate">
             {{ totals.default_rate_models.length }} {{ totals.default_rate_models.length === 1 ? 'model has' : 'models have' }}
             no rates and {{ totals.default_rate_models.length === 1 ? 'is' : 'are' }} priced at the default model's rate
