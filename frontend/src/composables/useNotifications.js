@@ -447,21 +447,20 @@ export function notify(eventType, context = {}) {
     }
   }
 
-  // Native and tray entries carry the turn the event refers to (issue #2709). Sound and TTS above never wait for it; the
-  // lookup is bounded and a failure only means "latest turn".
-  if (nativeChannelActive || trayChannelActive) {
-    const target = context.sessionId ? resolveNotificationTurn(eventType, context.sessionId) : Promise.resolve({})
-    target.catch(() => ({})).then((turnInfo) => {
-      const full = { ...context, ...turnInfo }
-      // Native browser/OS notification channel (independent of sound/TTS)
-      if (nativeChannelActive) fireNativeNotification(eventType, full)
-      // Tray channel — lazy import avoids a static cycle with the Pinia store, which isn't needed by non-tray callers.
-      if (trayChannelActive) {
-        import('@/stores/notificationTray').then(({ useNotificationTrayStore }) => {
-          useNotificationTrayStore().addEntry(eventType, full)
-        }).catch(e => console.warn('Failed to add tray entry:', e))
-      }
-    })
+  // Issue #2709: the notification links to the triggering turn. The tray entry is added at once and gets its turn when the
+  // lookup (bounded, a failure means "latest turn") returns; only the native notification waits for it, as its address is fixed
+  // when it is shown. Sound and TTS above never wait.
+  const lookup = (nativeChannelActive || trayChannelActive) && context.sessionId
+    ? resolveNotificationTurn(eventType, context.sessionId).catch(() => ({}))
+    : Promise.resolve({})
+  if (nativeChannelActive) lookup.then((turnInfo) => fireNativeNotification(eventType, { ...context, ...turnInfo }))
+  // lazy import avoids a static cycle with the Pinia store, which isn't needed by non-tray callers.
+  if (trayChannelActive) {
+    import('@/stores/notificationTray').then(({ useNotificationTrayStore }) => {
+      const tray = useNotificationTrayStore()
+      const id = tray.addEntry(eventType, context)
+      lookup.then((turnInfo) => tray.setTarget(id, turnInfo))
+    }).catch(e => console.warn('Failed to add tray entry:', e))
   }
 }
 

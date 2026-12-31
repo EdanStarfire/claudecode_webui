@@ -79,7 +79,8 @@ describe('notificationTray store', () => {
     const { useNotificationTrayStore } = await import('@/stores/notificationTray')
     const store = useNotificationTrayStore()
 
-    store.addEntry('minion_comm', { fromMinion: 'Bob', sessionId: 'minion-42', turn: 7, run: 2 })
+    const first = store.addEntry('minion_comm', { fromMinion: 'Bob', sessionId: 'minion-42' })
+    store.setTarget(first, { turn: 7, run: 2 })
     store.addEntry('minion_comm', { fromMinion: 'Bob', sessionId: 'minion-43' })
     const old = store.entries[0].id
     const id = store.entries[1].id
