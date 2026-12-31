@@ -307,11 +307,78 @@ class SummarizerService:
         # Mirrors config.summarizer.show_project for the (synchronous) event filters.
         self._show_project = False
         self._enabled = False
+        # Issue #2724: job storage (its own database file) and the dispatcher of shadow mode
+        from .summary_dispatcher import SummaryDispatcher
+        from .summary_store import SummaryStore
+
+        self.store = SummaryStore(coordinator.data_dir)
+        self.dispatcher = SummaryDispatcher(self)
 
     # ---- config ----------------------------------------------------------------------
 
     def _config(self):
         return self._coordinator.tenant_context.load_config().summarizer
+
+    @property
+    def config(self):
+        return self._config()
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    @property
+    def coordinator(self):
+        return self._coordinator
+
+    @property
+    def session_manager(self):
+        return self._coordinator.session_manager
+
+    @property
+    def project_manager(self):
+        return self._coordinator.project_manager
+
+    @property
+    def template_manager(self):
+        return self._coordinator.template_manager
+
+    @property
+    def profile_manager(self):
+        return self._coordinator.profile_manager
+
+    def retention_days(self) -> int:
+        return self._coordinator.tenant_context.load_config().analytics.retention_days
+
+    @staticmethod
+    def is_startable(state: SessionState) -> bool:
+        return is_auto_startable(state)
+
+    async def model_name(self) -> str | None:
+        """The model the summarizer sessions run (effective config), for a job whose result names none."""
+        try:
+            from .config_resolution import resolve_effective_config
+
+            for s in await self.system_sessions():
+                eff = await resolve_effective_config(
+                    s, self._coordinator.template_manager, self._coordinator.profile_manager
+                )
+                return eff.model
+        except Exception:
+            logger.debug("summarizer model unavailable", exc_info=True)
+        return None
+
+    async def template_version(self) -> str | None:
+        """The summarizer template's last change (its prompt, model or schema edits): stored per job."""
+        try:
+            for s in await self.system_sessions():
+                if s.template_id:
+                    template = await self._coordinator.template_manager.get_template(s.template_id)
+                    if template is not None and template.updated_at is not None:
+                        return template.updated_at.isoformat()
+        except Exception:
+            logger.debug("summarizer template version unavailable", exc_info=True)
+        return None
 
     def refresh_flags(self) -> None:
         cfg = self._config()
@@ -444,14 +511,32 @@ class SummarizerService:
             await self.stop_all()
         if was_shown != self._show_project:
             await self._announce_visibility()
+            if not self._show_project:  # turning the debug view off deletes the kept inputs and outputs
+                try:
+                    await self.store.clear_debug()
+                except Exception:
+                    logger.exception("Could not delete the kept summary job inputs and outputs")
 
     async def start_at_boot(self) -> None:
         self.refresh_flags()
+        try:
+            await asyncio.to_thread(self.store.open)
+        except Exception:
+            logger.exception("Summary store failed to open")
+            return
+        self.dispatcher.start()
         if self._enabled:
             try:
                 await self.ensure()
+                for s in await self.system_sessions():  # a replayed job would have no dispatcher
+                    await self._coordinator.clear_queue(s.session_id)
+                await self.dispatcher.rebuild()
             except Exception:
                 logger.exception("Summarizer start at boot failed")
+
+    async def shutdown(self) -> None:
+        await self.dispatcher.stop()
+        await asyncio.to_thread(self.store.close)
 
     async def _announce_visibility(self) -> None:
         """Tell the browser the project and its sessions appeared or went away (no refetch)."""
@@ -490,23 +575,33 @@ class SummarizerService:
 
     # ---- jobs --------------------------------------------------------------------------
 
-    async def pick_session(self) -> str | None:
-        """A free, healthy summarizer session (not working, nothing queued), else None."""
+    async def free_session(self, exclude: set[str] | frozenset[str] = frozenset()) -> tuple[str | None, bool]:
+        """``(free session id | None, any healthy)``: free = not working, nothing queued, not in
+        ``exclude`` (the dispatcher's own in-flight jobs); healthy = not errored."""
         cfg = self._config()
         sessions = (await self.system_sessions())[: cfg.session_count]
         pending = self._coordinator.pending_store
+        healthy = False
         for s in sessions:
-            if is_errored(s.state) or s.is_processing:
+            if is_errored(s.state):
+                continue
+            healthy = True
+            if s.is_processing or s.session_id in exclude:
                 continue
             if not (is_live(s.state) or is_auto_startable(s.state)):
                 continue
             if pending.get_pending(s.session_id):
                 continue
-            return s.session_id
-        return None
+            return s.session_id, True
+        return None, healthy
+
+    async def pick_session(self) -> str | None:
+        """A free, healthy summarizer session (not working, nothing queued), else None."""
+        return (await self.free_session())[0]
 
     async def submit_job(
-        self, message: str, metadata: dict[str, Any] | None = None, session_id: str | None = None
+        self, message: str, metadata: dict[str, Any] | None = None, session_id: str | None = None,
+        comm_id: str | None = None,
     ) -> dict[str, Any]:
         """Queue one message with a reset on a free summarizer session (the job runs there).
 
@@ -523,7 +618,7 @@ class SummarizerService:
         if sid not in {s.session_id for s in sessions}:
             raise ValueError("Not a summarizer session")
         item = await self._coordinator.enqueue_message(
-            sid, message, reset_session=True, metadata=metadata, inject_timestamp=False
+            sid, message, reset_session=True, metadata=metadata, inject_timestamp=False, comm_id=comm_id
         )
         return {"session_id": sid, "queue_id": item.get("queue_id")}
 
@@ -546,7 +641,12 @@ class SummarizerService:
         project = await self.find_project()
         sessions = await self.system_sessions()
         template_id = next((s.template_id for s in sessions if s.template_id), None)
+        used = await self.store.jobs_today()
         return {
+            "daily_limit": cfg.daily_limit,
+            "jobs_today": used,
+            "limit_reached": used >= cfg.daily_limit,
+            "dispatcher": self.dispatcher.snapshot(),
             "enabled": cfg.enabled,
             "session_count": cfg.session_count,
             "show_project": cfg.show_project,

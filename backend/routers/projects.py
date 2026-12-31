@@ -69,6 +69,7 @@ def build_router(webui) -> APIRouter:
             name=request.name,
             is_expanded=request.is_expanded,
             max_concurrent_minions=request.max_concurrent_minions,
+            summarizer_opt_out=request.summarizer_opt_out,
         )
         if not result:
             raise HTTPException(status_code=404, detail="Project not found")

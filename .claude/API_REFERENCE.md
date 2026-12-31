@@ -11,7 +11,7 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
 | `POST` | `/api/projects` | Create project (`name`, `working_directory`, `is_multi_agent`, `max_concurrent_minions`) |
 | `GET` | `/api/projects` | List all projects with sessions |
 | `GET` | `/api/projects/{id}` | Get project with sessions |
-| `PUT` | `/api/projects/{id}` | Update name/expansion state |
+| `PUT` | `/api/projects/{id}` | Update name/expansion state, `max_concurrent_minions`, `summarizer_opt_out` (issue #2724: keeps the sessions of the project out of the summarizer; the same cascade field `summarizer_opt_out` exists on profile, template and session config) |
 | `DELETE` | `/api/projects/{id}` | Delete project and all sessions |
 | `PUT` | `/api/projects/{id}/toggle-expansion` | Toggle sidebar expansion |
 | `PUT` | `/api/projects/reorder` | Reorder projects (`project_ids: string[]`) |
@@ -635,8 +635,12 @@ stage 2b-C (#2075) — this is the only shape that has ever existed on the wire 
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/summarizer` | `{enabled, session_count, show_project, project_id, template_id, sessions [{session_id, name, state, is_processing, active}]}`. |
+| `GET` | `/api/summarizer` | `{enabled, session_count, show_project, daily_limit, jobs_today, limit_reached, dispatcher {waiting, ready, in_flight}, project_id, template_id, sessions [{session_id, name, state, is_processing, active}]}`. `jobs_today` counts done and failed jobs of the local day. |
 | `GET` | `/api/summarizer/sessions/{id}/job` | Latest job of a summarizer session (404 otherwise): `{session_id, state, is_processing, job: null \| {status running\|done\|error, message {text, message_id, timestamp, metadata}, started_at, ended_at, duration_s, duration_ms, structured_output, structured_output_status, errors[], usage {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens}, cost_usd, model}}`. Read from the (reset-per-job) `messages.jsonl`. |
 | `POST` | `/api/summarizer/test-job` | `{message?}`: queues one message (default: a sample report) with a reset on a free session; 409 when off or none is free. |
+| `GET` | `/api/summarizer/jobs?limit&before&status` | Stored summary jobs of issue #2724, newest first (`before` = `ts` of the last row; `status` done\|failed\|skipped, else 400): `{jobs: [{job_id, session_id, session_name (null once deleted), result_id, run, turn, project_id, ts, status, reason, rule, rule_headline, headline, outcome finished\|partial\|blocked\|needs_you, changed[<=5], asks[<=3 {what, quote}], dropped_asks, model, template_version, input_tokens, output_tokens, cost_usd, duration_s, mark good\|bad\|null, link (the session exists and the row is in its current run), debug (input and raw output kept)}]}`. Failed / skipped rows keep `reason` (timeout, summarizer_error, summarizer_stopped, invalid_output, submit_failed, no_summarizer, daily_limit, input_unavailable) and no summary text. |
+| `GET` | `/api/summarizer/stats?days=14` | `{days, since, totals {jobs, done, failed, skipped, cost_usd}, by_reason [{status, reason, count}], per_day [{day, jobs, failed, skipped, cost_usd}], median_duration_s, marked, good, bad, good_share}`; days 1..90. |
+| `PUT` | `/api/summarizer/jobs/{job_id}/mark` | `{mark: "good"\|"bad"\|null}`; 400 otherwise, 404 unknown job. |
+| `GET` | `/api/summarizer/jobs/{job_id}/debug` | `{job_id, ts, input, raw_output}`, the last 100 jobs while `show_project` is on; 404 otherwise (turning the debug view off deletes them). |
 
-`PUT /api/config` accepts `summarizer: {enabled, session_count 1..3, show_project}` (400 otherwise) and starts/stops sessions and shows/hides the project at once. Items carry `system_kind`; `GET /api/projects|sessions` and UI events omit them while `show_project` is off. Writes to them except start, restart, reset, terminate, disconnect, interrupt, viewed and mark-read/unread are 409 `{detail: {code: "system_read_only"}}`. `GET /api/analytics/usage?group_by=session` rows carry `system_kind`.
+`PUT /api/config` accepts `summarizer: {enabled, session_count 1..3, show_project, daily_limit 1..100000}` (400 otherwise) and starts/stops sessions and shows/hides the project at once. Items carry `system_kind`; `GET /api/projects|sessions` and UI events omit them while `show_project` is off. Writes to them except start, restart, reset, terminate, disconnect, interrupt, viewed and mark-read/unread are 409 `{detail: {code: "system_read_only"}}`. `GET /api/analytics/usage?group_by=session` rows carry `system_kind`.

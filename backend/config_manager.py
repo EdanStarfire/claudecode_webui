@@ -411,6 +411,8 @@ class AtAGlanceConfig:
 
 SUMMARIZER_MIN_SESSIONS = 1
 SUMMARIZER_MAX_SESSIONS = 3
+SUMMARIZER_DEFAULT_DAILY_LIMIT = 500
+SUMMARIZER_MAX_DAILY_LIMIT = 100_000
 
 
 def normalize_summarizer_sessions(value) -> int:
@@ -420,17 +422,26 @@ def normalize_summarizer_sessions(value) -> int:
     return min(max(value, SUMMARIZER_MIN_SESSIONS), SUMMARIZER_MAX_SESSIONS)
 
 
+def normalize_summarizer_daily_limit(value) -> int:
+    """Stored value -> 1..100000 jobs per local day; anything else reads as the default."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return SUMMARIZER_DEFAULT_DAILY_LIMIT
+    return min(value, SUMMARIZER_MAX_DAILY_LIMIT)
+
+
 @dataclass
 class SummarizerConfig:
     """Issue #2723: the hidden summarizer project (off by default).
 
     ``enabled`` creates and runs the sessions, ``session_count`` is how many run (1..3),
-    ``show_project`` is the debug view (the project and its sessions appear in the Portfolio).
+    ``show_project`` is the debug view (the project and its sessions appear in the Portfolio),
+    ``daily_limit`` caps the summary jobs per local day (issue #2724).
     """
 
     enabled: bool = False
     session_count: int = SUMMARIZER_MIN_SESSIONS
     show_project: bool = False
+    daily_limit: int = SUMMARIZER_DEFAULT_DAILY_LIMIT
 
 
 @dataclass
@@ -565,6 +576,7 @@ class AppConfig:
             enabled=summarizer_data.get("enabled") is True,
             session_count=normalize_summarizer_sessions(summarizer_data.get("session_count")),
             show_project=summarizer_data.get("show_project") is True,
+            daily_limit=normalize_summarizer_daily_limit(summarizer_data.get("daily_limit")),
         )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
@@ -710,6 +722,7 @@ class AppConfig:
                 "enabled": self.summarizer.enabled,
                 "session_count": self.summarizer.session_count,
                 "show_project": self.summarizer.show_project,
+                "daily_limit": self.summarizer.daily_limit,
             },
         }
 

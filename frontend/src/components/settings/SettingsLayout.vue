@@ -55,6 +55,7 @@ import RestartRequiredBanner from './RestartRequiredBanner.vue'
 import DirtyGuardModal from './DirtyGuardModal.vue'
 import ApplicationFeaturesSection from './sections/ApplicationFeaturesSection.vue'
 import ApplicationSummarizerSection from './sections/ApplicationSummarizerSection.vue'
+import ApplicationSummarizerComparisonSection from './sections/ApplicationSummarizerComparisonSection.vue'
 import ApplicationPricingSection from './sections/ApplicationPricingSection.vue'
 import ApplicationNotifsSection from './sections/ApplicationNotifsSection.vue'
 import ApplicationReadAloudSection from './sections/ApplicationReadAloudSection.vue'
@@ -120,6 +121,7 @@ const sectionComponent = computed(() => {
     case '/settings/features':      return ApplicationFeaturesSection
     case '/settings/pricing':       return ApplicationPricingSection
     case '/settings/summarizer':    return ApplicationSummarizerSection
+    case '/settings/summarizer-comparison': return ApplicationSummarizerComparisonSection
     case '/settings/notifications': return ApplicationNotifsSection
     case '/settings/read-aloud':    return ApplicationReadAloudSection
     case '/settings/mcp-servers':   return LibraryMcpServersSection

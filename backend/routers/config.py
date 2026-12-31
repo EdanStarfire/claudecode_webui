@@ -165,6 +165,15 @@ def build_router(webui) -> APIRouter:
                     )
                 summarizer_changed |= config.summarizer.session_count != val
                 config.summarizer.session_count = val
+            if "daily_limit" in summarizer_body:  # read live by the dispatcher (issue #2724)
+                from ..config_manager import SUMMARIZER_MAX_DAILY_LIMIT
+                val = summarizer_body["daily_limit"]
+                if isinstance(val, bool) or not isinstance(val, int) \
+                        or not 1 <= val <= SUMMARIZER_MAX_DAILY_LIMIT:
+                    raise ValueError(
+                        f"summarizer.daily_limit must be a whole number from 1 to {SUMMARIZER_MAX_DAILY_LIMIT}"
+                    )
+                config.summarizer.daily_limit = val
 
         # Merge pricing section (issue #1125)
         if "pricing" in body:

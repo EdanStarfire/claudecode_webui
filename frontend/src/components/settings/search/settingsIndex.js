@@ -14,6 +14,8 @@ export const settingsIndex = [
   { section: 'summarizer', fieldKey: 'enabled',      label: 'Enable the summarizer' },
   { section: 'summarizer', fieldKey: 'session_count', label: 'Summarizer sessions' },
   { section: 'summarizer', fieldKey: 'show_project', label: 'Show summarizer project' },
+  { section: 'summarizer', fieldKey: 'daily_limit', label: 'Summarizer daily job limit' },
+  { section: 'summarizer-comparison', fieldKey: 'comparison', label: 'Summary comparison: jobs, totals, Good and Bad marks' },
 
   // Notifications section (NotificationsTab)
   { section: 'notifications', fieldKey: 'soundEnabled',         label: 'Enable Notification Sounds' },
@@ -150,6 +152,7 @@ export const settingsIndex = [
   { section: 'edit-features', fieldKey: 'skill_creating_enabled',       label: 'Skill Creating' },
   { section: 'edit-features', fieldKey: 'disable_web_fetch',            label: 'Disable WebFetch' },
   { section: 'edit-features', fieldKey: 'disable_file_mentions',        label: 'Disable @file Mentions' },
+  { section: 'edit-features', fieldKey: 'summarizer_opt_out',          label: 'Keep out of the summarizer' },
   { section: 'edit-features', fieldKey: 'disable_idle_compaction',      label: 'Disable Idle Compaction' },
   { section: 'edit-features', fieldKey: 'idle_compact_min_tokens',      label: 'Idle Compaction Min Tokens' },
   { section: 'edit-features', fieldKey: 'retry_watchdog',               label: 'Unattended Runs: Retry Watchdog' },

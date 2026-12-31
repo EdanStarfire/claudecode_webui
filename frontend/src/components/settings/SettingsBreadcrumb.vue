@@ -19,6 +19,7 @@ const LABELS = {
   '/settings/notifications': 'Notifications',
   '/settings/read-aloud':    'Read Aloud',
   '/settings/summarizer':    'Summarizer',
+  '/settings/summarizer-comparison': 'Summary comparison',
   '/settings/mcp-servers':   'MCP Servers',
   '/settings/templates':     'Templates',
   '/settings/profiles':      'Profiles',
