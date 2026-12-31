@@ -363,7 +363,7 @@ describe('question block (#2511)', () => {
     const start = tid('turn-start'); const msg = tid('turn-message')
     expect(start.getAttribute('aria-label')).toBe('Question, You')
     expect(start.compareDocumentPosition(msg) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(qa('button, a, [tabindex]', start)).toHaveLength(0)
+    expect(qa('button, a, [tabindex]', start).map((b) => b.getAttribute('aria-label'))).toEqual(['Copy starting message'])
     await key('ArrowLeft', panel()); await wait()
     expect(tid('turn-meta').textContent).toContain('Turn 3 of 4')
   })
