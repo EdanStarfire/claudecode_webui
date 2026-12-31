@@ -47,7 +47,9 @@
                 min="0"
                 step="0.01"
                 :value="rates[field]"
-                :placeholder="field === 'cache_write_1h' ? 'same as 5m' : ''"
+                :placeholder="field === 'cache_write_1h' ? '= 5m' : ''"
+                :title="field === 'cache_write_1h' ? 'Same as the 5-minute value when blank' : null"
+                :aria-label="field === 'cache_write_1h' ? 'Cache write 1h (same as the 5-minute value when blank)' : null"
                 @input="onRateInput(modelId, field, $event.target.value)"
               >
               <div v-if="errors[`${modelId}:${field}`]" class="invalid-feedback d-block small-feedback">
@@ -93,7 +95,9 @@
                 min="0"
                 step="0.01"
                 :value="newRates[field]"
-                :placeholder="field === 'cache_write_1h' ? 'same as 5m' : ''"
+                :placeholder="field === 'cache_write_1h' ? '= 5m' : ''"
+                :title="field === 'cache_write_1h' ? 'Same as the 5-minute value when blank' : null"
+                :aria-label="field === 'cache_write_1h' ? 'Cache write 1h (same as the 5-minute value when blank)' : null"
                 @input="onNewRateInput(field, $event.target.value)"
               >
               <div v-if="errors[`__new__:${field}`]" class="invalid-feedback d-block small-feedback">

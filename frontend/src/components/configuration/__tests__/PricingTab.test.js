@@ -18,7 +18,7 @@ describe('PricingTab 1-hour cache write (issue #2725)', () => {
     await w.find('input.font-monospace').setValue('new-model')
     const inputs = w.findAll('tbody tr:last-child input.rate-input')
     await inputs[2].setValue('1.25') // 5m cache write
-    expect(inputs[3].attributes('placeholder')).toBe('same as 5m')
+    expect(inputs[3].attributes('placeholder')).toBe('= 5m')
     expect(inputs[3].element.value).toBe('')
     await w.find('button.text-success').trigger('click')
     const sent = w.emitted('update:config')[0][0].rates['new-model']
