@@ -997,6 +997,21 @@ class FollowUpService:
             for it in rec["items"]:
                 yield it, names
 
+    def agent_action_turns(self) -> set[tuple[str, int, int]]:
+        """``(session_id, run, turn)`` of every turn in which the agent added or changed a follow-up
+        (created, updated or closed it); memory only, deleted sessions' records included."""
+        out: set[tuple[str, int, int]] = set()
+        for item, _names in self.iter_records():
+            sid = item.get("session_id")
+            if item.get("source") == "agent" and item.get("created_turn") is not None \
+                    and item.get("created_run") is not None:
+                out.add((sid, item["created_run"], item["created_turn"]))
+            for entry in item.get("history") or ():
+                if entry.get("actor") == "agent" and entry.get("turn") is not None \
+                        and entry.get("run") is not None:
+                    out.add((sid, entry["run"], entry["turn"]))
+        return out
+
     def list_kept(self) -> list[dict[str, Any]]:
         """Every follow-up of a deleted session (open or closed), read-only, memory only: each
         carries ``session_deleted: true``, the session and project names at deletion and

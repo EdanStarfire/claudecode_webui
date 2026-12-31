@@ -10,16 +10,20 @@ vi.mock('@/utils/api', () => ({
   apiGet, apiPost: vi.fn(), apiPut, getAuthToken: vi.fn(() => null),
 }))
 
+const openPanel = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useTurnPanelHost', () => ({ provideTurnPanelHost: () => ({ hostRootAttrs: { 'data-turn-panel-host': '' }, openPanel }) }))
+
 const DONE = {
   job_id: 'j1', session_id: 's1', session_name: 'Export work', result_id: 'r1', run: 1, turn: 3, ts: 1_800_000_000, status: 'done', reason: null,
   rule: 'sentence', rule_headline: 'I profiled the nightly export <b>today</b>.', headline: 'Index added in a scratch branch', outcome: 'needs_you',
   changed: ['orders index'], asks: [{ what: 'Merge now or check the replica?', quote: 'Do you want me to merge the index now?' }], dropped_asks: 1,
-  duration_s: 2.4, cost_usd: 0.0021, mark: null, link: true, debug: true,
+  duration_s: 2.4, cost_usd: 0.0021, mark: null, link: true, debug: true, ask_marks: [null], agent_followup: false,
 }
 const FAILED = { ...DONE, job_id: 'j2', result_id: 'r2', turn: 2, ts: 1_799_999_000, status: 'failed', reason: 'timeout', headline: null, outcome: null, changed: null, asks: null, mark: null, link: false, debug: false, session_name: null }
 const STATS = {
   days: 14, totals: { jobs: 2, done: 1, failed: 1, skipped: 0, cost_usd: 0.0021 }, by_reason: [{ status: 'failed', reason: 'timeout', count: 1 }],
-  per_day: [{ day: '2026-12-30', jobs: 2, failed: 1, skipped: 0, cost_usd: 0.0021 }], median_duration_s: 2.4, marked: 2, good: 1, bad: 1, good_share: 0.5,
+  per_day: [{ day: '2026-12-30', jobs: 2, failed: 1, skipped: 0, cost_usd: 0.0021 }], median_duration_s: 2.4, unmarked: 40, marked: 2, good: 1, bad: 1, good_share: 0.5,
+  asks: { total: 5, marked: 4, right: 3, wrong: 1, right_share: 0.75, right_without_followup: 2 },
 }
 
 function route(url) {
@@ -34,7 +38,7 @@ function mount() {
   const pinia = createPinia()
   setActivePinia(pinia)
   return render(SummarizerComparison, {
-    global: { plugins: [pinia], stubs: { 'router-link': { props: ['to'], template: '<a data-testid="row-open-turn" :data-to="JSON.stringify(to)"><slot /></a>' } } },
+    global: { plugins: [pinia], stubs: { TurnPanelLayer: true } },
   })
 }
 
@@ -42,6 +46,7 @@ describe('SummarizerComparison (issue #2724)', () => {
   beforeEach(() => {
     apiGet.mockReset()
     apiPut.mockReset()
+    openPanel.mockReset()
     apiGet.mockImplementation(route)
     apiPut.mockResolvedValue({ success: true })
   })
@@ -61,7 +66,7 @@ describe('SummarizerComparison (issue #2724)', () => {
     expect(first.getByTestId('row-status').textContent).toContain('Done')
     expect(rows[0].textContent).toContain('2.4 s')
     expect(rows[0].textContent).toContain('$0.0021')
-    expect(JSON.parse(first.getByTestId('row-open-turn').dataset.to)).toEqual({ path: '/portfolio', query: { panel: 's1', turn: '3' } })
+    expect(first.getByTestId('row-open-turn').tagName).toBe('BUTTON')
     const second = within(rows[1])
     expect(second.getByTestId('row-status').textContent).toContain('Timed out')
     expect(second.getByTestId('row-summary').textContent).toContain('No summary text is kept')
@@ -132,5 +137,70 @@ describe('SummarizerComparison (issue #2724)', () => {
     await screen.findAllByTestId('summarizer-row')
     await fireEvent.click(screen.getByTestId('summarizer-more'))
     await waitFor(() => expect(apiGet.mock.calls.some(([u]) => u.includes('before=976'))).toBe(true))
+  })
+
+  it('opens the turn panel over the page at the row\'s turn, with the button as the focus-return element', async () => {
+    mount()
+    const rows = await screen.findAllByTestId('summarizer-row')
+    const button = within(rows[0]).getByTestId('row-open-turn')
+    await fireEvent.click(button)
+    expect(openPanel).toHaveBeenCalledTimes(1)
+    const [id, opts] = openPanel.mock.calls[0]
+    expect(id).toBe('s1')
+    expect(opts.turn).toBe(3)
+    expect(opts.opener).toBe(button)
+    expect(opts.fallback()).toBe(button) // after a re-render the row's button is found again
+  })
+
+  it('asks the backend for Unmarked rows, and shows the unmarked count', async () => {
+    mount()
+    await screen.findAllByTestId('summarizer-row')
+    expect(screen.getByTestId('summarizer-unmarked-count').textContent).toContain('40 unmarked')
+    await fireEvent.update(screen.getByTestId('summarizer-filter'), 'unmarked')
+    await waitFor(() => expect(apiGet.mock.calls.some(([u]) => u.startsWith('/api/summarizer/jobs?') && u.includes('unmarked=true') && !u.includes('status='))).toBe(true))
+  })
+
+  it('keeps a row in place while Unmarked is active when it is marked Good and then Bad', async () => {
+    mount()
+    await screen.findAllByTestId('summarizer-row')
+    await fireEvent.update(screen.getByTestId('summarizer-filter'), 'unmarked')
+    await waitFor(() => expect(apiGet.mock.calls.some(([u]) => u.includes('unmarked=true'))).toBe(true))
+    const rows = await screen.findAllByTestId('summarizer-row')
+    await fireEvent.click(within(rows[0]).getByTestId('mark-good'))
+    await waitFor(() => expect(within(rows[0]).getByTestId('mark-good').getAttribute('aria-pressed')).toBe('true'))
+    await fireEvent.click(within(rows[0]).getByTestId('mark-bad'))
+    await waitFor(() => expect(within(rows[0]).getByTestId('mark-bad').getAttribute('aria-pressed')).toBe('true'))
+    expect(screen.getAllByTestId('summarizer-row')[0]).toBe(rows[0]) // same element, same position
+    expect(within(rows[0]).getByTestId('mark-good').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('marks each ask Right or Wrong without marking the row, and clears a mark by pressing again', async () => {
+    mount()
+    const rows = await screen.findAllByTestId('summarizer-row')
+    const row = within(rows[0])
+    expect(within(rows[1]).queryByTestId('ask-right')).toBeNull() // only rows that have asks
+    await fireEvent.click(row.getByTestId('ask-right'))
+    expect(apiPut).toHaveBeenCalledWith('/api/summarizer/jobs/j1/asks/0/mark', { mark: 'right' })
+    await waitFor(() => expect(row.getByTestId('ask-right').getAttribute('aria-pressed')).toBe('true'))
+    expect(row.getByTestId('mark-good').getAttribute('aria-pressed')).toBe('false')
+    expect(row.getByTestId('mark-bad').getAttribute('aria-pressed')).toBe('false')
+    await fireEvent.click(row.getByTestId('ask-wrong'))
+    expect(apiPut).toHaveBeenLastCalledWith('/api/summarizer/jobs/j1/asks/0/mark', { mark: 'wrong' })
+    await fireEvent.click(row.getByTestId('ask-wrong'))
+    expect(apiPut).toHaveBeenLastCalledWith('/api/summarizer/jobs/j1/asks/0/mark', { mark: null })
+    apiPut.mockRejectedValueOnce(new Error('nope'))
+    await fireEvent.click(row.getByTestId('ask-right'))
+    await waitFor(() => expect(row.getByRole('alert').textContent).toContain('nope'))
+    expect(row.getByTestId('ask-right').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('says which asks the agent already followed up on and shows the ask totals', async () => {
+    apiGet.mockImplementation((url) => (url.startsWith('/api/summarizer/jobs?') ? Promise.resolve({ jobs: [{ ...DONE, agent_followup: true }] }) : route(url)))
+    mount()
+    expect((await screen.findByTestId('ask-followup')).textContent).toContain('Agent recorded a follow-up')
+    const tile = screen.getByTestId('total-asks').textContent
+    expect(tile).toContain('75 %')
+    expect(tile).toContain('5 asks')
+    expect(screen.getByTestId('total-asks-nofollowup').textContent).toContain('2 Right without a follow-up')
   })
 })

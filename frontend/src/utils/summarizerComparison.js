@@ -50,13 +50,6 @@ export function formatShare(share) {
   return share == null ? '–' : `${Math.round(share * 100)} %`
 }
 
-/** `/portfolio?panel=<session>&turn=<n>` opens the turn panel; only offered when the server says it is the
- *  session's current run (turn numbers restart after a reset). */
-export function turnRoute(row) {
-  if (!row?.link) return null
-  return { path: '/portfolio', query: { panel: row.session_id, turn: String(row.turn) } }
-}
-
 export function formatWhen(epochSeconds) {
   if (!epochSeconds) return ''
   return new Date(epochSeconds * 1000).toLocaleString(undefined, {
