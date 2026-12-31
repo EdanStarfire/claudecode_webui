@@ -67,7 +67,7 @@ async function routes(page: Page, ctl: Ctl) {
     json: {
       schema_version: 1, generated_at: new Date().toISOString(),
       sessions: NAMES.map((n) => ({ session_id: ids[n], project_id: null, state: 'idle', prompts: [], error: null,
-        unread: { finished_turns: 2, read_up_to: 1, headline: { text: `${n}: finished the requested work`, rule: 'heading' }, headline_missing: false, finished_at: ago(30 * MIN) } })),
+        unread: { finished_turns: 2, read_up_to: 1, headline: { text: `${n}: finished the requested work`, rule: 'heading' }, headline_missing: false, finished_at: ago(30 * MIN), latest_turn: 2, trigger: 'followup_reply' } })),
     },
   }));
   await page.route('**/api/followups?*', (route) => route.fulfill({ json: { followups: ctl.open, today: inDays(0), utc_offset_minutes: -new Date().getTimezoneOffset() } }));
@@ -112,6 +112,20 @@ for (const theme of THEME_SET) {
       const { context, page } = await open(browser, theme, width, ctl);
       const frames: Frame[] = [];
       const completed = page.getByTestId('aag-section-completed');
+      // Issue #2698: collapsed on arrival, last section with one column
+      await expect(completed.getByTestId('aag-count')).toHaveText('7', { timeout: 15_000 });
+      await expect(completed.getByTestId('aag-fold')).toHaveAttribute('aria-expanded', 'false');
+      await expect(completed.getByTestId('aag-done-what').first()).toBeHidden();
+      if (width <= 860) {
+        const order = await page.locator('[data-testid^="aag-section-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+        expect(order[order.length - 1]).toBe('aag-section-completed');
+      }
+      expect(await completed.getByTestId('aag-fold').evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      await toTop(page, 'aag-section-completed');
+      expect(await noHScroll(page)).toBe(true);
+      await frame(page, theme, `0 Completed collapsed · ${theme} ${width}`, frames);
+      await completed.getByTestId('aag-fold').click();
+      await expect(completed.getByTestId('aag-fold')).toHaveAttribute('aria-expanded', 'true');
       await expect(completed.getByTestId('aag-done-what')).toHaveCount(5, { timeout: 15_000 });
       expect(await completed.getByTestId('aag-done-how').allTextContents()).toEqual([
         'Agent acted on your reply and closed it', 'Agent closed it', 'You closed it', 'You replied and closed it', 'You ignored it',
@@ -151,6 +165,7 @@ for (const theme of THEME_SET) {
 
       ctl.closed = [];
       const second = await open(browser, theme, width, ctl);
+      await second.page.getByTestId('aag-section-completed').getByTestId('aag-fold').click();
       await expect(second.page.getByTestId('aag-section-completed').getByTestId('aag-empty')).toBeVisible({ timeout: 15_000 });
       await toTop(second.page, 'aag-section-completed');
       await frame(second.page, theme, `6 Completed, empty · ${theme} ${width}`, frames);

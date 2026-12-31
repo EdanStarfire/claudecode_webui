@@ -14,17 +14,22 @@
           </p>
           <button type="button" class="aag-btn" data-testid="aag-first-use-create" @click="uiStore.showModal('create-project')">Create project</button>
         </section>
-        <div class="aag-grid">
-          <div class="aag-col" data-testid="aag-col-left">
-            <AagBlockingSection />
-            <AagNextActionsSection />
-            <AagCompletedSection />
-          </div>
-          <div class="aag-col" data-testid="aag-col-right">
-            <AagUnreadSection />
-            <AagWaitingSection />
-            <AagScheduleHealthSection />
-          </div>
+        <!-- DOM order = visible order. One column: B, N, U, W, S, C; two columns: left (B, N), C under it, right (U, W, S). -->
+        <div class="aag-grid" :class="{ 'aag-grid-wide': wide }">
+          <template v-for="part in parts" :key="part">
+            <div v-if="part === 'left'" class="aag-col aag-col-left" data-testid="aag-col-left">
+              <AagBlockingSection />
+              <AagNextActionsSection />
+            </div>
+            <div v-else-if="part === 'right'" class="aag-col aag-col-right" data-testid="aag-col-right">
+              <AagUnreadSection />
+              <AagWaitingSection />
+              <AagScheduleHealthSection />
+            </div>
+            <div v-else class="aag-col aag-col-done" data-testid="aag-col-done">
+              <AagCompletedSection />
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -34,7 +39,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useUIStore } from '@/stores/ui'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
@@ -59,6 +64,14 @@ const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
 // Issue #2634: first use (nothing loaded wrongly counts as empty: only after a successful load) explains the page and offers a project.
 const firstUse = computed(() => uiStore.appDataStatus === 'loaded' && projectStore.projects.size === 0 && sessionStore.sessions.size === 0)
+// Issue #2698: the two-column breakpoint decides only the ORDER of the three keyed blocks (Vue moves them, never remounts), so typed text,
+// open forms and the Completed section's state survive a resize and keyboard / screen-reader order always equals the visible order.
+const wideQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(min-width: 861px)') : null
+const wide = ref(!!wideQuery?.matches)
+const onWide = (e) => { wide.value = e.matches }
+wideQuery?.addEventListener?.('change', onWide)
+onBeforeUnmount(() => wideQuery?.removeEventListener?.('change', onWide))
+const parts = computed(() => (wide.value ? ['left', 'done', 'right'] : ['left', 'right', 'done']))
 const host = provideTurnPanelHost({ routeName: 'at-a-glance' })
 const { hostRootAttrs } = host
 const actions = provideAtAGlanceActions(host)
@@ -81,9 +94,11 @@ useAttentionLoader()
 .aag-first-use { margin-bottom: 16px; }
 .aag-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .aag-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-@media (min-width: 861px) {
-  .aag-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+.aag-grid:not(.aag-grid-wide) .aag-col { display: contents; }
+.aag-grid-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; }
+.aag-grid-wide .aag-col-left { grid-column: 1; grid-row: 1; }
+.aag-grid-wide .aag-col-done { grid-column: 1; grid-row: 2; }
+.aag-grid-wide .aag-col-right { grid-column: 2; grid-row: 1 / span 2; }
 @media (max-width: 480px) {
   .aag-page { padding: 8px 8px 96px; }
 }
@@ -104,6 +119,17 @@ useAttentionLoader()
   line-height: 20px;
   text-align: center;
 }
+.aag-section-actions { display: contents; }
+.aag-section-title-fold { flex: 1 1 auto; min-width: 0; }
+.aag-fold-btn {
+  display: flex; align-items: center; gap: 4px; width: 100%; min-height: 44px; padding: 0 4px; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.aag-fold-btn:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
+.aag-fold-note { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--pf-muted); }
+.aag-fold-chevron { margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--pf-muted); border-bottom: 2px solid var(--pf-muted); transform: rotate(45deg); transition: transform 0.15s; }
+.aag-fold-chevron.aag-fold-open { transform: rotate(-135deg); }
+@media (prefers-reduced-motion: reduce) { .aag-fold-chevron { transition: none; } }
 .aag-section-desc { margin: 4px 0 8px; font-size: 12px; color: var(--pf-muted); }
 .aag-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .aag-empty { margin: 8px 0 0; font-size: 13px; color: var(--pf-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

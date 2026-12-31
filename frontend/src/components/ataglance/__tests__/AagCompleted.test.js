@@ -186,3 +186,62 @@ describe('Reply tag on Unread (issue #2673)', () => {
     expect(many).toEqual(zero)
   })
 })
+
+describe('Completed section collapsed (issue #2698)', () => {
+  const fold = (r) => r.getByTestId('aag-fold')
+  const body = (r) => completed(r).querySelector('.aag-section-body')
+  const hiddenNow = (el) => el.style.display === 'none'
+
+  it('starts collapsed with title and count only; the toggle opens and closes it and announces the state', async () => {
+    const r = await setup({ closed: [mkClosed({ what: 'a' }), mkClosed({ what: 'b' }), mkClosed({ what: 'c' })] })
+    expect(fold(r).getAttribute('aria-expanded')).toBe('false')
+    expect(fold(r).getAttribute('aria-controls')).toBe(body(r).id)
+    expect(completed(r).querySelector('[data-testid="aag-count"]').textContent).toBe('3')
+    expect(hiddenNow(body(r))).toBe(true)
+    expect(hiddenNow(completed(r).querySelector('.aag-section-actions'))).toBe(true)
+    await fireEvent.click(fold(r))
+    expect(fold(r).getAttribute('aria-expanded')).toBe('true')
+    expect(hiddenNow(body(r))).toBe(false)
+    await fireEvent.click(fold(r))
+    expect(hiddenNow(body(r))).toBe(true)
+  })
+
+  it('an empty section stays visible with count 0 and its empty text once opened', async () => {
+    const r = await setup({ closed: [] })
+    expect(completed(r).querySelector('[data-testid="aag-count"]').textContent).toBe('0')
+    await fireEvent.click(fold(r))
+    expect(completed(r).querySelector('[data-testid="aag-empty"]').textContent).toContain('Nothing was completed recently.')
+  })
+
+  it('the count follows a live close without opening the section; an opened section stays open', async () => {
+    const r = await setup({ open: [mkFu({ followup_id: 'live', what: 'Live item' })], closed: [mkClosed({ what: 'a' })] })
+    expect(completed(r).querySelector('[data-testid="aag-count"]').textContent).toBe('1')
+    r.fu.upsert(mkClosed({ followup_id: 'live', what: 'Live item' }))
+    await flushPromises()
+    expect(completed(r).querySelector('[data-testid="aag-count"]').textContent).toBe('2')
+    expect(fold(r).getAttribute('aria-expanded')).toBe('false')
+    await fireEvent.click(fold(r))
+    r.fu.upsert(mkClosed({ followup_id: 'live2', what: 'Second live' }))
+    await flushPromises()
+    expect(fold(r).getAttribute('aria-expanded')).toBe('true')
+    expect(completed(r).textContent).toContain('Second live')
+  })
+
+  it('a failed load shows a note instead of a count; Retry is inside the opened section', async () => {
+    const r = await setup({ closed: [] })
+    r.fu.closedStatus = 'failed'
+    await flushPromises()
+    expect(completed(r).querySelector('[data-testid="aag-count"]')).toBeNull()
+    expect(completed(r).querySelector('[data-testid="aag-fold-note"]').textContent).toBe('Could not be loaded')
+    await fireEvent.click(fold(r))
+    expect(completed(r).querySelector('[data-testid="aag-fold-note"]')).toBeNull()
+    expect(hiddenNow(body(r))).toBe(false)
+    expect(completed(r).querySelector('[data-testid="aag-failed"]')).not.toBeNull()
+  })
+
+  it('DOM order is Blocking, Your next actions, Unread, Waiting, Schedule health, Completed with one column', async () => {
+    const r = await setup({})
+    const kinds = [...r.container.querySelectorAll('[data-testid^="aag-section-"]')].map((n) => n.getAttribute('data-testid').slice(12))
+    expect(kinds).toEqual(['blocking', 'next-actions', 'unread', 'waiting', 'schedule-health', 'completed'])
+  })
+})

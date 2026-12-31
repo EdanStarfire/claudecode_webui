@@ -79,6 +79,12 @@ async function reply(request: APIRequestContext, sid: string, fid: string, text:
 const history = async (request: APIRequestContext, sid: string, fid: string) => (await api(request, `/api/sessions/${sid}/followups/${fid}/history`)).history;
 const archives = async (request: APIRequestContext, sid: string) => (await api(request, `/api/projects/${projectId}/archives/${sid}`)).archives;
 
+// Issue #2698: the Completed section is collapsed on every visit.
+const openCompleted = async (page: Page) => {
+  const fold = page.getByTestId('aag-section-completed').getByTestId('aag-fold');
+  await expect(fold).toBeVisible({ timeout: 20_000 });
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+};
 const open = async (page: Page, hash: string, ready: string) => {
   await page.goto('/#' + hash);
   await expect(page.getByTestId(ready)).toBeVisible({ timeout: 30_000 });
@@ -366,6 +372,7 @@ test('session deletion: records stay read-only with names; not actionable; not i
   expect(acts.every((a: any) => a.session_deleted && a.session_name === 'multi_turn')).toBe(true);
   // Completed section: no Open, no Reopen; the row says the session is deleted
   await open(page, '/', 'at-a-glance-view');
+  await openCompleted(page);
   const done = page.getByTestId('aag-section-completed');
   const doneRow = done.locator('[data-testid=aag-completed-row], [data-aag-row]', { hasText: `Deleted session done item ${RUN}` });
   await expect(doneRow).toBeVisible({ timeout: 20_000 });
@@ -415,6 +422,7 @@ test('At a Glance: reply tag on Unread, snoozed item stays visible, closing move
   await expect(sn.getByTestId('aag-fu-snoozed-until').first()).toBeVisible();
   await expect(sn.getByRole('button', { name: /Bring back now/ }).first()).toBeVisible();
   // closing elsewhere (another tab, the agent) moves it to Completed without a reload
+  await openCompleted(page);
   const done = page.getByTestId('aag-section-completed');
   await post(request, `/api/sessions/${traySid}/followups/${snoozed.followup_id}/done`, { reason: 'closed in the live test' });
   const row = done.locator('[data-aag-row], [data-testid=aag-completed-row]', { hasText: `Snoozed item ${RUN}` });
@@ -546,7 +554,7 @@ const contrastRows: ContrastRow[] = [];
 const SURFACES: { key: string; hash: () => string; ready: string; prepare?: (p: Page) => Promise<void>; targets: { name: string; selector: string; optional?: boolean }[]; touch: string }[] = [
   {
     key: 'at-a-glance-completed', hash: () => '/', ready: 'at-a-glance-view',
-    prepare: async (p) => { await expect(p.getByTestId('aag-section-completed')).toBeVisible(); await p.getByTestId('aag-section-completed').scrollIntoViewIfNeeded(); },
+    prepare: async (p) => { await openCompleted(p); await p.getByTestId('aag-section-completed').scrollIntoViewIfNeeded(); },
     targets: [
       { name: 'completed what', selector: '[data-testid=aag-done-what]' }, { name: 'completed how', selector: '[data-testid=aag-done-how]' },
       { name: 'completed time', selector: '[data-testid=aag-done-time]' }, { name: 'completed reason', selector: '[data-testid=aag-done-reason]', optional: true },
@@ -729,6 +737,7 @@ test('keyboard: Completed Reopen and Mark done; focus is kept when the row vanis
   await post(request, `/api/sessions/${traySid}/followups/${reopenMe.followup_id}/done`, {});
   const doneMe = await followup(request, traySid, `Keyboard done ${RUN}`);
   await open(page, '/', 'at-a-glance-view');
+  await openCompleted(page);
   const completed = page.getByTestId('aag-section-completed');
   const row = completed.locator('[data-aag-row]', { hasText: `Keyboard reopen ${RUN}` });
   await expect(row).toBeVisible({ timeout: 20_000 });
@@ -826,6 +835,7 @@ test('reduced motion: no animation or transition on the new surfaces', async ({ 
   // a close while the page is open: the "newly closed" highlight must not animate
   const fresh = await followup(request, traySid, `Motion probe ${RUN}`);
   await post(request, `/api/sessions/${traySid}/followups/${fresh.followup_id}/done`, {});
+  await openCompleted(page);
   await expect(page.getByTestId('aag-section-completed').locator('[data-aag-row]', { hasText: `Motion probe ${RUN}` })).toBeVisible({ timeout: 15_000 });
   const found: Record<string, string[]> = { atAGlance: await motion('[data-testid=at-a-glance-view]') };
   await open(page, '/followups?view=report&days=30', 'followup-history-view');
