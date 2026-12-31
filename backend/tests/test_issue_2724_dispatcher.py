@@ -801,7 +801,8 @@ class TestBoundedWait:
         sids = [await env.session(f"s{i}") for i in range(100)]
         for sid in sids:
             await env.finish_turn(sid)
-        await env.settle(lambda: env.dispatcher.snapshot()["ready"] > 30 and not env.dispatcher._waiting, timeout=20)
+        await env.settle(lambda: env.dispatcher.snapshot()["ready"] > 30 and not env.dispatcher._waiting
+                         and len(env.dispatcher._tasks) <= 6, timeout=20)
         d = env.dispatcher
         # one in flight; the rest are plain records in a dict: no task, no timer, no input text yet
         assert d.snapshot()["in_flight"] <= 1
@@ -989,7 +990,7 @@ class TestDebugAndApi:
         env.dispatcher.run_resolver = AsyncMock(return_value=2)
         await env.coordinator.delete_session(sid)
         row = (await _api(env, "GET", "/api/summarizer/jobs")).json()["jobs"][0]
-        assert row["link"] is False and row["session_name"] is None  # survives the deletion
+        assert row["link"] is False and row["session_name"] == "work"  # survives the deletion, with its stored name
 
     async def test_daily_limit_setting_is_validated_and_live(self, env):
         assert (await _api(env, "PUT", "/api/config", json={"summarizer": {"daily_limit": 0}})).status_code == 400

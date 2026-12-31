@@ -289,6 +289,7 @@ class AttentionService:
                 "finished_at": found.get("finished_at"),
                 "turn_number": found.get("turn"),
                 "trigger": found.get("trigger"),
+                "status": found.get("status"),
                 "turn": count,
                 "result_id": result_id,
             })

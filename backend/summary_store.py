@@ -14,6 +14,7 @@ import json
 import sqlite3
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -22,11 +23,23 @@ from typing import Any
 DB_NAME = "summaries.db"
 DEBUG_KEEP = 100
 STATUSES = ("done", "failed", "skipped")
+RECORDED = "recorded"  # a finished turn that was recorded and never sent to a summarizer (issue #2733)
+DEFAULT_KIND = "turn_summary"
 MARKS = ("good", "bad")
 JOB_STATUSES = ("done", "failed")  # statuses of jobs that were sent to a summarizer (count for the limit)
 MAX_PAGE = 200
 MAX_STATS_DAYS = 90
 PRUNE_BATCH = 2000
+
+# The comparison page, its totals and the daily limit see only turns sent to the summarizer.
+_SENT = f"status != '{RECORDED}' AND (kind IS NULL OR kind = '{DEFAULT_KIND}')"
+
+# Added by #2733 to existing databases (ALTER TABLE, nullable: old rows are kept as they are).
+_ADDED_COLUMNS = (
+    ("kind", "TEXT"), ("trigger", "TEXT"), ("turn_status", "TEXT"), ("unread", "INTEGER"),
+    ("finished_at", "REAL"), ("session_name", "TEXT"), ("project_name", "TEXT"), ("output", "TEXT"),
+)
+_KEPT_ON_UPDATE = ("trigger", "turn_status", "unread", "finished_at", "session_name", "project_name")
 
 _DDL = """
 PRAGMA journal_mode=WAL;
@@ -74,6 +87,7 @@ _COLUMNS = (
     "job_id", "session_id", "result_id", "run", "turn", "project_id", "ts", "status", "reason", "rule",
     "rule_headline", "headline", "outcome", "changed", "asks", "dropped_asks", "model",
     "template_version", "input_tokens", "output_tokens", "cost_usd", "duration_s", "mark", "marked_at",
+    *(name for name, _ in _ADDED_COLUMNS),
 )
 
 
@@ -84,7 +98,8 @@ def start_of_local_day(now: float | None = None) -> float:
 
 def _row(raw: sqlite3.Row) -> dict[str, Any]:
     out = dict(raw)
-    for key in ("changed", "asks"):
+    out["kind"] = out.get("kind") or DEFAULT_KIND
+    for key in ("changed", "asks", "output"):
         value = out.get(key)
         out[key] = json.loads(value) if isinstance(value, str) else None
     return out
@@ -109,8 +124,20 @@ class SummaryStore:
             conn = sqlite3.connect(str(self.path), check_same_thread=False)
             conn.row_factory = sqlite3.Row
             conn.executescript(_DDL)
+            self._migrate(conn)
             conn.commit()
             self._conn = conn
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """Additive schema changes: missing columns are added, no row is touched."""
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(summaries)")}
+        for name, kind in _ADDED_COLUMNS:
+            if name not in have:
+                conn.execute(f'ALTER TABLE summaries ADD COLUMN "{name}" {kind}')
+        have_debug = {r["name"] for r in conn.execute("PRAGMA table_info(debug_jobs)")}
+        if "kind" not in have_debug:
+            conn.execute("ALTER TABLE debug_jobs ADD COLUMN kind TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -130,18 +157,24 @@ class SummaryStore:
         values = {key: job.get(key) for key in _COLUMNS}
         values["ts"] = values["ts"] if values["ts"] is not None else self._clock()
         values["dropped_asks"] = int(values["dropped_asks"] or 0)
-        for key in ("changed", "asks"):
+        values["unread"] = None if values["unread"] is None else int(bool(values["unread"]))
+        for key in ("changed", "asks", "output"):
             if values[key] is not None:
                 values[key] = json.dumps(values[key], ensure_ascii=False)
-        names = ", ".join(_COLUMNS)
+        names = ", ".join(f'"{c}"' for c in _COLUMNS)
         marks = ", ".join(f":{c}" for c in _COLUMNS)
-        # A skipped row (no summarizer free, limit) may be replaced by a later real attempt, a done or
-        # failed row never: exactly one stored result per (session, result id).
+        # A recorded or skipped row (never sent; no summarizer free, limit) may be replaced by a later
+        # real attempt, a done or failed row never: exactly one row per (session, result id). The
+        # turn's own facts (trigger, status, names ...) stay when the attempt carries none.
+        sets = ", ".join(
+            f'"{c}"=COALESCE(excluded."{c}", summaries."{c}")' if c in _KEPT_ON_UPDATE
+            else f'"{c}"=excluded."{c}"'
+            for c in _COLUMNS if c not in ("mark", "marked_at")
+        )
         sql = (
             f"INSERT INTO summaries ({names}) VALUES ({marks}) "
-            "ON CONFLICT(session_id, result_id) DO UPDATE SET "
-            + ", ".join(f"{c}=excluded.{c}" for c in _COLUMNS if c not in ("mark", "marked_at"))
-            + " WHERE summaries.status='skipped'"
+            f"ON CONFLICT(session_id, result_id) DO UPDATE SET {sets} "
+            f"WHERE summaries.status IN ('skipped', '{RECORDED}')"
         )
         with self._lock:
             cur = self._db().execute(sql, values)
@@ -151,6 +184,52 @@ class SummaryStore:
     async def record(self, job: dict[str, Any]) -> bool:
         """Store one job row; False when a done/failed row of this turn already exists."""
         return await asyncio.to_thread(self._record, job)
+
+    def _record_turn(self, rec: dict[str, Any]) -> bool:
+        values = {key: rec.get(key) for key in _COLUMNS}
+        values.update(status=RECORDED, job_id=rec.get("job_id") or str(uuid.uuid4()), kind=DEFAULT_KIND)
+        values["ts"] = values["ts"] if values["ts"] is not None else self._clock()
+        values["dropped_asks"] = 0
+        values["unread"] = None if values["unread"] is None else int(bool(values["unread"]))
+        names = ", ".join(f'"{c}"' for c in _COLUMNS)
+        marks = ", ".join(f":{c}" for c in _COLUMNS)
+        with self._lock:
+            cur = self._db().execute(
+                f"INSERT INTO summaries ({names}) VALUES ({marks}) ON CONFLICT(session_id, result_id) DO NOTHING",
+                values,
+            )
+            self._db().commit()
+            return cur.rowcount > 0
+
+    async def record_turn(self, rec: dict[str, Any]) -> bool:
+        """Store the record of one finished turn; False when the turn already has a row (never two)."""
+        return await asyncio.to_thread(self._record_turn, rec)
+
+    def _set_record_reason(self, session_id: str, result_id: str, reason: str) -> bool:
+        with self._lock:
+            cur = self._db().execute(
+                "UPDATE summaries SET reason=? WHERE session_id=? AND result_id=? AND status=? AND reason IS NULL",
+                (reason, session_id, result_id, RECORDED),
+            )
+            self._db().commit()
+            return cur.rowcount > 0
+
+    async def set_record_reason(self, session_id: str, result_id: str, reason: str) -> bool:
+        """Say why a recorded (never sent) turn has no summary; only while it is still only recorded."""
+        return await asyncio.to_thread(self._set_record_reason, session_id, result_id, reason)
+
+    def _delete_recorded(self, session_id: str, result_id: str) -> bool:
+        with self._lock:
+            cur = self._db().execute(
+                "DELETE FROM summaries WHERE session_id=? AND result_id=? AND status=?",
+                (session_id, result_id, RECORDED),
+            )
+            self._db().commit()
+            return cur.rowcount > 0
+
+    async def delete_recorded(self, session_id: str, result_id: str) -> bool:
+        """Remove a recorded-only row (the session was opted out meanwhile)."""
+        return await asyncio.to_thread(self._delete_recorded, session_id, result_id)
 
     def _set_mark(self, job_id: str, mark: str | None) -> bool:
         with self._lock:
@@ -168,12 +247,12 @@ class SummaryStore:
 
     # ---- debug capture ----------------------------------------------------------------
 
-    def _put_debug(self, job_id: str, input_text: str, raw_output: str) -> None:
+    def _put_debug(self, job_id: str, input_text: str, raw_output: str, kind: str = DEFAULT_KIND) -> None:
         with self._lock:
             db = self._db()
             db.execute(
-                "INSERT OR REPLACE INTO debug_jobs (job_id, ts, input_text, raw_output) VALUES (?,?,?,?)",
-                (job_id, self._clock(), input_text, raw_output),
+                "INSERT OR REPLACE INTO debug_jobs (job_id, ts, input_text, raw_output, kind) VALUES (?,?,?,?,?)",
+                (job_id, self._clock(), input_text, raw_output, kind),
             )
             db.execute(
                 "DELETE FROM debug_jobs WHERE job_id NOT IN "
@@ -182,16 +261,17 @@ class SummaryStore:
             )
             db.commit()
 
-    async def put_debug(self, job_id: str, input_text: str, raw_output: str) -> None:
-        await asyncio.to_thread(self._put_debug, job_id, input_text, raw_output)
+    async def put_debug(self, job_id: str, input_text: str, raw_output: str, kind: str = DEFAULT_KIND) -> None:
+        await asyncio.to_thread(self._put_debug, job_id, input_text, raw_output, kind)
 
     def _get_debug(self, job_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._db().execute(
-                "SELECT job_id, ts, input_text, raw_output FROM debug_jobs WHERE job_id=?", (job_id,)
+                "SELECT job_id, ts, input_text, raw_output, kind FROM debug_jobs WHERE job_id=?", (job_id,)
             ).fetchone()
         return None if row is None else {
             "job_id": row["job_id"], "ts": row["ts"], "input": row["input_text"], "raw_output": row["raw_output"],
+            "kind": row["kind"] or DEFAULT_KIND,
         }
 
     async def get_debug(self, job_id: str) -> dict[str, Any] | None:
@@ -216,9 +296,16 @@ class SummaryStore:
 
     # ---- reads ------------------------------------------------------------------------
 
-    def _list(self, limit: int, before: float | None, status: str | None) -> list[dict[str, Any]]:
+    def _list(
+        self, limit: int, before: float | None, status: str | None, kind: str | None = None
+    ) -> list[dict[str, Any]]:
         sql = "SELECT * FROM summaries"
-        where, params = [], []
+        where, params = [f"status != '{RECORDED}'"], []
+        if kind is None or kind == DEFAULT_KIND:
+            where.append(f"(kind IS NULL OR kind = '{DEFAULT_KIND}')")
+        else:
+            where.append("kind = ?")
+            params.append(kind)
         if before is not None:
             where.append("ts < ?")
             params.append(before)
@@ -234,9 +321,33 @@ class SummaryStore:
         return [_row(r) for r in rows]
 
     async def list_jobs(
-        self, limit: int = 50, before: float | None = None, status: str | None = None
+        self, limit: int = 50, before: float | None = None, status: str | None = None,
+        kind: str | None = None,
     ) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(self._list, limit, before, status)
+        """Jobs sent to a summarizer, newest first (turn summaries unless *kind* names another kind)."""
+        return await asyncio.to_thread(self._list, limit, before, status, kind)
+
+    def _list_records(self, limit: int, before: float | None, session_id: str | None) -> list[dict[str, Any]]:
+        where, params = [f"(kind IS NULL OR kind = '{DEFAULT_KIND}')"], []
+        if before is not None:
+            where.append("ts < ?")
+            params.append(before)
+        if session_id is not None:
+            where.append("session_id = ?")
+            params.append(session_id)
+        params.append(max(1, min(limit, MAX_PAGE)))
+        with self._lock:
+            rows = self._db().execute(
+                f"SELECT * FROM summaries WHERE {' AND '.join(where)} ORDER BY ts DESC, rowid DESC LIMIT ?",
+                params,
+            ).fetchall()
+        return [_row(r) for r in rows]
+
+    async def list_records(
+        self, limit: int = 50, before: float | None = None, session_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Every recorded finished turn (sent or not, deleted sessions included), newest first."""
+        return await asyncio.to_thread(self._list_records, limit, before, session_id)
 
     def _get(self, session_id: str, result_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -260,15 +371,18 @@ class SummaryStore:
         """True when this turn already has a done or failed row (a skipped one may be retried)."""
         return await asyncio.to_thread(self._has_final, session_id, result_id)
 
-    def _jobs_since(self, since: float) -> int:
+    def _jobs_since(self, since: float, kind: str) -> int:
+        which = f"(kind IS NULL OR kind = '{DEFAULT_KIND}')" if kind == DEFAULT_KIND else "kind = ?"
         with self._lock:
             row = self._db().execute(
-                "SELECT COUNT(*) AS n FROM summaries WHERE ts >= ? AND status IN ('done','failed')", (since,)
+                f"SELECT COUNT(*) AS n FROM summaries WHERE ts >= ? AND status IN ('done','failed') AND {which}",
+                (since,) if kind == DEFAULT_KIND else (since, kind),
             ).fetchone()
         return int(row["n"])
 
-    async def jobs_today(self, now: float | None = None) -> int:
-        return await asyncio.to_thread(self._jobs_since, start_of_local_day(now or self._clock()))
+    async def jobs_today(self, now: float | None = None, kind: str = DEFAULT_KIND) -> int:
+        """Jobs sent today by *kind* (each kind has its own count; a recorded turn is no job)."""
+        return await asyncio.to_thread(self._jobs_since, start_of_local_day(now or self._clock()), kind)
 
     def _stats(self, days: int, now: float) -> dict[str, Any]:
         first_day = datetime.fromtimestamp(now).astimezone().replace(
@@ -281,31 +395,37 @@ class SummaryStore:
                 "SELECT date(ts,'unixepoch','localtime') AS day, "
                 "SUM(status IN ('done','failed')) AS jobs, SUM(status='failed') AS failed, "
                 "SUM(status='skipped') AS skipped, COALESCE(SUM(cost_usd),0) AS cost "
-                "FROM summaries WHERE ts >= ? GROUP BY day ORDER BY day",
+                f"FROM summaries WHERE ts >= ? AND {_SENT} GROUP BY day ORDER BY day",
                 (since,),
             ).fetchall()
             reason_status = db.execute(
                 "SELECT status, reason, COUNT(*) AS n FROM summaries WHERE ts >= ? "
-                "AND status IN ('failed','skipped') GROUP BY status, reason ORDER BY n DESC",
+                f"AND status IN ('failed','skipped') AND {_SENT} GROUP BY status, reason ORDER BY n DESC",
                 (since,),
             ).fetchall()
             durations = [
                 r["duration_s"] for r in db.execute(
-                    "SELECT duration_s FROM summaries WHERE ts >= ? AND status='done' AND duration_s IS NOT NULL",
+                    f"SELECT duration_s FROM summaries WHERE ts >= ? AND status='done' AND duration_s IS NOT NULL AND {_SENT}",
                     (since,),
                 )
             ]
             marks = db.execute(
                 "SELECT SUM(mark='good') AS good, SUM(mark='bad') AS bad FROM summaries "
-                "WHERE ts >= ? AND status='done'",
+                f"WHERE ts >= ? AND status='done' AND {_SENT}",
                 (since,),
             ).fetchone()
             totals = db.execute(
                 "SELECT SUM(status IN ('done','failed')) AS jobs, SUM(status='done') AS done, "
                 "SUM(status='failed') AS failed, SUM(status='skipped') AS skipped, "
-                "COALESCE(SUM(cost_usd),0) AS cost FROM summaries WHERE ts >= ?",
+                f"COALESCE(SUM(cost_usd),0) AS cost FROM summaries WHERE ts >= ? AND {_SENT}",
                 (since,),
             ).fetchone()
+            by_kind = db.execute(
+                "SELECT COALESCE(kind, ?) AS kind, SUM(status IN ('done','failed')) AS jobs, "
+                "COALESCE(SUM(cost_usd),0) AS cost FROM summaries WHERE ts >= ? AND status != ? "
+                "GROUP BY COALESCE(kind, ?) ORDER BY kind",
+                (DEFAULT_KIND, since, RECORDED, DEFAULT_KIND),
+            ).fetchall()
         good, bad = int(marks["good"] or 0), int(marks["bad"] or 0)
         marked = good + bad
         return {
@@ -325,6 +445,10 @@ class SummaryStore:
                 "failed": int(totals["failed"] or 0), "skipped": int(totals["skipped"] or 0),
                 "cost_usd": float(totals["cost"] or 0.0),
             },
+            "by_kind": [
+                {"kind": r["kind"], "jobs": int(r["jobs"] or 0), "cost_usd": float(r["cost"] or 0.0)}
+                for r in by_kind
+            ],
             "median_duration_s": round(median(durations), 3) if durations else None,
             "marked": marked,
             "good": good,
