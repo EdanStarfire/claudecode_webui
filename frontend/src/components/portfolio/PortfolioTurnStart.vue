@@ -4,6 +4,7 @@
       <h4 data-testid="turn-start-label">{{ label }}</h4>
       <span v-if="meta" class="pf-start-meta" data-testid="turn-start-meta">{{ meta }}</span>
       <button v-if="canToggle" type="button" class="pf-more" :aria-expanded="expanded ? 'true' : 'false'" data-testid="turn-start-more" @click="expanded = !expanded">{{ expanded ? 'Show less' : 'Show more' }}</button>
+      <CopyIconButton v-if="body.trim()" :key="`c${turn.number}:${sm.message_id}`" class="pf-copy" label="Copy starting message" :get-text="() => body" :partial="!!sm.truncated" data-testid="turn-start-copy" />
     </div>
     <p v-if="shown.context" class="pf-start-context" data-testid="turn-start-context">{{ shown.context }}</p>
     <div ref="bodyEl" class="pf-start-body" :class="{ 'pf-clamped': clamped }" data-testid="turn-start-body">
@@ -25,6 +26,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CopyIconButton from '@/components/common/CopyIconButton.vue'
 import MarkdownView from '@/components/common/MarkdownView.vue'
 import { formatClock, startLabel, startText, waitsElsewhere } from '@/utils/portfolioTurns'
 import { parseInstruction } from '@/utils/relayInstruction'
@@ -79,7 +81,7 @@ watch(() => [props.turn.number, sm.value?.message_id], () => { expanded.value = 
 
 <style scoped>
 .pf-start { margin: 0 0 12px; padding: 8px 12px 8px 10px; border: 1px solid var(--pf-line); border-left: 4px solid var(--pf-accent); border-radius: 8px; background: var(--pf-panel); min-width: 0; }
-.pf-start-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.pf-start-head { display: flex; align-items: center; min-height: 28px; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-text); overflow-wrap: anywhere; }
 .pf-start-meta { font-size: 12px; color: var(--pf-muted); }
 .pf-start-body { min-width: 0; overflow-wrap: anywhere; }
@@ -96,6 +98,8 @@ h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04
 .pf-md :deep(ul), .pf-md :deep(ol) { margin: 4px 0; padding-left: 22px; }
 .pf-md :deep(img) { max-width: 100%; height: auto; }
 .pf-md :deep(a) { color: var(--pf-accent); }
+.pf-copy { margin-left: auto; }
+.pf-more + .pf-copy { margin-left: 0; }
 .pf-more { margin-left: auto; background: transparent; border: 0; padding: 0; min-height: 24px; color: var(--pf-accent); text-decoration: underline; font-size: 12.5px; cursor: pointer; }
 .pf-start-fold { margin-top: 4px; font-size: 12.5px; }
 .pf-start-fold summary { cursor: pointer; color: var(--pf-muted); }

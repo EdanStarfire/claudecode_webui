@@ -108,7 +108,7 @@ for (const theme of THEME_SET) {
       expect((await body.boundingBox())!.height).toBeGreaterThan(collapsedH);
       await expect(page.getByTestId('turn-start-body')).toContainText('could not verify');
       await frame(page, theme, 'long message expanded in place', frames);
-      // reading order: question, then the response; the block takes no focus and holds no controls besides Show more
+      // reading order: question, then the response; the block takes no focus and holds no controls besides Show more and Copy
       expect(await page.evaluate(() => {
         const a = document.querySelector('[data-testid=turn-start]')!, b = document.querySelector('[data-testid=turn-message]')!;
         return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
