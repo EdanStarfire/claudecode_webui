@@ -10,6 +10,7 @@
         <MarkdownView :content="text" />
       </div>
       <p v-if="finalMessage?.truncated" class="pf-trunc">Shown up to {{ finalMessage.text.length.toLocaleString() }} of {{ finalMessage.total_chars.toLocaleString() }} characters. Open the session at this turn for the full text.</p>
+      <StructuredOutputBlock v-if="!text && structured" class="pf-spaced" :value="structured" />
       <p v-else-if="!text && !banner" class="pf-empty">No message in this turn.</p>
     </template>
     <template v-else>
@@ -27,6 +28,7 @@
 import { computed, ref, watch } from 'vue'
 import CopyIconButton from '@/components/common/CopyIconButton.vue'
 import MarkdownView from '@/components/common/MarkdownView.vue'
+import StructuredOutputBlock from '@/components/tools/StructuredOutputBlock.vue'
 import { countsLine, formatClock, interruptedBy, messageTitle, rendersMarkdown, snippet300 } from '@/utils/portfolioTurns'
 
 // Issue #2460: the deterministic message block. Finished turns: the final message as sanitised markdown.
@@ -40,6 +42,8 @@ watch(() => props.expand, (n) => { if (n) more.value = true })
 
 const finalMessage = computed(() => props.turn.final_message)
 const text = computed(() => (typeof finalMessage.value?.text === 'string' ? finalMessage.value.text : ''))
+// Issue #2722: a turn whose final message is empty shows its stored structured result instead
+const structured = computed(() => props.turn.structured_output?.value ?? null)
 const markdown = computed(() => rendersMarkdown(props.turn))
 const title = computed(() => messageTitle(props.turn))
 const snip = computed(() => snippet300(text.value))

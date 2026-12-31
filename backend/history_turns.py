@@ -564,6 +564,25 @@ def _final_message(rec: dict | None) -> dict | None:
     }
 
 
+STRUCTURED_OUTPUT_MAX_BYTES = 256 * 1024
+
+
+def _structured_output(rec: dict | None) -> dict | None:
+    """``{value, truncated}`` of a result record that carries a structured result
+    (issue #2722), else None. ``value`` is dropped (null) above the size cap."""
+    if rec is None or rec.get("type") != "result":
+        return None
+    meta = rec.get("metadata")
+    value = meta.get("structured_output") if isinstance(meta, dict) else None
+    if value is None:
+        return None
+    try:
+        oversized = len(json.dumps(value, ensure_ascii=False)) > STRUCTURED_OUTPUT_MAX_BYTES
+    except (TypeError, ValueError):
+        return None
+    return {"value": None if oversized else value, "truncated": oversized}
+
+
 @dataclass
 class TurnRead:
     turn: dict
@@ -653,6 +672,7 @@ def read_turn(
         "trigger_detail": detail,
         "starting_message": _starting_message(opening, source, detail),
         "final_message": _final_message(tail.final),
+        "structured_output": _structured_output(tail.terminal),
         "pending_prompts": tail.pending if is_latest else [],
         "tool_calls": forward.calls,
         "tool_calls_total": forward.total,

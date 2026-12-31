@@ -81,6 +81,7 @@ import ExitPlanModeToolHandler from '@/components/tools/ExitPlanModeToolHandler.
 import AskUserQuestionToolHandler from '@/components/tools/AskUserQuestionToolHandler.vue'
 import SendCommToolHandler from '@/components/tools/SendCommToolHandler.vue'
 import SendMessageToolHandler from '@/components/tools/SendMessageToolHandler.vue'
+import StructuredOutputToolHandler from '@/components/tools/StructuredOutputToolHandler.vue'
 
 const props = defineProps({
   toolCall: { type: Object, required: true }
@@ -161,6 +162,7 @@ const toolHandlers = {
   'AskUserQuestion': AskUserQuestionToolHandler,
   'mcp__legion__send_comm': SendCommToolHandler,
   'SendMessage': SendMessageToolHandler,
+  'StructuredOutput': StructuredOutputToolHandler,
 }
 
 const toolHandlerComponent = computed(() => {

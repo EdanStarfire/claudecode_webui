@@ -36,7 +36,7 @@ PROFILE_AREAS: dict[str, set[str]] = {
     "permissions": {
         "permission_mode", "deny_unattended_permission_prompts",
         "allowed_tools", "disallowed_tools",
-        "additional_directories", "setting_sources",
+        "additional_directories", "setting_sources", "disable_builtin_tools",
         "auto_mode_environment", "auto_mode_allow", "auto_mode_soft_deny",
         "auto_mode_hard_deny", "auto_mode_classify_all_shell",
         "auto_mode_classifier_model",
@@ -61,7 +61,7 @@ PROFILE_AREAS: dict[str, set[str]] = {
     "features": {
         "history_distillation_enabled", "archive_on_reset_delete",
         "auto_memory_mode", "auto_memory_directory",
-        "task_tools_mode",
+        "task_tools_mode", "output_schema",
         "skill_creating_enabled", "enable_streaming_text",
         "max_subagent_spawn_depth", "extra_env",
         "disable_web_fetch", "disable_file_mentions", "disable_idle_compaction",

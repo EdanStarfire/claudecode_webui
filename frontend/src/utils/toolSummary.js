@@ -223,6 +223,10 @@ export function generateToolSummary(toolCall, status) {
       return 'ExitPlanMode: Plan submitted'
     }
 
+    case 'StructuredOutput': {
+      return 'StructuredOutput: Structured result'
+    }
+
     case 'BashOutput': {
       const bashId = input.bash_id || 'unknown'
       return `BashOutput: Read output from ${bashId}`

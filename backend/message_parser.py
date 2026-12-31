@@ -1209,6 +1209,12 @@ class ResultMessageHandler(MessageHandler):
                 "api_error_status": message_data.get("api_error_status"),
             }
         }
+        # Issue #2722: only present when an output schema produced a result, so
+        # records of sessions without one stay byte-identical.
+        if message_data.get("structured_output") is not None:
+            extracted["metadata"]["structured_output"] = message_data["structured_output"]
+        if message_data.get("structured_output_status"):
+            extracted["metadata"]["structured_output_status"] = message_data["structured_output_status"]
 
         return extracted
 

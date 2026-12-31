@@ -108,6 +108,8 @@ def build_router(webui) -> APIRouter:
             bare_mode=request.bare_mode,
             env_scrub_enabled=request.env_scrub_enabled,
             restricted_mode=request.restricted_mode,
+            disable_builtin_tools=request.disable_builtin_tools,
+            output_schema=request.output_schema,
             recording_enabled=request.recording_enabled,
             max_subagent_spawn_depth=request.max_subagent_spawn_depth,
             disable_web_fetch=request.disable_web_fetch,

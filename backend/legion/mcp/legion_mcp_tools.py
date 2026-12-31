@@ -1092,7 +1092,10 @@ class LegionMCPTools:
                 resolved.get('thinking_budget_tokens') or _pc.get('thinking_budget_tokens')
             )
             effort = resolved.get('effort') or _pc.get('effort')
-            setting_sources = resolved.get('setting_sources') or _pc.get('setting_sources')
+            # Issue #2722: [] means "no settings sources", so only None falls back to the parent.
+            setting_sources = resolved.get('setting_sources')
+            if setting_sources is None:
+                setting_sources = _pc.get('setting_sources')
             additional_directories = (
                 resolved.get('additional_directories') or _pc.get('additional_directories')
             )

@@ -111,6 +111,15 @@
         @update:value="$emit('update:value', $event)"
       />
 
+      <JsonTextareaWidget
+        v-else-if="field.widget === 'json-textarea'"
+        :value="value"
+        :disabled="isDisabled"
+        :placeholder="field.placeholder || ''"
+        :rows="field.rows || 8"
+        @update:value="$emit('update:value', $event)"
+      />
+
       <RangeSliderWidget
         v-else-if="field.widget === 'range-slider'"
         :value="value"
@@ -221,6 +230,7 @@ import TagInputWidget from './TagInputWidget.vue'
 import ToggleWidget from './ToggleWidget.vue'
 import TextInputWidget from './TextInputWidget.vue'
 import TextareaWidget from './TextareaWidget.vue'
+import JsonTextareaWidget from './JsonTextareaWidget.vue'
 import RangeSliderWidget from './RangeSliderWidget.vue'
 import DirListWidget from './DirListWidget.vue'
 import SandboxSubSectionWidget from './SandboxSubSectionWidget.vue'

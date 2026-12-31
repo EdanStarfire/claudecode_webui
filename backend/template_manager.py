@@ -361,6 +361,8 @@ class TemplateManager:
         bare_mode: bool | None = None,
         env_scrub_enabled: bool | None = None,
         restricted_mode: bool | None = None,
+        disable_builtin_tools: bool | None = None,
+        output_schema: dict | None = None,
         recording_enabled: bool | None = None,
         max_subagent_spawn_depth: int | None = None,
         disable_web_fetch: bool | None = None,  # Issue #2287
@@ -483,6 +485,8 @@ class TemplateManager:
             "bare_mode": bare_mode,
             "env_scrub_enabled": env_scrub_enabled,
             "restricted_mode": restricted_mode,
+            "disable_builtin_tools": disable_builtin_tools,
+            "output_schema": output_schema,
             "recording_enabled": recording_enabled,
             "max_subagent_spawn_depth": max_subagent_spawn_depth,
             "disable_web_fetch": disable_web_fetch,

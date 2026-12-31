@@ -1,6 +1,6 @@
 """Config-field validation for the relay attachment (issue #2103).
 
-Called at every tier's write path (profile, template, session) so a bad value is
+Also the shared config-save gate for ``output_schema`` (issue #2722). Called at every tier's write path (profile, template, session) so a bad value is
 rejected where it is entered rather than at session start.
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
+from ..output_schema import validate_output_schema
 from .adapters import get_spec
 from .footer import validate_footer_template
 from .safety import validate_handle
@@ -85,6 +86,7 @@ def validate_relay_config(config: Mapping | None, tier: str) -> None:
     """
     if not config:
         return
+    validate_output_schema(config.get("output_schema"))  # issue #2722: shared config-save gate
     validate_assigned_secrets(config.get("assigned_secrets"))
     if config.get("relay_id") is not None and not isinstance(config["relay_id"], str):
         raise ValueError("relay_id must be a string")
