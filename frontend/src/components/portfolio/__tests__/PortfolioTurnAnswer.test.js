@@ -317,9 +317,18 @@ describe('questions', () => {
     kind: 'question', request_id: 'q1', tool: 'AskUserQuestion', answerable: true, input: { questions: qs },
     questions: qs.map((x) => ({ question: x.question, header: x.header, multi_select: !!x.multiSelect, options: x.options })), ...over,
   })
-  it('one single-select question: the option click answers with updated_input echoing the original questions', async () => {
+  it('issue #2710: one single-select question: an option click only marks it, Send answer sends once with the last choice', async () => {
     await openWaiting([ask()])
+    expect(tid('turn-send-answer').disabled).toBe(true)
+    await click(qa('[data-testid="turn-option"]')[0])
+    expect(permPosts()).toHaveLength(0)
+    expect(tid('turn-send-answer').disabled).toBe(false)
     await click(qa('[data-testid="turn-option"]')[1])
+    expect(permPosts()).toHaveLength(0)
+    const opts = qa('[data-testid="turn-option"]')
+    expect(opts[0].getAttribute('aria-pressed')).toBe('false')
+    expect(opts[1].getAttribute('aria-pressed')).toBe('true')
+    await click(tid('turn-send-answer'))
     expect(permPosts()).toEqual([['/api/sessions/a/permission/q1', { decision: 'allow', updated_input: { questions: QS, answers: { 'Which strategy?': 'Blue/green' } } }]])
   })
   it('each option is listed once (the answer buttons replace the read-only list)', async () => {
@@ -347,7 +356,7 @@ describe('questions', () => {
     await click(tid('turn-send-answer'))
     expect(permPosts()[0][1].updated_input).toEqual({ questions: MQ, answers: { Pick: 'X, Z, zed' } })
   })
-  it('issue #2483: a note is collapsed until opened; a note on a single-select turns the click into choose + Send answer', async () => {
+  it('issue #2483: a note is collapsed until opened; a note entered before choosing is sent with the answer', async () => {
     await openWaiting([ask()])
     expect(tid('turn-note')).toBe(null)
     await click(tid('turn-note-toggle'))
@@ -359,11 +368,28 @@ describe('questions', () => {
     expect(permPosts()).toEqual([['/api/sessions/a/permission/q1', { decision: 'allow', updated_input: {
       questions: QS, answers: { 'Which strategy?': 'Blue/green' }, annotations: { 'Which strategy?': { notes: 'but keep the old endpoint' } } } }]])
   })
-  it('issue #2483: an empty or whitespace note keeps the one-click answer and sends no annotations', async () => {
+  it('issue #2710: a note entered after choosing is sent with the answer; a whitespace note sends no annotations', async () => {
+    await openWaiting([ask()])
+    await click(qa('[data-testid="turn-option"]')[1])
+    await click(tid('turn-note-toggle'))
+    await type(tid('turn-note'), ' later ')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()[0][1].updated_input.annotations).toEqual({ 'Which strategy?': { notes: 'later' } })
+  })
+  it('issue #2710: own-words text is kept when an option is chosen and the option is the answer sent', async () => {
+    await openWaiting([ask()])
+    await type(tid('turn-own-words'), 'mine')
+    await click(qa('[data-testid="turn-option"]')[0])
+    expect(tid('turn-own-words').value).toBe('mine')
+    await click(tid('turn-send-answer'))
+    expect(permPosts()[0][1].updated_input.answers).toEqual({ 'Which strategy?': 'Canary' })
+  })
+  it('issue #2710: a whitespace note sends no annotations', async () => {
     await openWaiting([ask()])
     await click(tid('turn-note-toggle'))
     await type(tid('turn-note'), '   ')
     await click(qa('[data-testid="turn-option"]')[0])
+    await click(tid('turn-send-answer'))
     expect(permPosts()[0][1].updated_input).toEqual({ questions: QS, answers: { 'Which strategy?': 'Canary' } })
   })
   it('issue #2483: notes work with multi-select and Other, each tied to its own question', async () => {
