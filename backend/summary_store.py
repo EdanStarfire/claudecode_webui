@@ -145,6 +145,8 @@ class SummaryStore:
         for name, kind in _ADDED_COLUMNS:
             if name not in have:
                 conn.execute(f'ALTER TABLE summaries ADD COLUMN "{name}" {kind}')
+        if "ask_marks" not in have:  # issue #2731: marks of the single asks (JSON list parallel to ``asks``)
+            conn.execute("ALTER TABLE summaries ADD COLUMN ask_marks TEXT")
         have_debug = {r["name"] for r in conn.execute("PRAGMA table_info(debug_jobs)")}
         if "kind" not in have_debug:
             conn.execute("ALTER TABLE debug_jobs ADD COLUMN kind TEXT")
