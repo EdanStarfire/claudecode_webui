@@ -172,7 +172,17 @@ for (const theme of THEME_SET) {
       await expect(page.getByTestId('turn-send-answer')).toBeDisabled();
       await shot(page, theme, vp.name, '04-question');
 
-      // issue #2483: note collapsed -> expanded with text; a note turns the option click into choose + Send answer
+      // issue #2710: marking an option sends nothing and enables Send answer; another option moves the mark
+      await page.getByTestId('turn-option').nth(0).click();
+      await expect(page.getByTestId('turn-send-answer')).toBeEnabled();
+      await shot(page, theme, vp.name, '04a-question-marked');
+      await page.getByTestId('turn-option').nth(1).click();
+      await expect(page.getByTestId('turn-option').nth(0)).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByTestId('turn-option').nth(1)).toHaveAttribute('aria-pressed', 'true');
+      expect(posts).toHaveLength(0);
+      await shot(page, theme, vp.name, '04c-question-changed');
+
+      // issue #2483: note collapsed -> expanded with text; an option click only marks it
       await expect(page.getByTestId('turn-note')).toHaveCount(0);
       await page.getByTestId('turn-note-toggle').click();
       await page.getByTestId('turn-note').fill('Blue/green, but keep the old endpoint for now');
@@ -283,6 +293,9 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await openPanel(page, 'ans-q');
   settle('ans-q');
   await page.getByTestId('turn-option').nth(1).click();
+  expect(posts).toHaveLength(0);
+  await expect(page.getByTestId('turn-option').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('turn-send-answer').click();
   await expect(page.getByTestId('turn-answered')).toContainText('You answered');
   await expect(page.getByTestId('turn-question-answer')).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
@@ -322,7 +335,7 @@ test('question answers, double click, multi prompt hand-over', async ({ browser 
   await context.close();
 });
 
-test('issue #2483: a note rides along as annotations; whitespace-only keeps one-click', async ({ browser }) => {
+test('issue #2483: a note rides along as annotations; an option click alone never sends (issue #2710)', async ({ browser }) => {
   const { context, page } = await open(browser, 'light', VIEWPORTS[0].size);
   await openPanel(page, 'ans-q');
   await page.getByTestId('turn-note-toggle').click();
