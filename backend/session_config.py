@@ -13,6 +13,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
+from .output_schema import validate_output_schema
 from .relay.validation import validate_assigned_secrets, validate_relay_config
 
 
@@ -95,6 +96,12 @@ class SessionConfig(BaseModel):
     # ignores project/user settings files, confines file tools to the working
     # directory. Rejected outright by the CLI when combined with bypassPermissions.
     restricted_mode: bool = False
+    # Issue #2722: True removes every built-in tool (SDK tools=[]); independent of
+    # allowed_tools, which only pre-approves. None/False = today's behavior.
+    disable_builtin_tools: bool | None = None
+    # Issue #2722: JSON Schema (root object) sent as output_format; the result is stored
+    # as structured_output on the result record. None = no structured output.
+    output_schema: dict | None = None
 
     # Model
     model: str | None = None
@@ -107,6 +114,7 @@ class SessionConfig(BaseModel):
     additional_directories: list[str] | None = None
     cli_path: str | None = None
     process_wrapper: str | None = None
+    # None = default (user, project, local); [] = none (issue #2722).
     setting_sources: list[str] | None = None
 
     # Sandbox
@@ -218,6 +226,12 @@ class SessionConfig(BaseModel):
         validate_relay_config({info.field_name: v}, "session")
         return v
 
+    @field_validator("output_schema")
+    @classmethod
+    def _validate_output_schema(cls, v):
+        validate_output_schema(v)
+        return v
+
     @field_validator("model", "auto_mode_classifier_model")
     @classmethod
     def _normalize_model(cls, v):
@@ -237,7 +251,8 @@ CONFIG_FIELDS: set[str] = {
     "auto_mode_hard_deny", "auto_mode_classify_all_shell",
     "auto_mode_classifier_model",
     "system_prompt", "override_system_prompt",
-    "allowed_tools", "disallowed_tools", "restricted_mode", "model",
+    "allowed_tools", "disallowed_tools", "restricted_mode",
+    "disable_builtin_tools", "output_schema", "model",
     "thinking_mode", "thinking_budget_tokens", "effort",
     "additional_directories", "cli_path", "process_wrapper", "setting_sources",
     "sandbox_enabled", "sandbox_config",

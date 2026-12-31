@@ -39,6 +39,7 @@ from .session_lifecycle import (  # noqa: F401 — re-exported; see module docst
     transition,
     transition_processing,
 )
+from .setting_sources_migration import migrate_empty_setting_sources
 from .slug_utils import slugify_name
 from .template_manager import TemplateManager
 
@@ -572,6 +573,8 @@ class SessionManager:
         try:
             self.data_dir.mkdir(exist_ok=True)
             self.sessions_dir.mkdir(exist_ok=True)
+            # Issue #2722: before anything loads, so [] ("no sources") only ever means a new choice
+            await asyncio.to_thread(migrate_empty_setting_sources, self.data_dir)
             await self._load_existing_sessions()
             session_logger.info(f"SessionManager initialized with {len(self._active_sessions)} existing sessions")
         except Exception as e:
