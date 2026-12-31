@@ -138,5 +138,10 @@ onMounted(() => store.loadStatus())
 .section-body { flex: 1; padding: 20px; overflow-y: auto; max-width: 760px; }
 .sum-count { width: 6rem; }
 .sum-limit { width: 8rem; }
-@media (pointer: coarse) { .form-check-input, .btn, .form-select { min-height: 44px; } }
+@media (pointer: coarse) {
+  .btn, .form-select { min-height: 44px; }
+  /* The 44 px target is a transparent hit area on the label (also covers the switch); the switch keeps its size. */
+  .form-switch .form-check-label { position: relative; display: inline-block; }
+  .form-switch .form-check-label::before { content: ''; position: absolute; top: -10px; bottom: -10px; right: 0; left: -2.5em; }
+}
 </style>
