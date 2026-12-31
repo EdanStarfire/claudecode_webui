@@ -63,6 +63,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useNotificationTrayStore } from '@/stores/notificationTray'
+import { notificationQuery, openNotificationTarget } from '@/utils/notificationTarget'
 import { getRelativeTime } from '@/utils/time'
 
 const router = useRouter()
@@ -80,10 +81,8 @@ function toggleOpen() {
 }
 
 function onEntryClick(entry) {
-  const sessionId = trayStore.markReadAndNavigate(entry.id)
-  if (sessionId) {
-    router.push(`/session/${sessionId}`)
-  }
+  const target = trayStore.markReadAndNavigate(entry.id)
+  if (target) openNotificationTarget(router, notificationQuery(target))
   open.value = false
 }
 

@@ -17,7 +17,7 @@ npm run test:e2e       # Playwright (tests/e2e/*.spec.ts)
 - **`frontend/dist/` is tracked and served by the backend**. A PR that changes `frontend/src` rebuilds dist (`npm run build`) and commits it; docs-only PRs do not build. There is no `static/` directory: never create, edit or reference build output outside `frontend/dist/`.
 - Heavy commands (vitest, the gate, each Playwright run) run under the gate lock (root CLAUDE.md, "Running Tests"). Run **each e2e spec file separately** (`npx playwright test <spec>`), never the whole suite at once.
 - Equivalence suites (`src/stores/__tests__/*Equivalence.test.js`, `message.scale.test.js`) read the gitignored `backend/tests/fixtures/generated/`: run `uv run pytest backend/tests/test_equivalence_replay_generation.py` first, and again when `backend/tests/fixtures/raw/` changes.
-- Playwright (`playwright.config.ts`) starts a real Backend with the mock SDK (`--mock-sdk --no-auth`) and Vite; env: `E2E_BACKEND_PORT`, `E2E_FRONTEND_PORT`, `E2E_DATA_DIR` (default `data-e2e/`), `E2E_SHOTS_DIR` (evidence frames / contact sheets). `reuseExistingServer` is on outside CI.
+- Playwright (`playwright.config.ts`) starts a real Backend with the mock SDK (`--mock-sdk --no-auth`) and Vite; env: `E2E_BACKEND_PORT`, `E2E_FRONTEND_PORT`, `E2E_DATA_DIR` (default `data-e2e/`), `E2E_SHOTS_DIR` (evidence frames / contact sheets).
 - **UI PR evidence**: a PR that changes visible UI attaches real-app screenshots (production build or dev server against a real Backend) at desktop and 360/390 px, in each affected theme, and names the e2e spec that produced them.
 
 ## Stack and layout
@@ -32,12 +32,10 @@ frontend/src/
   composables/           # use*.js; usePortfolio* hold the Portfolio controllers
   utils/                 # pure helpers (no Vue where possible)
   components/<area>/     # analytics audit common configuration layout legion messages
-                         # portfolio project relay session settings statusbar tasks tools
   assets/                # styles.css, tool-theme.css, portfolio-theme.css
-frontend/tests/e2e/      # Playwright specs, helpers/ (fixtures, contactSheet, contrast), ../helpers (seed, server)
 ```
 
-New components go into the matching `components/<area>/` folder; add a folder only for a new functional area. Names: camelCase variables/actions, PascalCase components and component files, kebab-case CSS classes, UPPER_SNAKE constants.
+New components go into the matching `components/<area>/` folder; add a folder only for a new functional area.
 
 ## Routing
 
@@ -86,7 +84,7 @@ Unread is a **counter comparison, never a clock comparison**: `sessionStore.isUn
 
 ## Theme tokens (Portfolio)
 
-All Portfolio colours come from `assets/portfolio-theme.css` (`--pf-*`, defined for all four themes); only that file may hold colour literals, everything else derives from `--bs-*`. `src/__tests__/portfolioNoColorLiterals.test.js` scans every file whose path matches `/portfolio/i` (and the At a Glance files) for hex / `rgb()` / named colours with no escape hatch; `src/assets/__tests__/portfolioTheme.test.js` holds the contrast gates (documented exceptions are listed there and must not get worse). Relay UI uses theme variables only (no hex/rgb in `components/relay/`).
+All Portfolio colours come from `assets/portfolio-theme.css` (`--pf-*`, defined for all four themes); only that file may hold colour literals, everything else derives from `--bs-*`. `src/__tests__/portfolioNoColorLiterals.test.js` scans every file whose path matches `/portfolio/i` (and the At a Glance files) for hex / `rgb()` / named colours with no escape hatch; Relay UI uses theme variables only (no hex/rgb in `components/relay/`).
 
 **State accents**: the session bucket (working / waiting / error / idle / off; ephemeral none) is ONE pure rule, `utils/sessionBucket.js` (top bar and At a Glance). Top bar = which of working / waiting / error are present, never counts; panel header = the SESSION's bucket, never the viewed turn's.
 
@@ -135,6 +133,7 @@ Code: `components/portfolio/`, `composables/usePortfolio*.js`, `utils/portfolio*
 **Turn panel** (`usePortfolioTurnPanel.js` controller, `PortfolioTurnPanel.vue` view; turns API `GET /api/sessions/{id}/turns`, contract in root CLAUDE.md "History, Portfolio and Read State" / `.claude/API_REFERENCE.md`)
 - **Hosts**: any page mounts the panel with `provideTurnPanelHost({routeName})` (`composables/useTurnPanelHost.js`: Esc registry, actions, toasts, menu, docked padding via `hostRootAttrs` on the page root) plus `<TurnPanelLayer />` (lazy panel); no timeline/scope/filters/selection needed. The controller closes on any route other than `hostRoute` and on unmount; `open(id, {opener, fallback, turn})` takes the focus-return element and a fallback. A host adds its own Esc layers through the returned `esc`. Portfolio keeps its own provider with the defaults (`hostRoute 'portfolio'`, root `[data-testid="portfolio-view"]`).
 - URL: `/portfolio?panel=<id>[&turn=N][&run=<archive>]`; open = `router.push`, step/jump = `replace`, switching session while open replaces; close = `router.back()` only if the panel pushed its own entry.
+- **Notification links** (`utils/notificationTarget.js`): a notification with a session opens `?panel=<id>[&turn=N&nrun=R]` over the current host page (At a Glance, Follow-ups, Portfolio; any other page opens At a Glance); `notify` resolves the turn (permission = `waiting_on_turn`, Task Complete = newest ended turn, others the latest) and run from the turns / runs APIs, bounded at 1.5 s, failure = latest turn; the router guard turns `nrun` into `run=<archive>` or drops `turn`. `finished_turn_count` is never a turn number.
 - Modes (`usePortfolioPanelMode`): viewport >= 1100 px (`DESKTOP_MIN_WIDTH`) = non-blocking fly-in (`role=dialog aria-modal=false`) or opt-in split (`role=complementary`, timeline keeps >= 640 px `SPLIT_MIN_TIMELINE`); below that and on phones (<= 600 px full width) it is the modal dialog (scrim, `inert` page, focus trap). Switching mode never remounts the panel (re-classed only).
 - **Read rule**: the panel marks the session read only when open, on the known latest turn, not `waiting_on_you`, not paused, nothing stale, no "New turn" notice; older turns never mark anything. Mark read is otherwise on demand.
 - Live refresh has no polling: watch `[state, is_processing, last_completion_at, latest_message]`, debounce 800 ms, >= 2 s between runs, one in flight. A new latest turn never moves the view: the Next (`›`) button takes an attention state (solid accent fill, one pulse unless reduced motion) with title / `aria-label` / polite live text carrying the count and newest number (`state.notice`). A cached non-final full turn is dropped from the merge once a newer headline contradicts it (rule lives in the store).
@@ -148,7 +147,7 @@ Code: `components/portfolio/`, `composables/usePortfolio*.js`, `utils/portfolio*
 - **Panel search**: the existing `/search` (live or archive twin) through `useMessageSearch(..., {serverOnly, searchUrl})`, never a local fallback. A hit is placed in a turn only on the client (`stores/portfolioSearch.js` caches the `history_index`; `utils/portfolioSearch.js::turnOfOffset`). The panel highlights only the opening message, the final message and the listed tool calls (`hitTarget`); anything else shows a notice plus "Open in session at this match". Esc: list closes, then the search ends (`turnSearch` layer), then the panel.
 - Resource full view from the panel pins the exact turn resource (`openFullViewForResource`) and registers the `resourceViewer` Esc layer; `useFocusTrap({paused})` suspends the panel trap while it is open.
 
-**Performance**: each row is ~16-20 DOM nodes and style recalculation dominates drag/zoom cost on 500+ sessions; keep per-row DOM and per-frame work minimal. Measure with the opt-in `tests/e2e/portfolio-perf.spec.ts` (`PERF=1`, production build).
+**Performance**: each row is ~16-20 DOM nodes and style recalculation dominates drag/zoom cost on 500+ sessions; keep per-row DOM and per-frame work minimal.
 
 ## Testing conventions
 

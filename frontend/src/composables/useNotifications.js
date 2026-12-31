@@ -6,6 +6,7 @@
  * Singleton AudioContext shared across all callers.
  */
 
+import { resolveNotificationTurn } from '@/utils/notificationTarget'
 import {
   getNativeSupport,
   nativeNotificationError,
@@ -446,16 +447,19 @@ export function notify(eventType, context = {}) {
     }
   }
 
-  // Native browser/OS notification channel (independent of sound/TTS)
-  if (nativeChannelActive) {
-    fireNativeNotification(eventType, context)
-  }
-
-  // Tray channel (independent of sound/TTS and native) — lazy import avoids a
-  // static cycle with the Pinia store, which isn't needed by non-tray callers.
+  // Issue #2709: the notification links to the triggering turn. The tray entry is added at once and gets its turn when the
+  // lookup (bounded, a failure means "latest turn") returns; only the native notification waits for it, as its address is fixed
+  // when it is shown. Sound and TTS above never wait.
+  const lookup = (nativeChannelActive || trayChannelActive) && context.sessionId
+    ? resolveNotificationTurn(eventType, context.sessionId).catch(() => ({}))
+    : Promise.resolve({})
+  if (nativeChannelActive) lookup.then((turnInfo) => fireNativeNotification(eventType, { ...context, ...turnInfo }))
+  // lazy import avoids a static cycle with the Pinia store, which isn't needed by non-tray callers.
   if (trayChannelActive) {
     import('@/stores/notificationTray').then(({ useNotificationTrayStore }) => {
-      useNotificationTrayStore().addEntry(eventType, context)
+      const tray = useNotificationTrayStore()
+      const id = tray.addEntry(eventType, context)
+      lookup.then((turnInfo) => tray.setTarget(id, turnInfo))
     }).catch(e => console.warn('Failed to add tray entry:', e))
   }
 }
