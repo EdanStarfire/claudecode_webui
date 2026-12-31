@@ -74,8 +74,9 @@ const shortLabel = (f) => (f.key === 'quiet' ? 'Quiet 5d+' : f.label)
 .pf-bsum-all { padding: 0 4px; font-size: 13px; color: var(--pf-muted); white-space: nowrap; }
 .pf-bchip {
   position: relative;
-  flex: none;
-  max-width: 70%;
+  flex: 0 1 auto; /* shrinks with the row: the name is cut, the × stays visible */
+  min-width: 0;
+  max-width: 100%;
   height: 32px;
   display: inline-flex;
   align-items: center;
@@ -89,8 +90,8 @@ const shortLabel = (f) => (f.key === 'quiet' ? 'Quiet 5d+' : f.label)
   white-space: nowrap;
   cursor: pointer;
 }
-.pf-bchip-text { overflow: hidden; text-overflow: ellipsis; }
-.pf-bchip-x { color: var(--pf-muted); font-size: 15px; line-height: 1; }
+.pf-bchip-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pf-bchip-x { flex: none; color: var(--pf-muted); font-size: 15px; line-height: 1; }
 .pf-bchip:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 /* 44 px hit area through a transparent ::before; the 48 px bar does not grow */
 @media (pointer: coarse) { .pf-bchip::before { content: ''; position: absolute; inset: -6px -2px; } }

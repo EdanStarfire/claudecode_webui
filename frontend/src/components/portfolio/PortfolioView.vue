@@ -211,6 +211,7 @@ const placeholderText = computed(() => {
   min-height: 0;
   display: grid;
   grid-template-rows: auto auto auto 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr); /* a wide control row never widens the page */
   grid-template-areas:
     'pnotice'
     'control'

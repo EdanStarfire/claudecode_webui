@@ -244,6 +244,29 @@ test.describe('Portfolio shell (#2428)', () => {
     expect(failures(rows).map((r) => `${r.theme}/${r.name}: ${r.ratio}`)).toEqual([]);
   });
 
+  test('#2716: a long project name is cut and the chip × stays inside the viewport at 360 and 390', async ({ browser }) => {
+    const api = await getApi();
+    const long = await createProject(api, 'Customer migration programme workstream number 1 with a very long name');
+    await createSession(api, long, 'pf-long');
+    try {
+    for (const vp of [PHONE_360, PHONE_390]) {
+      const { context, page } = await open(browser, 'light', vp, `/portfolio?project=${long}`);
+      const chip = page.getByTestId('portfolio-bar-project-chip');
+      await expect(chip).toBeVisible({ timeout: 20_000 });
+      const x = await chip.locator('.pf-bchip-x').boundingBox();
+      const c = await chip.boundingBox();
+      expect(x!.x + x!.width, `× inside the viewport at ${vp.width}`).toBeLessThanOrEqual(vp.width);
+      expect(c!.x + c!.width).toBeLessThanOrEqual(vp.width);
+      // the zoom controls stay reachable beside it
+      await expect(page.getByTestId('portfolio-control-bar').locator('button', { hasText: '+' }).last()).toBeInViewport();
+      expect(await noHScroll(page)).toBe(true);
+      await context.close();
+    }
+    } finally {
+      await api.delete(`/api/projects/${long}`);
+    }
+  });
+
   test('T8: no horizontal scroll at 360 and 390, header controls all reachable', async ({ browser }) => {
     test.setTimeout(180_000); // 16 cold page loads
     for (const theme of THEMES) {
