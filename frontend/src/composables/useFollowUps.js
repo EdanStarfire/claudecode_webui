@@ -3,7 +3,7 @@ import { api } from '@/utils/api'
 import { useSessionStore } from '@/stores/session'
 import { useFollowUpsStore } from '@/stores/followups'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
-import { REASON_MAX, REPLY_MAX, addDays, errorText, refusalOf, serverToday, validateFollowUpForm } from '@/utils/followups'
+import { REASON_MAX, REPLY_MAX, addDays, errorText, isDate, refusalOf, serverToday, validateFollowUpForm } from '@/utils/followups'
 
 // Issue #2636 (At a Glance AG8): the follow-up actions of the page, created once by `provideAtAGlanceActions` (exposed as
 // `actions.followUps`) and shared by Your next actions, Waiting on others and the Follow up form of Unread rows.
@@ -37,6 +37,14 @@ export function useServerToday() {
   return { today, now }
 }
 
+/** Initial state of the Edit form of `f`: the fields, the values they started from (only changed fields are sent) and the revision. */
+export function editInit(f) {
+  const original = { what: f.what || '', why: f.why || '', direction: f.direction === 'others' ? 'others' : 'you', who: f.who || '', due: isDate(f.due) ? f.due : '' }
+  return { ...original, original, baseRevision: f.revision, snapshot: f, gone: false, stale: false }
+}
+/** Edit is offered on open and snoozed items of existing sessions with no reply pending. */
+export const canEdit = (f) => (f.status === 'open' || f.status === 'snoozed') && !f.reply && !f.session_deleted
+
 const rowOf = (id) => document.querySelector(`[data-aag-row="${CSS.escape(id)}"]`)
 
 export function provideFollowUpActions({ host, toast, markRead }) {
@@ -52,7 +60,7 @@ export function provideFollowUpActions({ host, toast, markRead }) {
   const editorOf = (kind, id) => editors.value.find((e) => e.key === keyOf(kind, id)) || null
   const createEditors = computed(() => editors.value.filter((e) => e.kind === 'create'))
   /** Items that left the list while their composer holds a typed reply: shown (with the composer) until sent or cancelled. */
-  const orphans = computed(() => editors.value.filter((e) => e.kind === 'done' && e.gone && !store.items.has(e.id)).map((e) => e.snapshot))
+  const orphans = computed(() => editors.value.filter((e) => (e.kind === 'done' || e.kind === 'edit') && e.gone && !store.items.has(e.id)).map((e) => e.snapshot))
   const nameOf = (sessionId) => sessionStore.sessions.get(sessionId)?.name || sessionId
 
   /** Focus target for "the row is gone": the next (else previous) row's first control, else the section heading. */
@@ -108,6 +116,13 @@ export function provideFollowUpActions({ host, toast, markRead }) {
             toast('info', 'The session was deleted, so its Follow up form was closed.')
             closeEditor(e.key, { restoreFocus: false })
           }
+        } else if (e.kind === 'edit') {
+          // never closed by a live update: an item that is gone or closed keeps the form (and the text) with a notice
+          const item = store.items.get(e.id)
+          const editable = !!item && canEdit(item)
+          if (item) e.snapshot = item
+          e.gone = !editable
+          e.stale = editable && item.revision !== e.baseRevision
         } else if (store.items.has(e.id)) {
           e.snapshot = store.items.get(e.id)
           e.gone = false
@@ -273,6 +288,65 @@ export function provideFollowUpActions({ host, toast, markRead }) {
   /** `until` is a date after today (the caller offers only such dates; the server refuses anything else). */
   const snooze = (f, until, editor) => change(f, 'snooze', { until }, editor)
 
+  /** The Edit form: PATCH only the fields the owner changed; nothing is sent to the session. Keeps the form and text on any failure. */
+  async function edit(f, editor) {
+    const id = f.followup_id
+    if (editor.busy || busy(id) || editor.gone) return false
+    editor.error = ''
+    const due = isDate(editor.due) ? editor.due : null
+    const errors = validateFollowUpForm({ what: editor.what, why: editor.why, direction: editor.direction, who: editor.who, due }, '')
+    if (editor.snapshot?.status === 'snoozed' && due && due <= today.value) errors.due = 'A snoozed item needs a date after today.'
+    editor.errors = errors
+    if (Object.keys(errors).length) return false
+    if (editor.stale) {
+      // the item changed elsewhere: nothing is overwritten by this click; the owner reviews the row and saves again
+      editor.baseRevision = editor.snapshot.revision
+      editor.stale = false
+      editor.error = SEND_CONFLICT
+      return false
+    }
+    const o = editor.original
+    const changes = {}
+    if (editor.what.trim() !== o.what) changes.what = editor.what.trim()
+    if (editor.why.trim() !== o.why) changes.why = editor.why.trim() || null
+    if (editor.direction !== o.direction) changes.direction = editor.direction
+    if (editor.direction === 'others' && editor.who.trim() !== o.who) changes.who = editor.who.trim()
+    if ((due || '') !== o.due) changes.due = due
+    if (!Object.keys(changes).length) {
+      closeEditor(editor.key)
+      return true
+    }
+    setBusy(id, true)
+    editor.busy = true
+    try {
+      const res = await api.patch(`/api/sessions/${f.session_id}/followups/${id}`, { ...changes, expected_revision: editor.baseRevision })
+      setNote(id, '')
+      if (res?.followup) store.upsert(res.followup)
+      closeEditor(editor.key, { restoreFocus: false })
+      await nextTick()
+      const button = rowOf(id)?.querySelector('[data-testid="aag-fu-edit"]')
+      if (button) button.focus()
+      else refocus(id, null, focusFallback(id))
+      return true
+    } catch (error) {
+      const refusal = refusalOf(error)
+      if (refusal?.code === 'validation' && refusal.field) {
+        editor.errors = { [refusal.field]: refusal.message }
+        editor.error = refusal.message
+      } else {
+        editor.error = failure(f, error)
+        if (refusal?.code === 'revision_conflict' && refusal.current) {
+          editor.baseRevision = refusal.current.revision
+          editor.stale = false
+        }
+      }
+      return false
+    } finally {
+      editor.busy = false
+      setBusy(id, false)
+    }
+  }
+
   function openSession(f, opener, turn = null) {
     const fallback = () => {
       const { neighbour, heading } = focusFallback(f.followup_id)
@@ -319,6 +393,6 @@ export function provideFollowUpActions({ host, toast, markRead }) {
 
   return {
     today, editors, createEditors, orphans, notes, busy, sendReply, resend, dismissUndelivered, editorOf, openEditor, closeEditor, toggleEditor,
-    done, ignore, snooze, reopen, openSession, submitCreate, setNote, closeStamp,
+    done, ignore, snooze, reopen, edit, openSession, submitCreate, setNote, closeStamp,
   }
 }
