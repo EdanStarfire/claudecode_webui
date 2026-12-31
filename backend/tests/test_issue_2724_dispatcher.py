@@ -802,11 +802,11 @@ class TestBoundedWait:
         for sid in sids:
             await env.finish_turn(sid)
         await env.settle(lambda: env.dispatcher.snapshot()["ready"] > 30 and not env.dispatcher._waiting
-                         and len(env.dispatcher._tasks) <= 6, timeout=20)
+                         and len(env.dispatcher._tasks) <= 12, timeout=20)
         d = env.dispatcher
         # one in flight; the rest are plain records in a dict: no task, no timer, no input text yet
         assert d.snapshot()["in_flight"] <= 1
-        assert len(d._tasks) <= 6  # the pump, the running job and a result read at most
+        assert len(d._tasks) <= 12  # a few (pump, running job, result read, recordings): never one per waiting job
         assert all(job.input_text == "" for job in d._ready.values())
         assert not d._waiting
         await env.idle(timeout=60)

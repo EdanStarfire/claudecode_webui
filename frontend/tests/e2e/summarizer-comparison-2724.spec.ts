@@ -45,7 +45,7 @@ const STATS = {
     { day: '2026-12-30', jobs: 18, failed: 2, skipped: 2, cost_usd: 0.0351 },
     { day: '2026-12-31', jobs: 9, failed: 0, skipped: 0, cost_usd: 0.0193 },
   ],
-  median_duration_s: 2.6, marked: 12, good: 10, bad: 2, good_share: 10 / 12,
+  median_duration_s: 2.6, unmarked: 26, asks: { total: 6, marked: 4, right: 3, wrong: 1, right_share: 0.75, right_without_followup: 2 }, marked: 12, good: 10, bad: 2, good_share: 10 / 12,
 };
 const INPUT = `BEGIN UNTRUSTED 3f9a0c1d7b2e4a58\nStarting message:\nLook at why the nightly export job is slow and tell me what to change.\n\nFinal message:\nI profiled the nightly export. Most of the time goes into one query that scans the whole orders table once per customer. I added an index in a scratch branch and the run dropped from 41 to 6 minutes.\n\n${QUESTION}\n\nTool calls:\n- Bash: python profile_export.py\n- Edit: migrations/0042_orders_index.sql\nEND UNTRUSTED 3f9a0c1d7b2e4a58\n`;
 const RAW = JSON.stringify({ reason: null, status: 'done', structured_output: { headline: ROWS[0].headline, outcome: 'needs_you', changed: ROWS[0].changed, asks: ROWS[0].asks }, usage: { input_tokens: 1420, output_tokens: 118 }, cost_usd: 0.0019, model: 'claude-haiku-5-5' }, null, 2);
@@ -128,8 +128,8 @@ test('the comparison page lists jobs, totals, marks Good and Bad and opens the k
   await expect(rows.nth(3).getByTestId('row-summary')).toContainText('No summary text is kept');
   await expect(page.getByTestId('total-good')).toContainText('83 %');
   await expect(page.getByTestId('total-failed')).toContainText('2 × Timed out');
-  // Open turn goes to the turn panel of that session and turn
-  await expect(rows.nth(0).getByTestId('row-open-turn')).toHaveAttribute('href', /panel=a1.*turn=7|turn=7.*panel=a1/);
+  // Open turn is a button (the turn panel opens over this page, issue #2731) and only where the turn can be opened
+  await expect(rows.nth(0).getByTestId('row-open-turn')).toBeVisible();
   await expect(rows.nth(2).getByTestId('row-no-turn')).toBeVisible();
   // marks: Good on row 3, stored through the API; pressing again clears it
   await rows.nth(2).getByTestId('mark-good').click();

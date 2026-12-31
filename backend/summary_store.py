@@ -26,6 +26,7 @@ STATUSES = ("done", "failed", "skipped")
 RECORDED = "recorded"  # a finished turn that was recorded and never sent to a summarizer (issue #2733)
 DEFAULT_KIND = "turn_summary"
 MARKS = ("good", "bad")
+ASK_MARKS = ("right", "wrong")
 JOB_STATUSES = ("done", "failed")  # statuses of jobs that were sent to a summarizer (count for the limit)
 MAX_PAGE = 200
 MAX_STATS_DAYS = 90
@@ -99,10 +100,19 @@ def start_of_local_day(now: float | None = None) -> float:
 def _row(raw: sqlite3.Row) -> dict[str, Any]:
     out = dict(raw)
     out["kind"] = out.get("kind") or DEFAULT_KIND
-    for key in ("changed", "asks", "output"):
+    for key in ("changed", "asks", "ask_marks", "output"):
         value = out.get(key)
         out[key] = json.loads(value) if isinstance(value, str) else None
+    out["ask_marks"] = _aligned_marks(out["asks"], out["ask_marks"])
     return out
+
+
+def _aligned_marks(asks: list | None, marks: list | None) -> list[str | None] | None:
+    """One mark per ask (``None`` = unmarked); rows without asks, or stored before ask marks, have none."""
+    if not asks:
+        return None
+    stored = marks if isinstance(marks, list) else []
+    return [stored[i] if i < len(stored) and stored[i] in ASK_MARKS else None for i in range(len(asks))]
 
 
 class SummaryStore:
@@ -245,6 +255,33 @@ class SummaryStore:
             raise ValueError("mark must be 'good', 'bad' or null")
         return await asyncio.to_thread(self._set_mark, job_id, mark)
 
+    def _set_ask_mark(self, job_id: str, index: int, mark: str | None) -> bool:
+        with self._lock:
+            row = self._db().execute(
+                "SELECT asks, ask_marks FROM summaries WHERE job_id=? AND status='done'", (job_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            asks = json.loads(row["asks"]) if isinstance(row["asks"], str) else None
+            if not asks or not 0 <= index < len(asks):
+                return False
+            stored = json.loads(row["ask_marks"]) if isinstance(row["ask_marks"], str) else None
+            marks = _aligned_marks(asks, stored) or []
+            marks[index] = mark
+            self._db().execute(
+                "UPDATE summaries SET ask_marks=? WHERE job_id=?", (json.dumps(marks), job_id)
+            )
+            self._db().commit()
+            return True
+
+    async def set_ask_mark(self, job_id: str, index: int, mark: str | None) -> bool:
+        """Right / Wrong / cleared mark of one ask; never touches the row's own mark."""
+        if mark is not None and mark not in ASK_MARKS:
+            raise ValueError("mark must be 'right', 'wrong' or null")
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ValueError("index must be an integer")
+        return await asyncio.to_thread(self._set_ask_mark, job_id, index, mark)
+
     # ---- debug capture ----------------------------------------------------------------
 
     def _put_debug(self, job_id: str, input_text: str, raw_output: str, kind: str = DEFAULT_KIND) -> None:
@@ -297,7 +334,8 @@ class SummaryStore:
     # ---- reads ------------------------------------------------------------------------
 
     def _list(
-        self, limit: int, before: float | None, status: str | None, kind: str | None = None
+        self, limit: int, before: float | None, status: str | None, kind: str | None = None,
+        unmarked: bool = False,
     ) -> list[dict[str, Any]]:
         sql = "SELECT * FROM summaries"
         where, params = [f"status != '{RECORDED}'"], []
@@ -306,6 +344,8 @@ class SummaryStore:
         else:
             where.append("kind = ?")
             params.append(kind)
+        if unmarked:  # finished with a summary and no Good / Bad mark (asks do not count)
+            where.append("status = 'done' AND mark IS NULL")
         if before is not None:
             where.append("ts < ?")
             params.append(before)
@@ -322,10 +362,10 @@ class SummaryStore:
 
     async def list_jobs(
         self, limit: int = 50, before: float | None = None, status: str | None = None,
-        kind: str | None = None,
+        kind: str | None = None, unmarked: bool = False,
     ) -> list[dict[str, Any]]:
         """Jobs sent to a summarizer, newest first (turn summaries unless *kind* names another kind)."""
-        return await asyncio.to_thread(self._list, limit, before, status, kind)
+        return await asyncio.to_thread(self._list, limit, before, status, kind, unmarked)
 
     def _list_records(self, limit: int, before: float | None, session_id: str | None) -> list[dict[str, Any]]:
         where, params = [f"(kind IS NULL OR kind = '{DEFAULT_KIND}')"], []
@@ -348,6 +388,20 @@ class SummaryStore:
     ) -> list[dict[str, Any]]:
         """Every recorded finished turn (sent or not, deleted sessions included), newest first."""
         return await asyncio.to_thread(self._list_records, limit, before, session_id)
+
+
+    def _ask_rows(self, since: float) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db().execute(
+                "SELECT session_id, run, turn, asks, ask_marks FROM summaries "
+                "WHERE ts >= ? AND status='done' AND asks IS NOT NULL",
+                (since,),
+            ).fetchall()
+        return [r for r in (_row(x) for x in rows) if r["asks"]]
+
+    async def ask_rows(self, since: float) -> list[dict[str, Any]]:
+        """Done rows of the period that have asks (session, run, turn, asks, ask_marks)."""
+        return await asyncio.to_thread(self._ask_rows, since)
 
     def _get(self, session_id: str, result_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -414,6 +468,9 @@ class SummaryStore:
                 f"WHERE ts >= ? AND status='done' AND {_SENT}",
                 (since,),
             ).fetchone()
+            unmarked = db.execute(
+                f"SELECT COUNT(*) AS n FROM summaries WHERE status='done' AND mark IS NULL AND {_SENT}"
+            ).fetchone()
             totals = db.execute(
                 "SELECT SUM(status IN ('done','failed')) AS jobs, SUM(status='done') AS done, "
                 "SUM(status='failed') AS failed, SUM(status='skipped') AS skipped, "
@@ -450,6 +507,7 @@ class SummaryStore:
                 for r in by_kind
             ],
             "median_duration_s": round(median(durations), 3) if durations else None,
+            "unmarked": int(unmarked["n"]),
             "marked": marked,
             "good": good,
             "bad": bad,
