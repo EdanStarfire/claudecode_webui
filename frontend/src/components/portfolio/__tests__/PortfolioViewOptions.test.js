@@ -8,7 +8,6 @@ import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { apiGet } from '@/utils/api'
 import { STATUS_FILTERS } from '@/utils/portfolioFilter'
-import groupRowSrc from '../PortfolioGroupRow.vue?raw'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 
 vi.mock('@/utils/api', () => ({
@@ -50,9 +49,8 @@ async function setup({ width = null } = {}) {
   const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
   await r.router.isReady()
   await r.router.push('/portfolio')
-  const kan = { kanban_groups: [{ group_id: 'g1', name: 'Next' }], kanban_group_assignments: { alice: 'g1' } }
   useProjectStore(r.pinia).projects = new Map([
-    ['p1', { ...P('p1', 'Alpha', ['alice', 'bob']), ...kan }], ['p2', P('p2', 'Beta', ['dave'])],
+    ['p1', P('p1', 'Alpha', ['alice', 'bob'])], ['p2', P('p2', 'Beta', ['dave'])],
   ])
   const list = [
     sess('alice', { name: 'Zed', created_at: iso(Date.now() - 3 * 86400000) }),
@@ -80,12 +78,12 @@ describe('View section', () => {
     expect(localStorage.getItem('webui-portfolio-group')).toBe('status')
     expect(r.getByTestId('portfolio-scope-summary').textContent).toContain('by status')
   })
-  it('sits after Status (and the #2507 Custom group section) and before Key', async () => {
+  it('sits after Status (and the global group filter) and before Key', async () => {
     const r = await setup()
     await openPanel(r)
     const order = [...r.getByTestId('portfolio-options-panel').querySelectorAll('section')].map((s) => s.getAttribute('data-testid'))
-    expect(order.indexOf('portfolio-options-groups')).toBe(order.indexOf('portfolio-options-status') + 1)
-    expect(order.indexOf('portfolio-options-global-groups')).toBe(order.indexOf('portfolio-options-groups') + 1) // no global groups in this setup: the filter section is hidden
+    expect(order).not.toContain('portfolio-options-groups') // the project group section is retired (#2701)
+    expect(order.indexOf('portfolio-options-global-groups')).toBe(order.indexOf('portfolio-options-status') + 1) // no global groups in this setup: the filter section is hidden
     expect(order.indexOf('portfolio-options-view')).toBe(order.indexOf('portfolio-options-global-groups') + 1)
     expect(order.indexOf('portfolio-options-view')).toBeLessThan(order.indexOf('portfolio-options-key'))
   })
@@ -101,32 +99,14 @@ describe('grouping through the page', () => {
     expect(r.container.querySelector('[data-group-key="st:idle"] .pf-group-cwd')).toBeNull()
     expect(r.container.querySelectorAll('[data-testid="portfolio-caret"]')).toHaveLength(3)
   })
-  it('custom: Project › Group labels; none: no group rows and hierarchy kept', async () => {
+  it('none: no group rows and hierarchy kept; the retired custom grouping is not offered', async () => {
     const r = await setup()
     await openPanel(r)
-    await pick(r, 'group', 'custom')
-    expect(r.container.querySelector('[data-group-key="cg:p1:g1"] .pf-group-name').textContent).toBe('Alpha › Next')
+    expect(r.queryByTestId('portfolio-view-group-custom')).toBeNull()
     await pick(r, 'group', 'none')
     expect(ids(r)).toEqual(['alice', 'bob', 'dave'])
     expect(r.container.querySelector('[data-session-id="alice"]').getAttribute('aria-level')).toBe('1')
     expect(r.container.querySelector('[data-session-id="bob"]').getAttribute('aria-level')).toBe('2')
-  })
-  it('custom label: project part and group name are separate spans, full text in title and aria-label; project shrinks first', async () => {
-    const r = await setup()
-    await openPanel(r)
-    await pick(r, 'group', 'custom')
-    const row = r.container.querySelector('[data-group-key="cg:p1:g1"]')
-    expect(row.querySelector('[data-testid="portfolio-group-qualifier"]').textContent).toBe('Alpha')
-    expect(row.querySelector('[data-testid="portfolio-group-leaf"]').textContent).toBe('Next')
-    expect(row.querySelector('.pf-group-name').getAttribute('data-name-tip')).toBe('Alpha › Next')
-    expect(row.getAttribute('aria-label')).toContain('Alpha › Next')
-    expect(row.querySelector('[data-testid="portfolio-caret"]').getAttribute('aria-label')).toBe('Collapse Alpha › Next')
-    // truncation rule: the project part shrinks ~1000x faster than the group name
-    expect(groupRowSrc).toMatch(/\.pf-group-qual \{[^}]*flex: 0 1000 auto/)
-    expect(groupRowSrc).toMatch(/\.pf-group-leaf \{[^}]*flex: 0 1 auto/)
-    // plain (unqualified) groups render the name only
-    await pick(r, 'group', 'status')
-    expect(r.container.querySelector('[data-group-key="st:idle"] [data-testid="portfolio-group-qualifier"]')).toBeNull()
   })
   it('sort: Name A to Z, independent of the overview sort', async () => {
     const r = await setup()

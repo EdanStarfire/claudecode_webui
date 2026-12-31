@@ -235,11 +235,10 @@ describe('selection bar: Move to global group (#2552 AC4)', () => {
     expect(api.put).toHaveBeenLastCalledWith('/api/global-groups/members', { session_ids: ['d', 'e'], group_id: 'g7' })
   })
 
-  it('the project group button keeps its single-project rule under the new name', async () => {
+  it('the selection bar has no project group move button (issue #2701)', async () => {
     await setup()
     await selectAll(['a', 'b'])
-    expect(tid('portfolio-selection-move').textContent).toBe('Move to project group')
-    expect(tid('portfolio-selection-move').disabled).toBe(true)
+    expect(tid('portfolio-selection-move')).toBeNull()
   })
 })
 

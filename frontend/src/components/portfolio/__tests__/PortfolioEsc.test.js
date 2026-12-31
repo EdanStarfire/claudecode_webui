@@ -6,6 +6,7 @@ import PortfolioView from '@/components/portfolio/PortfolioView.vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { api, apiGet } from '@/utils/api'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 import { createPortfolioEsc, ESC_PRIORITY } from '@/composables/usePortfolioEsc'
@@ -137,17 +138,18 @@ const barOn = () => !!tid('portfolio-selection-bar') && tid('portfolio-selection
 const esc = async (target) => { await fireEvent.keyDown(target || document.activeElement || document.body, { key: 'Escape' }); await flushPromises() }
 const click = async (el) => { await fireEvent.click(el); await flushPromises() }
 const openMenu = async (id) => click(q(`[data-testid="portfolio-session-row"][data-session-id="${id}"] [data-testid="portfolio-menu-button"]`))
-const openGroupMenu = async () => click(q('[data-testid="portfolio-group-row"][data-group-kind="custom"] [data-testid="portfolio-menu-button"]'))
-const groupSetup = { projects: [{ project_id: 'p1', name: 'Alpha', session_ids: ['a', 'b'], order: 0, kanban_groups: [{ group_id: 'g1', name: 'One' }], kanban_group_assignments: { a: 'g1' } }] }
+const openGroupMenu = async () => click(q('[data-testid="portfolio-group-row"][data-group-kind="global"] [data-testid="portfolio-menu-button"]'))
+const groupSetup = { projects: [{ project_id: 'p1', name: 'Alpha', session_ids: ['a', 'b'], order: 0 }] }
 
 async function setup() {
-  localStorage.setItem('webui-portfolio-group', 'custom'); __resetPortfolioViewOptions()
+  localStorage.setItem('webui-portfolio-group', 'global'); __resetPortfolioViewOptions()
   const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: '/portfolio' })
   await r.router.isReady()
   await r.router.push('/portfolio')
   const ui = useUIStore(r.pinia)
   useProjectStore(r.pinia).projects = new Map(groupSetup.projects.map((p) => [p.project_id, p]))
-  useSessionStore(r.pinia).sessions = new Map([sess('a'), sess('b')].map((s) => [s.session_id, s]))
+  useSessionStore(r.pinia).sessions = new Map([sess('a', { global_group_id: 'g1' }), sess('b')].map((s) => [s.session_id, s]))
+  useGlobalGroupsStore(r.pinia).setGroups([{ group_id: 'g1', name: 'One', member_count: 1 }])
   ui.setAppDataStatus('loaded')
   await flushPromises()
   return { ...r, ui }
@@ -279,7 +281,7 @@ describe('Esc layering on the page', () => {
     await askRename()
     await esc()
     await flushPromises()
-    expect(document.activeElement).toBe(q('[data-testid="portfolio-group-row"][data-group-kind="custom"] [data-testid="portfolio-menu-button"]'))
+    expect(document.activeElement).toBe(q('[data-testid="portfolio-group-row"][data-group-kind="global"] [data-testid="portfolio-menu-button"]'))
   })
 })
 

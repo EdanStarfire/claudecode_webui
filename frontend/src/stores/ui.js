@@ -220,11 +220,11 @@ export const useUIStore = defineStore('ui', () => {
     writeStorage('flatSortDirection', dir)
   }
 
-  // Flat-list grouping mode ('none' | 'status' | 'custom' | 'global') — persisted. 'global' (issue #2556) buckets this
+  // Flat-list grouping mode ('none' | 'status' | 'global') — persisted. 'global' (issue #2556) buckets this
   // project's sessions by global group (read / assign only, no management UI in the overview).
   // Issue #1722: replaces the old boolean groupByState. One-time migration below reads
   // the legacy key (true -> 'status', false -> 'none') so existing preferences carry over.
-  const FLAT_GROUP_MODES = ['none', 'status', 'custom', 'global']
+  const FLAT_GROUP_MODES = ['none', 'status', 'global'] // a stored 'custom' (retired project groups) falls through to 'none'
   function loadFlatGroupMode() {
     const stored = readStorage('flatGroupMode', null)
     if (FLAT_GROUP_MODES.includes(stored)) return stored

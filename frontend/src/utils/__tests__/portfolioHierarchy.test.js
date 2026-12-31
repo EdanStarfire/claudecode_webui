@@ -114,10 +114,17 @@ describe('buildPortfolioRows - global grouping (#2551)', () => {
     expect(m.rows.filter((r) => r.type === 'session').map((r) => r.projectName)).toEqual(['Alpha', 'Beta', 'No project', 'Alpha', 'Alpha'])
     expect(m.rows.every((r) => r.type === 'group' || r.depth === 1)).toBe(true)
   })
-  it('single-project scope hides groups without sessions in scope and reports the program-wide total', () => {
+  it('single-project scope shows every defined group, empty ones included, with this project counts and the program-wide total (#2701 AC15, AC17)', () => {
     const m = g({ scope: 'p2' })
-    expect(ids(m)).toEqual(['G:g1', '1:b'])
+    expect(ids(m)).toEqual(['G:g1', '1:b', 'G:g2'])
     expect(m.rows[0]).toMatchObject({ sessionCount: 1, programTotal: 3 })
+    expect(m.rows[2]).toMatchObject({ sessionCount: 0 })
+    // "No global group" only when the project has ungrouped sessions
+    expect(ids(g({ scope: 'p1' }))).toEqual(['G:g1', '1:a', 'G:g2', 'G:none', '1:d', '1:e'])
+  })
+  it('single-project scope with a filter hides empty groups (#2701 AC16)', () => {
+    const m = g({ scope: 'p1', filter: (s) => s.session_id === 'a' })
+    expect(ids(m)).toEqual(['G:g1', '1:a'])
   })
   it('a filter drops empty groups under All', () => {
     const m = g({ filter: (s) => s.session_id === 'a' })

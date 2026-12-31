@@ -6,12 +6,11 @@ import { useUIStore } from '@/stores/ui'
 import { useLegionStore } from '@/stores/legion'
 import { useQueueStore } from '@/stores/queue'
 import { useGlobalGroupsStore } from '@/stores/globalGroups'
-import { globalGroupMenuItems, globalGroupMoveItems, groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { globalGroupMenuItems, globalGroupMoveItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { createPortfolioMenu } from './usePortfolioMenu'
 import { createPortfolioConfirm } from './usePortfolioConfirm'
 import { usePortfolioToastsLifecycle } from './usePortfolioToasts'
 import { createPortfolioFleet } from './usePortfolioFleet'
-import { moveAvailability, moveTargetItems } from '@/utils/portfolioSelection'
 import { createPortfolioBatch, pool } from './usePortfolioBatch'
 import { PHONE_QUERY } from '@/utils/portfolioColumns'
 import { INERT_TURN_PANEL, createPortfolioTurnPanel } from './usePortfolioTurnPanel'
@@ -77,11 +76,6 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const nameOf = (s) => s?.name || s?.session_id
 
   // ---- menu item builders (re-evaluated reactively by the open menu) ------------------------------
-  function projectInfo(session) {
-    const p = session?.project_id ? projectStore.getProject(session.project_id) : null
-    if (!p) return null
-    return { id: p.project_id, groups: p.kanban_groups || [], assignments: p.kanban_group_assignments || {} }
-  }
   // `panel` (issue #2485): the turn panel's session menu (no Show last turn / Select entries, adds Permission mode)
   function sessionItems(sessionId, { panel = false } = {}) {
     const s = sessionStore.getSession(sessionId)
@@ -89,7 +83,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     // issue #2593: the menu asks for the (cached 5 s) resource / link count on every open; the item appears once it is known
     if (!panel) queueMicrotask(() => tray.ensureFresh(sessionId))
     const items = sessionMenuItems(s, {
-      unread: sessionStore.isUnreviewed(sessionId), project: projectInfo(s), panel,
+      unread: sessionStore.isUnreviewed(sessionId), panel,
       globalGroups: s.is_ephemeral ? null : { groups: globalStore.groups, current: s.global_group_id || null },
       ...(panel ? {} : { resourceCount: tray.countOf(sessionId) }),
       ...(selection && !panel ? { selectable: true, descendants: Math.max(0, selection.subtreeOf(sessionId).length - 1) } : {}),
@@ -126,16 +120,10 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     return items.map((it) => (it.key === 'resume' || it.key === 'stop-all' ? { ...it, disabled: true, hint: 'In progress' } : it))
   }
   function groupItems(row) {
-    if (row.kind === 'global') {
-      const index = globalStore.groups.findIndex((g) => g.group_id === row.groupId)
-      if (index < 0) return null
-      return globalGroupMenuItems({ group: row, index, count: globalStore.groups.length, ...(selection ? { selectCount: row.items.length } : {}) })
-    }
-    const p = row.projectId ? projectStore.getProject(row.projectId) : null
-    const groups = p?.kanban_groups || []
-    const index = groups.findIndex((g) => g.group_id === row.groupId)
-    if (!p || index < 0) return null
-    return groupMenuItems({ group: row, index, count: groups.length, ...(selection ? { selectCount: row.items.length } : {}) })
+    if (row.kind !== 'global') return null
+    const index = globalStore.groups.findIndex((g) => g.group_id === row.groupId)
+    if (index < 0) return null
+    return globalGroupMenuItems({ group: row, index, count: globalStore.groups.length, ...(selection ? { selectCount: row.items.length } : {}) })
   }
 
   const shownIdsOfProject = (projectId) => selection.model.shownIds.filter((id) => selection.model.projectOf.get(id) === projectId)
@@ -208,18 +196,6 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
             if (r) toast.push(r.updated.length ? { kind: 'success', text: gid === 'none' ? `Removed ${name} from its global group` : `Moved ${name} to ${globalStore.byId.get(gid)?.name || 'the global group'}` } : { kind: 'info', text: 'Already there' })
           })
         }
-        if (key.startsWith('move:')) {
-          const gid = key.slice(5)
-          const p = s.project_id ? projectStore.getProject(s.project_id) : null
-          if (!p) return
-          const label = gid === 'unassigned' ? 'Unassigned' : (p.kanban_groups || []).find((g) => g.group_id === gid)?.name || gid
-          return withPending(sessionId, async () => {
-            try {
-              await projectStore.assignSessionKanbanGroup(p.project_id, sessionId, gid === 'unassigned' ? null : gid)
-              toast.push({ kind: 'success', text: `Moved ${name} to ${label}` })
-            } catch (e) { fail('move', e) }
-          })
-        }
     }
   }
 
@@ -237,89 +213,9 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     }
   }
 
-  // ---- custom group -------------------------------------------------------------------------------
+  // ---- group rows ---------------------------------------------------------------------------------
   async function runGroup(key, row, ctx = {}) {
     if (row.kind === 'global') return runGlobalGroup(key, row.groupId, { ...ctx, row })
-    const { returnFocus = null } = ctx || {}
-    const p = projectStore.getProject(row.projectId)
-    const group = (p?.kanban_groups || []).find((g) => g.group_id === row.groupId)
-    if (!p || !group) return
-    if (key === 'select-all') { selection?.enter(row.items.map((it) => it.id)); return }
-    if (key === 'move-up' || key === 'move-down') {
-      try {
-        await projectStore.moveKanbanGroup(p.project_id, group.group_id, key === 'move-up' ? -1 : 1)
-        toast.push({ kind: 'success', text: `Moved group ${key === 'move-up' ? 'up' : 'down'}` })
-      } catch (e) { toast.push({ kind: 'danger', text: `Could not move group ${group.name}: ${errText(e)}` }) }
-      return
-    }
-    if (key === 'promote-group') { promoteProjectGroup(p, group, { returnFocus }); return }
-    if (key === 'rename-group') {
-      confirm.ask({
-        id: `rename:${p.project_id}:${group.group_id}`,
-        kind: 'custom',
-        context: p.name,
-        text: 'Rename group',
-        confirmLabel: 'Rename',
-        fields: [{ key: 'name', label: 'name', type: 'text', initial: group.name || '', maxLength: 100 }],
-        validate: (v) => {
-          const next = String(v.name ?? '').trim()
-          if (!next) return 'Name cannot be empty.'
-          if (next === group.name) return 'Enter a different name.'
-          return null
-        },
-        onConfirm: async (v) => {
-          const next = String(v.name).trim()
-          try {
-            await projectStore.renameKanbanGroup(p.project_id, group.group_id, next)
-            toast.push({ kind: 'success', text: `Renamed group to ${next}` })
-          } catch (e) { toast.push({ kind: 'danger', text: `Could not rename group ${group.name}: ${errText(e)}` }) }
-        },
-      }, { returnFocus })
-    }
-  }
-
-  // ---- promote a project group (issue #2554) ----------------------------------------------------------------
-  /** Result toast with counts; "skipped" = sessions that already have another global group (never overwritten). */
-  function reportPromote(r, groupName) {
-    const parts = [`${plural(r.added, 'session', 'sessions')} added`]
-    if (r.skipped) parts.push(`${r.skipped} skipped (already in another global group)`)
-    if (r.alreadyMembers) parts.push(`${r.alreadyMembers} already in it`)
-    toast.push({ kind: r.added || r.skipped || r.alreadyMembers ? 'success' : 'info', text: `${r.created ? 'Created' : 'Promoted to'} global group ${groupName}: ${parts.join(', ')}` })
-  }
-  /** Collision dialog: never auto-merges. "Add to existing group X" or "Create 'X (Project)'" (name editable). */
-  function askPromoteCollision(p, group, existing, { returnFocus = null } = {}) {
-    const alt = `${group.name} (${p.name})`.slice(0, 100)
-    confirm.ask({
-      id: `promote-collision:${p.project_id}:${group.group_id}`,
-      kind: 'custom',
-      context: 'Promote to global group',
-      text: `A global group named "${existing.name}" already exists.`,
-      confirmLabel: `Add to existing group ${existing.name}`,
-      secondaryLabel: `Create '${alt}'`,
-      onConfirm: () => runPromote(p, group, { mode: 'merge', groupId: existing.group_id }),
-      onSecondary: () => runPromote(p, group, { mode: 'create', name: alt }),
-    }, { returnFocus })
-  }
-  async function runPromote(p, group, { mode, groupId = null, name = null }, { returnFocus = null } = {}) {
-    try {
-      const r = await globalStore.promote({ projectId: p.project_id, projectGroupId: group.group_id, mode, groupId, name })
-      reportPromote(r, r.group?.name || name || group.name)
-    } catch (e) {
-      const d = e?.data?.detail
-      if (e?.status === 409 && d?.code === 'name_taken') {
-        const existing = globalStore.byId.get(d.existing_group_id) || globalStore.findByName(name || group.name)
-        if (existing) { askPromoteCollision(p, group, existing, { returnFocus }); return }
-      }
-      toast.push({ kind: 'danger', text: `Could not promote group ${group.name}: ${d?.message || errText(e)}` })
-      resync()
-    }
-  }
-  /** "Promote to global group…": a group already promoted from this one is reused; a free name creates directly. */
-  function promoteProjectGroup(p, group, { returnFocus = null } = {}) {
-    const reused = globalStore.groups.find((g) => g.promoted_from?.project_id === p.project_id && g.promoted_from?.group_id === group.group_id)
-    const clash = !reused && globalStore.findByName(group.name)
-    if (clash) { askPromoteCollision(p, group, clash, { returnFocus }); return }
-    return runPromote(p, group, { mode: 'create' }, { returnFocus })
   }
 
   // ---- global groups (issue #2552) ------------------------------------------------------------------------
@@ -470,40 +366,6 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   const markReadSelected = () => markReadStateSelected('read')
   const markUnreadSelected = () => markReadStateSelected('unread')
 
-  /** {enabled, reason} of Move to group for the current selection (D5). */
-  function moveState() {
-    if (!selection) return { enabled: false, reason: '' }
-    const pids = selection.info.projects
-    return moveAvailability(pids, pids.length === 1 ? projectInfoById(pids[0]) : null)
-  }
-  function projectInfoById(projectId) {
-    const p = projectStore.getProject(projectId)
-    return p ? { id: p.project_id, groups: p.kanban_groups || [], assignments: p.kanban_group_assignments || {} } : null
-  }
-  /** Menu items for Move to group (Unassigned + the project's groups, the common current group omitted). */
-  function moveItems() {
-    if (!moveState().enabled) return []
-    const project = projectInfoById(selection.info.projects[0])
-    return [{ key: 'move-h', heading: true, label: 'Move to project group' }, ...moveTargetItems(project, selection.selectedShown)]
-  }
-  /** Move the selected-shown sessions into `gid` ('unassigned' = no group), one request at a time (each rewrites the project map). */
-  async function moveSelected(gid) {
-    if (!selection || batchBusy.value || !moveState().enabled) return
-    const project = projectInfoById(selection.info.projects[0])
-    const label = gid === 'unassigned' ? 'Unassigned' : project.groups.find((g) => g.group_id === gid)?.name || gid
-    const targets = selection.selectedShown.filter((id) => (project.assignments[id] || 'unassigned') !== gid)
-    if (targets.length === 0) { toast.push({ kind: 'info', text: `Already in ${label}` }); return }
-    batchBusy.value = true
-    const failed = []
-    try {
-      for (const id of targets) {
-        try { await projectStore.assignSessionKanbanGroup(project.id, id, gid === 'unassigned' ? null : gid) } catch (e) { console.error('Move failed for', id, e); failed.push(id) }
-      }
-    } finally { batchBusy.value = false }
-    if (failed.length === 0) toast.push({ kind: 'success', text: `Moved ${plural(targets.length, 'session', 'sessions')} to ${label}` })
-    else toast.push({ kind: 'danger', text: `Moved ${targets.length - failed.length} of ${targets.length} to ${label}; ${failed.length} failed: ${names(failed)}` })
-  }
-
   /** Move to global group: any selection (mixed projects, project-less included), enabled while something is shown. */
   const moveGlobalState = () => (selection && selection.shownCount > 0 ? { enabled: true, reason: '' } : { enabled: false, reason: 'Select sessions first' })
   function moveGlobalItems() {
@@ -526,7 +388,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   return {
-    selection, batch, batchBusy, markReadSelected, markUnreadSelected, moveState, moveItems, moveSelected,
+    selection, batch, batchBusy, markReadSelected, markUnreadSelected,
     moveGlobalState, moveGlobalItems, moveGlobalSelected, newGlobalGroup, runGlobalGroup, deleteText, assignGlobal,
     turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, panelMenuProps, openModePicker, projectItems, groupItems, runSession, runProject, runGroup,

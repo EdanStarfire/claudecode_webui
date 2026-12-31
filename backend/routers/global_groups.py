@@ -4,11 +4,10 @@ from fastapi import APIRouter, HTTPException
 
 from shared.exception_handlers import handle_exceptions
 
-from ..global_group_manager import DuplicateGroupNameError, GroupIdsMismatchError, PromoteError
+from ..global_group_manager import DuplicateGroupNameError, GroupIdsMismatchError
 from ._models import (
     GlobalGroupMembersRequest,
     GlobalGroupNameRequest,
-    GlobalGroupPromoteRequest,
     GlobalGroupReorderRequest,
 )
 
@@ -32,8 +31,8 @@ def build_router(webui) -> APIRouter:
             raise HTTPException(status_code=409, detail=str(e)) from e
         return {"success": True, "group": group, "groups": groups}
 
-    # Registered before "/{group_id}" (and "/members" with it): same FastAPI ordering rule as
-    # kanban-groups/reorder, otherwise "reorder"/"members" would be read as a group_id.
+    # Registered before "/{group_id}" (and "/members" with it): FastAPI matches in
+    # registration order, otherwise "reorder"/"members" would be read as a group_id.
     @router.put("/api/global-groups/reorder")
     @handle_exceptions("reorder global groups")
     async def reorder_global_groups(request: GlobalGroupReorderRequest):
@@ -72,36 +71,5 @@ def build_router(webui) -> APIRouter:
         if cleared is None:
             raise HTTPException(status_code=404, detail=NOT_FOUND)
         return {"success": True, "cleared": cleared}
-
-    async def _promote(request: GlobalGroupPromoteRequest, group_id: str | None):
-        try:
-            return await webui.service.promote_project_group(
-                request.project_id,
-                request.project_group_id,
-                request.mode,
-                group_id=group_id,
-                name=request.name,
-            )
-        except PromoteError as e:
-            status = 409 if e.code == "name_taken" else 404
-            raise HTTPException(
-                status_code=status, detail={"code": e.code, "message": str(e), **e.extra}
-            ) from e
-
-    # Create variant: reuses the group promoted from this project group, else creates one.
-    @router.post("/api/global-groups/promote")
-    @handle_exceptions("promote project group (create)")
-    async def promote_create(request: GlobalGroupPromoteRequest):
-        if request.mode != "create":
-            raise HTTPException(status_code=400, detail="mode must be 'create'")
-        return await _promote(request, None)
-
-    # Merge variant: adds the project group's members to the existing group.
-    @router.post("/api/global-groups/{group_id}/promote")
-    @handle_exceptions("promote project group (merge)")
-    async def promote_merge(group_id: str, request: GlobalGroupPromoteRequest):
-        if request.mode != "merge":
-            raise HTTPException(status_code=400, detail="mode must be 'merge'")
-        return await _promote(request, group_id)
 
     return router

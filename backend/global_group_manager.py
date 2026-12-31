@@ -26,15 +26,6 @@ class DuplicateGroupNameError(ValueError):
     """A global group with the same (case-insensitive) name already exists."""
 
 
-class PromoteError(Exception):
-    """A promote request cannot proceed (issue #2554); ``code`` is machine-readable."""
-
-    def __init__(self, code: str, message: str, **extra: Any):
-        super().__init__(message)
-        self.code = code
-        self.extra = extra
-
-
 class GroupIdsMismatchError(ValueError):
     """Reorder ids do not equal the current set of group ids."""
 

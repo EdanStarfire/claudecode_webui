@@ -46,8 +46,7 @@
         <span class="pf-caret-glyph" :class="{ open: row.expanded }" aria-hidden="true">&#9656;</span>
       </button>
       <span class="pf-group-name" data-pf-name :data-name-tip="shownName">
-        <template v-if="row.qualifier"><span class="pf-group-qual" data-testid="portfolio-group-qualifier">{{ row.qualifier }}</span><span class="pf-group-sep"> › </span><span class="pf-group-leaf" data-testid="portfolio-group-leaf">{{ row.name }}</span></template>
-        <template v-else>{{ shownName }}</template>
+        {{ shownName }}
       </span>
       <span class="pf-group-count" :title="countTitle" data-testid="portfolio-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
@@ -100,7 +99,7 @@ import { usePortfolioGridNavInject } from '@/composables/usePortfolioGridNav'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 
-// Issue #2429: project group row. A click anywhere on it toggles; the caret button toggles itself.
+// Issue #2429: project / group row. A click anywhere on it toggles; the caret button toggles itself.
 const props = defineProps({
   row: { type: Object, required: true },
   nowMs: { type: Number, required: true },
@@ -113,11 +112,11 @@ const menuBtn = ref(null)
 const nav = usePortfolioGridNavInject()
 // Issue #2487: the roving tab stop; inner controls are Tab stops only on the active row.
 const isActive = computed(() => nav.isActive(props.row.key))
-// Issue #2441 (P8): project rows get the project menu, custom and global groups the group menu (#2552); status groups and the
+// Issue #2441 (P8): project rows get the project menu, global groups the group menu (#2552); status groups and the
 // synthetic "No project" group have none.
 const isProject = computed(() => (props.row.kind || 'project') === 'project' && !props.row.synthetic && props.row.id !== NO_PROJECT_ID)
-const isCustom = computed(() => props.row.kind === 'custom' || props.row.kind === 'global')
-const hasMenu = computed(() => actions.enabled && (isProject.value || (isCustom.value && !!actions.groupItems(props.row)?.length)))
+const isGlobal = computed(() => props.row.kind === 'global')
+const hasMenu = computed(() => actions.enabled && (isProject.value || (isGlobal.value && !!actions.groupItems(props.row)?.length)))
 const getItems = () => (isProject.value ? actions.projectItems(props.row.id) : actions.groupItems(props.row))
 const onSelect = (key, ctx) => (isProject.value ? actions.runProject(key, props.row.id, ctx) : actions.runGroup(key, props.row, ctx))
 function onMenuKey(e) {
@@ -176,11 +175,6 @@ const ariaLabel = computed(() => {
 .pf-group-row .pf-cell-name,
 .pf-group-row .pf-cell-activity { background: var(--pf-panel); }
 .pf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Issue #2440: a qualified custom label ("Project › Group") shortens the project part first; the project part collapses to one character before the group name starts to shrink. */
-.pf-group-name:has(.pf-group-qual) { display: inline-flex; flex: 0 1 auto; }
-.pf-group-qual { min-width: 2ch; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
-.pf-group-sep { flex: none; white-space: pre; letter-spacing: -0.12em; }
-.pf-group-leaf { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; }
 .pf-group-count {
   flex: none;
   font-size: 11px;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { globalGroupMenuItems, globalGroupMoveItems, groupMenuItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { globalGroupMenuItems, globalGroupMoveItems, permissionModeItems, permissionModeLabel, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { placeMenu } from '@/utils/menuPlacement'
 import { settingsTimingNote, STUCK_STOPPING_MS } from '@/utils/sessionRules'
 import { captureStopTargets } from '@/utils/fleetEngine'
@@ -59,21 +59,10 @@ describe('sessionMenuItems state grid', () => {
     expect(sessionMenuItems(null)).toEqual([])
   })
 
-  it('move to group lists the other groups plus Unassigned, hidden without a project or groups', () => {
-    const project = { id: 'p1', groups: [{ group_id: 'g1', name: 'A' }, { group_id: 'g2', name: 'B' }], assignments: { s1: 'g1' } }
-    const items = sessionMenuItems(mk('active'), { project })
-    expect(items.find((i) => i.heading)?.label).toBe('Move to project group')
-    expect(keys(items).filter((k) => k.startsWith('move:'))).toEqual(['move:unassigned', 'move:g2'])
-    const unassigned = sessionMenuItems(mk('active'), { project: { ...project, assignments: {} } })
-    expect(keys(unassigned).filter((k) => k.startsWith('move:'))).toEqual(['move:g1', 'move:g2'])
-    expect(items.some((i) => i.heading) && !sessionMenuItems(mk('active')).some((i) => i.heading)).toBe(true)
-    expect(sessionMenuItems(mk('active'), { project: { id: '__none__', groups: project.groups } }).some((i) => i.heading)).toBe(false)
-    expect(sessionMenuItems(mk('active'), { project: { id: 'p1', groups: [] } }).some((i) => i.heading)).toBe(false)
-  })
-
-  it('a stale assignment counts as Unassigned', () => {
-    const project = { id: 'p1', groups: [{ group_id: 'g1', name: 'A' }], assignments: { s1: 'gone' } }
-    expect(keys(sessionMenuItems(mk('active'), { project })).filter((k) => k.startsWith('move:'))).toEqual(['move:g1'])
+  it('has no project group entries (retired, issue #2701)', () => {
+    const items = sessionMenuItems(mk('active'), { project: { id: 'p1', groups: [{ group_id: 'g1', name: 'A' }], assignments: {} } })
+    expect(keys(items).some((k) => k.startsWith('move:'))).toBe(false)
+    expect(items.some((i) => i.heading)).toBe(false)
   })
 })
 
@@ -98,25 +87,6 @@ describe('projectMenuItems', () => {
   it('no menu for the synthetic No project group or a missing project', () => {
     expect(projectMenuItems({ project: { id: '__none__' } })).toBeNull()
     expect(projectMenuItems({})).toBeNull()
-  })
-})
-
-describe('groupMenuItems', () => {
-  const g = (extra) => ({ kind: 'custom', groupId: 'g1', projectId: 'p1', ...extra })
-  it('custom groups: rename, move up / down with edge disabling', () => {
-    expect(keys(groupMenuItems({ group: g(), index: 1, count: 3 }))).toEqual(['rename-group', 'move-up', 'move-down', 'promote-group'])
-    expect(by(groupMenuItems({ group: g(), index: 0, count: 3 }), 'move-up').disabled).toBe(true)
-    expect(by(groupMenuItems({ group: g(), index: 2, count: 3 }), 'move-down').disabled).toBe(true)
-    expect(by(groupMenuItems({ group: g(), index: 1, count: 3 }), 'move-up').disabled).toBeFalsy()
-    expect(by(groupMenuItems({ group: g(), index: 0, count: 1 }), 'move-down').disabled).toBe(true)
-  })
-  it('status, project, Unassigned and No project groups have none', () => {
-    expect(groupMenuItems({ group: { kind: 'status' } })).toBeNull()
-    expect(groupMenuItems({ group: { kind: 'project' } })).toBeNull()
-    expect(groupMenuItems({ group: g({ groupId: 'unassigned' }) })).toBeNull()
-    expect(groupMenuItems({ group: g({ groupId: '__none__' }) })).toBeNull()
-    expect(groupMenuItems({ group: g({ synthetic: true }) })).toBeNull()
-    expect(groupMenuItems({})).toBeNull()
   })
 })
 

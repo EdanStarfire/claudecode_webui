@@ -52,19 +52,6 @@
       >Mark unread {{ selection.info.read.length }}</button>
       <button
         v-if="selection.shownCount > 0"
-        ref="moveBtn"
-        type="button"
-        class="pf-selbar-btn"
-        aria-haspopup="menu"
-        :aria-expanded="moveOpen ? 'true' : 'false'"
-        :aria-describedby="move.enabled ? null : 'pf-selbar-move-reason'"
-        :disabled="!move.enabled || busy"
-        data-pf-no-open
-        data-testid="portfolio-selection-move"
-        @click="openMove"
-      >Move to project group</button>
-      <button
-        v-if="selection.shownCount > 0"
         ref="moveGlobalBtn"
         type="button"
         class="pf-selbar-btn"
@@ -77,7 +64,6 @@
       >Move to global group</button>
       <button type="button" class="pf-selbar-btn pf-selbar-done" data-testid="portfolio-selection-done" @click="selection.done()">Done</button>
     </div>
-    <p v-if="selection.shownCount > 0 && !move.enabled" id="pf-selbar-move-reason" class="pf-selbar-reason" data-testid="portfolio-selection-move-reason">Move to project group is off: {{ move.reason.toLowerCase() }}.</p>
   </section>
 </template>
 
@@ -92,7 +78,6 @@ import { usePortfolioSelection } from '@/composables/usePortfolioSelection'
 // the non-destructive entries only; the fleet batch buttons are added with their operations.
 const actions = usePortfolioActionsInject()
 const selection = usePortfolioSelection()
-const moveBtn = ref(null)
 const moveGlobalBtn = ref(null)
 const busy = computed(() => !!actions.batchBusy?.value)
 
@@ -100,7 +85,6 @@ const visible = computed(() => selection.active && (actions.confirm?.state.value
 const empty = computed(() => selection.count === 0)
 const countText = computed(() => (empty.value ? 'Select sessions' : `${selection.shownCount} selected`))
 const allSelected = computed(() => selection.model.shownIds.length === 0 || selection.model.shownIds.every((id) => selection.ids.has(id)))
-const move = computed(() => actions.moveState?.() ?? { enabled: false, reason: '' })
 // Start / Stop / Reset N: counts are live (selected AND shown, applicable only); disabled at 0 with the reason.
 const batchButtons = computed(() => {
   const b = actions.batch
@@ -112,9 +96,6 @@ const batchButtons = computed(() => {
     { key: 'reset', label: 'Reset', n: c.reset, none: 'No selected session can be reset', danger: true, run: (e) => b.askReset({ returnFocus: e.currentTarget }) },
   ]
 })
-const MOVE_MENU_ID = 'selection-move'
-const moveOpen = computed(() => actions.menus?.current.value?.id === MOVE_MENU_ID)
-
 const MOVE_GLOBAL_MENU_ID = 'selection-move-global'
 const moveGlobalOpen = computed(() => actions.menus?.current.value?.id === MOVE_GLOBAL_MENU_ID)
 // Issue #2552: any selection (mixed projects, project-less included), ONE request.
@@ -126,17 +107,6 @@ function openMoveGlobal(e) {
     label: 'Move selected sessions to global group',
     getItems: () => actions.moveGlobalItems(),
     onSelect: (key, ctx) => actions.moveGlobalSelected(key, ctx),
-  })
-}
-
-function openMove() {
-  if (!moveBtn.value || !move.value.enabled) return
-  actions.menus.open({
-    id: MOVE_MENU_ID,
-    anchorEl: moveBtn.value,
-    label: 'Move selected sessions to project group',
-    getItems: () => actions.moveItems(),
-    onSelect: (key) => actions.moveSelected(key.slice('move:'.length)),
   })
 }
 </script>
@@ -188,7 +158,6 @@ function openMove() {
 .pf-selbar-btn:disabled { opacity: 0.5; cursor: default; }
 .pf-selbar-done { background: var(--pf-accent-btn); border-color: var(--pf-accent-btn); color: var(--pf-on-accent); font-weight: 600; }
 .pf-selbar-btn:focus-visible, .pf-selbar-link:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
-.pf-selbar-reason { flex: 1 0 100%; margin: 0; font-size: 12px; color: var(--pf-muted); }
 @media (max-width: 767.98px) {
   .pf-selbar-actions { flex: 1 0 100%; }
   .pf-selbar-btn { flex: 1 1 auto; }

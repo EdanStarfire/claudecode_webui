@@ -67,3 +67,10 @@ export async function seedSessionFromFixture(
   await startSession(api, sessionId);
   return { projectId, sessionId };
 }
+
+/** Remove every global group (definitions only; sessions are never deleted). */
+export async function deleteAllGlobalGroups(api: APIRequestContext): Promise<void> {
+  const res = await api.get('/api/global-groups');
+  if (!res.ok()) return;
+  for (const g of (await res.json()).groups ?? []) await api.delete(`/api/global-groups/${g.group_id}`);
+}

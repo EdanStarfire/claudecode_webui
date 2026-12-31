@@ -129,43 +129,6 @@ class SessionReorderRequest(BaseModel):
     session_ids: list[str]
 
 
-def _validate_kanban_group_name(name: str) -> str:
-    name = name.strip()
-    if not name:
-        raise ValueError("Group name cannot be empty")
-    return name
-
-
-class KanbanGroupCreateRequest(BaseModel):
-    """Request to create a kanban priority group (issue #1722)."""
-    name: str
-
-    @field_validator("name")
-    @classmethod
-    def _validate_name(cls, v):
-        return _validate_kanban_group_name(v)
-
-
-class KanbanGroupUpdateRequest(BaseModel):
-    """Request to rename a kanban priority group (issue #1722)."""
-    name: str
-
-    @field_validator("name")
-    @classmethod
-    def _validate_name(cls, v):
-        return _validate_kanban_group_name(v)
-
-
-class KanbanGroupReorderRequest(BaseModel):
-    """Request to reorder kanban priority groups (issue #1722)."""
-    group_ids: list[str]
-
-
-class SessionKanbanGroupAssignRequest(BaseModel):
-    """Request to move a session into a kanban group, or None/'unassigned' to clear (issue #1722)."""
-    group_id: str | None = None
-
-
 class PermissionModeRequest(BaseModel):
     mode: str
 
@@ -791,17 +754,3 @@ class GlobalGroupMembersRequest(BaseModel):
     """Batch assign sessions to a global group; ``group_id`` null removes (issue #2550)."""
     session_ids: list[str] = Field(max_length=200)
     group_id: str | None = None
-
-
-class GlobalGroupPromoteRequest(BaseModel):
-    """Promote a project group to a global group (issue #2554). ``name`` (create only)
-    overrides the project group's name, e.g. ``X (Project)`` after a name collision."""
-    project_id: str
-    project_group_id: str
-    mode: Literal["create", "merge"]
-    name: str | None = None
-
-    @field_validator("name")
-    @classmethod
-    def _validate_name(cls, v):
-        return None if v is None else validate_group_name(v)

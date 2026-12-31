@@ -25,6 +25,6 @@ import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 
 // Issue #2553: multi-select global group filter. One toggle per group offered for the scope (every group under All,
 // only the ones with members in a single project scope) plus "No global group"; hidden while no global group exists.
-// OR within the section, AND with search, status and the custom group section; selecting keeps the panel open.
+// OR within the section, AND with search and status; selecting keeps the panel open.
 const filters = usePortfolioFiltersInject()
 </script>

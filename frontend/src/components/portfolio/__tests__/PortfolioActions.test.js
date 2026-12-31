@@ -219,16 +219,6 @@ describe('row menu', () => {
     expect(r.router.currentRoute.value.path).toBe('/settings/session/a/general')
   })
 
-  it('Move to group assigns through the project store', async () => {
-    const groups = { kanban_groups: [{ group_id: 'g1', name: 'Todo' }], kanban_group_assignments: {} }
-    await setup({ projects: [P('p1', 'Alpha', ['a'], groups)], sessions: [sess('a')] })
-    await openMenu(row('a'))
-    await fireEvent.click(item('move:g1'))
-    await flushPromises()
-    expect(api.put).toHaveBeenCalledWith('/api/projects/p1/sessions/a/kanban-group', { group_id: 'g1' })
-    expect(toastTexts()).toEqual(['Moved a to Todo'])
-  })
-
   it('ignores a second Start while the first is in flight', async () => {
     await setup()
     let release
@@ -531,48 +521,7 @@ describe('Resume', () => {
   })
 })
 
-describe('custom group menu', () => {
-  const groups = { kanban_groups: [{ group_id: 'g1', name: 'Todo' }, { group_id: 'g2', name: 'Doing' }], kanban_group_assignments: { a: 'g1', b: 'g2', u: null } }
-  const base = () => ({ group: 'custom', projects: [P('p1', 'Alpha', ['a', 'b', 'u'], groups)], sessions: [sess('a'), sess('b'), sess('u')] })
-  const cg = (gid) => q(`[data-testid="portfolio-group-row"][data-group-key="cg:p1:${gid}"]`)
-
-  it('real custom groups have rename / move; Unassigned and status groups have no menu', async () => {
-    await setup(base())
-    expect(q('[data-testid="portfolio-menu-button"]', cg('g1'))).toBeTruthy()
-    expect(q('[data-testid="portfolio-menu-button"]', cg('unassigned'))).toBeNull()
-    await openMenu(cg('g1'))
-    expect(item('move-up').getAttribute('aria-disabled')).toBe('true')
-    expect(item('move-down').getAttribute('aria-disabled')).toBeNull()
-    await esc()
-    await openMenu(cg('g2'))
-    expect(item('move-down').getAttribute('aria-disabled')).toBe('true')
-  })
-
-  it('Move down persists the order and toasts', async () => {
-    await setup(base())
-    await openMenu(cg('g1')); await fireEvent.click(item('move-down')); await flushPromises()
-    expect(api.put).toHaveBeenCalledWith('/api/projects/p1/kanban-groups/reorder', { group_ids: ['g2', 'g1'] })
-    expect(toastTexts()).toEqual(['Moved group down'])
-  })
-
-  it('Rename asks with a text field: empty / unchanged rejected, Esc does nothing, Confirm renames', async () => {
-    await setup(base())
-    await openMenu(cg('g1')); await fireEvent.click(item('rename-group')); await flushPromises()
-    const input = q('[data-testid="portfolio-confirm-field-name"]')
-    expect(input.value).toBe('Todo')
-    expect(q('[data-testid="portfolio-confirm-go"]').disabled).toBe(true)
-    await fireEvent.update(input, '   ')
-    expect(q('[data-testid="portfolio-confirm-error"]').textContent).toBe('Name cannot be empty.')
-    await esc()
-    expect(api.put).not.toHaveBeenCalled()
-    await openMenu(cg('g1')); await fireEvent.click(item('rename-group')); await flushPromises()
-    await fireEvent.update(q('[data-testid="portfolio-confirm-field-name"]'), 'Next')
-    await fireEvent.click(q('[data-testid="portfolio-confirm-go"]'))
-    await flushPromises()
-    expect(api.put).toHaveBeenCalledWith('/api/projects/p1/kanban-groups/g1', { name: 'Next' })
-    expect(toastTexts()).toEqual(['Renamed group to Next'])
-  })
-
+describe('group row menus', () => {
   it('status groups and the No project group have no menu button', async () => {
     await setup({ group: 'status', projects: [P('p1', 'Alpha', ['a'])], sessions: [sess('a'), sess('loose', { project_id: null })] })
     expect(qa('[data-testid="portfolio-group-row"]').every((r) => !q('[data-testid="portfolio-menu-button"]', r))).toBe(true)

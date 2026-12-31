@@ -30,23 +30,22 @@ import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEs
 // too) and the button close it; Tab never closes it and nothing is trapped. Esc goes through the page's
 // Esc layer registry (an open menu or project list closes first; Esc with the panel closed is untouched).
 defineProps({ counts: { type: Object, default: () => ({}) } })
-// Issue #2507: a badge with the number of selected custom groups keeps an active group filter visible with the panel closed (phones hide the summary line).
+// A badge with the number of selected global groups keeps an active group filter visible with the panel closed (phones hide the summary line).
 const filters = usePortfolioFiltersInject()
-// Issue #2553: project and global group selections count together.
-const groupCount = computed(() => filters.groups.value.size + filters.globalGroups.value.size)
+const groupCount = computed(() => filters.globalGroups.value.size)
 // Issue #2612: on phones the badge counts every option / filter that differs from its default (the bar shows only the selection).
 const compact = usePortfolioCompact()
 const PHONE_PANEL_MAX = 420
 const options = usePortfolioViewOptionsInject()
 const tv = inject(PORTFOLIO_TIME_VIEW, null)
 const changed = computed(() => changedOptionsCount({
-  query: filters.query.value, status: filters.status.value, groups: filters.groups.value.size, globalGroups: filters.globalGroups.value.size,
+  query: filters.query.value, status: filters.status.value, globalGroups: filters.globalGroups.value.size,
   grouping: options.grouping.value, sort: options.sort.value, sortReversed: options.sortReversed.value, density: options.density.value, range: tv?.activeRange.value ?? undefined,
 }))
 const badge = computed(() => (compact.value ? changed.value : groupCount.value))
 const label = computed(() => {
   if (compact.value) return changed.value ? `Options, ${changed.value} changed` : 'Options'
-  return groupCount.value ? `Options, ${groupCount.value} ${filters.globalGroups.value.size ? '' : 'custom '}${groupCount.value === 1 ? 'group' : 'groups'} selected` : 'Options'
+  return groupCount.value ? `Options, ${groupCount.value} ${groupCount.value === 1 ? 'group' : 'groups'} selected` : 'Options'
 })
 let seq = 0
 const panelId = `pf-options-panel-${++seq}-${Math.random().toString(36).slice(2, 7)}`

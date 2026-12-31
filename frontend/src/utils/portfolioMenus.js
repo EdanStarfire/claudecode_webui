@@ -5,7 +5,6 @@ import { hasFinishedTurn, isRestartable, isStuckStopping, settingsTimingNote } f
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
 import { earlierRuns, isExpandable, runLabel } from '@/utils/portfolioRuns'
 
-export const UNASSIGNED_ID = 'unassigned'
 export const GLOBAL_NONE_KEY = 'gmove:none'
 const item = (key, label, extra = {}) => ({ key, label, ...extra })
 const divider = (key) => ({ key, divider: true })
@@ -37,14 +36,14 @@ export function permissionModeItems(session) {
 }
 
 /**
- * Session row menu. `project` = {id, groups: [{group_id, name}], assignments} or null (no custom groups).
+ * Session row menu.
  * Order: Open; Show last turn (issue #2460); Select (+ Select with children); Mark read | unread; Start / Restart / Stop (Force stop for a session stuck stopping, issue #2584); Edit, Manage, New
- * from configuration; Move to project group; Global group (issue #2552: `globalGroups` = {groups: [{group_id, name}], current} or null,
+ * from configuration; Global group (issue #2552: `globalGroups` = {groups: [{group_id, name}], current} or null,
  * offered for every session incl. project-less ones). `selectable` (issue #2458) adds the Select entries; `descendants` = descendant
  * count of the row (Select with children (N) only when > 0, N includes the session itself). `panel` (issue #2485, the turn
  * panel's session menu) drops Show last turn, Resources and links and the Select entries and adds Permission mode.
  */
-export function sessionMenuItems(session, { unread = false, project = null, globalGroups = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now(), resourceCount } = {}) {
+export function sessionMenuItems(session, { unread = false, globalGroups = null, selectable = false, descendants = 0, panel = false, nowMs = Date.now(), resourceCount } = {}) {
   if (!session) return []
   const state = stateOf(session)
   const status = displayStatus(session).key
@@ -88,16 +87,6 @@ export function sessionMenuItems(session, { unread = false, project = null, glob
     out.push(item('permission-mode', `Permission mode: ${permissionModeLabel(session.current_permission_mode)}…`, blocked ? { disabled: true, hint: blocked } : {}))
   }
   out.push(item('new-from-config', 'New session from this configuration'))
-
-  if (project && project.id && project.id !== NO_PROJECT_ID && Array.isArray(project.groups) && project.groups.length > 0) {
-    const current = project.assignments?.[session.session_id] || UNASSIGNED_ID
-    const known = project.groups.some((g) => g.group_id === current)
-    const options = []
-    if (current !== UNASSIGNED_ID && known) options.push(item('move:unassigned', 'Unassigned'))
-    else if (!known && current !== UNASSIGNED_ID) { /* stale assignment: treated as Unassigned */ }
-    for (const g of project.groups) if (g.group_id !== current) options.push(item(`move:${g.group_id}`, g.name || 'Untitled'))
-    if (options.length > 0) out.push(divider('d2'), heading('move-h', 'Move to project group'), ...options)
-  }
   if (globalGroups) out.push(divider('d3'), heading('gmove-h', 'Global group'), ...globalGroupMoveItems(globalGroups.groups, [globalGroups.current || null]))
   return out
 }
@@ -149,22 +138,6 @@ export function projectMenuItems({ project, stopCount = 0, resumeCount = 0, scop
   if (resumeCount === null) out.push(item('resume', 'Resume (?)', { disabled: true, hint: 'Snapshot unavailable' }))
   else out.push(item('resume', `Resume (${resumeCount})`, resumeCount === 0 ? { disabled: true, hint: 'Nothing to resume' } : {}))
   out.push(item('stop-all', `Stop all (${stopCount})`, { danger: true, ...(stopCount === 0 ? { disabled: true, hint: 'Nothing to stop' } : {}) }))
-  return out
-}
-
-/** Custom group menu; `null` for anything that is not a real custom group. */
-export function groupMenuItems({ group, index = -1, count = 0, selectCount = null } = {}) {
-  if (!group || group.kind !== 'custom' || !group.groupId) return null
-  if (group.groupId === UNASSIGNED_ID || group.groupId === NO_PROJECT_ID || group.synthetic) return null
-  const out = []
-  if (selectCount !== null) out.push(item('select-all', `Select all (${selectCount})`, selectCount === 0 ? { disabled: true, hint: 'No sessions shown' } : {}), divider('d1'))
-  out.push(
-    item('rename-group', 'Rename group…'),
-    item('move-up', 'Move up', index <= 0 ? { disabled: true, hint: 'Already first' } : {}),
-    item('move-down', 'Move down', index < 0 || index >= count - 1 ? { disabled: true, hint: 'Already last' } : {}),
-    divider('d2'),
-    item('promote-group', 'Promote to global group…'),
-  )
   return out
 }
 
