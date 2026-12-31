@@ -9,7 +9,11 @@ import { QUERY_MAX } from '@/utils/portfolioFilter'
 // are ignored, never silently zeroing the list.
 export const PORTFOLIO_FILTERS = Symbol('portfolio-filters')
 
-export function createPortfolioFilters(globalOptions = computed(() => [])) {
+// Issue #2716: the project is a filter too, but it lives in the address (`?project=`): `project` is `{ id, name, set(id|null) }`
+// from the page (id `all` = none); `clear()` removes it with the others. It never flattens the list (no row predicate reads it).
+const NO_PROJECT = { id: computed(() => 'all'), name: computed(() => ''), set() {} }
+
+export function createPortfolioFilters(globalOptions = computed(() => []), project = NO_PROJECT) {
   const status = ref(null)
   const query = ref('')
   // Match numbers reported by PortfolioRows (the panel shows them: the empty state may sit under it).
@@ -21,7 +25,8 @@ export function createPortfolioFilters(globalOptions = computed(() => [])) {
     return new Set([...selectedGlobal.value].filter((k) => offered.has(k)))
   })
   const globalLabels = computed(() => globalOptions.value.filter((o) => globalGroups.value.has(o.key)).map((o) => o.label))
-  const active = computed(() => !!status.value || query.value.trim() !== '' || globalGroups.value.size > 0)
+  const projectId = computed(() => (project.id.value === 'all' ? null : project.id.value))
+  const active = computed(() => !!projectId.value || !!status.value || query.value.trim() !== '' || globalGroups.value.size > 0)
   /** Toggle: the same key clears; only one status at a time. null clears. */
   function setStatus(key) { status.value = key && status.value !== key ? key : null }
   function setQuery(v) { query.value = String(v ?? '').slice(0, QUERY_MAX) }
@@ -33,8 +38,9 @@ export function createPortfolioFilters(globalOptions = computed(() => [])) {
     selectedGlobal.value = next
   }
   function clearGlobalGroups() { selectedGlobal.value = new Set() }
-  function clear() { status.value = null; query.value = ''; selectedGlobal.value = new Set() }
+  function clear() { project.set(null); status.value = null; query.value = ''; selectedGlobal.value = new Set() }
   return {
+    project: { id: projectId, name: project.name, set: project.set },
     status, query, globalGroups, globalOptions, globalLabels, active, matches,
     setStatus, setQuery, toggleGlobalGroup, clearGlobalGroups, clear, reportMatches,
   }
@@ -42,12 +48,13 @@ export function createPortfolioFilters(globalOptions = computed(() => [])) {
 
 // Inactive no-op default so a standalone PortfolioRows mount (and older tests) work unchanged.
 const INACTIVE = Object.freeze({
+  project: { id: computed(() => null), name: computed(() => ''), set() {} },
   status: ref(null), query: ref(''), globalGroups: computed(() => new Set()), globalOptions: computed(() => []), globalLabels: computed(() => []), active: computed(() => false), matches: ref({ shown: 0 }),
   setStatus() {}, setQuery() {}, toggleGlobalGroup() {}, clearGlobalGroups() {}, clear() {}, reportMatches() {},
 })
 
-export function providePortfolioFilters(globalOptions) {
-  const f = createPortfolioFilters(globalOptions)
+export function providePortfolioFilters(globalOptions, project) {
+  const f = createPortfolioFilters(globalOptions, project)
   provide(PORTFOLIO_FILTERS, f)
   return f
 }

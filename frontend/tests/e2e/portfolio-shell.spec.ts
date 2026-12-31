@@ -16,7 +16,7 @@ import {
 } from './helpers/contrast';
 
 /**
- * Issue #2428 (Portfolio P1): view switch, /portfolio shell, theme tokens, scope bar, footer.
+ * Issue #2428 (Portfolio P1): view switch, /portfolio shell, theme tokens, project filter, footer.
  *
  * Optional environment:
  *   E2E_SHOTS_DIR    write the screenshot matrix (4 themes x 1440x900 / 390x844 / 360x800)
@@ -92,6 +92,14 @@ async function shot(page: Page, theme: Theme, vp: string, state: string) {
   await page.screenshot({ path: path.join(SHOTS_DIR, `${theme}-${vp}-${state}.png`) });
 }
 
+/** The project filter lives in the options panel (#2716): open it unless it is already open. */
+async function openProjectFilter(page: Page) {
+  const trigger = page.getByTestId('portfolio-project-select');
+  if (!(await trigger.isVisible())) await page.getByTestId('portfolio-options-button').click();
+  await expect(trigger).toBeVisible();
+  return trigger;
+}
+
 const noHScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
@@ -125,7 +133,9 @@ test.describe('Portfolio shell (#2428)', () => {
     const sidebar = page.locator('aside.right-sidebar');
     await expect(sidebar).toHaveCount(1); // present in the DOM, so "hidden" cannot mean "selector matched nothing"
     await expect(sidebar).toBeHidden();
-    await expect(page.getByTestId('portfolio-project-select')).toContainText(ALPHA);
+    await expect(page.getByTestId('portfolio-scope-bar')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-summary-project')).toContainText(ALPHA);
+    await expect((await openProjectFilter(page))).toContainText(ALPHA);
     // away and back: the button returns to the last scope
     await page.getByTestId('at-a-glance-button').click();
     await expect(page).toHaveURL(/#\/(at-a-glance)?$/);
@@ -173,10 +183,13 @@ test.describe('Portfolio shell (#2428)', () => {
     const api = await getApi();
     const sid = await createSession(api, ids.beta, 'pf-b2');
     await waitPortfolio(page, /Portfolio · 4 sessions/);
-    await page.getByTestId('portfolio-project-select').click();
+    await (await openProjectFilter(page)).click();
     await expect(page.getByRole('option', { name: /^All projects\s*4$/ })).toBeVisible();
     await expect(page.getByRole('option', { name: new RegExp(`^${BETA}\\s*2$`) })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape'); // the list first
+    await expect(page.getByTestId('portfolio-options-panel')).toBeVisible();
+    await page.keyboard.press('Escape'); // then the panel
+    await expect(page.getByTestId('portfolio-options-panel')).toHaveCount(0);
     await api.delete(`/api/sessions/${sid}`);
     await waitPortfolio(page, /Portfolio · 3 sessions/);
     expect(await page.evaluate(() => (window as any).__noReload)).toBe('alive');
@@ -205,7 +218,6 @@ test.describe('Portfolio shell (#2428)', () => {
     test.setTimeout(120_000);
     const TARGETS: ContrastTarget[] = [
       { name: 'Session row name', selector: '[data-session-id] .pf-name' },
-      { name: 'Breadcrumb', selector: '.pf-breadcrumb' },
       { name: 'Dropdown trigger label', selector: '[data-testid=portfolio-project-select] .pf-select-label' },
       { name: 'Dropdown trigger count', selector: '[data-testid=portfolio-project-select] .pf-select-count' },
       { name: 'Footer', selector: '[data-testid=portfolio-footer]' },
@@ -218,6 +230,7 @@ test.describe('Portfolio shell (#2428)', () => {
       const { context, page } = await open(browser, theme, DESKTOP, '/portfolio?project=zzz');
       await waitPortfolio(page, /Portfolio · 3 sessions/);
       await expect(page.getByTestId('portfolio-notice')).toBeVisible();
+      await openProjectFilter(page);
       rows.push(...(await measureContrast(page, theme, TARGETS)));
       await context.close();
     }
@@ -285,8 +298,9 @@ test.describe('Portfolio shell (#2428)', () => {
     const { context, page } = await open(browser, 'light', DESKTOP, '/portfolio');
     await waitPortfolio(page, /Portfolio · 3 sessions/);
     const trigger = page.getByTestId('portfolio-project-select');
-    // reach the trigger by keyboard from the button (real tab order), so :focus-visible applies
-    await page.getByTestId('portfolio-button').focus();
+    // open the panel from its button, then reach the trigger by keyboard (real tab order), so :focus-visible applies
+    await page.getByTestId('portfolio-options-button').focus();
+    await page.keyboard.press('Enter');
     for (let i = 0; i < 25 && !(await trigger.evaluate((el) => el === document.activeElement)); i++) {
       await page.keyboard.press('Tab');
     }
@@ -355,19 +369,25 @@ test.describe('Portfolio shell (#2428)', () => {
         await expect(page.getByTestId('portfolio-button')).toHaveAttribute('aria-current', 'page');
         await shot(page, theme, vp.name, '02-button-portfolio-all');
         if (vp.size.width <= 390) await shot(page, theme, vp.name, '10-phone-header');
-        // dropdown open
-        await page.getByTestId('portfolio-project-select').click();
+        // dropdown open (inside the options panel)
+        await (await openProjectFilter(page)).click();
         await expect(page.getByRole('option', { name: /^All projects\s*3$/ })).toBeVisible();
         await shot(page, theme, vp.name, '04-dropdown-open');
         await page.getByRole('option', { name: new RegExp(`^${ALPHA}`) }).click();
         await waitPortfolio(page, /Portfolio · 2 sessions · 0 processing/);
         await expect(page.getByTestId('portfolio-project-select')).toContainText(ALPHA);
+        await shot(page, theme, vp.name, '08-panel-project-selected');
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId('portfolio-options-panel')).toHaveCount(0);
+        await expect(page.getByTestId(vp.size.width < 768 ? 'portfolio-bar-project-chip' : 'portfolio-summary-project')).toContainText(ALPHA);
         await shot(page, theme, vp.name, '03-scoped-project');
         // project with no sessions
         await page.goto(`/#/portfolio?project=${ids.empty}`);
         await waitPortfolio(page, /Portfolio · 0 sessions · 0 processing/);
         await expect(page.getByTestId('portfolio-timeline')).toHaveText(new RegExp(`No sessions in ${EMPTY} yet\\.`));
         await shot(page, theme, vp.name, '06-empty-project-no-sessions');
+        await openProjectFilter(page);
+        await shot(page, theme, vp.name, '09-empty-project-panel-open');
         // unknown project notice
         await page.goto('/#/portfolio?project=does-not-exist');
         await expect(page.getByTestId('portfolio-notice')).toHaveText(/Project not found — showing all projects\./);
@@ -383,7 +403,7 @@ test.describe('Portfolio shell (#2428)', () => {
       for (const vp of VIEWPORTS) {
         const { context, page } = await open(browser, theme, vp.size, '/portfolio');
         await waitPortfolio(page, /Portfolio · 0 sessions · 0 processing/);
-        await expect(page.getByTestId('portfolio-timeline')).toHaveText(/No projects yet\. Create a project from the project bar to see it here\./);
+        await expect(page.getByTestId('portfolio-timeline')).toHaveText(/No projects yet\. Use New project in the options menu to create one\./);
         await shot(page, theme, vp.name, '07-empty-no-projects');
         await context.close();
       }

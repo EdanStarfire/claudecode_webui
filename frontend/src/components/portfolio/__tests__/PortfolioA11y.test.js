@@ -127,7 +127,7 @@ describe('touch targets (#2487)', () => {
   const FILES = [
     'PortfolioConfirmBar.vue', 'PortfolioToasts.vue', 'PortfolioMenu.vue', 'PortfolioMenuButton.vue', 'PortfolioRows.vue', 'PortfolioStatusCounts.vue',
     'PortfolioSelectionBar.vue', 'PortfolioTimeControls.vue', 'PortfolioOptionsMenu.vue', 'PortfolioOptionsPanel.vue', 'PortfolioStintsNotice.vue',
-    'PortfolioScopeBar.vue', 'PortfolioProjectSelect.vue', 'PortfolioTurnTools.vue',
+    'PortfolioView.vue', 'PortfolioProjectSelect.vue', 'PortfolioTurnTools.vue',
   ]
   it.each(FILES)('%s raises its controls to 44 px on a coarse pointer', (f) => {
     expect(src(f)).toMatch(/@media \(pointer: coarse\) \{[^@]*44px/)

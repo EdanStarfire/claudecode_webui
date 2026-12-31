@@ -47,18 +47,21 @@ async function setup({ path = '/portfolio', status = 'loaded', projects = [], se
   return { ...r, pStore, sStore, ui }
 }
 
+const openPanel = (getByTestId) => fireEvent.click(getByTestId('portfolio-options-button'))
 const P = (id, name, session_ids = [], order = 0) => ({ project_id: id, name, session_ids, order })
 
 describe('PortfolioView', () => {
   it('renders the regions, footer counts and All scope', async () => {
-    const { getByTestId } = await setup({
+    const { getByTestId, queryByTestId, container } = await setup({
       projects: [P('p1', 'Alpha', ['a', 'b']), P('p2', 'Beta', ['c'], 1)],
       sessions: [sess('a', { is_processing: true }), sess('b'), sess('c'), sess('loose')],
     })
-    expect(getByTestId('portfolio-scope-bar')).toBeTruthy()
+    expect(queryByTestId('portfolio-scope-bar')).toBeNull()
+    expect(container.textContent).not.toContain('› Portfolio')
     expect(getByTestId('portfolio-rows').getAttribute('role')).toBe('treegrid')
     expect(getByTestId('portfolio-footer').textContent.replace(/\s+/g, ' ').trim())
       .toBe('Portfolio · 4 sessions · 1 processing')
+    await openPanel(getByTestId)
     expect(getByTestId('portfolio-project-select').textContent).toContain('All projects')
   })
 
@@ -68,7 +71,9 @@ describe('PortfolioView', () => {
       projects: [P('p1', 'Alpha', ['a', 'b']), P('p2', 'Beta', ['c'], 1)],
       sessions: [sess('a'), sess('b'), sess('c')],
     })
-    expect(getByTestId('portfolio-project-select').getAttribute('aria-label')).toBe('Project scope: Alpha')
+    await openPanel(getByTestId)
+    expect(getByTestId('portfolio-project-select').getAttribute('aria-label')).toBe('Project filter: Alpha')
+    expect(getByTestId('portfolio-summary-project').textContent).toContain('Alpha')
     expect(getByTestId('portfolio-footer').textContent).toContain('Portfolio · 2 sessions · 0 processing')
   })
 
@@ -82,6 +87,7 @@ describe('PortfolioView', () => {
     pStore.projects.get('p1').session_ids = ['a', 'n']
     await flushPromises()
     expect(getByTestId('portfolio-footer').textContent).toContain('Portfolio · 2 sessions · 1 processing')
+    await openPanel(getByTestId)
     await fireEvent.click(getByTestId('portfolio-project-select'))
     const opts = getAllByRole('option').map((o) => o.textContent.replace(/\s+/g, ' ').trim())
     expect(opts).toEqual(['All projects 2', 'Alpha 2'])
@@ -188,7 +194,8 @@ describe('PortfolioView', () => {
       const { getByTestId, getByRole, getAllByRole } = await setup()
       expect(getByTestId('portfolio-timeline').textContent)
         .toContain('No projects yet. Use New project in the options menu to create one.')
-      await fireEvent.click(getByRole('button', { name: /Project scope/ }))
+      await fireEvent.click(getByTestId('portfolio-options-button'))
+      await fireEvent.click(getByRole('button', { name: /Project filter/ }))
       expect(getAllByRole('option').map((o) => o.textContent.replace(/\s+/g, ' ').trim())).toEqual(['All projects 0'])
     })
     it('#2715: the control bar and the options panel are available when empty; New project opens the dialog', async () => {

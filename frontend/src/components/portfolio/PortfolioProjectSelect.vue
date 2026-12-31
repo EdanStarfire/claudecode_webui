@@ -7,7 +7,7 @@
       aria-haspopup="listbox"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="listId"
-      :aria-label="`Project scope: ${current.label}`"
+      :aria-label="`Project filter: ${current.label}`"
       data-testid="portfolio-project-select"
       @click="toggle"
       @keydown="onTriggerKeydown"
@@ -22,7 +22,7 @@
       class="pf-select-list"
       role="listbox"
       tabindex="-1"
-      aria-label="Project scope"
+      aria-label="Project filter"
       :aria-activedescendant="optionId(activeIndex)"
       data-testid="portfolio-project-list"
       @keydown="onListKeydown"
@@ -56,10 +56,10 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
-import { ALL_SCOPE, countSessions, projectCounts } from '@/utils/portfolioScope'
+import { ALL_SCOPE, countSessions, projectCounts, projectLocation } from '@/utils/portfolioScope'
 import { ESC_PRIORITY, usePortfolioEscLayer } from '@/composables/usePortfolioEsc'
 
-// Issue #2428 (D-D): custom listbox so every option can carry its live session count.
+// Issue #2428 (D-D) / #2716 (a section of the options panel): custom listbox so every option can carry its live session count.
 const props = defineProps({
   scope: { type: String, default: ALL_SCOPE },
 })
@@ -118,8 +118,7 @@ function pick(opt) {
   close()
   if (!opt) return
   if (opt.id === props.scope) return
-  // Query-only change on /portfolio: the dirty guard is skipped and the redirect branch never matches.
-  router.push({ path: '/portfolio', query: opt.id === ALL_SCOPE ? {} : { project: opt.id } })
+  router.push(projectLocation(opt.id))
 }
 
 function onTriggerKeydown(e) {

@@ -2,6 +2,18 @@
   <div class="pf-bsum" data-testid="portfolio-bar-summary">
     <template v-if="filters.active.value">
       <button
+        v-if="filters.project.id.value"
+        type="button"
+        class="pf-bchip"
+        :aria-label="`Project: ${filters.project.name.value}. Clear`"
+        :title="filters.project.name.value"
+        data-testid="portfolio-bar-project-chip"
+        @click="filters.project.set(null)"
+      >
+        <span class="pf-bchip-text" aria-hidden="true">{{ filters.project.name.value }}</span>
+        <span class="pf-bchip-x" aria-hidden="true">&times;</span>
+      </button>
+      <button
         v-if="status"
         type="button"
         class="pf-bchip"
@@ -46,7 +58,7 @@ import { STATUS_FILTERS } from '@/utils/portfolioFilter'
 import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 
-// Issue #2612: the phone control bar shows only the selection: removable chips for the active status, search text and global group filters
+// Issue #2612: the phone control bar shows only the selection: removable chips for the active project (#2716), status, search text and global group filters
 // (they scroll sideways, never wrap), or a quiet "All sessions · N". Every state, zero-count ones included, is chosen in the options panel.
 const props = defineProps({ counts: { type: Object, default: () => ({}) }, total: { type: Number, default: 0 } })
 const filters = usePortfolioFiltersInject()
