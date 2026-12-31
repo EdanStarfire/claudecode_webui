@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const addEntryMock = vi.fn()
 vi.mock('@/stores/notificationTray', () => ({
-  useNotificationTrayStore: () => ({ addEntry: addEntryMock })
+  useNotificationTrayStore: () => ({ addEntry: addEntryMock, setTarget: vi.fn() })
 }))
 
 async function flushMicrotasks() {

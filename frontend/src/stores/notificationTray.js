@@ -43,9 +43,19 @@ export const useNotificationTrayStore = defineStore('notificationTray', () => {
       body,
       sessionId: context.sessionId || null,
       sessionName: context.sessionName || context.fromMinion || null,
+      turn: null,
+      run: null,
       timestamp: Date.now(),
     }
     entries.value = [entry, ...entries.value].slice(0, MAX_ENTRIES)
+    persistEntries(entries.value)
+    return id
+  }
+
+  // Issue #2709: the turn (and run number) the entry refers to, known a moment after the entry appeared.
+  function setTarget(id, { turn = null, run = null } = {}) {
+    if (!Number.isInteger(turn)) return
+    entries.value = entries.value.map(e => (e.id === id ? { ...e, turn, run: Number.isInteger(run) ? run : null } : e))
     persistEntries(entries.value)
   }
 
@@ -59,11 +69,11 @@ export const useNotificationTrayStore = defineStore('notificationTray', () => {
     persistEntries(entries.value)
   }
 
-  // Removes the entry and returns its sessionId so the caller can navigate there.
+  // Removes the entry and returns what the caller opens: {sessionId, turn, run} (entries stored before #2709 have no turn).
   function markReadAndNavigate(id) {
     const entry = entries.value.find(e => e.id === id)
     dismissEntry(id)
-    return entry?.sessionId || null
+    return entry?.sessionId ? { sessionId: entry.sessionId, turn: entry.turn ?? null, run: entry.run ?? null } : null
   }
 
   // ========== RETURN ==========
@@ -71,6 +81,7 @@ export const useNotificationTrayStore = defineStore('notificationTray', () => {
     entries,
     unreadCount,
     addEntry,
+    setTarget,
     dismissEntry,
     clearAll,
     markReadAndNavigate,

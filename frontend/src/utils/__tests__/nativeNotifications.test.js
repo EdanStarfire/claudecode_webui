@@ -52,7 +52,7 @@ describe('nativeNotifications (#2643)', () => {
     notify('task_complete', { sessionName: 'Alpha', sessionId: 'abc' })
     await vi.waitFor(() => expect(showNotification).toHaveBeenCalled())
     expect(showNotification).toHaveBeenCalledWith('Task Complete', {
-      body: 'Alpha has completed processing', tag: 'task_complete', data: { url: '/#/session/abc' }, renotify: false
+      body: 'Alpha has completed processing', tag: 'task_complete', data: { url: '/#/?panel=abc' }, renotify: false
     })
     expect(Ctor).not.toHaveBeenCalled()
   })
@@ -108,12 +108,19 @@ describe('nativeNotifications (#2643)', () => {
     await m.registerNotificationWorker()
     expect(swContainer.register).toHaveBeenCalledTimes(1)
     expect(swContainer.register).toHaveBeenCalledWith('/sw.js', { scope: '/' })
-    const router = { push: vi.fn().mockResolvedValue() }
+    const router = {
+      push: vi.fn().mockResolvedValue(),
+      replace: vi.fn().mockResolvedValue(),
+      resolve: (path) => ({ query: Object.fromEntries(new URLSearchParams(path.split('?')[1] || '')) }),
+      currentRoute: { value: { name: 'settings-features', query: {} } },
+    }
     m.listenForNotificationClicks(router)
     const handler = swContainer.addEventListener.mock.calls[0][1]
-    handler({ data: { type: 'cc-notification-click', hash: '#/session/s1' } })
+    handler({ data: { type: 'cc-notification-click', hash: '#/?panel=s1&turn=4&nrun=2' } })
     handler({ data: { type: 'other', hash: '#/x' } })
     expect(router.push).toHaveBeenCalledTimes(1)
-    expect(router.push).toHaveBeenCalledWith('/session/s1')
+    expect(router.push).toHaveBeenCalledWith({ name: 'at-a-glance', query: { panel: 's1', turn: '4', nrun: '2' } })
+    handler({ data: { type: 'cc-notification-click', hash: '#/' } })
+    expect(router.push).toHaveBeenLastCalledWith('/')
   })
 })

@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
 import { useUIStore } from '../stores/ui'
+import { resolveNotificationRun } from '../utils/notificationTarget'
 import SessionView from '../components/session/SessionView.vue'
 import PortfolioView from '../components/portfolio/PortfolioView.vue'
 import AtAGlanceView from '../components/ataglance/AtAGlanceView.vue'
@@ -182,6 +183,9 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes
 })
+
+// Issue #2709: a notification link names the run its turn belonged to; resolve it before the page opens.
+router.beforeEach((to) => resolveNotificationRun(to).then((redirect) => redirect || undefined))
 
 router.beforeEach((to, from, next) => {
   // A query-only change on the same path (e.g. Library > Relays `?tab=`) does not leave the editing

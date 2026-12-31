@@ -7,6 +7,7 @@
  * the reason so the settings UI can state it.
  */
 import { ref } from 'vue'
+import { notificationTargetUrl, openNotificationTarget } from '@/utils/notificationTarget'
 
 const SW_URL = '/sw.js'
 const READY_TIMEOUT_MS = 5000
@@ -93,10 +94,7 @@ export async function showNativeNotification(title, { body = '', tag, url = '/',
   }
 }
 
-/** In-app route (hash URL) a notification should open: the session when known, else At a Glance. */
-export function notificationTargetUrl(context = {}) {
-  return context && context.sessionId ? `/#/session/${encodeURIComponent(context.sessionId)}` : '/#/'
-}
+export { notificationTargetUrl }
 
 /** Route an already-open tab when the worker reports a notification click. */
 export function listenForNotificationClicks(router) {
@@ -105,6 +103,12 @@ export function listenForNotificationClicks(router) {
     const data = event.data
     if (!data || data.type !== 'cc-notification-click') return
     const path = (data.hash || '').replace(/^#/, '') || '/'
-    router.push(path).catch(() => {})
+    const { query } = router.resolve(path)
+    if (typeof query.panel === 'string' && query.panel) {
+      const { panel, turn, nrun } = query
+      openNotificationTarget(router, { panel, ...(turn ? { turn, ...(nrun ? { nrun } : {}) } : {}) })
+    } else {
+      router.push(path).catch(() => {})
+    }
   })
 }
