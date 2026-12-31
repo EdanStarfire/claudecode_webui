@@ -2,6 +2,18 @@
   <div class="pf-bsum" data-testid="portfolio-bar-summary">
     <template v-if="filters.active.value">
       <button
+        v-if="filters.project.id.value"
+        type="button"
+        class="pf-bchip"
+        :aria-label="`Project: ${filters.project.name.value}. Clear`"
+        :title="filters.project.name.value"
+        data-testid="portfolio-bar-project-chip"
+        @click="filters.project.set(null)"
+      >
+        <span class="pf-bchip-text" aria-hidden="true">{{ filters.project.name.value }}</span>
+        <span class="pf-bchip-x" aria-hidden="true">&times;</span>
+      </button>
+      <button
         v-if="status"
         type="button"
         class="pf-bchip"
@@ -46,7 +58,7 @@ import { STATUS_FILTERS } from '@/utils/portfolioFilter'
 import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 
-// Issue #2612: the phone control bar shows only the selection: removable chips for the active status, search text and global group filters
+// Issue #2612: the phone control bar shows only the selection: removable chips for the active project (#2716), status, search text and global group filters
 // (they scroll sideways, never wrap), or a quiet "All sessions · N". Every state, zero-count ones included, is chosen in the options panel.
 const props = defineProps({ counts: { type: Object, default: () => ({}) }, total: { type: Number, default: 0 } })
 const filters = usePortfolioFiltersInject()
@@ -62,8 +74,9 @@ const shortLabel = (f) => (f.key === 'quiet' ? 'Quiet 5d+' : f.label)
 .pf-bsum-all { padding: 0 4px; font-size: 13px; color: var(--pf-muted); white-space: nowrap; }
 .pf-bchip {
   position: relative;
-  flex: none;
-  max-width: 70%;
+  flex: 0 1 auto; /* shrinks with the row: the name is cut, the × stays visible */
+  min-width: 0;
+  max-width: 100%;
   height: 32px;
   display: inline-flex;
   align-items: center;
@@ -77,8 +90,8 @@ const shortLabel = (f) => (f.key === 'quiet' ? 'Quiet 5d+' : f.label)
   white-space: nowrap;
   cursor: pointer;
 }
-.pf-bchip-text { overflow: hidden; text-overflow: ellipsis; }
-.pf-bchip-x { color: var(--pf-muted); font-size: 15px; line-height: 1; }
+.pf-bchip-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pf-bchip-x { flex: none; color: var(--pf-muted); font-size: 15px; line-height: 1; }
 .pf-bchip:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 /* 44 px hit area through a transparent ::before; the 48 px bar does not grow */
 @media (pointer: coarse) { .pf-bchip::before { content: ''; position: absolute; inset: -6px -2px; } }

@@ -39,7 +39,7 @@ const PHONE_PANEL_MAX = 420
 const options = usePortfolioViewOptionsInject()
 const tv = inject(PORTFOLIO_TIME_VIEW, null)
 const changed = computed(() => changedOptionsCount({
-  query: filters.query.value, status: filters.status.value, globalGroups: filters.globalGroups.value.size,
+  project: !!filters.project.id.value, query: filters.query.value, status: filters.status.value, globalGroups: filters.globalGroups.value.size,
   grouping: options.grouping.value, sort: options.sort.value, sortReversed: options.sortReversed.value, density: options.density.value, range: tv?.activeRange.value ?? undefined,
 }))
 const badge = computed(() => (compact.value ? changed.value : groupCount.value))

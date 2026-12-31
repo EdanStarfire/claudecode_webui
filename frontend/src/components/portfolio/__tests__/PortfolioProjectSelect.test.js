@@ -42,7 +42,7 @@ describe('PortfolioProjectSelect', () => {
     const t = getByTestId('portfolio-project-select')
     expect(t.getAttribute('aria-haspopup')).toBe('listbox')
     expect(t.getAttribute('aria-expanded')).toBe('false')
-    expect(t.getAttribute('aria-label')).toBe('Project scope: Alpha')
+    expect(t.getAttribute('aria-label')).toBe('Project filter: Alpha')
   })
 
   it('opens a listbox of options with counts; selected one is aria-selected', async () => {

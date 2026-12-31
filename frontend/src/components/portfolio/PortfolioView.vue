@@ -1,10 +1,9 @@
 <template>
   <div class="pf-view" :class="{ 'pf-split': splitDocked }" :style="splitDocked ? { '--pf-split-w': `${panelW.width.value}px` } : null" data-testid="portfolio-view">
-    <PortfolioScopeBar
-      :scope="resolved.scope"
-      :notice="noticeVisible"
-      @dismiss-notice="noticeVisible = false"
-    />
+    <div v-if="noticeVisible" class="pf-notice" role="status" data-testid="portfolio-notice">
+      <span class="pf-notice-text">Project not found — showing all projects.</span>
+      <button type="button" class="pf-notice-dismiss" aria-label="Dismiss notice" @click="noticeVisible = false">&#215;</button>
+    </div>
     <PortfolioControlBar v-if="loaded" class="pf-control-area" :counts="statusCounts" :total="counts.total" :grouping-label="viewOptions.groupingLabel.value" />
     <PortfolioStintsNotice
       class="pf-notice-area"
@@ -35,11 +34,10 @@ import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
 import { useGlobalGroupsStore } from '@/stores/globalGroups'
-import { ALL_SCOPE, isProcessing, resolveScope, sessionsInScope } from '@/utils/portfolioScope'
+import { ALL_SCOPE, isProcessing, projectLocation, resolveScope, sessionsInScope } from '@/utils/portfolioScope'
 import { globalGroupOptions } from '@/utils/portfolioGrouping'
 import { countStatuses } from '@/utils/portfolioFilter'
 import { collapseKeyExists } from '@/utils/portfolioPersist'
-import PortfolioScopeBar from './PortfolioScopeBar.vue'
 import PortfolioFooter from './PortfolioFooter.vue'
 import PortfolioRows from './PortfolioRows.vue'
 import PortfolioControlBar from './PortfolioControlBar.vue'
@@ -64,7 +62,7 @@ import { usePortfolioPanelMode } from '@/composables/usePortfolioPanelMode'
 import { usePortfolioPanelWidth } from '@/composables/usePortfolioPanelWidth'
 
 // Issue #2428 (Portfolio P1): the page frame. Later stages fill the named grid areas:
-//   scope / control (time controls, P5; P6 adds the left side) / notice / timeline / selection (P9) / footer.
+//   notice (unknown project) / control (time controls, P5; P6 adds the left side) / notice / timeline / selection (P9) / footer.
 // Everything here is computed over the existing stores: no polling, no fetches.
 const route = useRoute()
 const router = useRouter()
@@ -109,8 +107,14 @@ const scopeSessions = computed(() =>
   sessionsInScope(resolved.value.scope, projectStore.projects, sessionStore.sessions)
 )
 // Issue #2553: plus the global group filter; its options follow the scope sessions.
+// Issue #2716: the project filter is the address (`?project=`), set through the router.
 providePortfolioFilters(
   computed(() => globalGroupOptions(globalGroupsStore.groups, scopeSessions.value, resolved.value.scope)),
+  {
+    id: computed(() => resolved.value.scope),
+    name: computed(() => projectStore.projects.get(resolved.value.scope)?.name || ''),
+    set(id) { if ((id || ALL_SCOPE) !== resolved.value.scope) router.push(projectLocation(id)) },
+  },
 )
 // Issue #2458 (P9): selection (instance state, cleared when the page unmounts). Selected ids that leave the
 // page scope (deleted, other scope) are pruned; ids a filter merely hides stay.
@@ -207,8 +211,9 @@ const placeholderText = computed(() => {
   min-height: 0;
   display: grid;
   grid-template-rows: auto auto auto 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr); /* a wide control row never widens the page */
   grid-template-areas:
-    'scope'
+    'pnotice'
     'control'
     'notice'
     'timeline'
@@ -223,6 +228,32 @@ const placeholderText = computed(() => {
 .pf-view.pf-split { padding-right: var(--pf-split-w); box-sizing: border-box; }
 
 .pf-control-area { grid-area: control; }
+/* Issue #2716: the "Project not found" notice (no row, no space, while hidden) */
+.pf-notice {
+  grid-area: pnotice;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 12px;
+  border-bottom: 1px solid var(--pf-line);
+  background: var(--pf-accent-soft);
+  color: var(--pf-text);
+  font-size: 13px;
+}
+.pf-notice-text { flex: 1; min-width: 0; }
+.pf-notice-dismiss {
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--pf-text);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.pf-notice-dismiss:focus-visible { outline: 2px solid var(--pf-accent) !important; outline-offset: -2px; }
+@media (pointer: coarse) { .pf-notice-dismiss { min-width: 44px; min-height: 44px; } }
 .pf-notice-area { grid-area: notice; }
 .pf-bottom { grid-area: footer; display: flex; flex-direction: column; }
 

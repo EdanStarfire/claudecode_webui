@@ -78,3 +78,8 @@ export function projectCounts(projects, sessionsMap) {
   for (const id of projects.keys()) out.set(id, (assigned.get(id) || []).length)
   return out
 }
+
+/** Issue #2716: the Portfolio address of a project filter (`all` / null = none). Query-only change on /portfolio: the dirty guard is skipped. */
+export function projectLocation(id) {
+  return { path: '/portfolio', query: !id || id === ALL_SCOPE ? {} : { project: id } }
+}

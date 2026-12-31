@@ -113,11 +113,11 @@ export function scopeSummaryParts({ groupingLabel = 'by project', query = '', st
 }
 
 /**
- * Issue #2612: how many options / filters differ from their defaults (the compact options button's badge): search text, status,
+ * Issue #2612: how many options / filters differ from their defaults (the compact options button's badge): project (#2716), search text, status,
  * each selected global group, grouping, sort, direction, density, time range.
  */
-export function changedOptionsCount({ query = '', status = null, globalGroups = 0, grouping, sort, sortReversed = false, density, range }) {
-  return (String(query ?? '').trim() !== '' ? 1 : 0) + (status ? 1 : 0) + globalGroups
+export function changedOptionsCount({ project = false, query = '', status = null, globalGroups = 0, grouping, sort, sortReversed = false, density, range }) {
+  return (project ? 1 : 0) + (String(query ?? '').trim() !== '' ? 1 : 0) + (status ? 1 : 0) + globalGroups
     + (grouping !== DEFAULT_GROUPING ? 1 : 0) + (sort !== DEFAULT_SORT ? 1 : 0) + (sortReversed ? 1 : 0)
     + (density !== 'normal' ? 1 : 0) + (range !== undefined && range !== DEFAULT_RANGE ? 1 : 0)
 }
