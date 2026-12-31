@@ -58,12 +58,13 @@ export const useSummarizerStore = defineStore('summarizer', () => {
   const PAGE = 25
   let rowsSeq = 0
 
-  async function loadRows({ more = false, status = null } = {}) {
+  async function loadRows({ more = false, status = null, unmarked = false } = {}) {
     const seq = ++rowsSeq
     rowsState.value = 'loading'
     const q = new URLSearchParams({ limit: String(PAGE) })
     if (more && rows.value.length) q.set('before', String(rows.value[rows.value.length - 1].ts))
     if (status) q.set('status', status)
+    if (unmarked) q.set('unmarked', 'true')
     try {
       const data = await apiGet(`/api/summarizer/jobs?${q}`)
       if (seq !== rowsSeq) return // a newer request superseded this one
@@ -100,6 +101,19 @@ export const useSummarizerStore = defineStore('summarizer', () => {
     }
   }
 
+  /** Right / Wrong / null for one ask (issue #2731); separate from the row's own mark, same optimistic rule. */
+  async function setAskMark(jobId, index, mark) {
+    const before = rows.value.find((r) => r.job_id === jobId)?.ask_marks ?? []
+    const apply = (marks) => { rows.value = rows.value.map((r) => (r.job_id === jobId ? { ...r, ask_marks: marks } : r)) }
+    apply(before.map((m, i) => (i === index ? mark : m)))
+    try {
+      await apiPut(`/api/summarizer/jobs/${jobId}/asks/${index}/mark`, { mark })
+    } catch (e) {
+      apply(before)
+      throw e
+    }
+  }
+
   function setDebug(jobId, value) {
     debugByJob.value = new Map(debugByJob.value).set(jobId, value)
   }
@@ -116,6 +130,6 @@ export const useSummarizerStore = defineStore('summarizer', () => {
 
   return {
     status, statusError, jobs, loadStatus, saveSettings, loadJob, sendTestJob,
-    rows, rowsState, rowsError, hasMore, stats, statsError, debugByJob, loadRows, loadStats, setMark, loadDebug,
+    rows, rowsState, rowsError, hasMore, stats, statsError, debugByJob, loadRows, loadStats, setMark, setAskMark, loadDebug,
   }
 })

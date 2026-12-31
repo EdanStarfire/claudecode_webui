@@ -1,5 +1,5 @@
 <template>
-  <div class="sc" data-testid="summarizer-comparison">
+  <div class="sc" v-bind="hostRootAttrs" data-testid="summarizer-comparison">
     <p class="text-muted small mb-3">
       Shadow mode: a summary is written for each eligible finished turn and shown only here. No headline anywhere else changes.
       Summaries are auto-generated and can be wrong, so each one sits next to a way to open the turn.
@@ -53,6 +53,12 @@
             <div class="sc-tile-value">{{ formatShare(stats.good_share) }}</div>
             <div class="sc-tile-note">{{ stats.good }} Good · {{ stats.bad }} Bad of {{ stats.marked }} marked</div>
           </div>
+          <div class="sc-tile" data-testid="total-asks">
+            <div class="sc-tile-label">Asks marked Right</div>
+            <div class="sc-tile-value">{{ formatShare(stats.asks.right_share) }}</div>
+            <div class="sc-tile-note">{{ stats.asks.total }} asks · {{ stats.asks.right }} Right · {{ stats.asks.wrong }} Wrong of {{ stats.asks.marked }} marked</div>
+            <div class="sc-tile-note" data-testid="total-asks-nofollowup">{{ stats.asks.right_without_followup }} Right without a follow-up from the agent</div>
+          </div>
         </div>
         <ul v-if="stats.per_day.length" class="sc-days-list list-unstyled small mt-2 mb-0" data-testid="per-day" aria-label="Jobs and cost per day">
           <li v-for="d in stats.per_day" :key="d.day">
@@ -65,9 +71,11 @@
     <section class="mt-4" aria-labelledby="sc-jobs-h">
       <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <h2 id="sc-jobs-h" class="h6 mb-0 me-auto">Recent jobs</h2>
+        <span v-if="stats" class="small" data-testid="summarizer-unmarked-count" role="status">{{ stats.unmarked }} unmarked</span>
         <label class="small text-muted" for="sc-filter">Show</label>
         <select id="sc-filter" v-model="filter" class="form-select form-select-sm sc-days" data-testid="summarizer-filter" @change="loadRows">
           <option value="">All</option>
+          <option value="unmarked">Unmarked</option>
           <option value="done">Done</option>
           <option value="failed">Failed</option>
           <option value="skipped">Skipped</option>
@@ -79,7 +87,7 @@
         No jobs yet. A job is created for a finished, unread turn whose headline is the first sentence or heading of a long report.
       </p>
       <ol v-else class="list-unstyled mb-0 sc-rows" data-testid="summarizer-rows">
-        <li v-for="row in rows" :key="row.job_id" class="sc-row" data-testid="summarizer-row" :data-status="row.status">
+        <li v-for="row in rows" :key="row.job_id" class="sc-row" data-testid="summarizer-row" :data-status="row.status" :data-job-id="row.job_id">
           <div class="sc-meta">
             <span class="sc-when">{{ formatWhen(row.ts) }}</span>
             <span class="sc-session">{{ row.session_name || 'Deleted session' }} · turn {{ row.turn }}<span v-if="row.run != null"> · run {{ row.run }}</span></span>
@@ -107,6 +115,15 @@
                   <li v-for="(a, i) in row.asks" :key="i">
                     <span class="sc-ask-what">Needs you: {{ a.what }}</span>
                     <q class="sc-quote">{{ a.quote }}</q>
+                    <span class="sc-ask-meta">
+                      <span class="btn-group btn-group-sm" role="group" :aria-label="`Is this ask right? ${a.what}`">
+                        <button type="button" class="btn" :class="row.ask_marks?.[i] === 'right' ? 'btn-success' : 'btn-outline-secondary'" :aria-pressed="row.ask_marks?.[i] === 'right'"
+                                data-testid="ask-right" @click="markAsk(row, i, 'right')"><span aria-hidden="true">✓ </span>Right</button>
+                        <button type="button" class="btn" :class="row.ask_marks?.[i] === 'wrong' ? 'btn-danger' : 'btn-outline-secondary'" :aria-pressed="row.ask_marks?.[i] === 'wrong'"
+                                data-testid="ask-wrong" @click="markAsk(row, i, 'wrong')"><span aria-hidden="true">✗ </span>Wrong</button>
+                      </span>
+                      <span v-if="row.agent_followup" class="sc-chip" data-testid="ask-followup">Agent recorded a follow-up in this turn</span>
+                    </span>
                   </li>
                 </ul>
                 <p v-if="row.dropped_asks" class="sc-sub text-muted">{{ row.dropped_asks }} ask(s) dropped: quote not found in the final message.</p>
@@ -126,7 +143,7 @@
                 <span aria-hidden="true">✗ </span>Bad
               </button>
             </div>
-            <router-link v-if="turnRoute(row)" :to="turnRoute(row)" class="btn btn-outline-secondary btn-sm" data-testid="row-open-turn">Open turn</router-link>
+            <button v-if="row.link" type="button" class="btn btn-outline-secondary btn-sm" data-testid="row-open-turn" @click="openTurn(row, $event.currentTarget)">Open turn</button>
             <span v-else class="small text-muted" data-testid="row-no-turn">{{ row.session_name ? 'Turn is from an earlier run' : 'Session deleted' }}</span>
             <button v-if="row.debug" type="button" class="btn btn-outline-secondary btn-sm" :aria-expanded="openDebug === row.job_id" data-testid="row-debug"
                     @click="toggleDebug(row)">
@@ -150,15 +167,22 @@
       <button v-if="store.hasMore" type="button" class="btn btn-outline-secondary btn-sm mt-3" :disabled="store.rowsState === 'loading'" data-testid="summarizer-more"
               @click="loadMore">Load more</button>
     </section>
+    <TurnPanelLayer />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { provideTurnPanelHost } from '@/composables/useTurnPanelHost'
 import { useSummarizerStore } from '@/stores/summarizer'
 import {
-  formatCost, formatDuration, formatShare, formatWhen, outcomeLabel, reasonLabel, statusLabel, turnRoute,
+  formatCost, formatDuration, formatShare, formatWhen, outcomeLabel, reasonLabel, statusLabel,
 } from '@/utils/summarizerComparison'
+import TurnPanelLayer from '../portfolio/TurnPanelLayer.vue'
+
+// Issue #2731: the page hosts the turn panel (like At a Glance), so it stays mounted behind it: rows, scroll, filter and period
+// are untouched when the panel closes, and focus returns to the row's Open turn button.
+const { hostRootAttrs, openPanel } = provideTurnPanelHost({ routeName: 'settings-summarizer-comparison' })
 
 const store = useSummarizerStore()
 const days = ref(14)
@@ -173,8 +197,13 @@ const rows = computed(() => store.rows)
 const costPerDay = computed(() => (stats.value ? stats.value.totals.cost_usd / Math.max(stats.value.days, 1) : null))
 
 const loadStats = () => store.loadStats(days.value)
-const loadRows = () => store.loadRows({ status: filter.value || null })
-const loadMore = () => store.loadRows({ more: true, status: filter.value || null })
+const rowQuery = () => (filter.value === 'unmarked' ? { unmarked: true } : { status: filter.value || null })
+const loadRows = () => store.loadRows(rowQuery())
+const loadMore = () => store.loadRows({ more: true, ...rowQuery() })
+
+function openTurn(row, opener) {
+  openPanel(row.session_id, { opener, turn: row.turn, fallback: () => document.querySelector(`[data-job-id="${row.job_id}"] [data-testid="row-open-turn"]`) })
+}
 const debugState = (row) => store.debugByJob.get(row.job_id) || { state: 'loading', input: '', rawOutput: '', error: '' }
 
 function refresh() {
@@ -188,6 +217,18 @@ async function mark(row, value) {
   markErrorFor.value = null
   try {
     await store.setMark(row.job_id, row.mark === value ? null : value) // pressing the active mark clears it
+    loadStats()
+  } catch (e) {
+    markError.value = e?.message || 'Could not save the mark'
+    markErrorFor.value = row.job_id
+  }
+}
+
+async function markAsk(row, index, value) {
+  markError.value = ''
+  markErrorFor.value = null
+  try {
+    await store.setAskMark(row.job_id, index, row.ask_marks?.[index] === value ? null : value)
     loadStats()
   } catch (e) {
     markError.value = e?.message || 'Could not save the mark'
@@ -233,6 +274,8 @@ onMounted(refresh)
 .sc-list li { overflow-wrap: anywhere; }
 .sc-ask-what { display: block; font-weight: 600; }
 .sc-quote { display: block; color: var(--bs-secondary-color); font-style: italic; overflow-wrap: anywhere; }
+.sc-ask-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; margin-top: 0.25rem; }
+.sc-ask-meta .sc-chip { margin-left: 0; }
 .sc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
 .sc-debug { margin-top: 0.6rem; border-top: 1px solid var(--bs-border-color); padding-top: 0.6rem; }
 .sc-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; font-size: 0.78rem; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); border-radius: 0.35rem; padding: 0.5rem; margin: 0 0 0.5rem; }
@@ -241,6 +284,7 @@ onMounted(refresh)
 }
 @media (pointer: coarse) {
   .btn, .form-select { min-height: 44px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; }
   .btn-group-sm > .btn { min-width: 44px; }
 }
 </style>
