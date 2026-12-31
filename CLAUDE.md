@@ -1,6 +1,6 @@
 DO NOT SAY THAT THE USER IS CORRECT OR COMPLEMENT THEIR REQUEST. FORMAL, CONCISE COMMUNICATION SHOULD BE THE ONLY COMMENTARY PROVIDED.
 
-> **Keeping this file small (loaded into every agent's context):** add rules, not history (no "issue #N changed X", test inventories, walkthroughs, known-limitation lists); delete text of removed features. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Hard limits: this file under 36 KB, the frontend file under 38 KB.
+> **Keeping this file small (loaded into every agent's context):** add rules, not history (no "issue #N changed X", test inventories, walkthroughs, known-limitation lists); delete text of removed features. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); no duplication. Hard limits: this file under 36 KB, the frontend file under 38 KB.
 
 # Development Requirements
 1. Server-side code is Python run through `uv` (`uv run ...`, `uv add ...`, `uv run pytest ...`) for executing, testing, linting and dependencies.
@@ -20,14 +20,14 @@ A web interface for the Claude Agent SDK: **Single-Agent Mode** (streaming conve
 - `dontAsk` = "do not wait for me": prompting features that would block (e.g. relay sends needing approval) refuse instead.
 
 # Development Process Requirements
-- Test the real SDK integration before claiming it works; verify parameter names and signatures with real imports; wrap SDK calls in try/except; handle JSON serialization of SDK objects.
-- DELETE temporary verification files after use.
+- Test the real SDK integration before claiming it works; verify names and signatures with real imports; wrap SDK calls in try/except; handle JSON serialization of SDK objects.
+- DELETE temporary verification files.
 
 ## Ruff
 Changed files: `uv run ruff check --fix $(git diff --name-only --diff-filter=AM | grep '\.py$')` **Zero violations**: `uv run ruff check src/` must pass; no `# noqa` without PR-level justification. Rule sets (`pyproject.toml`): E, W, F, I, N, UP, B. Line length 100, `target-version = "py311"`, `requires-python >=3.13`; unused imports in `__init__.py` allowed.
 
 # Memory and Context Persistence
-Claude Code's auto-memory is per working directory (it cross-contaminates minions sharing one), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only). Use history distillation, task/agent messages, `state.json`, archives.
+Claude Code's auto-memory is per working directory (it cross-contaminates minions sharing one), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only). Use history distillation, task messages, `state.json`, archives.
 
 # Architecture - Two Processes (Frontend API + Backend)
 
@@ -68,7 +68,7 @@ Build: `cd frontend && npm run build` (-> `frontend/dist/`).
 `--debug-all` excludes `--debug-all-polling` / `--debug-proxy-capture`.
 
 ## Process Management - REQUIRED PATTERN
-**CRITICAL**: kill processes by PID, never by name. SIGTERM (not `-9`) on Frontend cascades to its auto-started Backend; after a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`). Find with `lsof -i :8001`, stop with `kill <PID>` (Windows: `netstat -ano`, `taskkill /PID <PID> /F`).
+**CRITICAL**: kill processes by PID, never by name. SIGTERM (not `-9`) on Frontend cascades to its auto-started Backend; after a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`). Find with `lsof -i :8001`, stop with `kill <PID>` (Windows: `netstat -ano`, `taskkill`).
 
 ### Running Tests
 
@@ -120,7 +120,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 # Session Configuration and Environment
 
 ## Background-call suppression
-`background_calls` in `~/.config/cc_webui/config.json` (`BackgroundCallsConfig`, `backend/config_manager.py`) maps to env vars applied at launch (`_BACKGROUND_CALL_ENV_MAP`, `backend/claude_sdk.py`). Defaults ON: every flag of `BackgroundCallsConfig` except the two below (`disable_cron` is the CLI's cron, not our scheduler). Default **off**: `subprocess_env_scrub` (the CLI then forces permission_mode=default unless allowedTools are explicit) and `dont_inherit_env` (breaks Docker/proxy flows). Per-session `extra_env` has top priority and can set or unset any variable.
+`background_calls` in `~/.config/cc_webui/config.json` (`BackgroundCallsConfig`) maps to env vars applied at launch (`_BACKGROUND_CALL_ENV_MAP`, `backend/claude_sdk.py`). Defaults ON: every flag except the two below (`disable_cron` is the CLI's cron, not our scheduler). Default **off**: `subprocess_env_scrub` (the CLI then forces permission_mode=default) and `dont_inherit_env` (breaks Docker/proxy flows). Per-session `extra_env` has top priority and can set or unset any variable.
 
 ## Config cascade
 Most session options resolve **Profile -> Template -> Session** (`config_resolution.py`; env in `claude_sdk.py::_resolve_env_vars()`; launch decisions in `session_launcher.py`). Cascade-only opt-in fields emit nothing when `None`/`False` and stay out of `_BACKGROUND_CALL_ENV_MAP`:
@@ -133,14 +133,14 @@ Most session options resolve **Profile -> Template -> Session** (`config_resolut
 - `features.block_cross_session_messaging` (global `FeaturesConfig`, default true): `claude_sdk.py` forces settings `crossSessionInbound="refuse"` and `hooks/pretooluse_handler.py` denies outbound `SendMessage` / `ListAgents` to non-local targets. Keep it on unless the owner opts out.
 
 ## LiteLLM routing
-- **Context window**: the CLI assumes 200k for `catalog--model` aliases; `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; unknown emits nothing; user `extra_env` wins); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it; running sessions keep their window.
-- **Routing pins** (`settings_conflicts.build_routing_pins` -> `ClaudeSDK(routing_settings=...)`, merged last into the `--settings` temp file): `env.ANTHROPIC_BASE_URL`, `env.ANTHROPIC_API_KEY` (non-Docker only; the sidecar injects the credential), `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and empty `env.ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper` to neutralise a user's token (settings `env` beats process env). The temp file is `0600`, removed after init/terminate; never log the settings payload (`_redact_options_for_log`). `detect_routing_conflicts` only reports.
-- **Live provider-model switch** (`POST /api/sessions/{id}/provider-model`): never writes `config["model"]`; Docker swaps the proxy routing entry (`update_session_routing_model`) before `sdk.set_model`; apply first, persist after, restore on failure; launch-bound drift becomes runtime-only `restart_required` reasons.
-- **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`): thinking blocks drop on a switch to a non-Anthropic model.
+- **Context window**: the CLI assumes 200k for `catalog--model` aliases; `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; user `extra_env` wins); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it; running sessions keep their window.
+- **Routing pins** (`settings_conflicts.build_routing_pins` -> `ClaudeSDK(routing_settings=...)`, merged last into the `--settings` temp file): `env.ANTHROPIC_BASE_URL`, `env.ANTHROPIC_API_KEY` (non-Docker only; the sidecar injects the credential), `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and empty `env.ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper` to neutralise a user's token (settings `env` beats process env). The temp file is `0600`, removed after init/terminate; never log it (`_redact_options_for_log`). `detect_routing_conflicts` only reports.
+- **Live provider-model switch** (`POST /api/sessions/{id}/provider-model`): never writes `config["model"]`; Docker swaps the proxy routing entry (`update_session_routing_model`) before `sdk.set_model`; apply first, persist after, restore on failure.
+- **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`).
 
 ## MCP user agent and attachments
 - `McpServerConfig.user_agent` is a validated template (`backend/mcp/user_agent.py`) applied to the Backend's own MCP/OAuth traffic only.
-- `POST /api/sessions/{id}/files` has no type gate; limits 5 MB per upload, 10 MB per resource; filenames sanitised; image/video magic-byte checks; stored `0644`. MIME is server-derived (`file_upload.guess_mime_type`), the client Content-Type is ignored. **Serving policy** (`http_range.safe_serving_headers`, all responses): `X-Content-Type-Options: nosniff`; inline only for a passive allowlist (raster images, mp4/webm, text-like, JSON, PDF); HTML/XHTML/SVG/XML only with `Content-Security-Policy: sandbox allow-scripts` (never `allow-same-origin`); everything else forced to `attachment`.
+- `POST /api/sessions/{id}/files` has no type gate; limits 5 MB per upload, 10 MB per resource; filenames sanitised; image/video magic-byte checks. MIME is server-derived (`file_upload.guess_mime_type`), the client Content-Type is ignored. **Serving policy** (`http_range.safe_serving_headers`, all responses): `X-Content-Type-Options: nosniff`; inline only for a passive allowlist (raster images, mp4/webm, text-like, JSON, PDF); HTML/XHTML/SVG/XML only with `Content-Security-Policy: sandbox allow-scripts` (never `allow-same-origin`); everything else forced to `attachment`.
 
 # Relay (Slack) - security and trust rules
 
@@ -198,7 +198,7 @@ The only session groups; they span projects. Code: `backend/global_group_manager
 
 # Summarizer project (`backend/summarizer.py`)
 
-`summarizer.enabled|session_count (1-3)|show_project` (off by default, live). Project and sessions carry their own `system_kind="summarizer"` (sessions are also ephemeral). `lockdown_config` (applied in `resolve_effective_config`, so launch, archive and distillation see it) removes tools, MCP, hooks, relay, added dirs, `@file`, settings sources, prompts and archives; nothing else is attached. With `show_project` off nothing reaches the browser or agents' tools; on, items arrive flagged and only the Portfolio lists them (`assignSessions({includeSystem})`). Writes other than start/restart/reset/stop get 409 `system_read_only`.
+`summarizer.enabled|session_count (1-3)|show_project` (off by default, live). Project and sessions carry their own `system_kind="summarizer"` (sessions are also ephemeral). `lockdown_config` (applied in `resolve_effective_config`, so launch, archive and distillation see it) removes tools, MCP, hooks, relay, added dirs, `@file`, settings sources and archives. With `show_project` off nothing reaches the browser or agents' tools; on, items arrive flagged and only the Portfolio lists them (`assignSessions({includeSystem})`). Other writes get 409 `system_read_only`.
 
 # Docker Proxy (`backend/docker/`)
 
@@ -211,10 +211,10 @@ The only session groups; they span projects. Code: `backend/global_group_manager
 
 On `claude-agent-sdk` upgrades:
 1. Grep the installed package for `os.environ`, `os.getenv`, `CLAUDE_*`, `ANTHROPIC_*`; check the bundled CLI for new `CLAUDE_CODE_DISABLE_*` flags; update `_BACKGROUND_CALL_ENV_MAP` (`backend/claude_sdk.py`) and `BackgroundCallsConfig` (`backend/config_manager.py`); opt-in cascade fields stay out of that map.
-2. Confirm `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI (values, default, base-URL gate; guarded by a test).
+2. Confirm `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI (guarded by a test).
 3. Re-check `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: applies only to unrecognized models (not `claude-` or not canonical), unknown default 200000, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes the minimum (the guard test only proves the name exists).
 4. Keep the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI reads the variable).
-5. Re-audit the `--settings` routing pins and the Pydantic bounds of the opt-in CLI fields.
+5. Re-audit the `--settings` routing pins and the opt-in CLI field bounds.
 
 Runtime check: `--debug-sdk` writes a `ClaudeAgentOptions: ...` line (final env, secrets masked) to `data/logs/sdk_debug.log`.
 
