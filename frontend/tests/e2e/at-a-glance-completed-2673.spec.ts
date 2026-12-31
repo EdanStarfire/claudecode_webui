@@ -175,3 +175,31 @@ for (const theme of THEME_SET) {
     });
   }
 }
+
+// Issue #2698 T4: crossing the 860 px boundary keeps the opened Completed section and a half-written reply, and re-orders the blocks
+// without remounting them (the same DOM nodes survive).
+test('resize across 860 px keeps Completed open, the typed reply and the DOM nodes (#2698)', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const { context, page } = await open(browser, 'light', 1440, fixture());
+  const completed = page.getByTestId('aag-section-completed');
+  await expect(completed.getByTestId('aag-count')).toHaveText('7', { timeout: 15_000 });
+  await completed.getByTestId('aag-fold').click();
+  const next = page.getByTestId('aag-section-next-actions');
+  await next.getByTestId('aag-fu-respond').first().click();
+  const reply = next.getByTestId('aag-fu-reply-text');
+  await reply.fill('half written reply');
+  await page.evaluate(() => {
+    (window as any).__aagNodes = ['completed', 'next-actions'].map((k) => document.querySelector(`[data-testid="aag-section-${k}"]`));
+  });
+  const order = () => page.locator('[data-testid^="aag-section-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.slice(12)));
+  for (const [w, last] of [[860, 'completed'], [861, 'schedule-health'], [390, 'completed']] as const) {
+    await page.setViewportSize({ width: w, height: 900 });
+    await expect.poll(async () => (await order()).at(-1)).toBe(last);
+    await expect(completed.getByTestId('aag-fold')).toHaveAttribute('aria-expanded', 'true');
+    await expect(reply).toHaveValue('half written reply');
+    expect(await page.evaluate(() => (window as any).__aagNodes.every((n: Element, i: number) =>
+      n === document.querySelector(`[data-testid="aag-section-${['completed', 'next-actions'][i]}"]`) && n.isConnected))).toBe(true);
+  }
+  expect(await noHScroll(page)).toBe(true);
+  await context.close();
+});
