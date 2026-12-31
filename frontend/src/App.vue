@@ -3,10 +3,8 @@
     <!-- Row 1: Dark app chrome bar -->
     <HeaderRow1 v-if="!isStandaloneViewerRoute" />
 
-    <!-- Row 2: breadcrumb navigation (project / session) -->
-    <!-- The standalone viewer route (#1896) is only ever reached via window.open() in a fresh
-         tab, never in-app navigation, so it renders no navigation header (v-if). -->
-    <BreadcrumbNavHeader v-if="!isStandaloneViewerRoute" v-show="!isSettingsRoute" />
+    <!-- Row 2: breadcrumb navigation (project / session), only in the full session view (#2715) -->
+    <BreadcrumbNavHeader v-if="isSessionViewRoute" />
 
     <!-- Main Content (chat + right panel) -->
     <div class="main-layout">
@@ -114,8 +112,8 @@ const isFullWidthRoute = computed(() =>
   ['analytics', 'audit', 'portfolio', 'at-a-glance', 'followups'].includes(route.name) || route.path.startsWith('/settings/')
 )
 
-// Settings routes suppress the project pill bar and agent strip
-const isSettingsRoute = computed(() => route.path.startsWith('/settings/'))
+// The breadcrumb bar is shown only in the full session view (live, archived run, deleted session)
+const isSessionViewRoute = computed(() => ['session', 'session-archive', 'agent-archive'].includes(route.name))
 
 // Standalone resource viewer (issue #1896) — chrome-free popped-out tab, no app shell
 const isStandaloneViewerRoute = computed(() => route.name === 'resource-view' || route.name === 'resource-diff')

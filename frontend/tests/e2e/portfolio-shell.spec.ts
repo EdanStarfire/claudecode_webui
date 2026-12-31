@@ -50,7 +50,7 @@ test.beforeAll(async () => {
   ids.empty = await createProject(api, EMPTY);
   await createSession(api, ids.alpha, 'pf-a1');
   await createSession(api, ids.alpha, 'pf-a2');
-  await createSession(api, ids.beta, 'pf-b1');
+  ids.b1 = await createSession(api, ids.beta, 'pf-b1');
 });
 
 async function open(browser: Browser, theme: Theme, viewport: { width: number; height: number }, hash: string, extra?: (ctx: any) => Promise<void>) {
@@ -114,11 +114,12 @@ test.describe('Portfolio shell (#2428)', () => {
   });
 
   test('T2: breadcrumb project card -> /portfolio?project=<id>; the button returns to the last scope; old addresses redirect', async ({ browser }) => {
-    const { context, page } = await open(browser, 'light', DESKTOP, '/');
+    const { context, page } = await open(browser, 'light', DESKTOP, `/session/${ids.b1}`);
     await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: /Choose a project|Switch project/ }).click();
     await page.locator('.bc-project-card', { hasText: ALPHA }).click();
     await expect(page).toHaveURL(new RegExp(`#/portfolio\\?project=${ids.alpha}$`));
+    await expect(page.locator('.breadcrumb-bar')).toHaveCount(0); // the bar is only in the full session view (#2715)
     await waitPortfolio(page, /Portfolio · 2 sessions · 0 processing/);
     // Right sidebar is hidden on /portfolio (D-C)
     const sidebar = page.locator('aside.right-sidebar');

@@ -28,11 +28,10 @@ The app must be loaded and connected. Run `ui-navigate` first if needed.
 
 ### 1. Open the Create Project Modal
 
-Open the project dropdown in the breadcrumb header and click "+ New project":
+Open the Portfolio (`/#/portfolio`), open its options panel and click "+ New project":
 ```
-wait_for(selector=".breadcrumb-bar", timeout=5000)
-click(selector=".breadcrumb-bar [aria-label='Switch project'], .breadcrumb-bar [aria-label='Choose a project']")
-click(selector=".bc-project-dropdown .dd-footer-action")
+click(selector="[data-testid='portfolio-options-button']")
+click(selector="[data-testid='portfolio-action-new-project']")
 ```
 
 Wait for the modal to appear:
@@ -47,7 +46,7 @@ const modal = document.querySelector('#createProjectModal');
 modal && (modal.classList.contains('show') || window.getComputedStyle(modal).display !== 'none')
 ```
 
-If modal doesn't open within 5s: take a screenshot and report "Create project modal did not open. Check the "+ New project" action in the project dropdown is clickable."
+If modal doesn't open within 5s: take a screenshot and report "Create project modal did not open. Check the "+ New project" action in the Portfolio options panel is clickable."
 
 ### 2. Fill the Project Name
 

@@ -122,7 +122,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -251,8 +251,10 @@ const hasRateLimitData = computed(() =>
 
 // Issue #2190: "rate-limited, auto-resume pending" indicator — independent of
 // SessionState (Option B keeps the session truthfully ACTIVE while held), driven
-// entirely by the existing schedule-store data already eagerly loaded for the
-// current project (see BreadcrumbNavHeader.vue).
+// entirely by the schedule-store data of the session's project, loaded here.
+watch(() => session.value?.project_id, (projectId) => {
+  if (projectId) scheduleStore.loadSchedules(projectId)
+}, { immediate: true })
 const autoResumeSchedule = computed(() => scheduleStore.getAutoResumeSchedule(props.sessionId))
 
 // Issue #1848: jump to previous/next turn-boundary message (user message or inbound comm).

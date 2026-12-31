@@ -59,6 +59,8 @@ If connected: the `.header-indicator` element contains text "Connected" and has 
 
 If `project` argument is provided:
 
+The breadcrumb bar exists only in the full session view (`#/session/<id>`); open any session first (for example from the Portfolio).
+
 a. Poll for the breadcrumb header:
 ```
 wait_for(selector=".breadcrumb-bar", timeout=5000)
