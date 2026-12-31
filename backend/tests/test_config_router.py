@@ -583,3 +583,23 @@ async def test_issue_2619_retention_days_default_roundtrip_and_validation(tmp_pa
             assert "at least 30" in resp.text
         assert (await client.get("/api/config")).json()["config"]["analytics"][
             "retention_days"] == 30
+
+
+@pytest.mark.asyncio
+async def test_issue_2725_put_without_1h_rate_prices_1h_writes_at_cache_write_value(tmp_path):
+    from backend.config_manager import ModelRates, compute_cost
+
+    app, _ = _make_app(tmp_path)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for rate in (
+            {"input": 1.0, "output": 5.0, "cache_write": 1.25, "cache_read": 0.10},
+            {"input": 1.0, "output": 5.0, "cache_write": 1.25, "cache_write_1h": None, "cache_read": 0.10},
+        ):
+            resp = await client.put("/api/config", json={"pricing": {"rates": {"custom-x": rate}}})
+            assert resp.status_code == 200
+            saved = resp.json()["config"]["pricing"]["rates"]["custom-x"]
+            assert saved["cache_write_1h"] == 1.25  # never 0
+            cost = compute_cost(
+                ModelRates.from_dict(saved), {"cache_write_tokens": 1_000_000, "cache_write_tokens_1h": 1_000_000}
+            )
+            assert cost == pytest.approx(1.25)
