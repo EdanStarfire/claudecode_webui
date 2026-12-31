@@ -51,7 +51,6 @@ async function load() {
     originalConfig.value = JSON.parse(JSON.stringify(data.config))
     uiStore.setResumeBatchSize(config.value.features?.resume_batch_size ?? 10)
     uiStore.setResumeBatchDelaySeconds(config.value.features?.resume_batch_delay_seconds ?? 5)
-    uiStore.setCompactMinionTreeRows(config.value.features?.compact_minion_tree_rows ?? true)
   } catch (e) {
     error.value = e.message || 'Failed to load configuration'
   } finally {
@@ -80,7 +79,6 @@ async function save() {
     originalConfig.value = JSON.parse(JSON.stringify(data.config))
     uiStore.setResumeBatchSize(config.value.features?.resume_batch_size ?? 10)
     uiStore.setResumeBatchDelaySeconds(config.value.features?.resume_batch_delay_seconds ?? 5)
-    uiStore.setCompactMinionTreeRows(config.value.features?.compact_minion_tree_rows ?? true)
   } catch (e) {
     error.value = e.message || 'Failed to save'
   } finally {

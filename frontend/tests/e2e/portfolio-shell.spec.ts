@@ -96,26 +96,26 @@ const noHScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test.describe('Portfolio shell (#2428)', () => {
-  test('T1: the switch is remembered across a reload', async ({ browser }) => {
-    const { context, page } = await open(browser, 'light', DESKTOP, '/');
-    const sw = page.getByRole('radiogroup', { name: 'View' });
-    await expect(sw).toBeVisible({ timeout: 20_000 });
-    await expect(sw.getByRole('radio', { name: 'Overview' })).toHaveAttribute('aria-checked', 'true');
-    await sw.getByRole('radio', { name: 'Portfolio' }).click();
+  test('T1: the header Portfolio button opens the Portfolio and is current there; the retired preference key is removed', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP, '/', async (c) => {
+      await c.addInitScript(() => localStorage.setItem('webui-view-mode', 'overview'));
+    });
+    const btn = page.getByTestId('portfolio-button');
+    await expect(btn).toBeVisible({ timeout: 20_000 });
+    await expect(btn).not.toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('portfolio-view-switch')).toHaveCount(0);
+    await btn.click();
     await expect(page).toHaveURL(/#\/portfolio$/);
+    await expect(btn).toHaveAttribute('aria-current', 'page');
     await page.reload();
-    await expect(page.getByRole('radio', { name: 'Portfolio' })).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByTestId('portfolio-view')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('webui-view-mode'))).toBe('portfolio');
+    expect(await page.evaluate(() => localStorage.getItem('webui-view-mode'))).toBeNull();
     await context.close();
   });
 
-  test('T2: breadcrumb project card -> /portfolio?project=<id>; switch back -> /project/<id>', async ({ browser }) => {
-    const { context, page } = await open(browser, 'light', DESKTOP, '/', async (c) => {
-      await c.addInitScript(() => localStorage.setItem('webui-view-mode', 'portfolio'));
-    });
-    // Portfolio chosen, still on '/': the switch changes nothing until a project link is used (D-B/D-A)
-    await expect(page.getByRole('radio', { name: 'Portfolio' })).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
+  test('T2: breadcrumb project card -> /portfolio?project=<id>; the button returns to the last scope; old addresses redirect', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', DESKTOP, '/');
+    await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: /Choose a project|Switch project/ }).click();
     await page.locator('.bc-project-card', { hasText: ALPHA }).click();
     await expect(page).toHaveURL(new RegExp(`#/portfolio\\?project=${ids.alpha}$`));
@@ -125,10 +125,16 @@ test.describe('Portfolio shell (#2428)', () => {
     await expect(sidebar).toHaveCount(1); // present in the DOM, so "hidden" cannot mean "selector matched nothing"
     await expect(sidebar).toBeHidden();
     await expect(page.getByTestId('portfolio-project-select')).toContainText(ALPHA);
-    await page.getByRole('radio', { name: 'Overview' }).click();
-    await expect(page).toHaveURL(new RegExp(`#/project/${ids.alpha}$`));
-    // Overview behaves as before: no Portfolio frame
-    await expect(page.getByTestId('portfolio-view')).toHaveCount(0);
+    // away and back: the button returns to the last scope
+    await page.getByTestId('at-a-glance-button').click();
+    await expect(page).toHaveURL(/#\/(at-a-glance)?$/);
+    await page.getByTestId('portfolio-button').click();
+    await expect(page).toHaveURL(new RegExp(`#/portfolio\\?project=${ids.alpha}$`));
+    // retired addresses land on the Portfolio (Back does not return to them)
+    await page.evaluate((h) => { location.hash = h; }, `/project/${ids.alpha}?panel=x`);
+    await expect(page).toHaveURL(new RegExp(`#/portfolio\\?project=${ids.alpha}$`));
+    await page.evaluate((h) => { location.hash = h; }, '/overview');
+    await expect(page).toHaveURL(/#\/portfolio$/);
     await context.close();
   });
 
@@ -203,8 +209,8 @@ test.describe('Portfolio shell (#2428)', () => {
       { name: 'Dropdown trigger count', selector: '[data-testid=portfolio-project-select] .pf-select-count' },
       { name: 'Footer', selector: '[data-testid=portfolio-footer]' },
       { name: 'Notice', selector: '.pf-notice-text' },
-      { name: 'Switch (active)', selector: '.pf-view-switch-seg.active' },
-      { name: 'Switch (inactive)', selector: '.pf-view-switch-seg:not(.active)' },
+      { name: 'Portfolio button (current)', selector: '[data-testid=portfolio-button].pf-nav-active' },
+      { name: 'Follow-ups button', selector: '[data-testid=followups-button]' },
     ];
     const rows: ContrastRow[] = [];
     for (const theme of THEMES) {
@@ -230,7 +236,7 @@ test.describe('Portfolio shell (#2428)', () => {
       for (const vp of [PHONE_360, PHONE_390]) {
         for (const hash of ['/', '/portfolio']) {
           const { context, page } = await open(browser, theme, vp, hash);
-          await expect(page.getByRole('radiogroup', { name: 'View' })).toBeVisible({ timeout: 20_000 });
+          await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
           expect(await noHScroll(page), `${theme} ${vp.width} ${hash}`).toBe(true);
           // nothing in the header is clipped off the right edge
           const right = await page.evaluate(() => {
@@ -245,56 +251,41 @@ test.describe('Portfolio shell (#2428)', () => {
     }
   });
 
-  test('switch is compact (22px / 11px) with a >= 32px hit area that does not move layout', async ({ browser }) => {
-    for (const vp of [DESKTOP, PHONE_360]) {
+  test('Portfolio button matches At a Glance and Follow-ups: 24px / 11px, 44px coarse target, icon-only on narrow', async ({ browser }) => {
+    for (const vp of [DESKTOP, PHONE_360, PHONE_390]) {
       const { context, page } = await open(browser, 'light', vp, '/');
-      await expect(page.getByRole('radiogroup', { name: 'View' })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
       const m = await page.evaluate(() => {
-        const segs = [...document.querySelectorAll('.pf-view-switch-seg')] as HTMLElement[];
-        return segs.map((el) => {
+        const read = (id: string) => {
+          const el = document.querySelector(`[data-testid=${id}]`) as HTMLElement;
           const r = el.getBoundingClientRect();
           const cs = getComputedStyle(el);
-          const b = getComputedStyle(el, '::before');
-          const cx = r.left + r.width / 2;
-          // 4px above and below the 22px visual segment is still inside the 32px (5px each side) hit area
-          const above = document.elementFromPoint(cx, r.top - 4);
-          const below = document.elementFromPoint(cx, r.bottom + 4);
           return {
-            h: r.height, font: cs.fontSize, padL: parseFloat(cs.paddingLeft), hit: parseFloat(b.height),
-            aboveIsSelf: above === el, belowIsSelf: below === el,
+            h: r.height, font: cs.fontSize, hit: parseFloat(getComputedStyle(el, '::before').height),
+            label: getComputedStyle(el.querySelector('span[aria-hidden]') as HTMLElement).display,
           };
-        });
+        };
+        const order = [...document.querySelectorAll('.header-brand button')].map((b) => b.getAttribute('data-testid'));
+        return { pf: read('portfolio-button'), aag: read('at-a-glance-button'), fu: read('followups-button'), order };
       });
-      for (const s of m) {
-        expect(s.h).toBeLessThanOrEqual(24);
-        expect(s.font).toBe('11px');
-        expect(s.padL).toBeLessThanOrEqual(8);
-        expect(s.hit).toBeGreaterThanOrEqual(32);
-        expect(s.aboveIsSelf && s.belowIsSelf).toBe(true);
-      }
-      // a real pointer press just outside the visual segment still selects it (hit area is live, not just CSS)
-      const box = (await page.getByRole('radio', { name: 'Portfolio' }).boundingBox())!;
-      await page.mouse.click(box.x + box.width / 2, box.y - 4);
-      await expect(page.getByRole('radio', { name: 'Portfolio' })).toHaveAttribute('aria-checked', 'true');
+      expect(m.pf.h).toBe(m.aag.h);
+      expect(m.pf.font).toBe(m.aag.font);
+      expect(m.pf.hit).toBe(m.fu.hit);
+      expect(m.pf.label).toBe(m.fu.label);
+      expect(m.pf.label === 'none').toBe(vp.width <= 480);
+      expect(m.order.slice(0, 3)).toEqual(['at-a-glance-button', 'portfolio-button', 'followups-button']);
       const header = await page.evaluate(() => document.querySelector('.header-row1')!.getBoundingClientRect().height);
-      expect(header).toBe(42); // the switch does not grow the header
+      expect(header).toBe(42); // the button does not grow the header
       await context.close();
     }
   });
 
-  test('keyboard: tab order reaches the switch and the dropdown with visible focus rings', async ({ browser }) => {
+  test('keyboard: tab order reaches the Portfolio button and the dropdown with visible focus rings', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP, '/portfolio');
     await waitPortfolio(page, /Portfolio · 3 sessions/);
-    const portfolio = page.getByRole('radio', { name: 'Portfolio' });
-    await portfolio.focus();
-    await page.keyboard.press('ArrowLeft');
-    await expect(page.getByRole('radio', { name: 'Overview' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page).toHaveURL(/#\/overview$/);
-    await page.getByRole('radio', { name: 'Portfolio' }).click();
-    await waitPortfolio(page, /Portfolio · 3 sessions/);
     const trigger = page.getByTestId('portfolio-project-select');
-    // reach the trigger by keyboard from the switch (real tab order), so :focus-visible applies
-    await page.getByRole('radio', { name: 'Portfolio' }).focus();
+    // reach the trigger by keyboard from the button (real tab order), so :focus-visible applies
+    await page.getByTestId('portfolio-button').focus();
     for (let i = 0; i < 25 && !(await trigger.evaluate((el) => el === document.activeElement)); i++) {
       await page.keyboard.press('Tab');
     }
@@ -353,15 +344,15 @@ test.describe('Portfolio shell (#2428)', () => {
     test.setTimeout(600_000);
     for (const theme of THEMES) {
       for (const vp of VIEWPORTS) {
-        // switch in both states (Overview chosen on the landing page)
+        // the header button on the landing page and on the Portfolio
         let { context, page } = await open(browser, theme, vp.size, '/');
-        await expect(page.getByRole('radio', { name: 'Overview' })).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
+        await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
         await page.waitForTimeout(300);
-        await shot(page, theme, vp.name, '01-switch-overview');
-        await page.getByRole('radio', { name: 'Portfolio' }).click();
+        await shot(page, theme, vp.name, '01-button-landing');
+        await page.getByTestId('portfolio-button').click();
         await waitPortfolio(page, /Portfolio · 3 sessions · 0 processing/);
-        await expect(page.getByRole('radio', { name: 'Portfolio' })).toHaveAttribute('aria-checked', 'true');
-        await shot(page, theme, vp.name, '02-switch-portfolio-all');
+        await expect(page.getByTestId('portfolio-button')).toHaveAttribute('aria-current', 'page');
+        await shot(page, theme, vp.name, '02-button-portfolio-all');
         if (vp.size.width <= 390) await shot(page, theme, vp.name, '10-phone-header');
         // dropdown open
         await page.getByTestId('portfolio-project-select').click();

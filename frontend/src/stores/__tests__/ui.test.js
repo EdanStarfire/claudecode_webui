@@ -51,85 +51,6 @@ describe('ui store', () => {
     expect(store.isMobile).toBe(false)
   })
 
-  describe('flatGroupMode migration (issue #1722)', () => {
-    // flatGroupMode is read from localStorage at module load time, so each case needs
-    // a fresh module instance (vi.resetModules) with localStorage seeded beforehand.
-    it('migrates legacy groupByState=true to flatGroupMode="status"', async () => {
-      localStorage.setItem('webui-sidebar-groupByState', JSON.stringify(true))
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      expect(store.flatGroupMode).toBe('status')
-      expect(localStorage.getItem('webui-sidebar-flatGroupMode')).toBe(JSON.stringify('status'))
-    })
-
-    it('accepts "global" (persisted) and falls back to none for an invalid stored value (issue #2556)', async () => {
-      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('global'))
-      vi.resetModules()
-      let { useUIStore } = await import('@/stores/ui')
-      expect(useUIStore().flatGroupMode).toBe('global')
-      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('bogus'))
-      vi.resetModules()
-      ;({ useUIStore } = await import('@/stores/ui'))
-      setActivePinia(createPinia())
-      const store = useUIStore()
-      expect(store.flatGroupMode).toBe('none')
-      store.setFlatGroupMode('nope')
-      expect(store.flatGroupMode).toBe('none')
-      store.setFlatGroupMode('global')
-      expect(localStorage.getItem('webui-sidebar-flatGroupMode')).toBe(JSON.stringify('global'))
-    })
-
-    it('migrates legacy groupByState=false to flatGroupMode="none"', async () => {
-      localStorage.setItem('webui-sidebar-groupByState', JSON.stringify(false))
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      expect(store.flatGroupMode).toBe('none')
-    })
-
-    it('defaults to "none" when no legacy key or new key is present', async () => {
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      expect(store.flatGroupMode).toBe('none')
-    })
-
-    it('prefers an existing flatGroupMode key over the legacy boolean', async () => {
-      localStorage.setItem('webui-sidebar-groupByState', JSON.stringify(true))
-      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('global'))
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      expect(store.flatGroupMode).toBe('global')
-    })
-
-    it('a stored retired "custom" mode falls back to none (issue #2701)', async () => {
-      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('custom'))
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-
-      expect(useUIStore().flatGroupMode).toBe('none')
-    })
-
-    it('setFlatGroupMode only accepts none/status/global and persists valid values', async () => {
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      store.setFlatGroupMode('status')
-      expect(store.flatGroupMode).toBe('status')
-
-      store.setFlatGroupMode('custom')
-      store.setFlatGroupMode('bogus')
-      expect(store.flatGroupMode).toBe('status')
-    })
-  })
-
   describe('setAgentSort (issue #1722)', () => {
     it('accepts last_active in addition to alpha/creation', async () => {
       const { useUIStore } = await import('@/stores/ui')
@@ -143,13 +64,12 @@ describe('ui store', () => {
     })
   })
 
-  describe('setAgentSortDirection / setFlatSortDirection (issue #2088)', () => {
-    it('defaults agentSortDirection and flatSortDirection to asc', async () => {
+  describe('setAgentSortDirection (issue #2088)', () => {
+    it('defaults agentSortDirection to asc', async () => {
       const { useUIStore } = await import('@/stores/ui')
       const store = useUIStore()
 
       expect(store.agentSortDirection).toBe('asc')
-      expect(store.flatSortDirection).toBe('asc')
     })
 
     it('setAgentSortDirection accepts asc/desc and rejects unknown values', async () => {
@@ -164,20 +84,6 @@ describe('ui store', () => {
 
       store.setAgentSortDirection('asc')
       expect(store.agentSortDirection).toBe('asc')
-    })
-
-    it('setFlatSortDirection accepts asc/desc and rejects unknown values', async () => {
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      store.setFlatSortDirection('desc')
-      expect(store.flatSortDirection).toBe('desc')
-
-      store.setFlatSortDirection('bogus')
-      expect(store.flatSortDirection).toBe('desc')
-
-      store.setFlatSortDirection('asc')
-      expect(store.flatSortDirection).toBe('asc')
     })
   })
 
@@ -222,27 +128,26 @@ describe('ui store', () => {
     })
   })
 
-  describe('compactMinionTreeRows (issue #2061)', () => {
-    it('defaults to true when no localStorage key is set', async () => {
+  describe('stored keys of retired features (issue #2702)', () => {
+    it('are ignored and removed at load without errors', async () => {
+      const seeded = {
+        'webui-view-mode': 'portfolio',
+        'webui-sidebar-projectViewMode': JSON.stringify('flat'),
+        'webui-sidebar-flatSort': JSON.stringify('alpha'),
+        'webui-sidebar-flatSortDirection': JSON.stringify('desc'),
+        'webui-sidebar-flatGroupMode': JSON.stringify('global'),
+        'webui-sidebar-groupByState': JSON.stringify(true),
+        'webui-sidebar-compactMinionTreeRows': JSON.stringify(false),
+        'webui-sidebar-agentSort': JSON.stringify('creation'),
+      }
+      Object.entries(seeded).forEach(([k, v]) => localStorage.setItem(k, v))
       vi.resetModules()
       const { useUIStore } = await import('@/stores/ui')
       const store = useUIStore()
-
-      expect(store.compactMinionTreeRows).toBe(true)
-    })
-
-    it('setCompactMinionTreeRows persists to webui-sidebar-compactMinionTreeRows and coerces to boolean', async () => {
-      vi.resetModules()
-      const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
-
-      store.setCompactMinionTreeRows(false)
-      expect(store.compactMinionTreeRows).toBe(false)
-      expect(localStorage.getItem('webui-sidebar-compactMinionTreeRows')).toBe(JSON.stringify(false))
-
-      store.setCompactMinionTreeRows('truthy-string')
-      expect(store.compactMinionTreeRows).toBe(true)
-      expect(localStorage.getItem('webui-sidebar-compactMinionTreeRows')).toBe(JSON.stringify(true))
+      for (const k of Object.keys(seeded).filter((k) => k !== 'webui-sidebar-agentSort')) expect(localStorage.getItem(k)).toBeNull()
+      expect(localStorage.getItem('webui-sidebar-agentSort')).toBe(JSON.stringify('creation'))
+      expect(store.agentSort).toBe('creation')
+      expect(store.viewMode).toBeUndefined()
     })
   })
 })

@@ -23,8 +23,7 @@ export function renderWithStores(component, { props, slots, routes, initialRoute
     history: createMemoryHistory(),
     routes: routes ?? [
       { path: '/', component: noopComponent },
-      { path: '/session/:sessionId', component: noopComponent },
-      { path: '/project/:projectId', component: noopComponent }
+      { path: '/session/:sessionId', component: noopComponent }
     ]
   })
   router.push(initialRoute)

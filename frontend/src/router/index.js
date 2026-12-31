@@ -1,9 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useSettingsStore } from '../stores/settings'
 import { useUIStore } from '../stores/ui'
-import NoSessionSelected from '../components/session/NoSessionSelected.vue'
 import SessionView from '../components/session/SessionView.vue'
-import ProjectOverview from '../components/project/ProjectOverview.vue'
 import PortfolioView from '../components/portfolio/PortfolioView.vue'
 import AtAGlanceView from '../components/ataglance/AtAGlanceView.vue'
 import FollowupHistoryView from '../components/followuphistory/FollowupHistoryView.vue'
@@ -17,17 +15,16 @@ const routes = [
   {
     // Issue #2634 (At a Glance AG5): the app root is At a Glance (typed address, sign-in, installed app). `/at-a-glance` is an
     // alias of the same route (same name, no redirect, so no extra history entry and saved links keep working). It is a section of its
-    // own (#2632): the stored Overview / Portfolio choice is untouched while on it.
+    // own (#2632).
     path: '/',
     alias: '/at-a-glance',
     name: 'at-a-glance',
     component: AtAGlanceView
   },
   {
-    // The former root page: the Overview start page ("nothing selected"), now at its own address.
+    // Retired start page: old links and bookmarks land on the Portfolio.
     path: '/overview',
-    name: 'home',
-    component: NoSessionSelected
+    redirect: '/portfolio'
   },
   {
     // Issue #2675: the Follow-ups page (Report / All, `?view=` and `?days=`), a section of its own like At a Glance.
@@ -56,10 +53,9 @@ const routes = [
     component: ResourceDiffStandaloneView
   },
   {
+    // Retired Project Overview: every /project/<id> address (extra query parameters dropped) opens that project in the Portfolio.
     path: '/project/:projectId',
-    name: 'project',
-    component: ProjectOverview,
-    props: true
+    redirect: to => ({ path: '/portfolio', query: { project: to.params.projectId } })
   },
   {
     // Issue #2428 (Portfolio P1). Scope via `?project=<id>`; the view reads route.query.project.
@@ -188,15 +184,6 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from, next) => {
-  // Issue #2428 (D-A): while Portfolio is the chosen view, every /project/<id> navigation (any
-  // router.push, router-link, bookmark or typed hash) lands on /portfolio?project=<id>. Runs BEFORE
-  // the dirty guard below on purpose: `replace: true` re-enters this guard with to=/portfolio, so the
-  // dirty guard still evaluates the real destination, and the query-only skip is untouched. The
-  // redirect only matches name === 'project', so it cannot loop.
-  if (to.name === 'project' && useUIStore().viewMode === 'portfolio') {
-    next({ path: '/portfolio', query: { project: to.params.projectId }, replace: true })
-    return
-  }
   // A query-only change on the same path (e.g. Library > Relays `?tab=`) does not leave the editing
   // area, so unsaved edits are not at risk and the guard stays out of the way.
   if (from.name && to.path === from.path) {
@@ -213,32 +200,16 @@ router.beforeEach((to, from, next) => {
   }
 })
 
-// Entering /portfolio by any means (switch, URL, redirect) makes Portfolio the chosen view, so the
-// header switch never contradicts the page. After the navigation succeeded (a blocked one changes nothing).
+// Remember the last Portfolio address (scope included) for the header Portfolio button.
 router.afterEach((to) => {
-  const ui = useUIStore()
-  if (to.name === 'portfolio') ui.setViewMode('portfolio')
-  // Issue #2632: remember where each side of the switch last was (scope included) for the way back from At a Glance.
+  if (to.name !== 'portfolio') return
   const first = (v) => (Array.isArray(v) ? v[0] : v)
-  if (to.name === 'portfolio') {
-    const q = new URLSearchParams()
-    for (const [k, v] of Object.entries(to.query)) {
-      if (['panel', 'turn', 'run'].includes(k) || first(v) == null) continue
-      q.set(k, String(first(v)))
-    }
-    const project = first(to.query.project)
-    ui.setLastViewRoutes({
-      portfolio: q.toString() ? `/portfolio?${q}` : '/portfolio',
-      overview: project ? `/project/${encodeURIComponent(project)}` : '/overview',
-    })
-  } else if (to.name === 'project') {
-    const id = to.params.projectId
-    ui.setLastViewRoutes({ overview: `/project/${encodeURIComponent(id)}`, portfolio: `/portfolio?project=${encodeURIComponent(id)}` })
-  } else if (to.name === 'home') {
-    // The Overview start page has its own address and is the Overview side of the switch (like /portfolio is the other).
-    ui.setViewMode('overview')
-    ui.setLastViewRoutes({ overview: '/overview', portfolio: '/portfolio' })
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(to.query)) {
+    if (['panel', 'turn', 'run'].includes(k) || first(v) == null) continue
+    q.set(k, String(first(v)))
   }
+  useUIStore().setLastPortfolioRoute(q.toString() ? `/portfolio?${q}` : '/portfolio')
 })
 
 export default router

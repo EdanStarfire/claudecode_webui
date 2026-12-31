@@ -592,7 +592,7 @@ export const usePollingStore = defineStore('polling', () => {
       if (vanishedIds.length > 0) {
         const wasCurrentSessionRemoved = await sessionStore.removeSessionsFromStores(vanishedIds)
         if (wasCurrentSessionRemoved) {
-          goToStartPage(router, useUIStore().viewMode)
+          goToStartPage(router)
         }
       }
       uiCursor = uiBatch.next_cursor
@@ -635,7 +635,7 @@ export const usePollingStore = defineStore('polling', () => {
           if (vanishedIds.length > 0) {
             const wasCurrentSessionRemoved = await sessionStore.removeSessionsFromStores(vanishedIds)
             if (wasCurrentSessionRemoved) {
-              goToStartPage(router, useUIStore().viewMode)
+              goToStartPage(router)
             }
           }
           sawStreamReset = true
@@ -1208,7 +1208,7 @@ export const usePollingStore = defineStore('polling', () => {
       if (payload.data?.session_id) {
         sessionStore.removeSessionsFromStores([payload.data.session_id]).then((wasCurrentSessionRemoved) => {
           if (wasCurrentSessionRemoved) {
-            goToStartPage(router, useUIStore().viewMode)
+            goToStartPage(router)
           }
         })
       }

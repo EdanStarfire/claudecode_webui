@@ -19,10 +19,9 @@ const flush = () => new Promise(r => setTimeout(r, 0))
 const noop = { template: '<div />' }
 const routes = [
   { path: '/', component: noop },
-  { path: '/overview', name: 'home', component: noop },
+  { path: '/audit', name: 'audit', component: noop },
   { path: '/portfolio', name: 'portfolio', component: noop },
   { path: '/session/:sessionId', name: 'session', component: noop },
-  { path: '/project/:projectId', component: noop },
 ]
 
 beforeEach(() => {
@@ -54,13 +53,13 @@ async function setup({ initialRoute, data = {}, current = true, sessionOverrides
 const click = async (re) => { await fireEvent.click(screen.getByText(re)); await flush() }
 
 describe('End Session: session page (unchanged)', () => {
-  it('terminates, clears the current session and navigates to the Overview start page', async () => {
+  it('terminates, clears the current session and navigates to the start page (At a Glance)', async () => {
     const { router, sessionStore, disconnect } = await setup({ initialRoute: '/session/sess-1' })
     await click(/end session/i)
     expect(apiMock.post).toHaveBeenCalledWith('/api/sessions/sess-1/terminate')
     expect(disconnect).toHaveBeenCalled()
     expect(sessionStore.currentSessionId).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/overview')
+    expect(router.currentRoute.value.path).toBe('/')
   })
 
   it('still navigates away when terminate fails', async () => {
@@ -68,20 +67,20 @@ describe('End Session: session page (unchanged)', () => {
     const { router, sessionStore } = await setup({ initialRoute: '/session/sess-1' })
     await click(/end session/i)
     expect(sessionStore.currentSessionId).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/overview')
+    expect(router.currentRoute.value.path).toBe('/')
   })
 
   it('ending a non-current session stays on the route', async () => {
-    const { router, sessionStore } = await setup({ initialRoute: '/project/proj-1', current: false })
+    const { router, sessionStore } = await setup({ initialRoute: '/audit', current: false })
     await click(/end session/i)
     expect(apiMock.post).toHaveBeenCalled()
     expect(sessionStore.currentSessionId).toBeNull()
-    expect(router.currentRoute.value.path).toBe('/project/proj-1')
+    expect(router.currentRoute.value.path).toBe('/audit')
   })
 })
 
 describe('Mark Unread: session page (unchanged)', () => {
-  it('current session: navigates to its project (no disconnect needed, #2472)', async () => {
+  it('current session: navigates to its project in the Portfolio (no disconnect needed, #2472)', async () => {
     const { router, sessionStore, disconnect } = await setup({
       initialRoute: '/session/sess-1', sessionOverrides: { last_completion_at: '2026-01-01T00:00:00Z', last_viewed_at: '2026-01-02T00:00:00Z', finished_turn_count: 1, read_up_to: 1 },
     })
@@ -89,19 +88,19 @@ describe('Mark Unread: session page (unchanged)', () => {
     vi.spyOn(sessionStore, 'markUnread').mockResolvedValue()
     await click(/mark unread/i)
     expect(disconnect).not.toHaveBeenCalled()
-    expect(router.currentRoute.value.path).toBe('/project/proj-1')
+    expect(router.currentRoute.value.fullPath).toBe('/portfolio?project=proj-1')
   })
 })
 
 describe('Delete session (unchanged on the session page)', () => {
-  it('navigates to the Overview start page when deleting the session whose page is open', async () => {
+  it('navigates to the start page (At a Glance) when deleting the session whose page is open', async () => {
     const { router, sessionStore } = await setup({ initialRoute: '/session/sess-1' })
     vi.spyOn(sessionStore, 'deleteSession').mockResolvedValue(['sess-1'])
     await fireEvent.click(screen.getAllByText(/^delete session$/i)[0])
     await flush()
     await fireEvent.click(document.querySelector('.modal-footer .btn-danger'))
     await flush()
-    expect(router.currentRoute.value.path).toBe('/overview')
+    expect(router.currentRoute.value.path).toBe('/')
   })
 })
 

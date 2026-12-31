@@ -123,7 +123,7 @@ function handleGhostDismiss(agentId) {
   sessionStore.removeGhostAgent(agentId)
   if (isCurrentlyViewing) {
     sessionStore.currentSessionId = null
-    goToStartPage(router, uiStore.viewMode)
+    goToStartPage(router)
   }
 }
 

@@ -558,7 +558,7 @@ async function handleSave() {
 function handleCancel() {
   settingsStore.discardDraft(areaKey.value)
   if (isNew.value) {
-    if (isSessionMode.value) goToStartPage(router, uiStore.viewMode)
+    if (isSessionMode.value) goToStartPage(router)
     else if (isTemplateMode.value) router.push('/settings/templates')
     else router.push('/settings/profiles')
   }

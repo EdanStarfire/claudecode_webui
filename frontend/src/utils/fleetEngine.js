@@ -1,5 +1,5 @@
 // Fleet engine (issue #2441, PR-A): the Stop All / Resume algorithms that used to
-// live inline in ProjectOverview.vue. Pure of Vue and Pinia: every store is
+// live inline in the project overview. Pure of Vue and Pinia: every store is
 // injected through `deps` ({legionStore, sessionStore, queueStore, sleep?, now?}),
 // and local state (refs, toasts, strings) stays with the caller, which mutates it
 // through the callbacks at the same moments as before.

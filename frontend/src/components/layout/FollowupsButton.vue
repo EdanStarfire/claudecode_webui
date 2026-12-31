@@ -15,7 +15,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-// Issue #2675: header entry of the Follow-ups page (Report and All), placed after the Overview | Portfolio switch.
+// Issue #2675: header entry of the Follow-ups page (Report and All), placed after the Portfolio button.
 const route = useRoute()
 const router = useRouter()
 const active = computed(() => route.name === 'followups')

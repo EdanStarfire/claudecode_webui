@@ -1,11 +1,10 @@
-// Issue #2441 (P8): the Portfolio and the project Overview share ONE persisted fleet snapshot. A fake
-// backend keeps it in memory behind the mocked api so a stop on one surface is a Resume on the other.
+// Issue #2441 (P8): the Portfolio reads and writes ONE persisted fleet snapshot. A fake backend keeps it in
+// memory behind the mocked api so a stop recorded elsewhere is a Resume in the Portfolio.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/vue'
+import { fireEvent } from '@testing-library/vue'
 import { flushPromises } from '@vue/test-utils'
 import { renderWithStores } from '@/test-utils/render'
 import PortfolioView from '@/components/portfolio/PortfolioView.vue'
-import ProjectOverview from '@/components/project/ProjectOverview.vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
@@ -63,38 +62,10 @@ async function mountPortfolio(state) {
   await flushPromises()
   return r
 }
-async function mountOverview(state) {
-  const r = renderWithStores(ProjectOverview, { props: { projectId: 'p1' }, routes: [{ path: '/', component: stub }] })
-  useProjectStore(r.pinia).projects.set('p1', { project_id: 'p1', name: 'Alpha', session_ids: IDS })
-  sessionsOf(state).forEach((s) => useSessionStore(r.pinia).sessions.set(s.session_id, s))
-  await flushPromises()
-  return r
-}
 const q = (sel) => document.querySelector(sel)
 
-describe('Portfolio <-> Overview share the fleet snapshot', () => {
-  it('Stop all in the Portfolio is the Overview Resume count, and Resume there clears it for the Portfolio', async () => {
-    const pf = await mountPortfolio('active')
-    await fireEvent.click(q('[data-testid="portfolio-group-row"][data-project-id="p1"] [data-testid="portfolio-menu-button"]'))
-    await fireEvent.click(q('[data-testid="portfolio-menu-item-stop-all"]'))
-    await flushPromises()
-    await fireEvent.click(q('[data-testid="portfolio-confirm-go"]'))
-    await flushPromises()
-    expect([...backend.stopped].sort()).toEqual(IDS)
-    pf.wrapper.unmount()
-
-    await mountOverview('terminated')
-    expect(screen.getByTitle('Resume 3 stopped sessions')).toBeTruthy()
-    await fireEvent.click(screen.getByText(/Resume Sessions/))
-    await flushPromises()
-    await fireEvent.update(screen.getByLabelText('Resume batch delay in seconds'), '0')
-    await fireEvent.click(screen.getByText('Confirm Resume'))
-    await flushPromises()
-    await flushPromises()
-    expect(backend.stopped.size).toBe(0)
-  })
-
-  it('a stop recorded by the Overview (Stop Selected) shows as Resume (N) in the Portfolio, and Portfolio Resume acts on it', async () => {
+describe('the Portfolio shares the fleet snapshot', () => {
+  it('a stop recorded elsewhere shows as Resume (N) in the Portfolio, and Portfolio Resume acts on it', async () => {
     backend.stopped = new Set(['a', 'b'])
     await mountPortfolio('terminated')
     await fireEvent.click(q('[data-testid="portfolio-group-row"][data-project-id="p1"] [data-testid="portfolio-menu-button"]'))

@@ -5,7 +5,7 @@ import { THEMES, applyThemeOnLoad } from './helpers/contrast';
 import { getApi, createProject, createSession, deleteAllProjects } from '../helpers/api';
 
 /**
- * Issue #2572: opening a project overview makes that project the browsing project (the crumb and the session dropdown follow the route).
+ * Issue #2572: opening a project-scoped Portfolio makes that project the browsing project (the crumb and the session dropdown follow the route).
  * Real Backend with the mock SDK; fixture-named sessions as in portfolio-shell.spec.ts.
  */
 const ids: Record<string, string> = {};
@@ -19,12 +19,12 @@ test.beforeAll(async () => {
   ids.b1 = await createSession(api, ids.beta, 'pf-b1');
 });
 
-test('browsing Beta, opening Alpha\'s overview: the crumb says Alpha and the session dropdown lists Alpha\'s sessions', async ({ page }) => {
+test('browsing Beta, opening Alpha\'s Portfolio: the crumb says Alpha and the session dropdown lists Alpha\'s sessions', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/#/session/${ids.b1}`);
   const crumb = page.locator('.project-crumb .crumb-text');
   await expect(crumb).toHaveText('Beta Project', { timeout: 20_000 });
-  await page.evaluate((h) => { location.hash = h; }, `/project/${ids.alpha}`);
+  await page.evaluate((h) => { location.hash = h; }, `/portfolio?project=${ids.alpha}`);
   await expect(crumb).toHaveText('Alpha Project');
   await page.getByLabel('Switch session').click();
   const dd = page.locator('.bc-session-dropdown');
@@ -46,7 +46,7 @@ for (const theme of THEMES) {
       const page = await context.newPage();
       await page.goto(`/#/session/${ids.b1}`);
       await expect(page.locator('.project-crumb .crumb-text')).toHaveText('Beta Project', { timeout: 20_000 });
-      await page.evaluate((h) => { location.hash = h; }, `/project/${ids.alpha}`);
+      await page.evaluate((h) => { location.hash = h; }, `/portfolio?project=${ids.alpha}`);
       await expect(page.locator('.project-crumb .crumb-text')).toHaveText('Alpha Project');
       mkdirSync(SHOTS_DIR!, { recursive: true });
       await page.screenshot({ path: path.join(SHOTS_DIR!, `${theme}__${vp.name}.png`), clip: { x: 0, y: 0, width: vp.width, height: 140 } });

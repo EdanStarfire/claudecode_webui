@@ -19,7 +19,6 @@ const stub = { template: '<div />' }
 const routes = [
   { path: '/', name: 'home', component: stub },
   { path: '/portfolio', name: 'portfolio', component: PortfolioView },
-  { path: '/project/:projectId', name: 'project', component: stub },
 ]
 
 let errorSpy

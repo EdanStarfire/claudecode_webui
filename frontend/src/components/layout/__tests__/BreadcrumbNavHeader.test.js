@@ -11,11 +11,11 @@ const stub = { template: '<div />' }
 const routes = [
   { path: '/', name: 'home', component: stub },
   { path: '/session/:sessionId', name: 'session', component: stub },
-  { path: '/project/:projectId', name: 'project', component: stub },
+  { path: '/portfolio', name: 'portfolio', component: stub },
   { path: '/settings/schedules', name: 'settings', component: stub },
 ]
 
-// Issue #2572: a project overview makes its project the browsing project.
+// Issue #2572: a project-scoped Portfolio makes its project the browsing project.
 async function setup() {
   const r = renderWithStores(BreadcrumbNavHeader, { routes, initialRoute: '/session/b1' })
   const pStore = useProjectStore(r.pinia)
@@ -37,23 +37,30 @@ async function setup() {
 const crumb = () => document.querySelector('.project-crumb .crumb-text').textContent.trim()
 
 describe('BreadcrumbNavHeader project crumb follows the route (#2572)', () => {
-  it('browsing Beta, opening Alpha\'s overview shows Alpha and survives an outside click', async () => {
+  it('browsing Beta, opening Alpha\'s Portfolio shows Alpha and survives an outside click', async () => {
     const r = await setup()
     expect(r.ui.browsingProjectId).toBe('beta')
     expect(crumb()).toBe('Beta Project')
-    await r.router.push('/project/alpha'); await flushPromises()
+    await r.router.push('/portfolio?project=alpha'); await flushPromises()
     expect(r.ui.browsingProjectId).toBe('alpha')
     expect(crumb()).toBe('Alpha Project')
     await fireEvent.click(document.body); await flushPromises()
     expect(crumb()).toBe('Alpha Project')
   })
-  it('leaving the overview for a session returns to the session project; settings routes leave the crumb alone', async () => {
+  it('leaving the project scope for a session returns to the session project; settings routes leave the crumb alone', async () => {
     const r = await setup()
-    await r.router.push('/project/alpha'); await flushPromises()
+    await r.router.push('/portfolio?project=alpha'); await flushPromises()
     await r.router.push('/settings/schedules'); await flushPromises()
-    expect(r.ui.browsingProjectId).toBe('beta') // session project (the overview is left)
+    expect(r.ui.browsingProjectId).toBe('beta') // session project (the scope is left)
     r.ui.setBrowsingProject('alpha')
     await r.router.push('/'); await flushPromises()
     expect(r.ui.browsingProjectId).toBe('alpha')
+  })
+  it('an unknown project scope names no project; the crumb link opens the project in the Portfolio', async () => {
+    const r = await setup()
+    await r.router.push('/portfolio?project=gone'); await flushPromises()
+    expect(r.ui.browsingProjectId).toBe('beta')
+    await fireEvent.click(document.querySelector('.project-crumb')); await flushPromises()
+    expect(r.router.currentRoute.value.fullPath).toBe('/portfolio?project=beta')
   })
 })

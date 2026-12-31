@@ -37,25 +37,24 @@ test.describe.configure({ mode: 'serial' });
 test('AC2 navigation: landing page, view switch, stored choice, saved links', async ({ page, request }) => {
   await open(page, '/');
   await expect(page).toHaveURL(/#\/$/);
-  // the same page on its alias, and the Overview start page stays reachable
+  // the same page on its alias; the retired /overview address lands on the Portfolio
   await open(page, '/at-a-glance');
   await page.goto('/#/overview');
+  await expect(page).toHaveURL(/#\/portfolio$/);
   await expect(page.getByTestId('at-a-glance-view')).toHaveCount(0);
   await expect(page.getByTestId('at-a-glance-button')).toBeVisible();
-  // Portfolio through the switch, back through the At a Glance button
-  await page.getByTestId('view-switch-portfolio').click();
-  await expect(page).toHaveURL(/#\/portfolio/);
+  // Portfolio is current in the header, back through the At a Glance button, and the Portfolio button returns
+  await expect(page.getByTestId('portfolio-button')).toHaveAttribute('aria-current', 'page');
   await page.getByTestId('at-a-glance-button').click();
   await expect(page.getByTestId('at-a-glance-view')).toBeVisible();
-  // the stored choice (Portfolio) is kept while on At a Glance and applies on the way back
-  await expect(page.getByTestId('portfolio-view-switch')).toBeVisible();
-  await page.getByTestId('view-switch-portfolio').click();
+  await expect(page.getByTestId('portfolio-view-switch')).toHaveCount(0);
+  await page.getByTestId('portfolio-button').click();
   await expect(page).toHaveURL(/#\/portfolio/);
   // saved links still work: a project and a session route
   const projects = await api(request, '/api/projects');
   const pid = projects.projects[0].project_id;
   await page.goto(`/#/project/${pid}`);
-  await expect(page).toHaveURL(/#\/portfolio\?project=/); // the stored view applies
+  await expect(page).toHaveURL(/#\/portfolio\?project=/); // the retired project address opens the Portfolio
   const sessions = (await api(request, '/api/sessions')).sessions;
   const sid = sessions.find((s: any) => s.name === 'single_turn').session_id;
   await page.goto(`/#/session/${sid}`);
@@ -81,7 +80,7 @@ test('AC2 badge = Blocking + Unread, each session once, on every page; membershi
   const ids = async (section: string) => page.getByTestId(`aag-section-${section}`).locator('[data-aag-row]').evaluateAll((els) => els.map((e) => e.getAttribute('data-aag-row')));
   const blockIds = new Set(await ids('blocking'));
   for (const id of await ids('unread')) expect(blockIds.has(id as string), `unread row ${id} is also blocking`).toBe(false);
-  for (const hash of ['/overview', '/portfolio', `/analytics`]) {
+  for (const hash of ['/portfolio', `/analytics`]) {
     await page.goto('/#' + hash);
     await expect(badge).toHaveText(String(expected), { timeout: 20_000 });
   }
@@ -360,7 +359,7 @@ for (const theme of THEME_LIST) {
         const small = await page.evaluate(() => {
           const out: string[] = [];
           // the page and the controls this feature added to the header; the rest of the shared header is not part of this pass
-          const scope = '[data-testid=at-a-glance-view], [data-testid=at-a-glance-button], [data-testid=portfolio-view-switch]';
+          const scope = '[data-testid=at-a-glance-view], [data-testid=at-a-glance-button], [data-testid=portfolio-button]';
           const controls = ([...document.querySelectorAll('button, a[href], [role=button], input:not([type=hidden]), select, textarea, summary')] as HTMLElement[]).filter((c) => c.closest(scope));
           for (const el of controls) {
             const r = el.getBoundingClientRect();
