@@ -48,8 +48,7 @@ import { NOTE_MAX, OTHER } from '@/utils/permissionAnswer'
 import { answerNotice, answerState, questionBody, questionsComplete } from '@/utils/portfolioAnswer'
 
 // Issue #2461 (P12): answer an AskUserQuestion from the turn panel with the same builders as the in-session prompt.
-// One single-select question answers on the option click (as in the approved mockup) unless its note field has text
-// (issue #2483: the note is then sent with the choice via "Send answer"); anything else is chosen, then sent with "Send answer".
+// Issue #2710: selecting an option only marks it (every prompt, whatever the number and type of questions); "Send answer" sends.
 const props = defineProps({
   prompt: { type: Object, required: true },
   ctl: { type: Object, required: true },
@@ -78,7 +77,6 @@ const st = computed(() => answerState(props.prompt, { sessionState: props.sessio
 const notice = computed(() => answerNotice(st.value, phase.value, { active: props.active, error: entry.value?.error }))
 const showControls = computed(() => (phase.value === 'sending' ? true : notice.value ? !!notice.value.controls : true))
 const busy = computed(() => phase.value === 'sending')
-const direct = computed(() => props.prompt.questions.length === 1 && !props.prompt.questions[0].multiSelect)
 const complete = computed(() => questionsComplete(props.prompt.questions, draft.value.selections, draft.value.otherTexts))
 
 // Note fields are collapsed until used; one with text stays open (a restored draft included).
@@ -101,10 +99,7 @@ function pick(qi, q, label) {
     })
     return
   }
-  // #2483: one-click send stays when no note was entered; a note turns this into choose, then "Send answer".
-  const oneClick = direct.value && !hasNote(qi)
-  const next = edit((d) => { d.selections[qi] = label; if (oneClick) d.otherTexts[qi] = '' })
-  if (oneClick) send(next)
+  edit((d) => { d.selections[qi] = label })
 }
 function onOther(qi, q, text) {
   edit((d) => {
@@ -117,8 +112,7 @@ function onOther(qi, q, text) {
     else if (d.selections[qi] === OTHER) d.selections[qi] = null
   })
 }
-// `d` is the draft just written (the store normalizes, so a click's own write is passed through rather than re-read)
-const send = (d = draft.value) => props.ctl.answer(props.prompt, questionBody(props.prompt, d.selections, d.otherTexts, d.notes))
+const send = () => props.ctl.answer(props.prompt, questionBody(props.prompt, draft.value.selections, draft.value.otherTexts, draft.value.notes))
 </script>
 
 <style scoped>
