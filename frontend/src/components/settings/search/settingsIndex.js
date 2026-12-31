@@ -117,6 +117,7 @@ export const settingsIndex = [
   { section: 'edit-tools-permissions', fieldKey: 'allowed_tools',           label: 'Allowed Tools' },
   { section: 'edit-tools-permissions', fieldKey: 'disallowed_tools',        label: 'Disallowed Tools' },
   { section: 'edit-tools-permissions', fieldKey: 'setting_sources',         label: 'Settings Sources' },
+  { section: 'edit-tools-permissions', fieldKey: 'disable_builtin_tools',   label: 'Remove all built-in tools' },
   { section: 'edit-tools-permissions', fieldKey: 'additional_directories',  label: 'Additional Directories' },
   { section: 'edit-tools-permissions', fieldKey: 'capabilities',            label: 'Capabilities' },
 
@@ -140,6 +141,7 @@ export const settingsIndex = [
   { section: 'edit-features', fieldKey: 'auto_memory_mode',             label: 'Auto-Memory Mode' },
   { section: 'edit-features', fieldKey: 'auto_memory_directory',        label: 'Memory Directory' },
   { section: 'edit-features', fieldKey: 'task_tools_mode',              label: 'Task Tracking Tools' },
+  { section: 'edit-features', fieldKey: 'output_schema',                label: 'Output Schema (structured output)' },
   { section: 'edit-features', fieldKey: 'skill_creating_enabled',       label: 'Skill Creating' },
   { section: 'edit-features', fieldKey: 'disable_web_fetch',            label: 'Disable WebFetch' },
   { section: 'edit-features', fieldKey: 'disable_file_mentions',        label: 'Disable @file Mentions' },

@@ -1,6 +1,6 @@
 DO NOT SAY THAT THE USER IS CORRECT OR COMPLEMENT THEIR REQUEST. FORMAL, CONCISE COMMUNICATION SHOULD BE THE ONLY COMMENTARY PROVIDED.
 
-> **Keeping this file small (loaded into every agent's context):** add rules, not history (no "issue #N changed X", test inventories, walkthroughs or known-limitation lists); delete text of removed features. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Hard limits: this file under 36 KB, the frontend file under 38 KB.
+> **Keeping this file small (loaded into every agent's context):** add rules, not history (no "issue #N changed X", test inventories, walkthroughs, known-limitation lists); delete text of removed features. Frontend-only rules go in [frontend/CLAUDE.md](./frontend/CLAUDE.md); never duplicate between the two files. Hard limits: this file under 36 KB, the frontend file under 38 KB.
 
 # Development Requirements
 1. Server-side code is Python run through `uv` (`uv run ...`, `uv add ...`, `uv run pytest ...`) for executing, testing, linting and dependencies.
@@ -27,7 +27,7 @@ A web interface for the Claude Agent SDK: **Single-Agent Mode** (streaming conve
 Changed files: `uv run ruff check --fix $(git diff --name-only --diff-filter=AM | grep '\.py$')` **Zero violations**: `uv run ruff check src/` must pass; no `# noqa` without PR-level justification. Rule sets (`pyproject.toml`): E, W, F, I, N, UP, B. Line length 100, `target-version = "py311"`, `requires-python >=3.13`; unused imports in `__init__.py` allowed.
 
 # Memory and Context Persistence
-Claude Code's auto-memory is working-directory-specific (it cross-contaminates minions sharing a directory), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session, for single-agent single-session use only. Use history distillation (`backend/history_distiller.py`), task/agent messages, `state.json` and archives.
+Claude Code's auto-memory is working-directory-specific (it cross-contaminates minions sharing a directory), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only). Use history distillation (`backend/history_distiller.py`), task/agent messages, `state.json`, archives.
 
 # Architecture - Two Processes (Frontend API + Backend)
 
@@ -68,7 +68,7 @@ Build: `cd frontend && npm run build` (-> `frontend/dist/`).
 `--debug-all` excludes `--debug-all-polling` / `--debug-proxy-capture`.
 
 ## Process Management - REQUIRED PATTERN
-**CRITICAL**: kill processes by PID, never by name. SIGTERM (not `-9`) on Frontend cascades to its auto-started Backend; after a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`). Find with `lsof -i :8001` (Windows: `netstat -ano | findstr ":8001"`), stop with `kill <PID>` (Windows: `taskkill /PID <PID> /F`).
+**CRITICAL**: kill processes by PID, never by name. SIGTERM (not `-9`) on Frontend cascades to its auto-started Backend; after a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`). Find with `lsof -i :8001`, stop with `kill <PID>` (Windows: `netstat -ano`, `taskkill /PID <PID> /F`).
 
 ### Running Tests
 
@@ -125,6 +125,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 ## Config cascade
 Most session options resolve **Profile -> Template -> Session** (`config_resolution.py`; env in `claude_sdk.py::_resolve_env_vars()`; launch decisions in `session_launcher.py`). Cascade-only opt-in fields emit nothing when `None`/`False` and stay out of `_BACKGROUND_CALL_ENV_MAP`:
 - `task_tools_mode` (`default|on|off`): `CLAUDE_CODE_ENABLE_TASKS` + `CLAUDE_CODE_ENABLE_TODO_TOOLS` together (two ANDed CLI gates; the second reads the env var only for models outside the CLI's allowlist: Claude 5 family and non-Claude models). `default` omits both.
+- `disable_builtin_tools` (`tools=[]`, not `allowed_tools`; `StructuredOutput` stays), `output_schema` (SDK `output_format`; validated in `validate_relay_config`; `structured_output` on the result record and turn payload; `structured_output_status` flags `missing`/`invalid`). `setting_sources`: `None` = user, project, local; `[]` = none (stored `[]` converted once at boot, `setting_sources_migration.py`).
 - `auto_mode_classifier_model` -> `CLAUDE_CODE_AUTO_MODE_MODEL`; a LiteLLM alias `catalog--model` is dropped on non-routed sessions (`session_launcher._vet_classifier_model`) and registered as `passthrough_models` for Docker.
 - `disable_web_fetch`, `disable_file_mentions`, `disable_idle_compaction`, `idle_compact_min_tokens`, `retry_watchdog` (+ `retry_watchdog_*_ms`, `overloaded_retry_*_delay_ms`; `_RETRY_INT_ENV_MAP`; unbounded waits can stall a session for hours; Pydantic bounds mirror the CLI).
 - `archive_on_reset_delete` (default true): when false, clear/reset/delete write no archive (`SessionLauncher._archive_session_for_reset` and `SessionCoordinator._archive_session_before_delete` call `config_resolution.archive_on_reset_delete_enabled()` live; cascade delete resolves each child's value; failure fails open). History distillation is independent: reset/clear still distills from a transient copy of `messages.jsonl`; delete with archiving off skips disposal distillation.
@@ -135,7 +136,7 @@ Most session options resolve **Profile -> Template -> Session** (`config_resolut
 - **Context window**: the CLI assumes 200k for `catalog--model` aliases; `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; unknown emits nothing; user `extra_env` wins); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it; running sessions keep their window until restart.
 - **Routing pins** (`settings_conflicts.build_routing_pins` -> `ClaudeSDK(routing_settings=...)`, merged last into the `--settings` temp file): `env.ANTHROPIC_BASE_URL`, `env.ANTHROPIC_API_KEY` (non-Docker only; the sidecar injects the credential), `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and empty `env.ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper` to neutralise a user's token (settings `env` beats process env). The temp file is `0600`, removed after init/terminate; never log the settings payload (`_redact_options_for_log`). `detect_routing_conflicts` only reports.
 - **Live provider-model switch** (`POST /api/sessions/{id}/provider-model`): never writes `config["model"]`; Docker swaps the proxy routing entry (`update_session_routing_model`) before `sdk.set_model`; apply first, persist after, restore on failure; launch-bound drift becomes runtime-only `restart_required` reasons.
-- **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`) so thinking blocks are dropped on a switch to a non-Anthropic model.
+- **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`): thinking blocks drop on a switch to a non-Anthropic model.
 
 ## MCP user agent and attachments
 - `McpServerConfig.user_agent` is a validated template (`backend/mcp/user_agent.py`) applied to the Backend's own MCP/OAuth traffic only.
@@ -169,7 +170,7 @@ Credentials are **references to vault secrets by name** (`user_token_secret` `xo
 
 # History, Portfolio and Read State
 
-- **History backfill** (`backend/analytics/history_backfill/`; config `analytics.history_backfill`): rebuilds lifecycle rows from `messages.jsonl` into `audit_events`; content-free. **Gap-fill, never overwrite**: live rows win; backfilled rows (`message_id` `bf:...`) are idempotent; bumping `ALGO_VERSION` forces a rescan. Dry run / rollback: `python -m backend.analytics.history_backfill --data-dir DIR --dry-run | --rollback --yes`.
+- **History backfill** (`backend/analytics/history_backfill/`; config `analytics.history_backfill`): rebuilds lifecycle rows from `messages.jsonl` into `audit_events`; content-free. **Gap-fill, never overwrite**: live rows win; backfilled rows (`message_id` `bf:...`) are idempotent; bumping `ALGO_VERSION` forces a rescan. Dry run / rollback: `python -m backend.analytics.history_backfill --data-dir DIR --dry-run|--rollback --yes`.
 - **Analytics retention** (`analytics/retention.py`, `analytics.retention_days`, default 365, minimum 30, rejected below by `PUT /api/config`): bounded-batch pruning of `audit_events`, `turn_usage` and `unread_turns` at startup and every 6 h, cutoff anchored to the newest stored row. `session_usage` totals and `history_backfill` coverage rows are never pruned; `get_turn_count` is `MAX(turn_seq)` (never `COUNT`).
 - **Stints** (`analytics/stints_query.py`): `resolution_ms` merges server-side (absent/0 = exact) via keyset pages (`ROW_PAGE`); `MAX_ROWS_MERGED` and 413 limits bound requests.
 - **Reset audit and runs**: a reset/clear writes one content-free `reset` row at the clear commit point (`SessionCoordinator.record_reset_audit`). Only `owner` resets are run boundaries (`AUTOMATED_RESET_SOURCES`). `GET /api/portfolio/sessions/{id}/runs` pairs owner resets with the `reason="reset"` archive written just before; archived runs are served by the archive `turns` route.
@@ -177,7 +178,6 @@ Credentials are **references to vault secrets by name** (`user_token_secret` `xo
 - **Answered questions** (`answered_questions` on a turn, `history_tool_calls.py`): the owner's answers live only in `_triggering_message.updated_input` of the record written when the answer arrives (the later `completed` record overwrites it with the tool_result), so `fold_call` folds ALL records of a call, never "latest only"; the CLI result text is the legacy fallback. Same field for live and archived turns (`read_turn`); content never logged.
 - **Read state** (counter, not clock): `SessionInfo.finished_turn_count` (idempotent `mark_completion(..., result_id=)`) vs `read_up_to` (`0 <= read_up_to <= count`); `unread` is derived (`is_unread`), never persisted; `mark_viewed` raises `read_up_to` to `min(turn, count)`; `last_completion_at` / `last_viewed_at` stay dual-written for the legacy predicate.
 - **Owner actions** (`analytics/owner_actions.py`, table `owner_actions`; classes, keys and exclusions in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md)): each owner action is stored once when it happens, no text, live and backfill share idempotence keys. Recorded from the `AuditWriter` record hook (never scans history), the permission REST answer and the `FollowUpService.owner_observer`; a chat message is `turn_started` until the agent closes/updates a follow-up that was open when it was sent, in that turn. Failures never reach turn handling.
-- Browser-side history budget and window loading: [frontend/CLAUDE.md](./frontend/CLAUDE.md).
 
 # Global groups
 
@@ -201,21 +201,21 @@ The only session groups; they span projects. Code: `backend/global_group_manager
 - **Sidecar lifecycle**: each proxy-enabled Docker session runs `claude-proxy-<launcher pid>-<8 hex>` beside agent container `claude-code-<pid>-<8 hex>` (`claude-docker`). Sidecars carry labels `cc-webui-role=proxy-sidecar` and `cc-webui-proxy-session-id` (deliberately not `cc-webui-session-id`, which marks the agent container). Removal is layered: launcher watcher, `docker_sidecar.reap_session_sidecars` on teardown, `SidecarSweeper` (startup + every 30 min; orphaned unused sidecars past the grace period only).
 - **Routed bodies** (mitmproxy pinned `==11.0.2`; 11.1+ needs Python >= 3.12): `entrypoint.sh` sets `stream_large_bodies` to the routed cap (`PROXY_ROUTED_MAX_BODY_BYTES`, default 64 MiB), no `body_size_limit`: LiteLLM-routed bodies are buffered whole and their model rewritten by `addon.py`; non-routed bodies over 1 MiB stream. An unrewritable declared-JSON routed body gets a structured `proxy_model_rewrite_failed` error, never an unrewritten forward. Buffering is bounded by `PROXY_ROUTED_BUFFER_CONCURRENCY` / `PROXY_ROUTED_BUFFER_WAIT_SECONDS`; `passthrough_models` are not rewritten.
 - **Traffic capture is opt-in and sensitive**: only with `--debug-proxy-capture` (not implied by `--debug-all`). The addon (`ProxyAddon._capture_flow`) redacts a **copy** (credential-named headers/params, every known secret value in raw/encoded/decoded forms, undecodable bodies dropped); never use mitmproxy's `-w`/`-v` (they cannot redact). Log dir `0711`; logs carry no query strings.
-- **Rebuild required** after addon/entrypoint/Dockerfile changes: `docker build -t claude-proxy:local backend/docker/proxy` (only a missing image is auto-built; running sessions keep the old one). `PROXY_E2E_REQUIRED=1` makes an unavailable real mitmproxy a failure in the slow e2e tests.
+- **Rebuild required** after addon/entrypoint/Dockerfile changes: `docker build -t claude-proxy:local backend/docker/proxy` (only a missing image is auto-built; running sessions keep the old one). `PROXY_E2E_REQUIRED=1` fails the slow e2e tests when mitmproxy is unavailable.
 
 # Auditing Future SDK Versions
 
 On `claude-agent-sdk` upgrades:
 1. Grep the installed package for `os.environ`, `os.getenv`, `CLAUDE_*`, `ANTHROPIC_*`; check the bundled CLI for new `CLAUDE_CODE_DISABLE_*` flags; update `_BACKGROUND_CALL_ENV_MAP` (`backend/claude_sdk.py`) and `BackgroundCallsConfig` (`backend/config_manager.py`); opt-in cascade fields stay out of that map.
-2. Confirm `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI (values, default, base-URL gate; the guard test fails if it disappears).
-3. Re-check `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: still applies only to "unrecognized" models (names not starting with `claude-` or not canonical), the unknown-model default is still 200000, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` still takes the minimum (the guard test only proves the name exists).
+2. Confirm `CLAUDE_CODE_RUSTLING_PIXEL` is still in the bundled CLI (values, default, base-URL gate; guarded by a test).
+3. Re-check `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: applies only to unrecognized models (not `claude-` or not canonical), unknown default 200000, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` takes the minimum (the guard test only proves the name exists).
 4. Keep the four pins in lockstep: `pyproject.toml`, `uv.lock` and `CLAUDE_CODE_VERSION` in `backend/docker/Dockerfile` and `docker/Dockerfile.dev` (the Docker CLI reads the variable).
 5. Re-audit the `--settings` routing pins and the Pydantic bounds of the opt-in CLI fields.
 
-Runtime check: `--debug-sdk` writes a `ClaudeAgentOptions: ...` line (final env dict, secrets masked) to `data/logs/sdk_debug.log`.
+Runtime check: `--debug-sdk` writes a `ClaudeAgentOptions: ...` line (final env, secrets masked) to `data/logs/sdk_debug.log`.
 
 # Frontend and Further Reading
-Frontend: stores, components, composables and UI rules are in [frontend/CLAUDE.md](./frontend/CLAUDE.md); tool handlers in [TOOL_HANDLERS.md](./TOOL_HANDLERS.md); REST/long-poll endpoints in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md); setup in [README.md](./README.md).
+Frontend (stores, components, composables, UI rules, browser-side history budget and window loading): [frontend/CLAUDE.md](./frontend/CLAUDE.md); tool handlers in [TOOL_HANDLERS.md](./TOOL_HANDLERS.md); REST/long-poll endpoints in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md); setup in [README.md](./README.md).
 
 ---
 

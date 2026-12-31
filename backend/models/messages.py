@@ -597,15 +597,15 @@ _TASK_OR_HOOK_TYPES = (
 )
 
 # Mirrors ClaudeSDK._convert_sdk_message()'s flat-attribute whitelist (backend/claude_sdk.py)
-# exactly, including its gaps (e.g. ResultMessage.result/.structured_output are not copied
-# live) — this is the one place that whitelist is duplicated outside claude_sdk.py, since 3-A
+# exactly, including its gaps (e.g. ResultMessage.result is not copied live) — this is the
+# one place that whitelist is duplicated outside claude_sdk.py, since 3-A
 # is explicitly forbidden from touching that file (see plan §8) while still needing to feed
 # message_parser.py's handlers byte-identical input to the live path.
 _SDK_FLATTEN_ATTRS = (
     "message", "data", "subtype", "error", "usage", "model_usage", "model",
     "duration_ms", "total_cost_usd", "parent_tool_use_id", "stop_reason",
     "errors", "permission_denials", "is_error", "num_turns", "duration_api_ms",
-    "api_error_status",
+    "api_error_status", "structured_output",
 )
 
 # Shared MessageParser instance: routes to the right handler (AssistantMessageHandler,

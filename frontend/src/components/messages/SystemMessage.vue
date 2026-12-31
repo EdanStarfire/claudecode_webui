@@ -84,6 +84,9 @@
     <div v-if="isGenericDetail && expanded" class="raw-detail">
       <pre class="raw-json">{{ rawJson }}</pre>
     </div>
+    <div v-if="structuredOutputProblem" class="result-errors" data-testid="structured-output-problem">
+      <div class="result-error-item">{{ structuredOutputProblem }}</div>
+    </div>
     <div v-if="resultErrors.length" class="result-errors">
       <div v-for="(err, i) in resultErrors" :key="i" class="result-error-item">
         {{ err }}
@@ -258,6 +261,15 @@ const hookJson = computed(() => {
 const resultErrors = computed(() => {
   if (props.message.type !== 'result') return []
   return props.message.metadata?.errors || []
+})
+
+// Issue #2722: a session with an output schema whose turn returned no structured result says so
+const structuredOutputProblem = computed(() => {
+  if (props.message.type !== 'result') return ''
+  const status = props.message.metadata?.structured_output_status
+  if (status === 'invalid') return 'Structured output failed: the output did not match the schema after the CLI retried.'
+  if (status === 'missing') return 'No structured output was returned. This model or launch path may not support it.'
+  return ''
 })
 
 // Issue #1746 (stage: layout) follow-up: plain "status" pings and similar generic system

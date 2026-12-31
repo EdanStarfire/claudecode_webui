@@ -20,6 +20,7 @@ from .docker_utils import classify_docker_output
 from .message_parser import MessageParser, MessageProcessor
 from .models.messages import MessageRecord
 from .models.permission_mode import PermissionMode
+from .output_schema import output_format_for, structured_output_status
 from .session_config import SessionConfig
 from .settings_conflicts import merge_routing_pins
 from .task_utils import task_done_log_exception
@@ -366,6 +367,9 @@ class ClaudeSDK:
         self.sandbox_enabled = config.sandbox_enabled
         self.sandbox_config = config.sandbox_config
         self.setting_sources = config.setting_sources
+        # Issue #2722: tool-free sessions and structured output
+        self.disable_builtin_tools = bool(config.disable_builtin_tools)
+        self.output_schema = config.output_schema
         self.experimental = experimental
         self.cli_path = config.cli_path
         self.process_wrapper = config.process_wrapper
@@ -1236,9 +1240,17 @@ class ClaudeSDK:
             "cwd": str(self.working_directory),
             "permission_mode": self.current_permission_mode,
             "allowed_tools": self.tools,
-            # Issue #36: Use configurable setting_sources (default: load from user, project, and local)
-            "setting_sources": self.setting_sources if self.setting_sources else ["user", "project", "local"]
+            # Issue #36 / #2722: None = default (user, project, local); [] = no settings sources
+            "setting_sources": (
+                ["user", "project", "local"] if self.setting_sources is None else self.setting_sources
+            ),
         }
+        # Issue #2722: tools=[] removes every built-in tool (allowed_tools only pre-approves).
+        if self.disable_builtin_tools:
+            options_kwargs["tools"] = []
+        output_format = output_format_for(self.output_schema)
+        if output_format:
+            options_kwargs["output_format"] = output_format
 
         # Issue #676 / #1301: strict_mcp_config is a typed ClaudeAgentOptions field
         # in claude-agent-sdk >= 0.1.74; pass as kwarg instead of CLI extra_args.
@@ -2054,7 +2066,7 @@ class ClaudeSDK:
                     message_dict["content"] = " ".join(text_parts) if text_parts else ""
 
             # Copy other common attributes from SDK message
-            for attr in ['message', 'data', 'subtype', 'error', 'usage', 'model_usage', 'model', 'duration_ms', 'total_cost_usd', 'parent_tool_use_id', 'stop_reason', 'errors', 'permission_denials', 'is_error', 'num_turns', 'duration_api_ms', 'api_error_status']:
+            for attr in ['message', 'data', 'subtype', 'error', 'usage', 'model_usage', 'model', 'duration_ms', 'total_cost_usd', 'parent_tool_use_id', 'stop_reason', 'errors', 'permission_denials', 'is_error', 'num_turns', 'duration_api_ms', 'api_error_status', 'structured_output']:
                 if hasattr(sdk_message, attr):
                     value = getattr(sdk_message, attr)
                     # Only add serializable values
@@ -2079,6 +2091,13 @@ class ClaudeSDK:
                     "name": dt.name,
                     "input": dt.input,
                 }
+
+            # Issue #2722: report, on the result itself, a turn that an output schema
+            # did not turn into a structured result (unsupported path, model or schema).
+            if message_type == "result" and self.output_schema:
+                message_dict["structured_output_status"] = structured_output_status(
+                    message_dict.get("subtype"), message_dict.get("structured_output")
+                )
 
             # For unknown objects, add string representation as content
             if message_type == "unknown":

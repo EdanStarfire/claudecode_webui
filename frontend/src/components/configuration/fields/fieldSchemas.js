@@ -195,6 +195,14 @@ export const FIELD_SCHEMAS = {
         { value: 'project', label: 'Project' },
         { value: 'local', label: 'Local' },
       ],
+      description: 'Unset loads user, project and local settings. Deselecting every source loads none: no settings files and no hooks from them.',
+    },
+    {
+      key: 'disable_builtin_tools',
+      label: 'Remove all built-in tools',
+      widget: 'toggle',
+      defaultValue: null,
+      description: 'Offers the model no built-in tools at all (Bash, Edit, Write, Agent, ...). Separate from Allowed Tools, which only pre-approves tools. An output schema\'s StructuredOutput tool stays.',
     },
     {
       key: 'additional_directories',
@@ -462,6 +470,14 @@ export const FIELD_SCHEMAS = {
       monospace: true,
       placeholder: '{session_data}/memory',
       showWhen: (config) => (config.auto_memory_mode ?? 'claude') === 'claude',
+    },
+    {
+      key: 'output_schema',
+      label: 'Output Schema',
+      widget: 'json-textarea',
+      rows: 8,
+      placeholder: '{"type": "object", "properties": {"headline": {"type": "string"}}, "required": ["headline"]}',
+      description: 'JSON Schema (root type object). The session returns its answer through a StructuredOutput call matching it; the result is stored on the turn. Leave empty for normal text output. Applies at the next session start.',
     },
     {
       key: 'task_tools_mode',

@@ -334,6 +334,9 @@ class TemplateUpdateRequest(BaseModel):
     # Issue #1905: CLI --restricted (strips Bash/code-exec tools + WebFetch,
     # ignores project/user settings files, confines file tools to the working directory)
     restricted_mode: bool | None = None
+    # Issue #2722: tool-free sessions and structured output
+    disable_builtin_tools: bool | None = None
+    output_schema: dict | None = None
     # Issue #1998: dev-only raw SDK traffic capture for fixture building
     recording_enabled: bool | None = None
     # Issue #1669: max depth for nested subagent spawning (WebUI default: 1)
