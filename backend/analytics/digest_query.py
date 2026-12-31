@@ -29,7 +29,8 @@ async def compute_spend(
     rows = await db.execute_read(
         "SELECT model, COUNT(*) AS turns, SUM(input_tokens) AS input_tokens, "
         "SUM(output_tokens) AS output_tokens, SUM(cache_write_tokens) AS cache_write_tokens, "
-        "SUM(cache_read_tokens) AS cache_read_tokens FROM turn_usage "
+        "SUM(cache_read_tokens) AS cache_read_tokens, "
+        "SUM(cache_write_tokens_1h) AS cache_write_tokens_1h FROM turn_usage "
         "WHERE ts >= ? AND ts <= ? GROUP BY model",
         (since, until),
     )
@@ -39,7 +40,8 @@ async def compute_spend(
         n = int(row["turns"] or 0)
         turns += n
         counts = {k: row[k] or 0 for k in (
-            "input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens")}
+            "input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens",
+            "cache_write_tokens_1h")}
         cost, _known = _cost_for_row(pricing, row["model"], counts)
         if cost is None:
             unknown += n

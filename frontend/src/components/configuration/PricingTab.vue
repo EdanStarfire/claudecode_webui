@@ -30,7 +30,8 @@
             <th class="ps-0">Model</th>
             <th class="text-center" style="min-width:85px">Input</th>
             <th class="text-center" style="min-width:85px">Output</th>
-            <th class="text-center" style="min-width:95px">Cache write</th>
+            <th class="text-center" style="min-width:95px">Cache write 5m</th>
+            <th class="text-center" style="min-width:95px">Cache write 1h</th>
             <th class="text-center" style="min-width:85px">Cache read</th>
             <th></th>
           </tr>
@@ -46,6 +47,9 @@
                 min="0"
                 step="0.01"
                 :value="rates[field]"
+                :placeholder="field === 'cache_write_1h' ? '= 5m' : ''"
+                :title="field === 'cache_write_1h' ? 'Same as the 5-minute value when blank' : null"
+                :aria-label="field === 'cache_write_1h' ? 'Cache write 1h (same as the 5-minute value when blank)' : null"
                 @input="onRateInput(modelId, field, $event.target.value)"
               >
               <div v-if="errors[`${modelId}:${field}`]" class="invalid-feedback d-block small-feedback">
@@ -91,6 +95,9 @@
                 min="0"
                 step="0.01"
                 :value="newRates[field]"
+                :placeholder="field === 'cache_write_1h' ? '= 5m' : ''"
+                :title="field === 'cache_write_1h' ? 'Same as the 5-minute value when blank' : null"
+                :aria-label="field === 'cache_write_1h' ? 'Cache write 1h (same as the 5-minute value when blank)' : null"
                 @input="onNewRateInput(field, $event.target.value)"
               >
               <div v-if="errors[`__new__:${field}`]" class="invalid-feedback d-block small-feedback">
@@ -117,7 +124,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 
-const RATE_FIELDS = ['input', 'output', 'cache_write', 'cache_read']
+const RATE_FIELDS = ['input', 'output', 'cache_write', 'cache_write_1h', 'cache_read']
 
 const props = defineProps({
   config: { type: Object, default: () => ({ default_model: '', rates: {} }) },
@@ -130,7 +137,7 @@ const errors = ref({})
 const addingModel = ref(false)
 const newModelId = ref('')
 const newModelIdError = ref(null)
-const newRates = ref({ input: 0, output: 0, cache_write: 0, cache_read: 0 })
+const newRates = ref({ input: 0, output: 0, cache_write: 0, cache_write_1h: null, cache_read: 0 })
 
 const rateKeys = computed(() => Object.keys(props.config?.rates || {}))
 
@@ -164,8 +171,17 @@ function validateRate(value) {
   return null
 }
 
+// A blank 1-hour cache-write box means "not set": the backend then prices 1h writes at the 5-minute value.
+const isUnset1h = (field, value) => field === 'cache_write_1h' && String(value).trim() === ''
+
 function onRateInput(modelId, field, value) {
   const key = `${modelId}:${field}`
+  if (isUnset1h(field, value)) {
+    clearError(key)
+    const { cache_write_1h: _unset, ...rest } = props.config.rates[modelId]
+    emit('update:config', { ...props.config, rates: { ...props.config.rates, [modelId]: rest } })
+    return
+  }
   const err = validateRate(value)
   if (err) {
     setError(key, err)
@@ -202,12 +218,17 @@ function startAddModel() {
   addingModel.value = true
   newModelId.value = ''
   newModelIdError.value = null
-  newRates.value = { input: 0, output: 0, cache_write: 0, cache_read: 0 }
+  newRates.value = { input: 0, output: 0, cache_write: 0, cache_write_1h: null, cache_read: 0 }
   clearModelErrors('__new__')
 }
 
 function onNewRateInput(field, value) {
   const key = `__new__:${field}`
+  if (isUnset1h(field, value)) {
+    clearError(key)
+    newRates.value = { ...newRates.value, cache_write_1h: null }
+    return
+  }
   const err = validateRate(value)
   if (err) {
     setError(key, err)
@@ -234,7 +255,9 @@ function confirmAddModel() {
   if (RATE_FIELDS.some((f) => errors.value[`__new__:${f}`])) return
   newModelIdError.value = null
   clearModelErrors('__new__')
-  const newRatesObj = { ...props.config.rates, [id]: { ...newRates.value } }
+  const added = { ...newRates.value }
+  if (added.cache_write_1h == null) delete added.cache_write_1h
+  const newRatesObj = { ...props.config.rates, [id]: added }
   addingModel.value = false
   emit('update:config', { ...props.config, rates: newRatesObj })
 }

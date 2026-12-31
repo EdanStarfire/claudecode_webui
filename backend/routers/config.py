@@ -156,7 +156,7 @@ def build_router(webui) -> APIRouter:
                 for model_id, rate_data in raw_rates.items():
                     if not isinstance(rate_data, dict):
                         raise ValueError(f"pricing.rates.{model_id} must be an object")
-                    for key in ("input", "output", "cache_write", "cache_read"):
+                    for key in ("input", "output", "cache_write", "cache_write_1h", "cache_read"):
                         val = rate_data.get(key)
                         if val is not None and (not isinstance(val, (int, float)) or float(val) < 0):
                             raise ValueError(

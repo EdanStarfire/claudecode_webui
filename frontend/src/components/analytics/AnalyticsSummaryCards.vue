@@ -5,6 +5,15 @@
         <div class="card-body">
           <div class="card-label">Total Cost</div>
           <div class="card-value">{{ formatCost(totals?.estimated_cost_usd) }}</div>
+          <div v-if="totals?.default_rate_models?.length" class="card-sub card-note" data-testid="cost-default-rate">
+            {{ totals.default_rate_models.length }} {{ totals.default_rate_models.length === 1 ? 'model has' : 'models have' }}
+            no rates and {{ totals.default_rate_models.length === 1 ? 'is' : 'are' }} priced at the default model's rate
+            ({{ totals.default_model }}): {{ totals.default_rate_models.join(', ') }}.
+            <router-link to="/settings/pricing">Token Pricing</router-link>
+          </div>
+          <div v-if="totals?.prompt_tier_models?.length" class="card-sub card-note" data-testid="cost-prompt-tier">
+            {{ totals.prompt_tier_models.join(', ') }}: prompt-length tier uses the lower rate
+          </div>
         </div>
       </div>
     </div>
@@ -112,6 +121,10 @@ const totalTokens = computed(() => {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+}
+.card-note {
+  display: block;
+  overflow-wrap: anywhere;
 }
 .token-chip {
   background: var(--bs-tertiary-bg);
