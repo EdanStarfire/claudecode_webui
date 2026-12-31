@@ -37,7 +37,8 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_KIND = "summarizer"
 PROJECT_NAME = "Summarizer"
-TEMPLATE_NAME = "Summarizer"
+TEMPLATE_NAME = "Summarizer"  # the one template before #2733: now the turn summary kind's
+TEMPLATE_NAME_PREFIX = "Summarizer: "
 SESSION_NAME_PREFIX = "Summarizer"
 DEFAULT_MODEL = "claude-haiku-5-5"
 STRUCTURED_OUTPUT_TOOL = "StructuredOutput"  # the schema's own tool, the only tool a session has
@@ -171,13 +172,21 @@ def lockdown_config(config: SessionConfig) -> SessionConfig:
     return config.model_copy(update=update)
 
 
-def default_template_config() -> dict[str, Any]:
-    """Template config seeded when the summarizer is first enabled (the owner may edit it)."""
+def kind_template_name(kind: Any) -> str:
+    """Name of the editable template of a job kind (``JobKind``)."""
+    return f"{TEMPLATE_NAME_PREFIX}{kind.label}"
+
+
+def default_template_config(kind: Any = None) -> dict[str, Any]:
+    """Template config seeded when the summarizer is first enabled (the owner may edit it).
+
+    *kind* (a ``JobKind``) gives its prompt, model and schema; the default is the turn summary's.
+    """
     return {
-        "model": DEFAULT_MODEL,
-        "system_prompt": DEFAULT_SYSTEM_PROMPT,
+        "model": kind.model if kind else DEFAULT_MODEL,
+        "system_prompt": kind.system_prompt if kind else DEFAULT_SYSTEM_PROMPT,
         "override_system_prompt": True,
-        "output_schema": DEFAULT_OUTPUT_SCHEMA,
+        "output_schema": kind.output_schema if kind else DEFAULT_OUTPUT_SCHEMA,
         "thinking_mode": None,
         **{k: v for k, v in LOCKDOWN_FIELDS.items() if k not in ("allowed_tools",)},
         "allowed_tools": [STRUCTURED_OUTPUT_TOOL],
@@ -235,6 +244,7 @@ def build_job_view(records: list[dict[str, Any]]) -> dict[str, Any] | None:
         "usage": None,
         "cost_usd": None,
         "model": None,
+        "kind": _kind_of(opening.get("metadata")),
     }
     if result is None:
         if errors:
@@ -283,6 +293,13 @@ def build_job_view(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     if isinstance(model_usage, dict) and model_usage:
         view["model"] = next(iter(model_usage))
     return view
+
+
+def _kind_of(meta: Any) -> str:
+    """The kind a job message was queued for (its ``summary_job`` stamp); turn summary when unstamped."""
+    job = meta.get("summary_job") if isinstance(meta, dict) else None
+    kind = job.get("kind") if isinstance(job, dict) else None
+    return kind if isinstance(kind, str) and kind else "turn_summary"
 
 
 def _public_metadata(meta: Any) -> dict[str, Any]:
@@ -354,28 +371,30 @@ class SummarizerService:
     def is_startable(state: SessionState) -> bool:
         return is_auto_startable(state)
 
-    async def model_name(self) -> str | None:
-        """The model the summarizer sessions run (effective config), for a job whose result names none."""
-        try:
-            from .config_resolution import resolve_effective_config
+    async def kind_template(self, kind: Any):
+        """The editable template of a job kind, None until it exists."""
+        return await self._coordinator.template_manager.get_template_by_name(kind_template_name(kind))
 
-            for s in await self.system_sessions():
-                eff = await resolve_effective_config(
-                    s, self._coordinator.template_manager, self._coordinator.profile_manager
-                )
-                return eff.model
+    async def model_name(self, kind: Any = None) -> str | None:
+        """The model a job of *kind* runs (its template's, else the kind's), for a result that names none."""
+        from .summary_kinds import get_kind
+
+        kind = kind or get_kind(None)
+        try:
+            template = await self.kind_template(kind)
+            return (template.config or {}).get("model") if template is not None else kind.model
         except Exception:
             logger.debug("summarizer model unavailable", exc_info=True)
         return None
 
-    async def template_version(self) -> str | None:
-        """The summarizer template's last change (its prompt, model or schema edits): stored per job."""
+    async def template_version(self, kind: Any = None) -> str | None:
+        """The kind's template last change (its prompt, model or schema edits): stored per job."""
+        from .summary_kinds import get_kind
+
         try:
-            for s in await self.system_sessions():
-                if s.template_id:
-                    template = await self._coordinator.template_manager.get_template(s.template_id)
-                    if template is not None and template.updated_at is not None:
-                        return template.updated_at.isoformat()
+            template = await self.kind_template(kind or get_kind(None))
+            if template is not None and template.updated_at is not None:
+                return template.updated_at.isoformat()
         except Exception:
             logger.debug("summarizer template version unavailable", exc_info=True)
         return None
@@ -409,27 +428,38 @@ class SummarizerService:
         sessions = await self._coordinator.session_manager.get_sessions_by_ids(project.session_ids)
         return [s for s in sessions if s and s.system_kind == SYSTEM_KIND]
 
-    async def _ensure_template(self, sessions: list):
+    async def _ensure_templates(self, sessions: list) -> dict[str, Any]:
+        """One template per job kind, by kind name. The template of the time before kinds (named
+        "Summarizer", with the owner's edits) becomes the turn summary's by a rename."""
+        from .summary_kinds import KINDS, TURN_SUMMARY
+
         tm = self._coordinator.template_manager
-        for s in sessions:
-            if s.template_id:
-                template = await tm.get_template(s.template_id)
-                if template is not None:
-                    return template
-        template = await tm.get_template_by_name(TEMPLATE_NAME)
-        if template is not None:
-            return template
-        return await tm.create_template(
-            name=TEMPLATE_NAME,
-            config=default_template_config(),
-            role="Summarizer",
-            description=(
-                "Prompt, model and schema of the hidden summarizer sessions (issue #2723). "
-                "The lockdown (no tools, MCP servers, hooks, settings, relay or added "
-                "directories; a permission mode that refuses) is applied at launch whatever "
-                "this template says."
-            ),
-        )
+        found: dict[str, Any] = {}
+        for kind in list(KINDS.values()):
+            template = await tm.get_template_by_name(kind_template_name(kind))
+            if template is None and kind.name == TURN_SUMMARY:
+                legacy = await tm.get_template_by_name(TEMPLATE_NAME)
+                for s in sessions:  # the one the sessions already use, edits and all
+                    current = await tm.get_template(s.template_id) if s.template_id else None
+                    if current is not None and not current.name.startswith(TEMPLATE_NAME_PREFIX):
+                        legacy = current
+                        break
+                if legacy is not None:
+                    template = await tm.update_template(legacy.template_id, name=kind_template_name(kind))
+            if template is None:
+                template = await tm.create_template(
+                    name=kind_template_name(kind),
+                    config=default_template_config(kind),
+                    role="Summarizer",
+                    description=(
+                        f"Prompt, model and schema of {kind.label} jobs of the hidden summarizer "
+                        "sessions (issues #2723, #2733). The lockdown (no tools, MCP servers, hooks, "
+                        "settings, relay or added directories; a permission mode that refuses) is "
+                        "applied at launch whatever this template says."
+                    ),
+                )
+            found[kind.name] = template
+        return found
 
     async def _ensure_project(self):
         project = await self.find_project()
@@ -447,11 +477,14 @@ class SummarizerService:
 
     async def ensure(self) -> None:
         """Create the project, template and sessions up to the configured count and start them."""
+        from .summary_kinds import TURN_SUMMARY
+
         cfg = self._config()
         async with self._lock:
             project = await self._ensure_project()
             sessions = await self.system_sessions()
-            template = await self._ensure_template(sessions)
+            templates = await self._ensure_templates(sessions)
+            template = templates[TURN_SUMMARY]
             for index in range(len(sessions), cfg.session_count):
                 sid = str(uuid.uuid4())
                 await self._coordinator.create_session(
@@ -467,7 +500,7 @@ class SummarizerService:
                 )
             sessions = await self.system_sessions()
             for s in sessions:
-                if s.template_id != template.template_id:
+                if s.template_id not in {t.template_id for t in templates.values()}:
                     await self._coordinator.session_manager.update_session(
                         s.session_id, template_id=template.template_id
                     )
@@ -556,10 +589,14 @@ class SummarizerService:
 
     async def template_ids(self) -> set[str]:
         """Ids of the template(s) the summarizer sessions use (hidden from agents' template list)."""
+        from .summary_kinds import KINDS
+
+        tm = self._coordinator.template_manager
         ids = {s.template_id for s in await self.system_sessions() if s.template_id}
-        by_name = await self._coordinator.template_manager.get_template_by_name(TEMPLATE_NAME)
-        if by_name is not None:
-            ids.add(by_name.template_id)
+        for name in (TEMPLATE_NAME, *(kind_template_name(k) for k in KINDS.values())):
+            by_name = await tm.get_template_by_name(name)
+            if by_name is not None:
+                ids.add(by_name.template_id)
         return ids
 
     def refuses(self, method: str, path: str) -> bool:
@@ -601,9 +638,12 @@ class SummarizerService:
 
     async def submit_job(
         self, message: str, metadata: dict[str, Any] | None = None, session_id: str | None = None,
-        comm_id: str | None = None,
+        comm_id: str | None = None, kind: str | None = None,
     ) -> dict[str, Any]:
         """Queue one message with a reset on a free summarizer session (the job runs there).
+
+        The session is pointed at the template of the job's *kind* (default: turn summary) and
+        resets for the job, so that kind's prompt, model and schema are the ones applied.
 
         Raises ValueError when the summarizer is off or no session is free.
         """
@@ -617,6 +657,14 @@ class SummarizerService:
         sessions = await self.system_sessions()
         if sid not in {s.session_id for s in sessions}:
             raise ValueError("Not a summarizer session")
+        from .summary_kinds import get_kind
+
+        template = await self.kind_template(get_kind(kind))
+        if template is None:
+            raise ValueError("The kind has no template yet")
+        current = next(s for s in sessions if s.session_id == sid)
+        if current.template_id != template.template_id:
+            await self._coordinator.session_manager.update_session(sid, template_id=template.template_id)
         item = await self._coordinator.enqueue_message(
             sid, message, reset_session=True, metadata=metadata, inject_timestamp=False, comm_id=comm_id
         )

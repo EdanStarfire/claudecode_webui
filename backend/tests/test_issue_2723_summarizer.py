@@ -258,7 +258,7 @@ class TestEnableDisable:
         project = await webui.coordinator.summarizer.find_project()
         assert project.system_kind == SYSTEM_KIND and len(project.session_ids) == 2
         template = await webui.coordinator.template_manager.get_template(status["template_id"])
-        assert template.name == "Summarizer"
+        assert template.name == "Summarizer: turn summary"
         assert template.config["model"] == "claude-haiku-5-5"
         assert template.config["output_schema"] == DEFAULT_OUTPUT_SCHEMA
         sessions = await webui.coordinator.summarizer.system_sessions()

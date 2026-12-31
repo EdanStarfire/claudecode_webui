@@ -32,7 +32,8 @@ async def _annotate(svc, jobs: list[dict]) -> None:
     for job in jobs:
         sid = job["session_id"]
         info = svc.session_manager.peek_session(sid)
-        job["session_name"] = info.name if info is not None else None
+        # a deleted session keeps the name stored with its records
+        job["session_name"] = info.name if info is not None else job.get("session_name")
         link = False
         if info is not None and job.get("run") is not None and svc.dispatcher.run_resolver is not None:
             if sid not in current:
@@ -109,16 +110,18 @@ def build_router(webui) -> APIRouter:
     @router.get("/api/summarizer/jobs")
     @handle_exceptions("list summarizer jobs", value_error_status=400)
     async def list_jobs(
-        limit: int = 50, before: float | None = None, status: str | None = None, unmarked: bool = False
+        limit: int = 50, before: float | None = None, status: str | None = None,
+        kind: str | None = None, unmarked: bool = False,
     ):
         """Recent summary jobs, newest first (issue #2724): rule headline, summary fields, status,
-        duration, cost, marks. ``before`` is the ``ts`` of the last row of the previous page.
-        ``unmarked`` (issue #2731) lists done rows without a Good / Bad mark, applied in SQL."""
+        duration, cost, marks, kind (turn summaries unless ``kind`` names another). Turns that were
+        only recorded (#2733) are not listed. ``before`` is the ``ts`` of the last row of the previous
+        page. ``unmarked`` (issue #2731) lists done rows without a Good / Bad mark, applied in SQL."""
         if status is not None and status not in STATUSES:
             raise ValueError("status must be done, failed or skipped")
         svc = webui.service.summarizer
         jobs = await svc.store.list_jobs(
-            limit=limit, before=before, status=status, unmarked=unmarked
+            limit=limit, before=before, status=status, kind=kind, unmarked=unmarked
         )
         await _annotate(svc, jobs)
         turns = _followup_turns(webui) if any(j.get("asks") for j in jobs) else set()
@@ -130,6 +133,14 @@ def build_router(webui) -> APIRouter:
             for job in jobs:
                 job["debug"] = job["job_id"] in kept
         return {"jobs": jobs}
+
+    @router.get("/api/summarizer/records")
+    @handle_exceptions("list summarizer turn records", value_error_status=400)
+    async def list_records(limit: int = 50, before: float | None = None, session_id: str | None = None):
+        """Every recorded finished turn (issue #2733), summarized or not, newest first; the rows of
+        deleted sessions stay readable with the session and project names stored at the time."""
+        svc = webui.service.summarizer
+        return {"records": await svc.store.list_records(limit=limit, before=before, session_id=session_id)}
 
     @router.get("/api/summarizer/stats")
     @handle_exceptions("summarizer stats")

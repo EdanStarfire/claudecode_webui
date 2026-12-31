@@ -773,7 +773,7 @@ class SessionQuery:
             return None
         return {
             "headline": headline, "finished_at": turn.get("ended_at"),
-            "turn": turn.get("number"), "trigger": turn.get("trigger"),
+            "turn": turn.get("number"), "trigger": turn.get("trigger"), "status": turn.get("status"),
         }
 
     @staticmethod
