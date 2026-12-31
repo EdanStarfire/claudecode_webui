@@ -121,7 +121,7 @@ const isSettingsRoute = computed(() => route.path.startsWith('/settings/'))
 const isStandaloneViewerRoute = computed(() => route.name === 'resource-view' || route.name === 'resource-diff')
 
 // KeepAlive config: only SessionView benefits from DOM preservation.
-// All other views (ProjectOverview, NoSessionSelected, analytics, settings) pass through uncached.
+// All other views (Portfolio, analytics, settings) pass through uncached.
 const cacheableViewNames = ['SessionView']
 
 // Cache key: one entry per route path, bumped on session reset so the stale tree is evicted.

@@ -61,7 +61,7 @@ export function createPortfolioFleet({ legionStore, sessionStore, queueStore, pr
       }
       map.set(pid, snap)
       touch(map)
-      // sessions another surface already started leave the snapshot (same as the Overview on mount)
+      // sessions another surface already started leave the snapshot (same as on mount)
       if (release) await releaseStarted(deps, pid, [...snap.stopped], {
         onReleased: (ids) => { ids.forEach((id) => { snap.stopped.delete(id); snap.processing.delete(id) }); touch(map) },
       })

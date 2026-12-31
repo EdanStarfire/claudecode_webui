@@ -16,18 +16,6 @@ function writeStorage(key, value) {
   try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value)) } catch {}
 }
 
-// Issue #2428: Overview | Portfolio view preference (per browser). Read synchronously when the
-// store is created because the router guard runs on the very first navigation, before App mounts.
-export const VIEW_MODE_KEY = 'webui-view-mode'
-export const VIEW_MODES = ['overview', 'portfolio']
-
-function readViewMode() {
-  try {
-    const v = localStorage.getItem(VIEW_MODE_KEY)
-    return VIEW_MODES.includes(v) ? v : 'overview'
-  } catch { return 'overview' }
-}
-
 // Panel state defaults: links + tasks + resources expanded by default, all weights equal
 // Issue #1530: links panel defaults expanded=true (ambient visibility even when empty)
 const DEFAULT_PANEL_STATE = {
@@ -60,6 +48,10 @@ function loadPanelState() {
 // One-time cleanup of stale localStorage keys from the old tab/queue-height system
 try { localStorage.removeItem('webui-sidebar-activeTab') } catch {}
 try { localStorage.removeItem('webui-sidebar-queuePanelHeight') } catch {}
+// Keys of retired features (view preference, Project Overview view options) are ignored and removed.
+for (const key of ['webui-view-mode', 'projectViewMode', 'flatSort', 'flatSortDirection', 'flatGroupMode', 'groupByState', 'compactMinionTreeRows']) {
+  try { localStorage.removeItem(key.startsWith('webui-') ? key : STORAGE_PREFIX + key) } catch {}
+}
 
 /**
  * UI Store - Manages UI state (sidebar, modals, scroll, etc.)
@@ -87,14 +79,6 @@ export const useUIStore = defineStore('ui', () => {
   // Browsing project (which project the breadcrumb shows)
   // Distinct from active project (the project of the currently selected session)
   const browsingProjectId = ref(null)
-
-  // Issue #1696: Collapsed minion tree nodes (Set of minion IDs whose children are hidden).
-  // Empty Set = fully expanded (default). Not persisted — collapse state resets on reload by design.
-  const collapsedMinionNodes = ref(new Set())
-
-  // Issue #1934: Session selection for batch Stop/Start actions in Project Overview.
-  // Not persisted — selection resets on reload/project switch by design.
-  const selectedSessionIds = ref(new Set())
 
   // Mobile detection (reactive to window size)
   const windowWidth = ref(window.innerWidth)
@@ -155,16 +139,6 @@ export const useUIStore = defineStore('ui', () => {
   // Issue #1130: Watchdog alert queue (session_watchdog_alert events from UI poll)
   const watchdogAlerts = ref([])
 
-  // Issue #2428: 'overview' | 'portfolio'. The router redirects /project/:id to /portfolio while
-  // 'portfolio' is chosen (router/index.js).
-  const viewMode = ref(readViewMode())
-
-  function setViewMode(mode) {
-    if (!VIEW_MODES.includes(mode)) return
-    viewMode.value = mode
-    try { localStorage.setItem(VIEW_MODE_KEY, mode) } catch {}
-  }
-
   // Issue #1977: initial app data (projects/sessions) load outcome — lets LoadStatusBanner
   // show an honest empty state instead of a silent blank app when the load fails, and lets
   // the connection indicator (HeaderRow1) avoid reading "connected" with no data loaded.
@@ -191,70 +165,6 @@ export const useUIStore = defineStore('ui', () => {
     if (dir !== 'asc' && dir !== 'desc') return
     agentSortDirection.value = dir
     writeStorage('agentSortDirection', dir)
-  }
-
-  // Project overview view mode ('hierarchy' | 'flat') — persisted
-  const projectViewMode = ref(readStorage('projectViewMode', 'hierarchy'))
-
-  function setProjectViewMode(mode) {
-    if (mode !== 'hierarchy' && mode !== 'flat') return
-    projectViewMode.value = mode
-    writeStorage('projectViewMode', mode)
-  }
-
-  // Flat-list sort preference (independent from hierarchy's agentSort) — persisted
-  const flatSort = ref(readStorage('flatSort', 'last_active'))
-
-  function setFlatSort(mode) {
-    if (mode !== 'alpha' && mode !== 'creation' && mode !== 'last_active') return
-    flatSort.value = mode
-    writeStorage('flatSort', mode)
-  }
-
-  // Flat sort direction ('asc' | 'desc') — persisted, independent of mode
-  const flatSortDirection = ref(readStorage('flatSortDirection', 'asc'))
-
-  function setFlatSortDirection(dir) {
-    if (dir !== 'asc' && dir !== 'desc') return
-    flatSortDirection.value = dir
-    writeStorage('flatSortDirection', dir)
-  }
-
-  // Flat-list grouping mode ('none' | 'status' | 'global') — persisted. 'global' (issue #2556) buckets this
-  // project's sessions by global group (read / assign only, no management UI in the overview).
-  // Issue #1722: replaces the old boolean groupByState. One-time migration below reads
-  // the legacy key (true -> 'status', false -> 'none') so existing preferences carry over.
-  const FLAT_GROUP_MODES = ['none', 'status', 'global'] // a stored 'custom' (retired project groups) falls through to 'none'
-  function loadFlatGroupMode() {
-    const stored = readStorage('flatGroupMode', null)
-    if (FLAT_GROUP_MODES.includes(stored)) return stored
-
-    const legacy = readStorage('groupByState', null)
-    if (legacy !== null) {
-      const migrated = legacy ? 'status' : 'none'
-      writeStorage('flatGroupMode', migrated)
-      return migrated
-    }
-
-    return 'none'
-  }
-
-  const flatGroupMode = ref(loadFlatGroupMode())
-
-  function setFlatGroupMode(mode) {
-    if (!FLAT_GROUP_MODES.includes(mode)) return
-    flatGroupMode.value = mode
-    writeStorage('flatGroupMode', mode)
-  }
-
-  // Issue #2061: Compact single-line minion tree rows in Project Overview — synced from
-  // /api/config via settings page (default: on), can also be toggled directly from Project
-  // Overview's view controls; persisted like projectViewMode/flatGroupMode.
-  const compactMinionTreeRows = ref(readStorage('compactMinionTreeRows', true))
-
-  function setCompactMinionTreeRows(value) {
-    compactMinionTreeRows.value = !!value
-    writeStorage('compactMinionTreeRows', compactMinionTreeRows.value)
   }
 
   // Issue #1733: Default batch size for throttled "Resume Sessions" — synced from /api/config via settings page
@@ -299,12 +209,12 @@ export const useUIStore = defineStore('ui', () => {
     lastContentRoute.value = path
   }
 
-  // Issue #2632: where each side of the Overview | Portfolio switch last was (project scope included), so At a Glance can
-  // send the owner back there. Memory only; the target is re-validated against the live projects when used.
-  const lastViewRoutes = ref({ overview: '/overview', portfolio: '/portfolio' })
+  // The last Portfolio address (scope included) for the header Portfolio button. Memory only; the scope is re-validated
+  // against the live projects when used.
+  const lastPortfolioRoute = ref('/portfolio')
 
-  function setLastViewRoutes(routes) {
-    lastViewRoutes.value = { ...lastViewRoutes.value, ...routes }
+  function setLastPortfolioRoute(path) {
+    lastPortfolioRoute.value = path
   }
 
   // Issue #1625: Schedules library grouping mode — persisted
@@ -497,34 +407,6 @@ export const useUIStore = defineStore('ui', () => {
     browsingProjectId.value = projectId
   }
 
-  // Minion tree node collapse management (issue #1696)
-  function toggleMinionCollapse(minionId) {
-    const next = new Set(collapsedMinionNodes.value)
-    if (next.has(minionId)) next.delete(minionId); else next.add(minionId)
-    collapsedMinionNodes.value = next
-  }
-
-  function isMinionCollapsed(minionId) {
-    return collapsedMinionNodes.value.has(minionId)
-  }
-
-  // Session selection for batch Stop/Start (issue #1934)
-  function toggleSessionSelection(sessionId) {
-    const next = new Set(selectedSessionIds.value)
-    if (next.has(sessionId)) next.delete(sessionId); else next.add(sessionId)
-    selectedSessionIds.value = next
-  }
-
-  function isSessionSelected(sessionId) {
-    return selectedSessionIds.value.has(sessionId)
-  }
-
-  function clearSessionSelection() {
-    if (selectedSessionIds.value.size > 0) {
-      selectedSessionIds.value = new Set()
-    }
-  }
-
   // Right panel responsive toggle
   function toggleRightPanel() {
     rightPanelVisible.value = !rightPanelVisible.value
@@ -552,15 +434,12 @@ export const useUIStore = defineStore('ui', () => {
   // ========== RETURN ==========
   return {
     // State
-    viewMode,
     rightSidebarCollapsed,
     rightSidebarWidth,
     rightSidebarPanels,
     panelExpansionOrder,
     rightPanelVisible,
     browsingProjectId,
-    collapsedMinionNodes,
-    selectedSessionIds,
     windowWidth,
     isMobile,
     autoScrollEnabled,
@@ -583,16 +462,11 @@ export const useUIStore = defineStore('ui', () => {
     deepLinkFailure,
     agentSort,
     agentSortDirection,
-    projectViewMode,
-    flatSort,
-    flatSortDirection,
-    flatGroupMode,
-    compactMinionTreeRows,
     resumeBatchSize,
     resumeBatchDelaySeconds,
     sessionRecordingAvailable,
     lastContentRoute,
-    lastViewRoutes,
+    lastPortfolioRoute,
 
     // Actions
     toggleRightSidebar,
@@ -603,11 +477,6 @@ export const useUIStore = defineStore('ui', () => {
     setPanelWeights,
     commitPanelState,
     setBrowsingProject,
-    toggleMinionCollapse,
-    isMinionCollapsed,
-    toggleSessionSelection,
-    isSessionSelected,
-    clearSessionSelection,
     toggleRightPanel,
     setRightPanelVisible,
     setAutoScroll,
@@ -631,17 +500,11 @@ export const useUIStore = defineStore('ui', () => {
     clearDeepLinkFailure,
     setAgentSort,
     setAgentSortDirection,
-    setProjectViewMode,
-    setFlatSort,
-    setFlatSortDirection,
-    setFlatGroupMode,
-    setCompactMinionTreeRows,
     setResumeBatchSize,
     setResumeBatchDelaySeconds,
     fetchCapabilities,
     setLastContentRoute,
-    setLastViewRoutes,
-    setViewMode,
+    setLastPortfolioRoute,
     schedulesGroupBy,
     schedulesCollapsedGroups,
     setSchedulesGroupBy,

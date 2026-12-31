@@ -142,7 +142,7 @@ test.describe('Portfolio actions (#2441)', () => {
     await context.close();
   });
 
-  test('cross-surface: a stop in the Portfolio is the Overview Resume count (and back)', async ({ browser }) => {
+  test('a stop in the Portfolio is the persisted Resume count after a reload, and Resume clears it', async ({ browser }) => {
     const { projectId, act } = await seed('cross', 2, 0);
     const { context, page } = await open(browser, 'light', DESKTOP, `/portfolio?project=${projectId}`);
     for (const id of act) await expect(sess(page, id)).toHaveAttribute('data-status', /idle|processing/, { timeout: 20_000 });
@@ -151,22 +151,7 @@ test.describe('Portfolio actions (#2441)', () => {
     await page.getByTestId('portfolio-confirm-go').click();
     await expect(toasts(page).filter({ hasText: /Stopped 2 sessions/ })).toHaveCount(1, { timeout: 30_000 });
 
-    // switch to the Overview through the header switch
-    await page.getByRole('radio', { name: /overview/i }).click();
-    await page.goto(`/#/project/${projectId}`);
-    const resume = page.getByTitle('Resume 2 stopped sessions');
-    await expect(resume).toBeVisible({ timeout: 20_000 });
-    await resume.click();
-    await page.getByLabel('Resume batch delay in seconds').fill('0');
-    await page.getByText('Confirm Resume').click();
-    await expect(page.getByText(/Resumed 2 sessions/)).toBeVisible({ timeout: 40_000 });
-
-    // and back: stop in the Overview, the Portfolio shows Resume (N)
-    await page.getByText('⏹ Stop All').click();
-    await page.getByText('Confirm Stop All').click();
-    await expect(page.getByTitle('Resume 2 stopped sessions')).toBeVisible({ timeout: 40_000 });
-    await page.getByRole('radio', { name: /portfolio/i }).click();
-    await page.goto(`/#/portfolio?project=${projectId}`);
+    await page.reload();
     await expect(sess(page, act[0])).toHaveAttribute('data-status', 'stopped', { timeout: 20_000 });
     await menuBtn(projRow(page, projectId)).click();
     await expect(item(page, 'resume')).toContainText('Resume (2)', { timeout: 20_000 });

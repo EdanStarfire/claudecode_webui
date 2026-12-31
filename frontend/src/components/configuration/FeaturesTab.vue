@@ -140,7 +140,7 @@
       <div v-if="resumeBatchSizeError" class="invalid-feedback">{{ resumeBatchSizeError }}</div>
       <small class="form-text text-muted">
         Default number of stopped sessions started concurrently by "Resume Sessions" on a
-        project's overview page (default: 10, minimum: 1). Can be overridden per-operation
+        project's Portfolio (default: 10, minimum: 1). Can be overridden per-operation
         at the confirm step.
       </small>
     </div>
@@ -162,24 +162,6 @@
         Default pause (seconds) between resume batches, after each batch's launches settle and
         before the next batch starts (default: 5, minimum: 0 = no delay). Can be overridden
         per-operation at the confirm step.
-      </small>
-    </div>
-
-    <div class="form-check form-switch mb-3">
-      <input
-        class="form-check-input"
-        type="checkbox"
-        id="compactMinionTreeRows"
-        :checked="config?.compact_minion_tree_rows"
-        @change="toggleCompactMinionTreeRows"
-      >
-      <label class="form-check-label" for="compactMinionTreeRows">
-        Compact minion tree rows
-      </label>
-      <small class="form-text text-muted d-block">
-        Shows Project Overview minion rows (Hierarchy and Flat view) in a denser, single-line
-        layout — drops the role subtitle line and tightens row spacing to fit more rows on
-        screen. Can also be toggled directly from Project Overview's view controls. Default: on.
       </small>
     </div>
 
@@ -352,13 +334,6 @@ function toggleAutoModeServerClassifier(event) {
   emit('update:config', {
     ...props.config,
     auto_mode_server_classifier: event.target.checked
-  })
-}
-
-function toggleCompactMinionTreeRows(event) {
-  emit('update:config', {
-    ...props.config,
-    compact_minion_tree_rows: event.target.checked
   })
 }
 

@@ -334,7 +334,7 @@ export const useProjectStore = defineStore('project', () => {
   }
 
   /**
-   * Select a project (for Project Overview navigation)
+   * Select a project (for project navigation)
    */
   function selectProject(projectId) {
     currentProjectId.value = projectId

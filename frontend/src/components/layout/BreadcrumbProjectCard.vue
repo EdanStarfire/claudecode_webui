@@ -3,8 +3,8 @@
     class="bc-project-card"
     :class="{ current: isBrowsing }"
     role="button"
-    :aria-label="`Open project overview for ${project.name}`"
-    :title="`${project.name} — click to open project overview`"
+    :aria-label="`Open project in the Portfolio for ${project.name}`"
+    :title="`${project.name} — click to open the project in the Portfolio`"
     @click="handleBodyClick"
   >
     <span class="p-icon">{{ pillIcon }}</span>
@@ -71,7 +71,7 @@ function segTooltip(seg) {
 
 function handleBodyClick() {
   uiStore.setBrowsingProject(props.project.project_id)
-  router.push(`/project/${props.project.project_id}`)
+  router.push({ path: '/portfolio', query: { project: props.project.project_id } })
   emit('close')
 }
 

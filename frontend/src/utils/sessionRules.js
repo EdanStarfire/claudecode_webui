@@ -1,5 +1,4 @@
-// Session state rules shared by the action surfaces (issue #2441). Not yet used by
-// ProjectOverview, which keeps its own inline predicates (no behaviour change).
+// Session state rules shared by the action surfaces (issue #2441).
 
 // Mirror of backend/session_lifecycle.py RESTARTABLE_STATES (ACTIVE: unstick a live
 // turn; ERROR / TERMINATED: retry / revive). PAUSED is not restartable. The contract

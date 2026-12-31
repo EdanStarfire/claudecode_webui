@@ -100,10 +100,10 @@ export const useLegionStore = defineStore('legion', () => {
   /**
    * Resume exactly the sessions this project's Stop All/Stop Selected halted
    * (issue #2159 stage 6c's persisted fleet snapshot), not just "every ACTIVE
-   * minion". Bulk, unbatched — ProjectOverview.vue's confirmResume() keeps its
-   * own throttled per-session orchestration against getFleetSnapshot()/
-   * clearFleetStopped() below for the configurable batch-size/delay UX; this is
-   * the coarse-grained equivalent for any other caller.
+   * minion". Bulk, unbatched — the Portfolio's Resume runs its own throttled
+   * per-session orchestration against getFleetSnapshot()/clearFleetStopped()
+   * below for the configurable batch-size/delay UX; this is the coarse-grained
+   * equivalent for any other caller.
    */
   async function resumeAll(legionId) {
     try {

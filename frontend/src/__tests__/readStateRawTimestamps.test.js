@@ -14,8 +14,6 @@ const ALLOWED = {
   'utils/atAGlance.js': 'finishedAtMs: finish time label and order of the Unread list',
   'utils/portfolioLabels.js': 'activityMs: newest activity time',
   'components/portfolio/PortfolioSessionRow.vue': 'sinceMs: unread age label',
-  'components/project/ProjectOverview.vue': 'lastActive label',
-  'components/legion/MinionTreeNode.vue': 'lastActive label',
   'composables/usePortfolioTurnPanel.js': 'staleness signature',
   'stores/session.js': 'readThroughMs (timestamps stay dual-written) and comments',
 }

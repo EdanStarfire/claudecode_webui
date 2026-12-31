@@ -21,8 +21,8 @@
         <div
           class="crumb-main project-crumb"
           role="button"
-          :title="`${browsingProject.name} — click to open project overview`"
-          @click="goToProjectOverview"
+          :title="`${browsingProject.name} — click to open the project in the Portfolio`"
+          @click="goToProjectPortfolio"
         >
           <span class="crumb-text">{{ truncatedProjectName }}</span>
           <span v-if="projectSessionCount > 0" class="crumb-count">{{ projectSessionCount }}</span>
@@ -139,16 +139,20 @@ const browsingProject = computed(() => browsingProjectId.value ? projectStore.ge
 
 const activeProjectId = computed(() => sessionStore.currentSession?.project_id || null)
 
-// A project overview page names its own project (Portfolio redirects /project/<id> before this route resolves).
-const routeProjectId = computed(() => (route.name === 'project' ? route.params.projectId || null : null))
+// A project-scoped Portfolio names its own project (an unknown id names none).
+const routeProjectId = computed(() => {
+  if (route.name !== 'portfolio') return null
+  const raw = Array.isArray(route.query.project) ? route.query.project[0] : route.query.project
+  return raw && projectStore.getProject(raw) ? raw : null
+})
 
-// Keep the browsing project in step with the project overview route, else the current session; default to the first project.
+// Keep the browsing project in step with the project-scoped Portfolio, else the current session; default to the first project.
 watch(activeProjectId, (newId) => {
   if (newId && !routeProjectId.value) uiStore.setBrowsingProject(newId)
 })
 watch(routeProjectId, (newId, oldId) => {
   if (newId) uiStore.setBrowsingProject(newId)
-  else if (oldId && activeProjectId.value) uiStore.setBrowsingProject(activeProjectId.value) // left the overview
+  else if (oldId && activeProjectId.value) uiStore.setBrowsingProject(activeProjectId.value) // left the project scope
 }, { immediate: true })
 
 watch(orderedProjects, (projects) => {
@@ -230,9 +234,9 @@ function hideAttentionTip() {
   attentionTipVisible.value = false
 }
 
-function goToProjectOverview() {
+function goToProjectPortfolio() {
   if (!browsingProject.value) return
-  router.push(`/project/${browsingProject.value.project_id}`)
+  router.push({ path: '/portfolio', query: { project: browsingProject.value.project_id } })
 }
 
 function handleDocumentClick(e) {

@@ -511,7 +511,7 @@ async function handleMarkUnread() {
   try {
     await sessionStore.markUnread(sessionId)
     if (modalInstance) modalInstance.hide()
-    if (wasCurrent && projectId && !openedFromPortfolio.value) router.push(`/project/${projectId}`)
+    if (wasCurrent && projectId && !openedFromPortfolio.value) router.push({ path: '/portfolio', query: { project: projectId } })
   } catch (error) {
     errorMessage.value = `Failed to mark unread: ${error.data?.detail || error.message || 'Unknown error'}`
   } finally {
@@ -615,7 +615,7 @@ async function handleEndSession(force = false) {
       await wsStore.disconnectSession()
       sessionStore.currentSessionId = null
       // Navigate to the start page only if we ended the currently selected session
-      goToStartPage(router, uiStore.viewMode)
+      goToStartPage(router)
     }
     // If ending a different session, stay on current route
   } catch (error) {
@@ -632,7 +632,7 @@ async function handleEndSession(force = false) {
       await wsStore.disconnectSession()
       sessionStore.currentSessionId = null
       // Navigate to the start page only if we ended the currently selected session
-      goToStartPage(router, uiStore.viewMode)
+      goToStartPage(router)
     }
     // If ending a different session, stay on current route
   }
@@ -686,7 +686,7 @@ async function confirmDeleteSession() {
 
     // Navigate away if we're on the deleted session's page
     if (router.currentRoute.value.params.sessionId === sessionIdToDelete) {
-      goToStartPage(router, uiStore.viewMode)
+      goToStartPage(router)
     }
 
     // Close modal

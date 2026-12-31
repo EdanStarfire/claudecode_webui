@@ -5,7 +5,7 @@
       <img class="header-logo" src="/favicon-32x32.png" alt="ccWebUI logo" width="20" height="20">
       <h1 class="header-title">ccWebUI</h1>
       <AtAGlanceButton />
-      <PortfolioViewSwitch />
+      <PortfolioButton />
       <FollowupsButton />
     </div>
     <div class="header-right">
@@ -89,7 +89,7 @@ import { useSessionStore } from '@/stores/session'
 import { useRoute, useRouter } from 'vue-router'
 import TrayDropdown from './TrayDropdown.vue'
 import AtAGlanceButton from './AtAGlanceButton.vue'
-import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
+import PortfolioButton from './PortfolioButton.vue'
 import FollowupsButton from './FollowupsButton.vue'
 import { useLongPress } from '@/composables/useLongPress'
 import { accentGradient } from '@/utils/accentGradient'
