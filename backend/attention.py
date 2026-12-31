@@ -62,6 +62,8 @@ class AttentionService:
         self.headline_reader = headline_reader
         self.auto_resume_lookup: Callable[[str], float | None] | None = None
         self.emitter: Callable[[dict], None] | None = None
+        # issue #2724: called (sync, never awaited) after a finished turn's headline was stored
+        self.on_headline_stored: Callable[[str], None] | None = None
         self._prompts: dict[str, dict[str, dict]] = {}
         self._last_entry: dict[str, dict] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -292,6 +294,11 @@ class AttentionService:
             })
             if stored:
                 self.refresh(session_id, "headline_changed")
+                if self.on_headline_stored is not None:
+                    try:
+                        self.on_headline_stored(session_id)
+                    except Exception:
+                        logger.exception("attention: headline hook failed for session %s", session_id)
             return stored
         return False
 

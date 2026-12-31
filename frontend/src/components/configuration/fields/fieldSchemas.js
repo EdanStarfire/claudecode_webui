@@ -533,6 +533,13 @@ export const FIELD_SCHEMAS = {
       description: 'Stops @path mentions in prompts from being expanded into file reads (CLAUDE_CODE_DISABLE_FILE_MENTIONS). Useful for queued/scheduled prompts containing untrusted text.',
     },
     {
+      key: 'summarizer_opt_out',
+      label: 'Keep out of the summarizer',
+      widget: 'toggle',
+      defaultValue: null,
+      description: 'When the summarizer is on, one summarizer sees the text of finished turns from every project that has not opted out. On keeps this session out of it (profile, template and session resolve like any other field; the project can opt out too). Applies to the next finished turn, no restart; stored summaries stay until the retention period removes them.',
+    },
+    {
       key: 'disable_idle_compaction',
       label: 'Disable Idle Compaction (kill switch)',
       widget: 'toggle',

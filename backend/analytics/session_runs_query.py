@@ -11,13 +11,28 @@ if TYPE_CHECKING:
     from .database import AnalyticsDB
 
 
-async def load_session_runs(db: AnalyticsDB, coordinator: Any, info: Any) -> dict[str, Any]:
-    sid = info.session_id
+def _owner_reset_condition() -> str:
     automated = ",".join(f"'{s}'" for s in sorted(AUTOMATED_RESET_SOURCES))
-    cond = (
+    return (
         "event_type='reset' AND (json_extract(extra_json, '$.source') IS NULL "
         f"OR json_extract(extra_json, '$.source') NOT IN ({automated}))"
     )
+
+
+async def current_run(db: AnalyticsDB, session_id: str) -> int | None:
+    """Number of the session's current run (owner resets + 1); None when the audit is unavailable."""
+    if not db._initialized or db._read_conn is None:
+        return None
+    total = await db.execute_scalar(
+        f"SELECT COUNT(*) FROM audit_events INDEXED BY idx_audit_session_type_ts WHERE session_id=? AND {_owner_reset_condition()}",
+        [session_id],
+    )
+    return int(total or 0) + 1
+
+
+async def load_session_runs(db: AnalyticsDB, coordinator: Any, info: Any) -> dict[str, Any]:
+    sid = info.session_id
+    cond = _owner_reset_condition()
     total = int(await db.execute_scalar(
         f"SELECT COUNT(*) FROM audit_events INDEXED BY idx_audit_session_type_ts WHERE session_id=? AND {cond}",
         [sid],

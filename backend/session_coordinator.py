@@ -1961,7 +1961,10 @@ class SessionCoordinator:
     def attention(self) -> AttentionService:
         """Fleet attention data (issue #2630), created on first use."""
         if self.__dict__.get("_attention") is None:
-            self.__dict__["_attention"] = AttentionService.for_coordinator(self)
+            service = AttentionService.for_coordinator(self)
+            # issue #2724: a stored finished-turn headline is the summarizer's trigger
+            service.on_headline_stored = self.summarizer.dispatcher.on_headline_stored
+            self.__dict__["_attention"] = service
         return self.__dict__["_attention"]
 
     async def latest_turn_headline(self, session_id: str) -> dict[str, Any] | None:

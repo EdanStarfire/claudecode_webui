@@ -59,6 +59,9 @@ class ProjectInfo:
     # ephemeral flag of its sessions; None for every ordinary project.
     system_kind: str | None = None
 
+    # Issue #2724: True keeps the text of every session of this project away from the summarizer.
+    summarizer_opt_out: bool = False
+
     def __post_init__(self):
         if self.created_at is None:
             self.created_at = datetime.now(UTC)
@@ -115,6 +118,7 @@ class ProjectInfo:
         if 'fleet_stopped_processing_ids' not in data:
             data['fleet_stopped_processing_ids'] = []
         data.setdefault('system_kind', None)
+        data.setdefault('summarizer_opt_out', False)
         project = cls(**data)
         project.legacy_groups = legacy
         return project
@@ -262,7 +266,8 @@ class ProjectManager:
         name: str | None = None,
         is_expanded: bool | None = None,
         order: int | None = None,
-        max_concurrent_minions: int | None = None
+        max_concurrent_minions: int | None = None,
+        summarizer_opt_out: bool | None = None,
     ) -> bool:
         """Update project metadata (name, expansion state, order only - path is immutable)"""
         async with self._get_project_lock(project_id):
@@ -281,6 +286,8 @@ class ProjectManager:
                     project.order = order
                 if max_concurrent_minions is not None:
                     project.max_concurrent_minions = max_concurrent_minions
+                if summarizer_opt_out is not None:
+                    project.summarizer_opt_out = summarizer_opt_out
 
                 project.updated_at = datetime.now(UTC)
                 await self._persist_project_state(project_id)

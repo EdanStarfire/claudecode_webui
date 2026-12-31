@@ -57,6 +57,22 @@
               <div class="form-text">Maximum minions that can run simultaneously in this project.</div>
             </div>
 
+            <div class="mb-3 form-check form-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                class="form-check-input"
+                id="editSummarizerOptOut"
+                data-testid="project-summarizer-opt-out"
+                v-model="formData.summarizerOptOut"
+              />
+              <label class="form-check-label" for="editSummarizerOptOut">Keep out of the summarizer</label>
+              <div class="form-text">
+                When the summarizer is on, one summarizer sees the text of finished turns from every project that has not opted out. Turn this on to
+                keep this project's sessions out of it. Applies to the next finished turn; stored summaries stay until the retention period removes them.
+              </div>
+            </div>
+
             <div v-if="errorMessage" class="alert alert-danger" role="alert">
               {{ errorMessage }}
             </div>
@@ -138,7 +154,8 @@ const uiStore = useUIStore()
 const project = ref(null)
 const formData = ref({
   name: '',
-  maxConcurrentMinions: 20
+  maxConcurrentMinions: 20,
+  summarizerOptOut: false
 })
 const errors = ref({
   name: '',
@@ -186,7 +203,8 @@ async function handleSubmit() {
   try {
     await projectStore.updateProject(project.value.project_id, {
       name: formData.value.name,
-      max_concurrent_minions: formData.value.maxConcurrentMinions
+      max_concurrent_minions: formData.value.maxConcurrentMinions,
+      summarizer_opt_out: formData.value.summarizerOptOut
     })
 
     // Close modal
@@ -227,7 +245,8 @@ async function handleDelete() {
 function resetForm() {
   formData.value = {
     name: '',
-    maxConcurrentMinions: 20
+    maxConcurrentMinions: 20,
+    summarizerOptOut: false
   }
   errors.value = {}
   errorMessage.value = ''
@@ -261,6 +280,7 @@ watch(
       if (project.value) {
         formData.value.name = project.value.name
         formData.value.maxConcurrentMinions = project.value.max_concurrent_minions ?? 20
+        formData.value.summarizerOptOut = project.value.summarizer_opt_out === true
       }
       modalInstance.show()
     }

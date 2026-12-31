@@ -280,6 +280,13 @@ class BackendApp:
         self.analytics_store = AnalyticsStore(self._analytics_db)
         # Expose for router access
         self.analytics_db = self._analytics_db
+
+        async def _summary_run(session_id: str) -> int | None:  # issue #2724: run + turn are stored together
+            from .analytics.session_runs_query import current_run
+
+            return await current_run(self._analytics_db, session_id)
+
+        self.coordinator.summarizer.dispatcher.run_resolver = _summary_run
         self.audit_writer = self._audit_writer
         self.history_backfill = None  # issue #2437: set in initialize() when enabled
         self.analytics_retention = None  # issue #2619: set in initialize()
@@ -1634,6 +1641,7 @@ class BackendApp:
     async def _on_session_reset(self, session_id: str):
         """Issue #500: Append session_reset to UI queue so frontend clears stale messages."""
         await self.coordinator.attention.on_session_reset(session_id)
+        self.coordinator.summarizer.dispatcher.cancel_session(session_id)  # issue #2724
         try:
             # Issue #2305: pre-reset records must never reappear — restart the session
             # stream's cursor space (in place; new generation => new epoch, which the
@@ -1653,10 +1661,12 @@ class BackendApp:
         """Issue #1986: Broadcast session_deleted so every open tab removes the session."""
         self._broadcast_session_deleted(session_id)
         self.coordinator.attention.on_session_deleted(session_id)
+        self.coordinator.summarizer.dispatcher.cancel_session(session_id)  # issue #2724
 
     async def cleanup(self):
         """Cleanup resources"""
         await self.coordinator.attention.stop()
+        await self.coordinator.summarizer.shutdown()  # issue #2724
         # Issue #2391: stop the periodic sidecar sweep
         sweeper = getattr(self, "_sidecar_sweeper", None)
         if sweeper is not None:

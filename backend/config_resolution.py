@@ -66,7 +66,7 @@ PROFILE_AREAS: dict[str, set[str]] = {
         "skill_creating_enabled", "enable_streaming_text",
         "max_subagent_spawn_depth", "extra_env",
         "disable_web_fetch", "disable_file_mentions", "disable_idle_compaction",
-        "idle_compact_min_tokens",
+        "idle_compact_min_tokens", "summarizer_opt_out",
         "retry_watchdog", "retry_watchdog_max_wait_ms", "retry_watchdog_max_usage_limit_wait_ms",
         "retry_watchdog_usage_limit_recheck_ms", "overloaded_retry_base_delay_ms",
         "overloaded_retry_max_delay_ms",

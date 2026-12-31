@@ -35,6 +35,7 @@ class ProjectUpdateRequest(BaseModel):
     name: str | None = None
     is_expanded: bool | None = None
     max_concurrent_minions: int | None = Field(None, ge=1)
+    summarizer_opt_out: bool | None = None  # issue #2724
 
 
 class ProjectReorderRequest(BaseModel):
@@ -344,6 +345,7 @@ class TemplateUpdateRequest(BaseModel):
     # Issue #2287: opt-in CLI behavior options
     disable_web_fetch: bool | None = None
     disable_file_mentions: bool | None = None
+    summarizer_opt_out: bool | None = None
     disable_idle_compaction: bool | None = None
     idle_compact_min_tokens: int | None = Field(None, ge=1)
     # Issue #2287 (stage B): unattended-run retry options (bounds mirror the CLI)

@@ -361,6 +361,7 @@ const APP_ITEMS = [
   { to: '/settings/read-aloud',    icon: '👄', label: 'Read Aloud',      sectionKey: 'read-aloud' },
   { to: '/settings/pricing',       icon: '💰', label: 'Token Pricing',   sectionKey: 'pricing' },
   { to: '/settings/summarizer',    icon: '📝', label: 'Summarizer',      sectionKey: 'summarizer' },
+  { to: '/settings/summarizer-comparison', icon: '⚖️', label: 'Summary comparison', sectionKey: 'summarizer-comparison' },
 ]
 
 const libraryItems = [

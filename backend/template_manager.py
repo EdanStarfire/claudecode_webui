@@ -367,6 +367,7 @@ class TemplateManager:
         max_subagent_spawn_depth: int | None = None,
         disable_web_fetch: bool | None = None,  # Issue #2287
         disable_file_mentions: bool | None = None,
+        summarizer_opt_out: bool | None = None,
         disable_idle_compaction: bool | None = None,
         idle_compact_min_tokens: int | None = None,
         retry_watchdog: bool | None = None,
@@ -491,6 +492,7 @@ class TemplateManager:
             "max_subagent_spawn_depth": max_subagent_spawn_depth,
             "disable_web_fetch": disable_web_fetch,
             "disable_file_mentions": disable_file_mentions,
+            "summarizer_opt_out": summarizer_opt_out,
             "disable_idle_compaction": disable_idle_compaction,
             "idle_compact_min_tokens": idle_compact_min_tokens,
             "retry_watchdog": retry_watchdog,

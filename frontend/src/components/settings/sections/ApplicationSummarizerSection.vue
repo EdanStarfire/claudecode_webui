@@ -15,6 +15,21 @@
           <input id="sum-enabled" class="form-check-input" type="checkbox" role="switch" :checked="status.enabled" :disabled="busy" data-testid="summarizer-enabled" @change="save({ enabled: $event.target.checked })">
           <label class="form-check-label" for="sum-enabled">Enable the summarizer</label>
           <div class="form-text">Off by default. Turning it off stops the sessions and keeps their data.</div>
+          <div class="form-text fw-semibold" data-testid="summarizer-privacy">
+            One summarizer sees text from every project that has not opted out: the starting message, the final message and the tool-call summaries of each
+            finished turn. A session routed to another provider sends its text to the summarizer's model as well. Opt out per project (Edit Project) or per
+            session, template or profile (Features: Keep out of the summarizer); it applies to the next finished turn.
+          </div>
+        </div>
+
+        <p v-if="status.limit_reached" class="alert alert-warning py-2 small" role="status" data-testid="summarizer-limit-notice">
+          The daily limit of {{ status.daily_limit }} jobs is reached ({{ status.jobs_today }} today). Rule-based headlines are used until the next local day.
+        </p>
+        <div class="mb-3">
+          <label class="form-label" for="sum-limit">Daily job limit</label>
+          <input id="sum-limit" class="form-control form-control-sm sum-limit" type="number" min="1" max="100000" step="1" :value="status.daily_limit" :disabled="busy"
+                 data-testid="summarizer-limit" @change="saveLimit($event)">
+          <div class="form-text">Jobs per local day ({{ status.jobs_today }} so far today). Default 500. Failed jobs count, skipped ones do not.</div>
         </div>
 
         <div class="mb-3">
@@ -41,6 +56,9 @@
             <b>{{ s.name }}</b> · {{ s.active ? s.state : 'not running (above the session count)' }}<span v-if="s.is_processing"> · working</span>
           </li>
         </ul>
+        <p class="small mb-2">
+          <router-link to="/settings/summarizer-comparison" data-testid="summarizer-comparison-link">Open the summary comparison</router-link>
+        </p>
         <p class="small mb-2">
           <router-link v-if="status.template_id" :to="`/settings/template/${status.template_id}/general`" data-testid="summarizer-template-link">Edit the template</router-link>
           <span v-else class="text-muted">The Summarizer template is created when the summarizer is turned on.</span>
@@ -87,6 +105,16 @@ async function save(patch) {
   }
 }
 
+async function saveLimit(event) {
+  const value = Number(event.target.value)
+  if (!Number.isInteger(value) || value < 1 || value > 100000) {
+    error.value = 'The daily limit must be a whole number from 1 to 100000'
+    event.target.value = status.value.daily_limit
+    return
+  }
+  await save({ daily_limit: value })
+}
+
 async function sendTest() {
   testing.value = true
   error.value = ''
@@ -109,5 +137,6 @@ onMounted(() => store.loadStatus())
 .app-section { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .section-body { flex: 1; padding: 20px; overflow-y: auto; max-width: 760px; }
 .sum-count { width: 6rem; }
+.sum-limit { width: 8rem; }
 @media (pointer: coarse) { .form-check-input, .btn, .form-select { min-height: 44px; } }
 </style>

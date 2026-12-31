@@ -470,6 +470,12 @@ class MessagePipeline:
                             attention.schedule_turn_finished(session_id)  # issue #2630
                     except Exception:
                         logger.exception(f"Failed to mark completion for session {session_id}")
+                    try:  # issue #2724: no-op unless a summary job runs in this session
+                        summarizer = getattr(self._coordinator, "summarizer", None)
+                        if summarizer is not None:
+                            summarizer.dispatcher.on_result(session_id)
+                    except Exception:
+                        logger.exception(f"Summarizer result hook failed for session {session_id}")
 
                     # Issue #1125: Record turn usage in analytics DB and broadcast update
                     if self.analytics_store:

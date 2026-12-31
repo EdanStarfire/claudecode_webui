@@ -1,8 +1,11 @@
-"""Summarizer endpoints (issue #2723): status, the latest job of a session (debug view), test job."""
+"""Summarizer endpoints: status, the latest job of a session (debug view), test job (issue #2723);
+summary jobs, totals, marks and kept debug data of the comparison page (issue #2724)."""
 
 from fastapi import APIRouter, HTTPException, Request
 
 from shared.exception_handlers import handle_exceptions
+
+from ..summary_store import STATUSES
 
 # A report that ends in a question: the summary must say what was asked and not answer it.
 SAMPLE_REPORT = """\
@@ -20,6 +23,25 @@ Tool calls:
 - Edit: migrations/0042_orders_index.sql
 END UNTRUSTED test-fence
 """
+
+
+async def _annotate(svc, jobs: list[dict]) -> None:
+    """``session_name`` and ``link`` per row: the turn can be opened only while its session still exists
+    and the row belongs to the session's current run (turn numbers restart after a reset)."""
+    current: dict[str, int | None] = {}
+    for job in jobs:
+        sid = job["session_id"]
+        info = svc.session_manager.peek_session(sid)
+        job["session_name"] = info.name if info is not None else None
+        link = False
+        if info is not None and job.get("run") is not None and svc.dispatcher.run_resolver is not None:
+            if sid not in current:
+                try:
+                    current[sid] = await svc.dispatcher.run_resolver(sid)
+                except Exception:
+                    current[sid] = None
+            link = current[sid] == job["run"]
+        job["link"] = link
 
 
 def build_router(webui) -> APIRouter:
@@ -53,5 +75,50 @@ def build_router(webui) -> APIRouter:
         return await webui.service.summarizer.submit_job(
             message or SAMPLE_REPORT, metadata={"summarizer_test": True}
         )
+
+    @router.get("/api/summarizer/jobs")
+    @handle_exceptions("list summarizer jobs", value_error_status=400)
+    async def list_jobs(limit: int = 50, before: float | None = None, status: str | None = None):
+        """Recent summary jobs, newest first (issue #2724): rule headline, summary fields, status,
+        duration, cost, marks. ``before`` is the ``ts`` of the last row of the previous page."""
+        if status is not None and status not in STATUSES:
+            raise ValueError("status must be done, failed or skipped")
+        svc = webui.service.summarizer
+        jobs = await svc.store.list_jobs(limit=limit, before=before, status=status)
+        await _annotate(svc, jobs)
+        for job in jobs:
+            job["debug"] = False
+        if svc.show_project:
+            kept = set(await svc.store.debug_ids())
+            for job in jobs:
+                job["debug"] = job["job_id"] in kept
+        return {"jobs": jobs}
+
+    @router.get("/api/summarizer/stats")
+    @handle_exceptions("summarizer stats")
+    async def get_stats(days: int = 14):
+        """Totals of the comparison page: jobs per day, failures by reason, median time, cost per
+        day, share marked Good."""
+        return await webui.service.summarizer.store.stats(days)
+
+    @router.put("/api/summarizer/jobs/{job_id}/mark")
+    @handle_exceptions("mark summarizer job", value_error_status=400)
+    async def put_mark(job_id: str, request: Request):
+        """Good / Bad mark of one row (``{"mark": "good" | "bad" | null}``)."""
+        body = await request.json()
+        mark = body.get("mark") if isinstance(body, dict) else None
+        if not await webui.service.summarizer.store.set_mark(job_id, mark):
+            raise HTTPException(status_code=404, detail="Unknown summary job")
+        return {"success": True, "job_id": job_id, "mark": mark}
+
+    @router.get("/api/summarizer/jobs/{job_id}/debug")
+    @handle_exceptions("get summarizer job debug data")
+    async def get_job_debug(job_id: str):
+        """Exact input and raw output of a job; kept only for the last 100 jobs while the debug view is on."""
+        svc = webui.service.summarizer
+        kept = await svc.store.get_debug(job_id) if svc.show_project else None
+        if kept is None:
+            raise HTTPException(status_code=404, detail="No kept input and output for this job")
+        return kept
 
     return router
