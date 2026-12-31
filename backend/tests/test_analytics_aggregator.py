@@ -58,8 +58,9 @@ async def _seed(db: AnalyticsDB, rows: list[dict]) -> None:
     sql = """
         INSERT INTO turn_usage
             (session_id, turn_seq, model, input_tokens, output_tokens,
-             cache_write_tokens, cache_read_tokens, sdk_total_cost_usd, ts)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             cache_write_tokens, cache_read_tokens, sdk_total_cost_usd, ts,
+             cache_write_tokens_1h)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(session_id, turn_seq) DO NOTHING
     """
     for r in rows:
@@ -73,6 +74,7 @@ async def _seed(db: AnalyticsDB, rows: list[dict]) -> None:
             r.get("cache_read_tokens", 0),
             r.get("sdk_total_cost_usd"),
             r.get("ts", _BASE_TS),
+            r.get("cache_write_tokens_1h", 0),
         ))
 
 
@@ -458,3 +460,58 @@ async def test_by_token_type_unknown_model_zero_contribution(db):
     assert abs(tt["input_cost_usd"] - 0.002) < 1e-9
     # The aggregate cost (estimated_cost_usd) is also only from Sonnet
     assert abs(tt["estimated_cost_usd"] - 0.002) < 1e-9
+
+
+# ---------------------------------------------------------------------------
+# Issue #2725: unpriced models, per-model pricing, 1-hour cache writes
+# ---------------------------------------------------------------------------
+
+async def test_issue_2725_unknown_model_priced_at_default_and_flagged(db):
+    await _seed(db, [
+        {"session_id": "s1", "turn_seq": 1, "model": _UNKNOWN, "input_tokens": 1_000_000},
+    ])
+    rows = await aggregate_by_session(db, _PRICING, _BASE_TS - 1, _BASE_TS + _DAY)
+    assert rows[0]["estimated_cost_usd"] == pytest.approx(2.0)  # the default (sonnet) rate
+    assert rows[0]["rates_known"] is False
+    assert rows[0]["default_rate_models"] == [_UNKNOWN]
+    totals = compute_session_totals(rows)
+    assert totals["default_rate_models"] == [_UNKNOWN]
+    assert totals["estimated_cost_usd"] == pytest.approx(2.0)
+    assert "cost_incomplete" not in totals
+
+
+async def test_issue_2725_session_priced_per_model(db):
+    await _seed(db, [
+        {"session_id": "s1", "turn_seq": 1, "model": _SONNET, "input_tokens": 1_000_000, "output_tokens": 10},
+        {"session_id": "s1", "turn_seq": 2, "model": _HAIKU, "input_tokens": 1_000_000},
+    ])
+    rows = await aggregate_by_session(db, _PRICING, _BASE_TS - 1, _BASE_TS + _DAY)
+    assert len(rows) == 1
+    assert rows[0]["turn_count"] == 2
+    assert rows[0]["estimated_cost_usd"] == pytest.approx(2.0 + 1.0 + 10 * 10 / 1e6)
+    assert rows[0]["rates_known"] is True
+
+
+async def test_issue_2725_time_totals_name_default_rate_and_tiered(db):
+    pricing = PricingConfig()
+    await _seed(db, [
+        {"session_id": "s1", "turn_seq": 1, "model": "claude-haiku-5-5", "input_tokens": 1_000_000},
+        {"session_id": "s1", "turn_seq": 2, "model": _UNKNOWN, "input_tokens": 5},
+    ])
+    buckets = await aggregate_by_time(db, pricing, "day", _BASE_TS - 1, _BASE_TS + _DAY)
+    totals = compute_bucket_totals(buckets)
+    assert totals["default_rate_models"] == [_UNKNOWN]
+    assert totals["prompt_tier_models"] == ["claude-haiku-5-5"]
+    assert totals["estimated_cost_usd"] == pytest.approx(0.10 + 5 * 3.0 / 1e6)
+
+
+async def test_issue_2725_one_hour_cache_write_priced(db):
+    pricing = PricingConfig()
+    await _seed(db, [{
+        "session_id": "s1", "turn_seq": 1, "model": "claude-haiku-4-5",
+        "cache_write_tokens": 1_000_000, "cache_write_tokens_1h": 1_000_000,
+    }])
+    rows = await aggregate_by_session(db, pricing, _BASE_TS - 1, _BASE_TS + _DAY)
+    assert rows[0]["estimated_cost_usd"] == pytest.approx(2.0)
+    buckets = await aggregate_by_time(db, pricing, "day", _BASE_TS - 1, _BASE_TS + _DAY)
+    assert buckets[0]["by_token_type"]["cache_write_cost_usd"] == pytest.approx(2.0)

@@ -7,7 +7,7 @@ import { useUIStore } from '@/stores/ui'
 const TOKEN_FIELDS = ['input_tokens', 'output_tokens', 'cache_write_tokens', 'cache_read_tokens']
 
 /** Mirrors backend/analytics/aggregator.py's compute_session_totals() over an arbitrary row subset. */
-export function computeFilteredTotals(rows) {
+export function computeFilteredTotals(rows, defaultModel = null) {
   const totals = {
     input_tokens: 0,
     output_tokens: 0,
@@ -16,9 +16,16 @@ export function computeFilteredTotals(rows) {
     estimated_cost_usd: 0,
     session_count: rows.length,
     top_session: null,
+    default_rate_models: [],
+    default_model: defaultModel,
+    prompt_tier_models: [],
   }
   let top = null
+  const defaultRate = new Set()
+  const tiered = new Set()
   for (const row of rows) {
+    if (row.rates_known === false) (row.default_rate_models?.length ? row.default_rate_models : [row.model || '(unknown model)']).forEach(m => defaultRate.add(m))
+    if (row.prompt_tier_assumed && row.model) tiered.add(row.model)
     for (const f of TOKEN_FIELDS) {
       totals[f] += row[f] || 0
     }
@@ -33,6 +40,8 @@ export function computeFilteredTotals(rows) {
       top = row
     }
   }
+  totals.default_rate_models = [...defaultRate].sort()
+  totals.prompt_tier_models = [...tiered].sort()
   if (top) {
     totals.top_session = {
       session_id: top.session_id,
@@ -111,7 +120,7 @@ export const useAnalyticsStore = defineStore('analytics', () => {
   const summarizerRow = computed(() => summarizerLine(filteredSessionRows.value))
 
   /** Summary totals scoped to the current filter (mirrors backend compute_session_totals). */
-  const filteredTotals = computed(() => computeFilteredTotals(filteredSessionRows.value))
+  const filteredTotals = computed(() => computeFilteredTotals(filteredSessionRows.value, totals.value?.default_model))
 
   /** Whether a session-search or model filter is currently active. */
   const hasActiveFilter = computed(() => (

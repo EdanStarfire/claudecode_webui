@@ -7,6 +7,7 @@ Config file location: ~/.config/cc_webui/config.json
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,33 +37,91 @@ _SONNET_4_6 = "claude-sonnet-4-6"
 _OPUS_4_7 = "claude-opus-4-7"
 _HAIKU_4_5 = "claude-haiku-4-5"
 
-# Short-name aliases → canonical model ID
+# Short-name aliases -> the CURRENT model of that family. An alias is only used when no model ID
+# is stored with the usage (the stored ID is the model that ran).
 _MODEL_ALIASES: dict[str, str] = {
-    "sonnet": _SONNET_4_6,
-    "sonnet-4-6": _SONNET_4_6,
-    "opus": _OPUS_4_7,
-    "opus-4-7": _OPUS_4_7,
-    "opusplan": _OPUS_4_7,
-    "haiku": _HAIKU_4_5,
-    "haiku-4-5": _HAIKU_4_5,
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "opusplan": "claude-opus-5-5",
+    "haiku": "claude-haiku-5-5",
+    "fable": "claude-fable-5-1",
+    "claude-opus-4-0": "claude-opus-4",
+    "claude-sonnet-4-0": "claude-sonnet-4",
 }
+
+_DATE_SUFFIX = re.compile(r"-\d{8}$")
+_BARE_NAME = re.compile(r"^(sonnet|opus|haiku|fable|mythos)-\d[\d-]*$")
+
+# Models priced by prompt length where only the lower rate is built in (issue #2725): Haiku 5.5
+# above 100,000 prompt tokens costs more; stored usage is summed per turn, so it cannot tell.
+PROMPT_TIERED_MODELS = frozenset({"claude-haiku-5-5"})
 
 
 def normalize_model_id(model: str | None) -> str | None:
-    """Resolve a model alias or partial name to its canonical form."""
+    """Resolve an alias, a dated or suffixed ID (``-20251001``, ``[1m]``) to its canonical form."""
     if model is None:
         return None
     key = model.lower().strip()
-    return _MODEL_ALIASES.get(key, model)
+    key = re.sub(r"\[[^\]]*\]$", "", key).replace(".", "-")
+    if key.endswith("-latest"):
+        key = key[: -len("-latest")]
+    key = _DATE_SUFFIX.sub("", key)
+    if _BARE_NAME.match(key):
+        key = f"claude-{key}"
+    return _MODEL_ALIASES.get(key, key)
+
+
+def is_prompt_tiered(model: str | None) -> bool:
+    return normalize_model_id(model) in PROMPT_TIERED_MODELS
 
 
 def _default_rates() -> "dict[str, ModelRates]":
-    """Return built-in pricing defaults (USD per 1 M tokens, as of 2026-04)."""
-    return {
-        _SONNET_4_6: ModelRates(input=3.0, output=15.0, cache_write=3.75, cache_read=0.30),
-        _OPUS_4_7: ModelRates(input=15.0, output=75.0, cache_write=18.75, cache_read=1.50),
-        _HAIKU_4_5: ModelRates(input=0.80, output=4.0, cache_write=1.0, cache_read=0.08),
+    """Built-in prices, USD per 1 M tokens.
+
+    Source: https://platform.claude.com/docs/en/about-claude/pricing (fetched 2026-12-31).
+    Columns: input, output, 5-minute cache write, 1-hour cache write, cache read. Haiku 5.5 is
+    the rate for prompts up to 100,000 tokens (above that: 0.50 / 2.50 / 0.625 / 1.00 / 0.05).
+    """
+    table = {
+        "claude-fable-5-2": (8.0, 40.0, 10.0, 16.0, 0.20),
+        "claude-mythos-5-2": (8.0, 40.0, 10.0, 16.0, 0.20),
+        "claude-fable-5-1": (10.0, 50.0, 12.5, 20.0, 0.25),
+        "claude-mythos-5-1": (10.0, 50.0, 12.5, 20.0, 0.25),
+        "claude-fable-5": (10.0, 50.0, 12.5, 20.0, 1.0),
+        "claude-mythos-5": (10.0, 50.0, 12.5, 20.0, 1.0),
+        "claude-opus-5-6": (4.0, 20.0, 5.0, 8.0, 0.20),
+        "claude-opus-5-5": (4.0, 20.0, 5.0, 8.0, 0.20),
+        "claude-opus-5": (5.0, 25.0, 6.25, 10.0, 0.50),
+        "claude-opus-4-8": (5.0, 25.0, 6.25, 10.0, 0.50),
+        "claude-opus-4-7": (5.0, 25.0, 6.25, 10.0, 0.50),
+        "claude-opus-4-6": (5.0, 25.0, 6.25, 10.0, 0.50),
+        "claude-opus-4-5": (5.0, 25.0, 6.25, 10.0, 0.50),
+        "claude-opus-4-1": (15.0, 75.0, 18.75, 30.0, 1.50),
+        "claude-opus-4": (15.0, 75.0, 18.75, 30.0, 1.50),
+        "claude-sonnet-5-6": (2.0, 10.0, 2.5, 4.0, 0.10),
+        "claude-sonnet-5-5": (2.0, 10.0, 2.5, 4.0, 0.10),
+        "claude-sonnet-5": (2.0, 10.0, 2.5, 4.0, 0.20),
+        "claude-sonnet-4-6": (3.0, 15.0, 3.75, 6.0, 0.30),
+        "claude-sonnet-4-5": (3.0, 15.0, 3.75, 6.0, 0.30),
+        "claude-sonnet-4": (3.0, 15.0, 3.75, 6.0, 0.30),
+        "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.20, 0.01),
+        "claude-haiku-4-5": (1.0, 5.0, 1.25, 2.0, 0.10),
     }
+    return {
+        model_id: ModelRates(
+            input=i, output=o, cache_write=w5, cache_write_1h=w1, cache_read=r
+        )
+        for model_id, (i, o, w5, w1, r) in table.items()
+    }
+
+
+# Built-in values (input, output, cache_write, cache_read) that earlier versions wrote into the
+# saved config; a saved rate equal to one of these is an old default, not an owner edit (#2725).
+_SUPERSEDED_DEFAULTS: dict[str, tuple[float, float, float, float]] = {
+    _SONNET_4_6: (3.0, 15.0, 3.75, 0.30),
+    _OPUS_4_7: (15.0, 75.0, 18.75, 1.50),
+    _HAIKU_4_5: (0.80, 4.0, 1.0, 0.08),
+}
 
 
 def default_pricing_rates() -> "dict[str, ModelRates]":
@@ -72,20 +131,27 @@ def default_pricing_rates() -> "dict[str, ModelRates]":
 
 @dataclass
 class ModelRates:
-    """USD per 1 M tokens for a single model."""
+    """USD per 1 M tokens for a single model. ``cache_write`` is the 5-minute write rate."""
 
     input: float = 0.0
     output: float = 0.0
     cache_write: float = 0.0
     cache_read: float = 0.0
+    cache_write_1h: float | None = None  # None: not set, the single cache_write value applies
+
+    @property
+    def effective_cache_write_1h(self) -> float:
+        return self.cache_write_1h if self.cache_write_1h is not None else self.cache_write
 
     @classmethod
     def from_dict(cls, data: dict) -> "ModelRates":
+        one_hour = data.get("cache_write_1h")
         return cls(
             input=float(data.get("input", 0.0)),
             output=float(data.get("output", 0.0)),
             cache_write=float(data.get("cache_write", 0.0)),
             cache_read=float(data.get("cache_read", 0.0)),
+            cache_write_1h=float(one_hour) if one_hour is not None else None,
         )
 
     def to_dict(self) -> dict:
@@ -93,6 +159,7 @@ class ModelRates:
             "input": self.input,
             "output": self.output,
             "cache_write": self.cache_write,
+            "cache_write_1h": self.effective_cache_write_1h,
             "cache_read": self.cache_read,
         }
 
@@ -107,11 +174,17 @@ class PricingConfig:
     @classmethod
     def from_dict(cls, data: dict) -> "PricingConfig":
         raw_rates = data.get("rates", {})
-        rates = {
-            model_id: ModelRates.from_dict(r)
-            for model_id, r in raw_rates.items()
-            if isinstance(r, dict)
-        }
+        rates = {}
+        for model_id, r in raw_rates.items():
+            if not isinstance(r, dict):
+                continue
+            if "cache_write_1h" not in r and model_id in _SUPERSEDED_DEFAULTS:
+                # Saved by a version without the 1-hour rate: keep it only if it differs from
+                # the built-in value of that time (an owner edit); else take the new built-in.
+                saved = tuple(float(r.get(k, 0.0)) for k in ("input", "output", "cache_write", "cache_read"))
+                if saved == _SUPERSEDED_DEFAULTS[model_id]:
+                    continue
+            rates[model_id] = ModelRates.from_dict(r)
         # Merge with defaults so unknown models in config don't lose built-in entries
         merged = _default_rates()
         merged.update(rates)
@@ -134,8 +207,9 @@ class PricingConfig:
     def get_rates(self, model: str | None) -> tuple[ModelRates | None, bool]:
         """Return (ModelRates, rates_known).
 
-        Tries the given model, then its normalized form, then the default_model.
-        Returns (None, False) when no match exists at all.
+        Tries the given model, then its normalized form (alias, dated or suffixed ID), then
+        the configured default_model (``rates_known`` False: the model has no rates of its own).
+        Returns (None, False) only when not even the default model has rates.
         """
         if model:
             if model in self.rates:
@@ -143,7 +217,6 @@ class PricingConfig:
             canonical = normalize_model_id(model)
             if canonical and canonical in self.rates:
                 return self.rates[canonical], True
-        # Try default
         if self.default_model in self.rates:
             return self.rates[self.default_model], False
         return None, False
@@ -155,12 +228,20 @@ def compute_cost(rates: ModelRates, counts: dict[str, Any]) -> float:
 
 
 def compute_cost_breakdown(rates: ModelRates, counts: dict[str, Any]) -> dict[str, float]:
-    """Return per-type cost breakdown in USD given ModelRates and token counts dict."""
+    """Return per-type cost breakdown in USD given ModelRates and token counts dict.
+
+    ``cache_write_tokens`` is the total; ``cache_write_tokens_1h`` (when stored) is the part
+    written with the 1-hour lifetime, the rest is priced at the 5-minute rate.
+    """
     m = 1_000_000.0
+    written = int(counts.get("cache_write_tokens") or 0)
+    hour = min(int(counts.get("cache_write_tokens_1h") or 0), written)
     return {
         "input_cost_usd": rates.input * int(counts.get("input_tokens") or 0) / m,
         "output_cost_usd": rates.output * int(counts.get("output_tokens") or 0) / m,
-        "cache_write_cost_usd": rates.cache_write * int(counts.get("cache_write_tokens") or 0) / m,
+        "cache_write_cost_usd": (
+            rates.cache_write * (written - hour) + rates.effective_cache_write_1h * hour
+        ) / m,
         "cache_read_cost_usd": rates.cache_read * int(counts.get("cache_read_tokens") or 0) / m,
     }
 

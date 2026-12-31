@@ -53,6 +53,18 @@ describe('computeFilteredTotals (issue #1833)', () => {
     expect(totals.top_session).toEqual({ session_id: 's2', session_name: 'expensive', deleted: false, estimated_cost_usd: 5 })
   })
 
+  it('names models priced at the default rate and the lower prompt tier (issue #2725)', () => {
+    const totals = computeFilteredTotals([
+      makeRow({ session_id: 'a', model: 'claude-haiku-5-5', rates_known: true, prompt_tier_assumed: true }),
+      makeRow({ session_id: 'b', model: 'future-x', rates_known: false }),
+      makeRow({ session_id: 'c', model: 'm', rates_known: false, default_rate_models: ['z-model', 'future-x'] }),
+    ], 'claude-sonnet-4-6')
+    expect(totals.default_rate_models).toEqual(['future-x', 'z-model'])
+    expect(totals.default_model).toBe('claude-sonnet-4-6')
+    expect(totals.prompt_tier_models).toEqual(['claude-haiku-5-5'])
+    expect(computeFilteredTotals([makeRow()]).default_rate_models).toEqual([])
+  })
+
   it('carries the deleted flag of the top session (issue #2660)', () => {
     const totals = computeFilteredTotals([makeRow({ session_id: 'd', session_name: 'Gone', deleted: true, estimated_cost_usd: 9 })])
     expect(totals.top_session.deleted).toBe(true)
