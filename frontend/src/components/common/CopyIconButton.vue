@@ -5,9 +5,9 @@
       class="cib-btn"
       :aria-label="label"
       :title="state === 'copied' ? 'Copied!' : label"
-      :disabled="disabled"
-      :aria-busy="busy ? 'true' : null"
-      data-testid="copy-icon-btn"
+      :disabled="disabled || working"
+      :aria-busy="busy || working ? 'true' : null"
+      :data-testid="testid"
       @click="copy"
     >
       <svg v-if="state === 'copied'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -18,7 +18,7 @@
         <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
       </svg>
     </button>
-    <span class="cib-sr" role="status" aria-live="polite" data-testid="copy-icon-live">{{ live }}</span>
+    <span v-if="announce" class="cib-sr" role="status" aria-live="polite" data-testid="copy-icon-live">{{ live }}</span>
     <span v-if="note" class="cib-note" :data-kind="note.kind" aria-hidden="true" data-testid="copy-icon-note">{{ note.text }}</span>
   </span>
 </template>
@@ -27,7 +27,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 
 // Issues #2699 / #2700: the small clipboard icon button (same icon, size and border as the session view's copy button,
-// but always visible). `getText` is read at click time and may be async; `null` or an empty string copies nothing. The copy is
+// but always visible). `getText` is read at click time and may be async (the button is busy meanwhile; an error with `userMessage` replaces `errorText`); `null` or an empty string copies nothing. The copy is
 // `navigator.clipboard.writeText` like the session messages, with no fallback; a refused copy is shown and announced and
 // clears by itself (CHECK_MS / NOTE_MS) or on the next copy. The note floats over the content below, so nothing moves.
 const CHECK_MS = 2000
@@ -38,8 +38,12 @@ const props = defineProps({
   partial: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  testid: { type: String, default: 'copy-icon-btn' },
+  errorText: { type: String, default: 'Could not copy.' },
+  announce: { type: Boolean, default: true }, // false: the host owns the live region
 })
-const emit = defineEmits(['copied', 'failed'])
+const emit = defineEmits(['start', 'copied', 'failed'])
+const working = ref(false) // while `getText` runs; the button is disabled and busy, its size never changes
 const state = ref('idle')
 const note = ref(null)
 const live = ref('')
@@ -58,16 +62,21 @@ function show(kind, text, partialNote) {
 }
 
 async function copy() {
+  if (working.value) return
   reset()
+  emit('start')
   let text
+  working.value = true
   try {
     text = await props.getText()
     if (typeof text !== 'string' || !text) return
     await navigator.clipboard.writeText(text)
-  } catch {
-    show('error', 'Could not copy.')
-    emit('failed')
+  } catch (e) {
+    show('error', e?.userMessage || props.errorText)
+    emit('failed', e)
     return
+  } finally {
+    working.value = false
   }
   show('ok', props.partial ? 'Copied. Not the full message.' : 'Copied.', props.partial)
   emit('copied')
