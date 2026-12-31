@@ -107,11 +107,13 @@ export function errorText(error, fallback = 'Request failed') {
 
 export const WHAT_MAX = 500
 export const WHO_MAX = 200
+export const WHY_MAX = 2000
 export const REASON_MAX = 1000
 
 /**
  * Field errors of the Follow up form (`{what?, who?, due?}`; empty = valid). "Waiting on someone" needs who and a date.
- * @param {{what: string, direction: 'you'|'others', who: string, due: string|null}} form
+ * @param {{what: string, direction: 'you'|'others', who: string, due: string|null, why?: string}} form (Edit also passes `why`; its `today` is
+ * empty because an edit may set a past date)
  */
 export function validateFollowUpForm(form, today) {
   const errors = {}
@@ -125,6 +127,7 @@ export function validateFollowUpForm(form, today) {
     if (!isDate(form.due)) errors.due = 'Pick a date to check in.'
   }
   if (isDate(form.due) && isDate(today) && form.due < today) errors.due = 'The date is in the past.'
+  if (typeof form.why === 'string' && form.why.trim().length > WHY_MAX) errors.why = `Use at most ${WHY_MAX} characters.`
   return errors
 }
 

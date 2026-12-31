@@ -24,7 +24,8 @@
         <p v-else class="aag-fu-hint">Your text is in the reply box when you choose Respond.</p>
       </div>
       <p v-if="note" class="aag-fu-note" role="status" data-testid="aag-fu-note">{{ note }}</p>
-      <AagFollowUpEditor v-if="editor" :key="editor.key" :followup="followup" :editor="editor" />
+      <AagFollowUpEditForm v-if="editor?.kind === 'edit'" :key="editor.key" :followup="followup" :editor="editor" />
+      <AagFollowUpEditor v-else-if="editor" :key="editor.key" :followup="followup" :editor="editor" />
     </template>
     <template #actions>
       <template v-if="followup.status === 'replied'">
@@ -36,6 +37,7 @@
       <template v-else-if="followup.status === 'open' || followup.status === 'snoozed'">
         <button v-if="followup.status === 'snoozed'" type="button" class="aag-btn" :disabled="busy" :aria-label="`Bring back now: ${shorten(followup.what, 60)}`" title="Bring back now" data-testid="aag-fu-reopen" @click="actions.reopen(followup)">Bring back now</button>
         <PortfolioIconButton icon="reply" v-bind="label('Respond to')" :aria-expanded="isOpen('done')" data-testid="aag-fu-respond" @click="toggle('done', $event)" />
+        <PortfolioIconButton v-if="canEdit(followup)" icon="edit" v-bind="label('Edit')" :aria-expanded="isOpen('edit')" data-testid="aag-fu-edit" @click="toggle('edit', $event)" />
         <PortfolioIconButton v-if="hasDue" icon="alarm" v-bind="label('Snooze')" :aria-expanded="isOpen('snooze')" data-testid="aag-fu-snooze" @click="toggle('snooze', $event)" />
         <PortfolioIconButton icon="eyeClosed" v-bind="label('Ignore')" :aria-expanded="isOpen('ignore')" data-testid="aag-fu-ignore" @click="toggle('ignore', $event)" />
       </template>
@@ -50,9 +52,11 @@ import { computed } from 'vue'
 import AagRow from './AagRow.vue'
 import PortfolioIconButton from '@/components/portfolio/PortfolioIconButton.vue'
 import AagFollowUpEditor from './AagFollowUpEditor.vue'
+import AagFollowUpEditForm from './AagFollowUpEditForm.vue'
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
 import { useAtAGlanceActions } from '@/composables/useAtAGlance'
+import { canEdit, editInit } from '@/composables/useFollowUps'
 import { usePortfolioNow } from '@/composables/usePortfolioNow'
 import { formatDuration } from '@/utils/portfolioLabels'
 import { dateLabel, dueChip, isDate, replyStateText } from '@/utils/followups'
@@ -85,7 +89,7 @@ const hasDue = computed(() => isDate(props.followup.due))
 const chip = computed(() => dueChip(props.followup.due, today.value))
 const note = computed(() => actions.notes.value.get(props.followup.followup_id) || '')
 const busy = computed(() => actions.busy(props.followup.followup_id))
-const editor = computed(() => ['done', 'snooze', 'ignore'].map((k) => actions.editorOf(k, props.followup.followup_id)).find(Boolean) || null)
+const editor = computed(() => ['done', 'snooze', 'ignore', 'edit'].map((k) => actions.editorOf(k, props.followup.followup_id)).find(Boolean) || null)
 const isOpen = (kind) => !!actions.editorOf(kind, props.followup.followup_id)
 const agentNote = computed(() => {
   const n = props.followup.agent_note
@@ -104,9 +108,9 @@ const label = (verb) => ({ tooltip: verb.replace(/ (to|of)$/, ''), label: `${ver
 function toggle(kind, event) {
   // one editor per row: opening another kind replaces it
   const id = props.followup.followup_id
-  for (const k of ['done', 'snooze', 'ignore']) if (k !== kind && actions.editorOf(k, id)) actions.closeEditor(`${k}:${id}`, { restoreFocus: false })
+  for (const k of ['done', 'snooze', 'ignore', 'edit']) if (k !== kind && actions.editorOf(k, id)) actions.closeEditor(`${k}:${id}`, { restoreFocus: false })
   const f = props.followup
-  actions.toggleEditor(kind, id, event.currentTarget, {
+  actions.toggleEditor(kind, id, event.currentTarget, kind === 'edit' ? editInit(f) : {
     reason: '', date: '', reply: f.undelivered_reply?.text || '', snapshot: f, gone: false, closedNotice: '', markDoneOnly: f.status === 'replied',
   })
 }
