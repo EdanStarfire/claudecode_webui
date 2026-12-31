@@ -325,6 +325,32 @@ describe('polling store', () => {
     expect(notify).toHaveBeenCalledWith('permission_prompt', expect.objectContaining({ sessionId: 'sess-p' }))
   })
 
+  it.each([
+    ['question', undefined, { promptKind: 'question' }],
+    ['permission', 'Bash', { promptKind: 'permission', toolName: 'Bash' }],
+    ['relay', 'slack_send', { promptKind: 'permission', toolName: 'slack_send' }],
+  ])('passes the %s prompt kind to the pause notification (#2711)', async (kind, tool, expected) => {
+    const { useSessionStore } = await import('@/stores/session')
+    const { useAtAGlanceStore } = await import('@/stores/atAGlance')
+    const { notify } = await import('@/composables/useNotifications')
+    useSessionStore().sessions.set('sess-k', makeSession({ session_id: 'sess-k', state: 'active' }))
+    useAtAGlanceStore().applyAttention({ session_id: 'sess-k', attention: { prompts: [{ request_id: 'r', kind, tool }] } })
+
+    await runStateChangeSequence('sess-k', [{ state: 'paused' }])
+
+    expect(notify).toHaveBeenCalledWith('permission_prompt', expect.objectContaining(expected))
+  })
+
+  it('passes no prompt kind when the attention entry is missing (#2711)', async () => {
+    const { useSessionStore } = await import('@/stores/session')
+    const { notify } = await import('@/composables/useNotifications')
+    useSessionStore().sessions.set('sess-u', makeSession({ session_id: 'sess-u', state: 'active' }))
+
+    await runStateChangeSequence('sess-u', [{ state: 'paused' }])
+
+    expect(notify.mock.calls[0][1].promptKind).toBeUndefined()
+  })
+
   it('does not re-notify when a session already paused reports paused again (#1731)', async () => {
     const { useSessionStore } = await import('@/stores/session')
     const { notify } = await import('@/composables/useNotifications')

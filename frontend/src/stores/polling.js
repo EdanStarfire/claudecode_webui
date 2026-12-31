@@ -99,6 +99,17 @@ import { buildPermissionBody } from '@/utils/permissionAnswer'
 // session's view only; only connectSession()/disconnectSession() clear it. `conn` can never
 // produce or revert this override on its own, by design (an archived view must never flip back
 // live just because a stale in-flight poll response happens to land).
+// Kind and tool of the prompt that paused a session, from the attention entry raised just before the pause
+// (newest prompt; a Slack relay approval counts as permission). Empty when unknown: the wording is then neutral.
+function pausedPromptContext(sessionId) {
+  const prompts = useAtAGlanceStore().attention.get(sessionId)?.prompts
+  if (!Array.isArray(prompts) || !prompts.length) return {}
+  const newest = prompts.reduce((a, b) => (String(b.raised_at || '') >= String(a.raised_at || '') ? b : a))
+  if (newest.kind === 'question') return { promptKind: 'question' }
+  if (newest.kind === 'permission' || newest.kind === 'relay') return { promptKind: 'permission', toolName: newest.tool || '' }
+  return {}
+}
+
 function createStreamConnection(kind, onTransition) {
   const state = ref('idle')
   // 'ok' | 'degraded' | 'unreachable' — the single multiplexed response's own backend_status
@@ -1101,7 +1112,10 @@ export const usePollingStore = defineStore('polling', () => {
           notify('session_error', { sessionName: payload.data.session.name || 'Session', sessionId: changedSessionId })
         }
         if (newState === 'paused' && priorState !== 'paused') {
-          notify('permission_prompt', { sessionName: payload.data.session.name || 'Session', sessionId: changedSessionId })
+          notify('permission_prompt', {
+            sessionName: payload.data.session.name || 'Session', sessionId: changedSessionId,
+            ...pausedPromptContext(changedSessionId),
+          })
         }
       }
     },
