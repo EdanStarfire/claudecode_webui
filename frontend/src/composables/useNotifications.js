@@ -66,8 +66,10 @@ const NATIVE_TITLES = {
 // Event-specific TTS message templates
 const TTS_TEMPLATES = {
   permission_prompt: (ctx) => {
-    const tool = ctx?.toolName || 'a tool'
-    return `Permission required for ${tool}`
+    const name = ctx?.sessionName || 'Session'
+    if (ctx?.promptKind === 'question') return `${name} is waiting for your answer`
+    if (ctx?.promptKind === 'permission') return `Permission required for ${ctx?.toolName || 'a tool'}`
+    return `${name} is waiting for you`
   },
   task_complete: (ctx) => {
     const name = ctx?.sessionName || 'Session'
@@ -91,13 +93,20 @@ const TTS_TEMPLATES = {
   }
 }
 
+// Title of a permission_prompt event by prompt kind (`question` | `permission`; anything else is neutral).
+function promptTitle(eventType, ctx) {
+  if (eventType !== 'permission_prompt') return NATIVE_TITLES[eventType] || 'Claude WebUI'
+  if (ctx?.promptKind === 'question') return 'Answer Needed'
+  return ctx?.promptKind === 'permission' ? 'Permission Required' : 'Waiting for You'
+}
+
 /**
  * Resolve the tray entry title/body for an event type, reusing the same
  * copy already shown in native notifications for consistent messaging
  * across all three channels (Issue #1725).
  */
 export function getEventLabel(eventType, context = {}) {
-  const title = NATIVE_TITLES[eventType] || 'Claude WebUI'
+  const title = promptTitle(eventType, context)
   const templateFn = TTS_TEMPLATES[eventType]
   const body = templateFn ? templateFn(context) : ''
   return { title, body }
@@ -325,7 +334,7 @@ function fireNativeNotification(eventType, context) {
   if (Notification.permission !== 'granted') return
   if (shouldSuppressCrossTab(eventType)) return
 
-  const title = NATIVE_TITLES[eventType] || 'Claude WebUI'
+  const title = promptTitle(eventType, context)
   const templateFn = TTS_TEMPLATES[eventType]
   const body = templateFn ? templateFn(context) : ''
 
