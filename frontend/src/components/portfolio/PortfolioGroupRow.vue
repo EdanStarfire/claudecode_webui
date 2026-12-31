@@ -48,6 +48,7 @@
       <span class="pf-group-name" data-pf-name :data-name-tip="shownName">
         {{ shownName }}
       </span>
+      <PortfolioSystemChip v-if="row.systemKind" />
       <span class="pf-group-count" :title="countTitle" data-testid="portfolio-group-count">{{ row.sessionCount }}</span>
       <span v-if="row.cwd" class="pf-group-cwd" :title="row.cwd">{{ row.cwd }}</span>
       <PortfolioMenuButton
@@ -95,6 +96,7 @@ import { displayStatus } from '@/utils/portfolioStatus'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioTrack from './PortfolioTrack.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
+import PortfolioSystemChip from './PortfolioSystemChip.vue'
 import { usePortfolioGridNavInject } from '@/composables/usePortfolioGridNav'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { NO_PROJECT_ID } from '@/utils/portfolioScope'
@@ -112,9 +114,9 @@ const menuBtn = ref(null)
 const nav = usePortfolioGridNavInject()
 // Issue #2487: the roving tab stop; inner controls are Tab stops only on the active row.
 const isActive = computed(() => nav.isActive(props.row.key))
-// Issue #2441 (P8): project rows get the project menu, global groups the group menu (#2552); status groups and the
+// Issue #2723: a system project has no menu (nothing in it may be edited). Issue #2441 (P8): project rows get the project menu, global groups the group menu (#2552); status groups and the
 // synthetic "No project" group have none.
-const isProject = computed(() => (props.row.kind || 'project') === 'project' && !props.row.synthetic && props.row.id !== NO_PROJECT_ID)
+const isProject = computed(() => (props.row.kind || 'project') === 'project' && !props.row.synthetic && props.row.id !== NO_PROJECT_ID && !props.row.systemKind)
 const isGlobal = computed(() => props.row.kind === 'global')
 const hasMenu = computed(() => actions.enabled && (isProject.value || (isGlobal.value && !!actions.groupItems(props.row)?.length)))
 const getItems = () => (isProject.value ? actions.projectItems(props.row.id) : actions.groupItems(props.row))

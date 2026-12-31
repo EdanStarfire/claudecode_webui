@@ -81,11 +81,11 @@ const open = ref(false)
 const activeIndex = ref(0)
 
 const options = computed(() => {
-  const counts = projectCounts(projectStore.projects, sessionStore.sessions)
-  const all = countSessions(ALL_SCOPE, projectStore.projects, sessionStore.sessions).total
+  const counts = projectCounts(projectStore.portfolioProjects, sessionStore.sessions)
+  const all = countSessions(ALL_SCOPE, projectStore.portfolioProjects, sessionStore.sessions).total
   return [
     { id: ALL_SCOPE, label: 'All projects', count: all },
-    ...projectStore.orderedProjects.map((p) => ({
+    ...projectStore.portfolioOrderedProjects.map((p) => ({
       id: p.project_id,
       label: p.name || p.project_id,
       count: counts.get(p.project_id) ?? 0,

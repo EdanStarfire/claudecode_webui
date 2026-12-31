@@ -1193,7 +1193,7 @@ export const usePollingStore = defineStore('polling', () => {
     project_deleted: (payload) => {
       const projectStore = useProjectStore()
       if (payload.data && payload.data.project_id) {
-        projectStore.projects.delete(payload.data.project_id)
+        projectStore.removeProjectLocal(payload.data.project_id)
       }
     },
 

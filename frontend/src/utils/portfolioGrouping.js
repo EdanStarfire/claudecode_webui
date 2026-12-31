@@ -49,6 +49,7 @@ export function groupByProject(projects, assigned, scope) {
     groups.push({
       kind: 'project', id: p.project_id, key: `p:${p.project_id}`, name: p.name || 'Untitled', label: p.name || 'Untitled',
       cwd: p.working_directory || '', projectId: p.project_id, list: assigned.get(p.project_id) || [],
+      ...(p.system_kind ? { systemKind: p.system_kind } : {}),
     })
   }
   if (scope === 'all' && assigned.has(NO_PROJECT_ID)) {

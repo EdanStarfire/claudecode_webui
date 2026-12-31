@@ -114,7 +114,8 @@ class ApplicationService:
 
     async def list_projects(self, limit: int = 200, offset: int = 0) -> dict:
         projects = await self.coordinator.project_manager.list_projects()
-        all_projects = [p.to_dict() for p in projects]
+        summarizer = self.coordinator.summarizer
+        all_projects = [p.to_dict() for p in projects if not summarizer.hidden(p)]
         total = len(all_projects)
         sliced = all_projects[offset : offset + limit]
         return {
@@ -127,7 +128,7 @@ class ApplicationService:
 
     async def get_project(self, project_id: str) -> dict | None:
         project = await self.coordinator.project_manager.get_project(project_id)
-        if not project:
+        if not project or self.coordinator.summarizer.hidden(project):
             return None
         sessions = await self.coordinator.session_manager.get_sessions_by_ids(project.session_ids)
         result = project.to_dict()
@@ -242,7 +243,7 @@ class ApplicationService:
         return created
 
     async def list_sessions(self, limit: int = 500, offset: int = 0) -> dict:
-        return await self.coordinator.list_sessions(limit=limit, offset=offset)
+        return await self.coordinator.list_sessions(limit=limit, offset=offset, for_browser=True)
 
     async def get_session_info(self, session_id: str) -> dict | None:
         return await self.coordinator.get_session_info(session_id)
@@ -904,6 +905,18 @@ class ApplicationService:
         if changes:
             self.coordinator.broadcast_global_group_assignment(changes)
         return result
+
+    async def is_system_project(self, project_id: str) -> bool:
+        project = await self.coordinator.project_manager.get_project(project_id)
+        return project is not None and project.system_kind is not None
+
+    @property
+    def summarizer(self):
+        return self.coordinator.summarizer
+
+    async def apply_summarizer_config(self) -> None:
+        """Issue #2723: make the summarizer's running state and visibility follow the config."""
+        await self.coordinator.summarizer.apply_config()
 
     def broadcast_project_updated(self, project: dict) -> None:
         self.coordinator.broadcast_project_updated(project)

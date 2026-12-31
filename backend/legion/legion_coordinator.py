@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Optional
 
 from backend.models.legion_models import SenderType
 from backend.session_lifecycle import is_live, is_not_terminated
+from backend.summarizer import is_system
 from shared.logging_config import get_logger
 
 legion_logger = get_logger('legion', 'LEGION_COORDINATOR')
@@ -90,7 +91,7 @@ class LegionCoordinator:
         Returns:
             SessionInfo if found, None otherwise
         """
-        sessions = await self.session_manager.list_sessions()
+        sessions = [s for s in await self.session_manager.list_sessions() if not is_system(s)]  # issue #2723
         # Slug-first matching
         for session in sessions:
             if session.slug and session.slug == name:
@@ -119,7 +120,7 @@ class LegionCoordinator:
         """
         # Get all sessions in this legion (project_id == legion_id)
         legion = await self.get_legion(legion_id)
-        if not legion:
+        if not legion or is_system(legion):  # issue #2723: a system project has no addressable minions
             return None
 
         # Issue #546: Slug-first matching, then fallback to display name
@@ -357,7 +358,7 @@ class LegionCoordinator:
         # Issue #349: All sessions are minions - just check for capabilities
         minions_with_capabilities = [
             session for session in all_sessions
-            if session.capabilities
+            if session.capabilities and not is_system(session)  # issue #2723
         ]
 
         # Rebuild registry from persisted capabilities
@@ -430,6 +431,8 @@ class LegionCoordinator:
                         minion = await self.get_minion_info(minion_id)
                         if not minion or minion.project_id != legion_id:
                             continue
+                    elif is_system(await self.get_minion_info(minion_id)):  # issue #2723
+                        continue
 
                     matching_results.append((minion_id, expertise_score, capability))
 

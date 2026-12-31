@@ -42,6 +42,7 @@ from .permission_service import PermissionService
 from .principal import Principal, set_current_principal
 from .session_coordinator import SessionCoordinator
 from .skill_manager import SkillManager
+from .summarizer import SystemReadOnlyMiddleware
 from .task_utils import task_done_log_exception
 from .tenant_context import TenantContext
 
@@ -304,6 +305,7 @@ class BackendApp:
         # each from, without coordinator needing to understand what's inside them.
         self.coordinator.broadcast_project_updated = self._broadcast_project_updated
         self.coordinator.broadcast_project_deleted = self._broadcast_project_deleted
+        self.coordinator.broadcast_session_deleted = self._broadcast_session_deleted
         self.coordinator.broadcast_global_groups_updated = self._broadcast_global_groups_updated
         self.coordinator.broadcast_global_group_assignment = self._broadcast_global_group_assignment
         self.coordinator.followups.emit = self._broadcast_followup_updated  # issue #2631
@@ -332,6 +334,9 @@ class BackendApp:
         # (innermost — only concerns request bodies), AuthMiddleware, GZipMiddleware
         # (outermost — response compression).
         self.app.add_middleware(GZipRequestMiddleware)
+
+        # Issue #2723: the debug view is read-only apart from stop, reset and restart.
+        self.app.add_middleware(SystemReadOnlyMiddleware, service=self.coordinator.summarizer)
 
         # Backend AuthMiddleware always validates the backend-scoped token — unlike the
         # Frontend's browser-facing auth, there's no "auth disabled" mode here: the token
@@ -542,8 +547,15 @@ class BackendApp:
         except Exception:
             logger.exception("Error appending schedule event")
 
+    def _hidden_from_ui(self, payload: dict | None) -> bool:
+        """Issue #2723: a summarizer project / session is not sent to the browser unless the
+        debug view (summarizer.show_project) is on."""
+        return self.coordinator.summarizer.hidden(payload)
+
     def _broadcast_project_updated(self, project: dict) -> None:
         """Emit project_updated to the global UI poll queue."""
+        if self._hidden_from_ui(project):
+            return
         try:
             emit(
                 self.ui_queue, QUEUE_UI, "project_updated", {"data": {"project": project}},
@@ -604,6 +616,8 @@ class BackendApp:
 
     def _broadcast_state_change(self, session_id: str, session_dict: dict, timestamp: str | None = None) -> None:
         """Emit state_change to the global UI poll queue."""
+        if self._hidden_from_ui(session_dict):
+            return
         try:
             emit(
                 self.ui_queue, QUEUE_UI, "state_change", {
@@ -623,6 +637,8 @@ class BackendApp:
         deliberately not wired into the frontend yet (6a+6b is backend-only; see
         shared/event_registry.py's session_metadata_updated entry).
         """
+        if self._hidden_from_ui(session_dict):
+            return
         try:
             emit(
                 self.ui_queue, QUEUE_UI, "session_metadata_updated", {
@@ -644,6 +660,8 @@ class BackendApp:
         SessionState, so that notify logic can no longer live solely in
         state_change's handler).
         """
+        if self._hidden_from_ui(session_dict):
+            return
         try:
             emit(
                 self.ui_queue, QUEUE_UI, "processing_change", {
@@ -988,6 +1006,12 @@ class BackendApp:
 
         # Issue #1125: Wire analytics usage broadcast callback
         self.coordinator._usage_broadcast_callback = self._broadcast_usage_update
+
+        # Issue #2723: the summarizer sessions start in the background (never delays startup)
+        _summarizer_boot = asyncio.create_task(
+            self.coordinator.summarizer.start_at_boot(), name="summarizer-start-at-boot"
+        )
+        _summarizer_boot.add_done_callback(task_done_log_exception)
 
         # Issue #1050: Best-effort proxy image check on startup (informational only)
         from shared.logging_config import get_logger as _get_logger

@@ -61,6 +61,7 @@ from .session_lifecycle import is_restartable
 from .session_manager import SessionState
 from .session_recorder import SessionRecorder
 from .settings_conflicts import LAYER_MANAGED, build_routing_pins, detect_routing_conflicts
+from .summarizer import is_system
 from .task_utils import task_done_log_exception
 
 if TYPE_CHECKING:
@@ -567,8 +568,13 @@ class SessionLauncher:
             effective_config = await resolve_effective_config(
                 session_info, self.template_manager, self.profile_manager
             )
-            await self._coordinator.relay_service.sync_session(session_id)  # issue #2103: first-attach handle
-            await self._coordinator.relay.inbound.on_session_started(session_id)  # restore disposed threads
+            # Issue #2723: a summarizer session reads text from outsiders; resolve_effective_config
+            # has applied the lockdown after the cascade, so no template, profile or session
+            # setting can lift it. The launch then attaches nothing of its own either.
+            locked_down = is_system(session_info)
+            if not locked_down:
+                await self._coordinator.relay_service.sync_session(session_id)  # issue #2103: first-attach handle
+                await self._coordinator.relay.inbound.on_session_started(session_id)  # restore disposed threads
 
             # Issue #1998: create/reuse the SessionRecorder for this session. Gated on the
             # persisted per-session opt-in AND the Backend-wide --enable-session-recording
@@ -649,7 +655,10 @@ class SessionLauncher:
             # Issue #1982: (name, reason) for shared-connection servers whose start-time
             # open attempt failed. The server stays attached either way — only reported.
             unavailable_mcp_servers: list[tuple[str, str]] = []
-            if session_info.can_spawn_minions and self.legion_system and self.legion_system.mcp_tools:
+            if (
+                not locked_down and session_info.can_spawn_minions
+                and self.legion_system and self.legion_system.mcp_tools
+            ):
                 # Create session-specific MCP server (injects session_id into tool calls)
                 mcp_server = self.legion_system.mcp_tools.create_mcp_server_for_session(session_id)
                 if mcp_server:
@@ -660,7 +669,7 @@ class SessionLauncher:
                     coord_logger.info(f"Attaching Legion MCP tools to session {session_id} (can_spawn_minions=True)")
 
             # Issue #404: Attach resource MCP tools to all sessions
-            if self.resource_mcp_tools:
+            if self.resource_mcp_tools and not locked_down:
                 resource_mcp_server = self.resource_mcp_tools.create_mcp_server_for_session(session_id)
                 if resource_mcp_server:
                     mcp_servers["resources"] = resource_mcp_server
@@ -668,7 +677,7 @@ class SessionLauncher:
                     coord_logger.info(f"Attaching Resource MCP tools to session {session_id}")
 
             # Issue #1530: Attach links MCP tools to all sessions
-            if self.links_mcp_tools:
+            if self.links_mcp_tools and not locked_down:
                 links_mcp_server = self.links_mcp_tools.create_mcp_server_for_session(session_id)
                 if links_mcp_server:
                     mcp_servers["links"] = links_mcp_server
@@ -678,7 +687,7 @@ class SessionLauncher:
             # Issue #2635: follow-up tools for every non-ephemeral session. Auto-allowed (never
             # prompt); PermissionService also allows them in the callback in every mode.
             self._coordinator.followups.tool_sessions.discard(session_id)
-            if not session_info.is_ephemeral:
+            if not session_info.is_ephemeral and not locked_down:
                 followups_mcp_server = FollowUpsMCPTools(
                     self._coordinator.followups
                 ).create_mcp_server_for_session(session_id)
@@ -692,7 +701,7 @@ class SessionLauncher:
             # "mcp__relay_<adapter>" is deliberately NOT added to mcp_tools_list (the auto-allow list):
             # every relay call goes through the permission callback so sends can prompt.
             relay_attached = False
-            if self.relay_mcp_tools and effective_config.relay_id:
+            if self.relay_mcp_tools and effective_config.relay_id and not locked_down:
                 relay_mcp_server = await self.relay_mcp_tools.create_server_if_attached(session_id)
                 if relay_mcp_server:
                     mcp_servers[relay_mcp_server["name"]] = relay_mcp_server
@@ -796,7 +805,11 @@ class SessionLauncher:
             else:
                 skill_creating_note = ""
 
-            if effective_config.system_prompt:
+            if locked_down:
+                # Issue #2723: the template's prompt alone; the Legion guide, history and skill
+                # notes describe tools and folders a summarizer session does not have.
+                minion_system_prompt = effective_config.system_prompt or ""
+            elif effective_config.system_prompt:
                 minion_system_prompt = f"{legion_guide}{history_note}{skill_creating_note}\n\n---\n\n{effective_config.system_prompt}"
             else:
                 minion_system_prompt = f"{legion_guide}{history_note}{skill_creating_note}"

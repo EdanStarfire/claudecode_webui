@@ -630,3 +630,13 @@ stage 2b-C (#2075) — this is the only shape that has ever existed on the wire 
 ## `performance` config section (issue #2030 stage 2)
 
 `~/.config/cc_webui/config.json` → `performance` (Backend-owned): `cold_scan_workers` (threads of the dedicated cold-scan pool for every O(file) history scan; `null` = `min(4, cpu_count)`, clamped >= 1), `history_index_cache_max` (sessions whose history index stays cached, default 32, clamped >= 1), `history_index_wait_s` (`/history_index` waiter cap, default 20), `search_max_flights_per_session` (concurrent distinct search flights per session, default 2, clamped >= 1), `search_workers` (threads of the SEPARATE whole-history search pool used by `/search`; default 2, clamped >= 1 — distinct from `cold_scan_workers` and from the default executor that serves the critical-path reads).
+
+## Summarizer (issue #2723)
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/summarizer` | `{enabled, session_count, show_project, project_id, template_id, sessions [{session_id, name, state, is_processing, active}]}`. |
+| `GET` | `/api/summarizer/sessions/{id}/job` | Latest job of a summarizer session (404 otherwise): `{session_id, state, is_processing, job: null \| {status running\|done\|error, message {text, message_id, timestamp, metadata}, started_at, ended_at, duration_s, duration_ms, structured_output, structured_output_status, errors[], usage {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens}, cost_usd, model}}`. Read from the (reset-per-job) `messages.jsonl`. |
+| `POST` | `/api/summarizer/test-job` | `{message?}`: queues one message (default: a sample report) with a reset on a free session; 409 when off or none is free. |
+
+`PUT /api/config` accepts `summarizer: {enabled, session_count 1..3, show_project}` (400 otherwise) and starts/stops sessions and shows/hides the project at once. Items carry `system_kind`; `GET /api/projects|sessions` and UI events omit them while `show_project` is off. Writes to them except start, restart, reset, terminate, disconnect, interrupt, viewed and mark-read/unread are 409 `{detail: {code: "system_read_only"}}`. `GET /api/analytics/usage?group_by=session` rows carry `system_kind`.

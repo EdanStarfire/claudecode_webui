@@ -5,6 +5,9 @@
         <div class="card-body">
           <div class="card-label">Total Cost</div>
           <div class="card-value">{{ formatCost(totals?.estimated_cost_usd) }}</div>
+          <div v-if="store.summarizerRow" class="card-sub" data-testid="analytics-summarizer-total">
+            of which summarizer {{ formatCost(store.summarizerRow.estimated_cost_usd) }}
+          </div>
         </div>
       </div>
     </div>

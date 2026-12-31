@@ -40,8 +40,8 @@
           :headline-id="headlineId"
           :session-id="ctl.state.sessionId || ''"
           :menu="session && !archivedRun ? actions.panelMenuProps(ctl.state.sessionId) : null"
-          :mode-value="session && !archivedRun ? session.current_permission_mode || '' : ''"
-          :mode-label="session && !archivedRun ? permissionModeLabel(session.current_permission_mode) : ''"
+          :mode-value="session && !archivedRun && !session.system_kind ? session.current_permission_mode || '' : ''"
+          :mode-label="session && !archivedRun && !session.system_kind ? permissionModeLabel(session.current_permission_mode) : ''"
           :mode-blocked="session && !archivedRun ? permissionModeBlocked(session) || '' : ''"
           @mode-picker="(el) => actions.openModePicker(ctl.state.sessionId, el)"
           :layout-toggle="layoutToggle"
@@ -125,6 +125,7 @@
                   </template>
                 </div>
               </div>
+              <SummarizerJob v-if="session?.system_kind" :key="`sj${ctl.state.sessionId}`" :session-id="ctl.state.sessionId" />
               <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
               <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :now-ms="now" :expand="expandFinal" />
@@ -196,6 +197,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
+import SummarizerJob from '@/components/summarizer/SummarizerJob.vue'
 import { useResourceStore } from '@/stores/resource'
 import { useDiffStore } from '@/stores/diff'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'

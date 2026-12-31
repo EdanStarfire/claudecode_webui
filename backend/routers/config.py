@@ -143,6 +143,29 @@ def build_router(webui) -> APIRouter:
                     )
                 config.at_a_glance.quiet_threshold_minutes = val
 
+        # Merge summarizer section (issue #2723)
+        summarizer_changed = False
+        if "summarizer" in body:
+            from ..config_manager import SUMMARIZER_MAX_SESSIONS, SUMMARIZER_MIN_SESSIONS
+            summarizer_body = body["summarizer"]
+            for key in ("enabled", "show_project"):
+                if key in summarizer_body:
+                    val = summarizer_body[key]
+                    if not isinstance(val, bool):
+                        raise ValueError(f"summarizer.{key} must be a boolean")
+                    summarizer_changed |= getattr(config.summarizer, key) != val
+                    setattr(config.summarizer, key, val)
+            if "session_count" in summarizer_body:
+                val = summarizer_body["session_count"]
+                if isinstance(val, bool) or not isinstance(val, int) \
+                        or not SUMMARIZER_MIN_SESSIONS <= val <= SUMMARIZER_MAX_SESSIONS:
+                    raise ValueError(
+                        "summarizer.session_count must be a whole number from "
+                        f"{SUMMARIZER_MIN_SESSIONS} to {SUMMARIZER_MAX_SESSIONS}"
+                    )
+                summarizer_changed |= config.summarizer.session_count != val
+                config.summarizer.session_count = val
+
         # Merge pricing section (issue #1125)
         if "pricing" in body:
             from ..config_manager import ModelRates
@@ -182,6 +205,9 @@ def build_router(webui) -> APIRouter:
             await webui.service.cleanup_skill_symlinks()
         elif not old_sync and new_sync:
             await webui.service.sync_skills()
+
+        if summarizer_changed:  # applied without a restart (issue #2723)
+            await webui.service.apply_summarizer_config()
 
         from ..config_manager import default_pricing_rates
         result = config.to_dict()

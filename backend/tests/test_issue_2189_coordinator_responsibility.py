@@ -69,14 +69,16 @@ ALLOWLIST: dict[str, int] = {
     # Issue #2362: 71->72 — `await self._pending_boot.initialize()` (after the legacy queues)
     # plus `await self._pending_boot.arm()` as the last step, net one line.
     # Issue #2637: 72->73 — one `await self.followups.reconcile_replies()` line.
-    "initialize": 73,
+    # Issue #2723: 73->74 — one `self.summarizer.refresh_flags()` line.
+    "initialize": 74,
     # Issue #2103 stage 3a: 23->24 — one `await self.relay.inbound.stop()` line.
     # Issue #2362: 24->25 — one `await self._pending_boot.stop()` line.
     "cleanup": 25,
     # --- Acknowledged "real logic" residual kept on the coordinator by
     # design: session lifecycle operations, the state-change notify/relay
     # cluster, callback-factory setters, tool-call tracking entry points. ---
-    "create_session": 76,
+    # Issue #2723: 76->78 — the `system_kind` parameter and its pass-through to the session manager.
+    "create_session": 78,
     "create_ephemeral_session": 66,
     # Issue #2267 AC1: delete_session shrank 208->37 — now an orchestrator
     # calling the 11 step-split helpers below, in order, inside one try/except.

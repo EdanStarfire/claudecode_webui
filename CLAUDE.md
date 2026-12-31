@@ -21,13 +21,13 @@ A web interface for the Claude Agent SDK: **Single-Agent Mode** (streaming conve
 
 # Development Process Requirements
 - Test the real SDK integration before claiming it works; verify parameter names and signatures with real imports; wrap SDK calls in try/except; handle JSON serialization of SDK objects.
-- DELETE temporary verification files (`test_*.py`, `demo_*.py`) after use.
+- DELETE temporary verification files after use.
 
 ## Ruff
 Changed files: `uv run ruff check --fix $(git diff --name-only --diff-filter=AM | grep '\.py$')` **Zero violations**: `uv run ruff check src/` must pass; no `# noqa` without PR-level justification. Rule sets (`pyproject.toml`): E, W, F, I, N, UP, B. Line length 100, `target-version = "py311"`, `requires-python >=3.13`; unused imports in `__init__.py` allowed.
 
 # Memory and Context Persistence
-Claude Code's auto-memory is working-directory-specific (it cross-contaminates minions sharing a directory), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only). Use history distillation (`backend/history_distiller.py`), task/agent messages, `state.json`, archives.
+Claude Code's auto-memory is per working directory (it cross-contaminates minions sharing one), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only). Use history distillation, task/agent messages, `state.json`, archives.
 
 # Architecture - Two Processes (Frontend API + Backend)
 
@@ -133,7 +133,7 @@ Most session options resolve **Profile -> Template -> Session** (`config_resolut
 - `features.block_cross_session_messaging` (global `FeaturesConfig`, default true): `claude_sdk.py` forces settings `crossSessionInbound="refuse"` and `hooks/pretooluse_handler.py` denies outbound `SendMessage` / `ListAgents` to non-local targets. Keep it on unless the owner opts out.
 
 ## LiteLLM routing
-- **Context window**: the CLI assumes 200k for `catalog--model` aliases; `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; unknown emits nothing; user `extra_env` wins); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it; running sessions keep their window until restart.
+- **Context window**: the CLI assumes 200k for `catalog--model` aliases; `session_launcher._resolve_max_context_tokens` emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (catalog `context_window`, else LiteLLM `max_input_tokens`; minimum across tier models; unknown emits nothing; user `extra_env` wins); `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only lower it; running sessions keep their window.
 - **Routing pins** (`settings_conflicts.build_routing_pins` -> `ClaudeSDK(routing_settings=...)`, merged last into the `--settings` temp file): `env.ANTHROPIC_BASE_URL`, `env.ANTHROPIC_API_KEY` (non-Docker only; the sidecar injects the credential), `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and empty `env.ANTHROPIC_AUTH_TOKEN` / `apiKeyHelper` to neutralise a user's token (settings `env` beats process env). The temp file is `0600`, removed after init/terminate; never log the settings payload (`_redact_options_for_log`). `detect_routing_conflicts` only reports.
 - **Live provider-model switch** (`POST /api/sessions/{id}/provider-model`): never writes `config["model"]`; Docker swaps the proxy routing entry (`update_session_routing_model`) before `sdk.set_model`; apply first, persist after, restore on failure; launch-bound drift becomes runtime-only `restart_required` reasons.
 - **Docker foreign thinking**: routed Docker sessions get `CLAUDE_CODE_RUSTLING_PIXEL=none` (`FOREIGN_THINKING_ENV`): thinking blocks drop on a switch to a non-Anthropic model.
@@ -195,6 +195,10 @@ The only session groups; they span projects. Code: `backend/global_group_manager
 **Fleet history views** (`backend/followup_report.py`, `GET /api/followups/{closed,actions,report}`; contract in [.claude/API_REFERENCE.md](./.claude/API_REFERENCE.md)): memory scan of `FollowUpService.iter_records()` (deleted-session records included, read-only) plus one SQL aggregate on `owner_actions`; never a history read. A period is whole local days (real midnights, DST-safe), every number of a response shares the boundaries; an action is the creation or an owner/agent history entry (not `system`); the report says when a period starts before `data_complete_from`.
 
 **Owner replies** (`FollowUpService.reply`, wired to the queue by `followup_reply_port.py`): one WHEN_IDLE owner message via `enqueue_message(reset_session=False, comm_id=<preset>)`, never a reset or interrupt; metadata `followup_reply` (turn trigger `followup_reply`, classified before `queue`). The outcome comes only from the queue item's saved status via `PendingStore.observers` (never from queue events: `failed` can follow `delivered`) and is stored on the item (`reply`, `undelivered_reply`) Every ending resolves `replied` (agent close/update, turn end, reset, restart via `reconcile_replies`, cancel/fail/expiry); a paused queue is not an ending.
+
+# Summarizer project (`backend/summarizer.py`)
+
+`summarizer.enabled|session_count (1-3)|show_project` (off by default, live). Project and sessions carry their own `system_kind="summarizer"` (sessions are also ephemeral). `lockdown_config` (applied in `resolve_effective_config`, so launch, archive and distillation see it) removes tools, MCP, hooks, relay, added dirs, `@file`, settings sources, prompts and archives; nothing else is attached. With `show_project` off nothing reaches the browser or agents' tools; on, items arrive flagged and only the Portfolio lists them (`assignSessions({includeSystem})`). Writes other than start/restart/reset/stop get 409 `system_read_only`.
 
 # Docker Proxy (`backend/docker/`)
 

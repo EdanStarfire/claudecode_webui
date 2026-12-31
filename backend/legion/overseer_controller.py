@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from backend.models.permission_mode import PermissionMode
 from backend.session_config import SessionConfig
 from backend.slug_utils import slugify_name
+from backend.summarizer import is_system
 from shared.logging_config import get_logger
 
 legion_logger = get_logger('legion', 'OVERSEER')
@@ -64,6 +65,8 @@ class OverseerController:
         project = await self.system.session_port.project_manager.get_project(legion_id)
         if not project:
             raise ValueError(f"Project {legion_id} not found")
+        if is_system(project):
+            raise ValueError("Agents cannot be added to a system project")
 
         # Validate permission_mode
         if config.permission_mode not in PermissionMode._value2member_map_:
@@ -118,7 +121,8 @@ class OverseerController:
     def _belongs_to_legion(self, session_info, legion_id: str) -> bool:
         """Check if a session belongs to a legion by checking project_id."""
         # Use project_id instead of working_directory since minions can have custom directories
-        return session_info.project_id == legion_id
+        # Issue #2723: summarizer sessions never count against an agent limit.
+        return session_info.project_id == legion_id and not is_system(session_info)
 
     async def spawn_minion(
         self,
@@ -162,6 +166,8 @@ class OverseerController:
         project = await self.system.session_port.project_manager.get_project(legion_id)
         if not project:
             raise ValueError(f"Project {legion_id} not found")
+        if is_system(project):
+            raise ValueError("Agents cannot be added to a system project")
 
         # 3. Validate name uniqueness within legion (issue #349: all sessions are minions)
         existing_sessions = await self.system.session_port.session_manager.list_sessions()

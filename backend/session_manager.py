@@ -125,6 +125,9 @@ class SessionInfo:
 
     # Ephemeral session support (issue #578)
     is_ephemeral: bool = False  # True for temporary sessions created by ephemeral schedules
+    # Issue #2723: ``"summarizer"`` for a session of the hidden summarizer project. Its own marker
+    # (the session is also ephemeral, which keeps it out of the fleet views); None otherwise.
+    system_kind: str | None = None
 
     # Message queue configuration (issue #500)
     queue_config: dict | None = None  # {max_queue_size, min_wait_seconds, min_idle_seconds, default_reset_session}
@@ -255,6 +258,7 @@ class SessionInfo:
             "is_ephemeral": self.is_ephemeral,
             "is_overseer": self.is_overseer,
             "is_processing": self.is_processing,
+            "system_kind": self.system_kind,
             "last_activity_at": self.last_activity_at.isoformat() if self.last_activity_at else None,
             "last_counted_result_id": self.last_counted_result_id,
             "last_completion_at": self.last_completion_at.isoformat() if self.last_completion_at else None,
@@ -366,6 +370,7 @@ class SessionInfo:
         data.setdefault("latest_message_type", None)
         data.setdefault("latest_message_time", None)
         data.setdefault("is_ephemeral", False)
+        data.setdefault("system_kind", None)
         data.setdefault("queue_config", None)
         data.setdefault("queue_paused", False)
         data.setdefault("template_id", None)
@@ -408,7 +413,7 @@ class SessionInfo:
             "slug", "order", "project_id", "role", "is_overseer", "overseer_level",
             "parent_overseer_id", "child_minion_ids", "capabilities", "expertise_score",
             "can_spawn_minions", "latest_message", "latest_message_type",
-            "latest_message_time", "is_ephemeral", "queue_config", "queue_paused",
+            "latest_message_time", "is_ephemeral", "system_kind", "queue_config", "queue_paused",
             "template_id", "config", "last_activity_at", "last_completion_at",
             "last_viewed_at", "secret_fetch_token", "secret_placeholders",
             "links", "last_timestamp_injection_date", "message_schema_version",
@@ -740,6 +745,7 @@ class SessionManager:
         parent_overseer_id: str | None = None,
         overseer_level: int = 0,
         can_spawn_minions: bool = True,  # If False, no MCP spawn tools attached
+        system_kind: str | None = None,  # issue #2723: system sessions are born ephemeral
     ) -> None:
         """Create a new session (all sessions are minions - issue #349)
 
@@ -802,6 +808,8 @@ class SessionManager:
             can_spawn_minions=can_spawn_minions,
             template_id=config.template_id,
             config=config_dict,
+            system_kind=system_kind,
+            is_ephemeral=system_kind is not None,
             # Issue #2084 (stage 3-B, §7): every session created from this stage
             # forward writes exclusively canonical MessageRecord shapes.
             message_schema_version=CURRENT_MESSAGE_SCHEMA_VERSION,

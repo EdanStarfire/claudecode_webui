@@ -14,6 +14,9 @@
     <!-- Archive viewer tabs (issue #1263) -->
     <ArchiveTabBar v-if="isArchiveMode" :session-id="props.sessionId" />
 
+    <!-- Issue #2723: summarizer (system) session: the job's message, result, errors, tokens and time -->
+    <SummarizerJob v-if="isSystemSession && !isArchiveMode" :session-id="props.sessionId" />
+
     <!-- Ephemeral Session Banner (schedule-managed, not yet fired) -->
     <div v-if="isEphemeralIdle" class="ephemeral-banner">
       <span class="ephemeral-badge">SCHEDULED</span>
@@ -69,10 +72,11 @@
          its full live height (attachments, multiline drafts, archived banner, etc.), not a
          hardcoded distance from the frame edge. -->
     <div ref="bottomStackRef" class="bottom-input-stack">
-      <InputArea ref="inputAreaRef" :is-archived="isArchiveMode" />
+      <SummarizerSessionBar v-if="isSystemSession && !isArchiveMode" :session-id="props.sessionId" />
+      <InputArea v-else ref="inputAreaRef" :is-archived="isArchiveMode" />
       <SessionStateStatusLine v-if="currentSession && !isArchiveMode" :session-id="props.sessionId" />
       <SessionStatusBar
-        v-if="currentSession && !isArchiveMode"
+        v-if="currentSession && !isArchiveMode && !isSystemSession"
         :session-id="props.sessionId"
         :virtual-nav="messageListRef"
       />
@@ -109,6 +113,8 @@ import InputArea from '../messages/InputArea.vue'
 import AgentNotificationStrip from '../messages/AgentNotificationStrip.vue'
 import PermissionQueue from '../messages/PermissionQueue.vue'
 import ArchiveTabBar from './ArchiveTabBar.vue'
+import SummarizerJob from '../summarizer/SummarizerJob.vue'
+import SummarizerSessionBar from '../summarizer/SummarizerSessionBar.vue'
 import ArchiveProxyLogsTab from './ArchiveProxyLogsTab.vue'
 import ArchiveQueueTab from './ArchiveQueueTab.vue'
 import ArchiveAttachmentsTab from './ArchiveAttachmentsTab.vue'
@@ -196,9 +202,10 @@ const effectiveArchiveId = computed(() => props.archiveId || route.params.archiv
 const currentArchiveTab = computed(() => archiveTabsStore.activeTabForSession(props.sessionId))
 
 // Per-instance ephemeral check — reads this instance's session state, not the global current.
+const isSystemSession = computed(() => !!currentSession.value?.system_kind)
 const isEphemeralIdle = computed(() => {
   const session = currentSession.value
-  return session?.is_ephemeral && !isArchiveMode.value &&
+  return session?.is_ephemeral && !session.system_kind && !isArchiveMode.value &&
     (session.state === 'created' || session.state === 'terminated')
 })
 

@@ -4,7 +4,7 @@
     <HeaderRow1 v-if="!isStandaloneViewerRoute" />
 
     <!-- Row 2: breadcrumb navigation (project / session), only in the full session view (#2715) -->
-    <BreadcrumbNavHeader v-if="isSessionViewRoute" />
+    <BreadcrumbNavHeader v-if="isSessionViewRoute && !isSystemSessionRoute" />
 
     <!-- Main Content (chat + right panel) -->
     <div class="main-layout">
@@ -113,6 +113,8 @@ const isFullWidthRoute = computed(() =>
 )
 
 // The breadcrumb bar is shown only in the full session view (live, archived run, deleted session)
+// Issue #2723: the breadcrumb bar never names the summarizer project or its sessions
+const isSystemSessionRoute = computed(() => !!useSessionStore().getSession(route.params.sessionId)?.system_kind)
 const isSessionViewRoute = computed(() => ['session', 'session-archive', 'agent-archive'].includes(route.name))
 
 // Standalone resource viewer (issue #1896) — chrome-free popped-out tab, no app shell

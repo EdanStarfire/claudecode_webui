@@ -69,6 +69,7 @@ def build_router(webui) -> APIRouter:
                 row["session_name"] = getattr(info, "name", None) or sid[:8]
                 row["is_minion"] = getattr(info, "is_minion", False) or False
                 row["parent_session_id"] = getattr(info, "parent_overseer_id", None)
+                row["system_kind"] = getattr(info, "system_kind", None)  # issue #2723
         if not gone:
             return
         # Issue #2660: a deleted session keeps its last archived name.

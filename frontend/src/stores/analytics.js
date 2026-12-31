@@ -24,6 +24,11 @@ export function computeFilteredTotals(rows) {
     }
     const cost = row.estimated_cost_usd || 0
     totals.estimated_cost_usd += cost
+    // Issue #2723: summarizer spend counts in the totals but is its own line, never a session or the top spender
+    if (row.system_kind) {
+      totals.session_count--
+      continue
+    }
     if (top === null || cost > (top.estimated_cost_usd || 0)) {
       top = row
     }
@@ -37,6 +42,28 @@ export function computeFilteredTotals(rows) {
     }
   }
   return totals
+}
+
+/** Folds the rows of system (summarizer) sessions into one table line; null when there are none. */
+export function summarizerLine(rows) {
+  const mine = rows.filter(r => r.system_kind)
+  if (!mine.length) return null
+  const line = {
+    session_id: '__summarizer__', session_name: 'Summarizer', system_kind: mine[0].system_kind, session_count: new Set(mine.map(r => r.session_id)).size,
+    model: null, turn_count: 0, estimated_cost_usd: 0, rates_known: true, last_active: 0,
+    input_tokens: 0, output_tokens: 0, cache_write_tokens: 0, cache_read_tokens: 0,
+  }
+  const models = new Set()
+  for (const r of mine) {
+    for (const f of TOKEN_FIELDS) line[f] += r[f] || 0
+    line.turn_count += r.turn_count || 0
+    line.estimated_cost_usd += r.estimated_cost_usd || 0
+    line.rates_known = line.rates_known && r.rates_known !== false
+    line.last_active = Math.max(line.last_active, r.last_active || 0)
+    if (r.model) models.add(r.model)
+  }
+  line.model = models.size === 1 ? [...models][0] : null
+  return line
 }
 
 export const useAnalyticsStore = defineStore('analytics', () => {
@@ -79,6 +106,9 @@ export const useAnalyticsStore = defineStore('analytics', () => {
     }
     return rows
   })
+
+  /** Issue #2723: the summarizer's spend as ONE line (its sessions folded), null when it has none in the range. */
+  const summarizerRow = computed(() => summarizerLine(filteredSessionRows.value))
 
   /** Summary totals scoped to the current filter (mirrors backend compute_session_totals). */
   const filteredTotals = computed(() => computeFilteredTotals(filteredSessionRows.value))
@@ -292,6 +322,7 @@ export const useAnalyticsStore = defineStore('analytics', () => {
     loading,
     error,
     filteredSessionRows,
+    summarizerRow,
     filteredTotals,
     hasActiveFilter,
     availableModels,

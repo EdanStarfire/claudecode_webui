@@ -328,6 +328,30 @@ class AtAGlanceConfig:
     quiet_threshold_minutes: int = DEFAULT_QUIET_MINUTES
 
 
+SUMMARIZER_MIN_SESSIONS = 1
+SUMMARIZER_MAX_SESSIONS = 3
+
+
+def normalize_summarizer_sessions(value) -> int:
+    """Stored value -> 1..3 sessions; anything else reads as 1."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return SUMMARIZER_MIN_SESSIONS
+    return min(max(value, SUMMARIZER_MIN_SESSIONS), SUMMARIZER_MAX_SESSIONS)
+
+
+@dataclass
+class SummarizerConfig:
+    """Issue #2723: the hidden summarizer project (off by default).
+
+    ``enabled`` creates and runs the sessions, ``session_count`` is how many run (1..3),
+    ``show_project`` is the debug view (the project and its sessions appear in the Portfolio).
+    """
+
+    enabled: bool = False
+    session_count: int = SUMMARIZER_MIN_SESSIONS
+    show_project: bool = False
+
+
 @dataclass
 class AppConfig:
     networking: NetworkingConfig = field(default_factory=NetworkingConfig)
@@ -343,6 +367,7 @@ class AppConfig:
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
     followups: FollowupsConfig = field(default_factory=FollowupsConfig)
     at_a_glance: AtAGlanceConfig = field(default_factory=AtAGlanceConfig)
+    summarizer: SummarizerConfig = field(default_factory=SummarizerConfig)
 
     @classmethod
     def from_dict(cls, data: dict) -> "AppConfig":
@@ -454,6 +479,12 @@ class AppConfig:
                 at_a_glance_data.get("quiet_threshold_minutes", DEFAULT_QUIET_MINUTES)
             )
         )
+        summarizer_data = data.get("summarizer", {})
+        summarizer = SummarizerConfig(
+            enabled=summarizer_data.get("enabled") is True,
+            session_count=normalize_summarizer_sessions(summarizer_data.get("session_count")),
+            show_project=summarizer_data.get("show_project") is True,
+        )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
         return cls(
@@ -470,6 +501,7 @@ class AppConfig:
             analytics=analytics,
             followups=followups,
             at_a_glance=at_a_glance,
+            summarizer=summarizer,
         )
 
     def to_dict(self) -> dict:
@@ -587,6 +619,16 @@ class AppConfig:
                     "a working session is flagged quiet (hint only; 1 to 120, default 10)."
                 ),
                 "quiet_threshold_minutes": self.at_a_glance.quiet_threshold_minutes,
+            },
+            "summarizer": {
+                "_comment": (
+                    "Issue #2723: enabled = run the hidden summarizer project (off by default); "
+                    "session_count = 1 to 3 sessions; show_project = debug view (the project "
+                    "appears in the Portfolio, marked as system)."
+                ),
+                "enabled": self.summarizer.enabled,
+                "session_count": self.summarizer.session_count,
+                "show_project": self.summarizer.show_project,
             },
         }
 

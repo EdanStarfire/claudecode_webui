@@ -10,6 +10,11 @@ export const settingsIndex = [
   { section: 'features', fieldKey: 'templates',          label: 'Templates' },
   { section: 'features', fieldKey: 'retention_days',     label: 'Analytics retention (days)' },
 
+  // Summarizer section (issue #2723)
+  { section: 'summarizer', fieldKey: 'enabled',      label: 'Enable the summarizer' },
+  { section: 'summarizer', fieldKey: 'session_count', label: 'Summarizer sessions' },
+  { section: 'summarizer', fieldKey: 'show_project', label: 'Show summarizer project' },
+
   // Notifications section (NotificationsTab)
   { section: 'notifications', fieldKey: 'soundEnabled',         label: 'Enable Notification Sounds' },
   { section: 'notifications', fieldKey: 'volume',               label: 'Volume' },

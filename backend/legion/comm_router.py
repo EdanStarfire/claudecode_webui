@@ -23,6 +23,7 @@ from backend.models.legion_models import (
     DeliveryPolicy,
 )
 from backend.session_manager import SessionState
+from backend.summarizer import is_system
 from shared.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -100,7 +101,12 @@ class CommRouter:
             if parent and parent.child_minion_ids:
                 visible.update(parent.child_minion_ids)
 
-        return list(visible)
+        # Issue #2723: summarizer sessions are never visible to an agent's list, search or comms.
+        hidden = set()
+        for sid in visible:
+            if sid != caller_id and is_system(await session_manager.get_session_info(sid)):
+                hidden.add(sid)
+        return [sid for sid in visible if sid not in hidden]
 
     async def validate_comm_target(self, sender_id: str, recipient_id: str) -> bool:
         """

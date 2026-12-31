@@ -630,8 +630,8 @@ export const useSessionStore = defineStore('session', () => {
       // Redirect to the latest archive if one exists, or show an informational view.
       if (session && session.is_ephemeral &&
           (session.state === 'created' || session.state === 'terminated')) {
-        // Resolve project_id for the archive API
-        const projectId = session.project_id
+        // Resolve project_id for the archive API (issue #2723: a system session writes no archive)
+        const projectId = session.system_kind ? null : session.project_id
         if (projectId) {
           try {
             const archiveData = await api.get(`/api/projects/${projectId}/archives/${sessionId}`)

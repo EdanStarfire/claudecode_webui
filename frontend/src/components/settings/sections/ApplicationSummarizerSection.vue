@@ -1,0 +1,113 @@
+<template>
+  <div class="app-section" data-testid="summarizer-settings">
+    <SettingsToolbar title="Summarizer" :show-save-cancel="false" />
+    <div class="section-body">
+      <p v-if="store.statusError" class="alert alert-danger py-2 small" role="alert">{{ store.statusError }}</p>
+      <p v-else-if="!status" class="text-muted small" role="status">Loading…</p>
+      <template v-else>
+        <p class="text-muted small">
+          Summaries are written by hidden agent sessions in a system project, so every model call uses the app's normal launch, Docker, proxy and credential
+          handling. The sessions have no tools, MCP servers, hooks, settings files, relay or added directories, and a permission mode that refuses instead of asking.
+          Each job resets its session first, so the latest job stays inspectable until the next one. Resets write no archive and no distilled history.
+        </p>
+
+        <div class="form-check form-switch mb-3">
+          <input id="sum-enabled" class="form-check-input" type="checkbox" role="switch" :checked="status.enabled" :disabled="busy" data-testid="summarizer-enabled" @change="save({ enabled: $event.target.checked })">
+          <label class="form-check-label" for="sum-enabled">Enable the summarizer</label>
+          <div class="form-text">Off by default. Turning it off stops the sessions and keeps their data.</div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label" for="sum-count">Sessions</label>
+          <select id="sum-count" class="form-select form-select-sm sum-count" :value="status.session_count" :disabled="busy" data-testid="summarizer-count" @change="save({ session_count: Number($event.target.value) })">
+            <option v-for="n in [1, 2, 3]" :key="n" :value="n">{{ n }}</option>
+          </select>
+          <div class="form-text">One to three long-lived sessions run jobs one at a time.</div>
+        </div>
+
+        <div class="form-check form-switch mb-3">
+          <input id="sum-show" class="form-check-input" type="checkbox" role="switch" :checked="status.show_project" :disabled="busy" data-testid="summarizer-show" @change="save({ show_project: $event.target.checked })">
+          <label class="form-check-label" for="sum-show">Show summarizer project</label>
+          <div class="form-text">
+            Debug view. The project and its sessions appear in the Portfolio, marked System, and open in the turn panel and the session view with the exact
+            message, structured result, errors, tokens and time of the latest job. They stay out of At a Glance, Follow-ups, the badge, notifications and agents' tools either way.
+          </div>
+        </div>
+
+        <h2 class="h6">Sessions</h2>
+        <p v-if="!status.sessions.length" class="text-muted small" data-testid="summarizer-no-sessions">No sessions yet. They are created when the summarizer is turned on.</p>
+        <ul v-else class="list-unstyled small" data-testid="summarizer-sessions">
+          <li v-for="s in status.sessions" :key="s.session_id">
+            <b>{{ s.name }}</b> · {{ s.active ? s.state : 'not running (above the session count)' }}<span v-if="s.is_processing"> · working</span>
+          </li>
+        </ul>
+        <p class="small mb-2">
+          <router-link v-if="status.template_id" :to="`/settings/template/${status.template_id}/general`" data-testid="summarizer-template-link">Edit the template</router-link>
+          <span v-else class="text-muted">The Summarizer template is created when the summarizer is turned on.</span>
+          <span class="text-muted"> (prompt, model and schema; the default model is claude-haiku-5-5)</span>
+        </p>
+
+        <div v-if="status.enabled" class="mt-3">
+          <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="busy || testing" data-testid="summarizer-test" @click="sendTest">
+            {{ testing ? 'Sending…' : 'Send a test job' }}
+          </button>
+          <span v-if="testNote" class="small ms-2" role="status" data-testid="summarizer-test-note">{{ testNote }}</span>
+          <div class="form-text">Sends a sample report to a free summarizer session. This calls the model once.</div>
+        </div>
+        <p v-if="error" class="alert alert-danger py-2 small mt-3" role="alert">{{ error }}</p>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { useSummarizerStore } from '@/stores/summarizer'
+import SettingsToolbar from '../SettingsToolbar.vue'
+
+// Issue #2723: each control applies at once (no restart); the server starts or stops the sessions and the
+// project appears in or leaves the Portfolio through the normal project / session events.
+const store = useSummarizerStore()
+const status = computed(() => store.status)
+const busy = ref(false)
+const testing = ref(false)
+const error = ref('')
+const testNote = ref('')
+
+async function save(patch) {
+  busy.value = true
+  error.value = ''
+  try {
+    await store.saveSettings(patch)
+  } catch (e) {
+    error.value = e?.message || 'Could not save'
+    await store.loadStatus()
+  } finally {
+    busy.value = false
+  }
+}
+
+async function sendTest() {
+  testing.value = true
+  error.value = ''
+  testNote.value = ''
+  try {
+    await store.sendTestJob()
+    testNote.value = 'Queued. Open the project in the Portfolio (debug view) to see the job.'
+  } catch (e) {
+    error.value = e?.data?.detail || e?.message || 'Could not send the test job'
+  } finally {
+    testing.value = false
+    store.loadStatus()
+  }
+}
+
+onMounted(() => store.loadStatus())
+</script>
+
+<style scoped>
+.app-section { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.section-body { flex: 1; padding: 20px; overflow-y: auto; max-width: 760px; }
+.sum-count { width: 6rem; }
+@media (pointer: coarse) { .form-check-input, .btn, .form-select { min-height: 44px; } }
+</style>
