@@ -81,8 +81,8 @@ onBeforeUnmount(() => { store.watching = false })
 .fh-seg-btn:focus-visible, .fh-btn:focus-visible, .fh-link:focus-visible, .fh-input:focus-visible { outline: 2px solid var(--pf-accent) !important; outline-offset: 1px; }
 
 .fh-section { background: var(--pf-card); border: 1px solid var(--pf-line); border-radius: 8px; padding: 12px; margin-bottom: 16px; min-width: 0; }
-.fh-h2 { font-size: 15px; font-weight: 600; margin: 0; }
-.fh-h2-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.fh-h2 { font-size: 15px; font-weight: 600; margin: 0; min-width: 0; }
+.fh-h2-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .fh-note { margin: 4px 0 8px; font-size: 12px; color: var(--pf-muted); overflow-wrap: anywhere; }
 .fh-muted { color: var(--pf-muted); }
 .fh-banner { padding: 8px 12px; margin-bottom: 12px; border: 1px solid var(--pf-line); border-left: 4px solid var(--pf-st-paused); border-radius: 6px; background: var(--pf-card); font-size: 13px; }
