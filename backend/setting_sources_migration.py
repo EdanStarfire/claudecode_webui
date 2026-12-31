@@ -3,9 +3,8 @@
 Before #2722 an empty list silently meant the default (user, project, local); now ``[]``
 means NO sources and ``None``/unset means the default. Every stored ``[]`` is therefore
 rewritten to "unset" once, so existing sessions, templates, profiles and schedules keep
-their behavior. Re-running is harmless: after the pass there is no stored ``[]`` to
-convert, and the marker file stops a later pass from converting a ``[]`` the owner chose
-on purpose.
+their behavior. Re-running is harmless; the marker file (written only after a pass with no
+failures) stops a later pass from converting a ``[]`` the owner chose on purpose.
 """
 
 import json
@@ -80,7 +79,16 @@ def migrate_empty_setting_sources(data_dir: Path) -> dict[str, int]:
             errors += 1
             logger.warning("setting_sources conversion failed for %s", path, exc_info=True)
 
+    if errors:
+        # No marker: the next start retries (the pass is idempotent). A file left with [] would
+        # now mean "no sources", so a failure must not be recorded as done.
+        logger.error(
+            "setting_sources conversion incomplete: %d converted, %d file(s) failed; will retry at next start",
+            converted, errors,
+        )
+        return {"converted": converted, "errors": errors, "skipped": 0}
+
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(f"converted={converted} errors={errors}\n", encoding="utf-8")
-    logger.info("Converted %d stored empty setting_sources list(s) (%d errors)", converted, errors)
-    return {"converted": converted, "errors": errors, "skipped": 0}
+    marker.write_text(f"converted={converted}\n", encoding="utf-8")
+    logger.info("Converted %d stored empty setting_sources list(s)", converted)
+    return {"converted": converted, "errors": 0, "skipped": 0}

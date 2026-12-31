@@ -64,13 +64,22 @@ def test_issue_2722_conversion_is_idempotent_and_keeps_later_choices(tmp_path):
     assert _read(tmp_path / "sessions/d/state.json")["config"]["setting_sources"] == []
 
 
-def test_issue_2722_unreadable_file_does_not_block_the_rest(tmp_path):
+def test_issue_2722_failed_file_blocks_the_marker_and_is_retried(tmp_path):
     _populate(tmp_path)
-    (tmp_path / "templates" / "bad.json").write_text("{not json")
+    bad = tmp_path / "templates" / "bad.json"
+    bad.write_text("{not json")
 
     counts = migrate_empty_setting_sources(tmp_path)
 
     assert counts["errors"] == 1 and counts["converted"] == 6
+    assert not (tmp_path / MARKER_DIR / MARKER_NAME).exists()
+
+    # the file becomes readable; the next start converts it and only then writes the marker
+    _write(bad, {"name": "bad", "config": {"setting_sources": []}})
+    again = migrate_empty_setting_sources(tmp_path)
+
+    assert again == {"converted": 1, "errors": 0, "skipped": 0}
+    assert "setting_sources" not in _read(bad)["config"]
     assert (tmp_path / MARKER_DIR / MARKER_NAME).exists()
 
 
