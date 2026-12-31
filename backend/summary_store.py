@@ -261,6 +261,8 @@ class SummaryStore:
     ) -> list[dict[str, Any]]:
         sql = "SELECT * FROM summaries"
         where, params = [], []
+        # only jobs that were sent to a summarizer (other row kinds, e.g. recorded turns, are never listed)
+        where.append("status IN ('done','failed','skipped')")
         if unmarked:  # finished with a summary and no Good / Bad mark (asks do not count)
             where.append("status = 'done' AND mark IS NULL")
         if before is not None:
