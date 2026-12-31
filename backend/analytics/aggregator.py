@@ -7,10 +7,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..config_manager import PricingConfig, compute_cost, compute_cost_breakdown
+from ..config_manager import (
+    PricingConfig,
+    compute_cost,
+    compute_cost_breakdown,
+    is_prompt_tiered,
+)
 from .database import AnalyticsDB
 
 _TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens")
+
+# Priced like the four token kinds, but not reported: the 1-hour part of the cache writes.
+_PRICE_FIELDS = (*_TOKEN_FIELDS, "cache_write_tokens_1h")
+UNKNOWN_MODEL_LABEL = "(unknown model)"
 
 _BUCKET_FMT = {
     "hour": "%Y-%m-%dT%H:00:00",
@@ -66,37 +75,59 @@ async def aggregate_by_session(
             SUM(turn_usage.output_tokens)         AS output_tokens,
             SUM(turn_usage.cache_write_tokens)    AS cache_write_tokens,
             SUM(turn_usage.cache_read_tokens)     AS cache_read_tokens,
+            SUM(turn_usage.cache_write_tokens_1h) AS cache_write_tokens_1h,
             SUM(turn_usage.sdk_total_cost_usd)    AS sdk_reported_cost_usd,
             MAX(turn_usage.ts)                    AS last_active,
             MAX(session_usage.deleted_at)         AS deleted_at
         FROM turn_usage
         LEFT JOIN session_usage ON session_usage.session_id = turn_usage.session_id
         WHERE {where_clause}
-        GROUP BY turn_usage.session_id
-        ORDER BY last_active DESC
+        GROUP BY turn_usage.session_id, turn_usage.model
     """
     raw = await db.execute_read(sql, params)
 
-    result: list[dict[str, Any]] = []
+    # One row per (session, model) from SQL; a session that ran several models is priced per
+    # model and merged into one row labelled with the model that produced the most output.
+    per_session: dict[str, list[dict[str, Any]]] = {}
     for row in raw:
-        counts = {f: row.get(f) or 0 for f in _TOKEN_FIELDS}
-        estimated_cost, rates_known = _cost_for_row(pricing, row["model"], counts)
+        per_session.setdefault(row["session_id"], []).append(row)
+
+    result: list[dict[str, Any]] = []
+    for session_id, parts in per_session.items():
+        counts = {f: sum(p.get(f) or 0 for p in parts) for f in _TOKEN_FIELDS}
+        cost: float | None = None
+        default_rate: list[str] = []
+        for part in parts:
+            part_counts = {f: part.get(f) or 0 for f in _PRICE_FIELDS}
+            part_cost, known = _cost_for_row(pricing, part["model"], part_counts)
+            if part_cost is not None:
+                cost = (cost or 0.0) + part_cost
+            if not known:
+                default_rate.append(part["model"] or UNKNOWN_MODEL_LABEL)
+        lead = max(parts, key=lambda p: p.get("output_tokens") or 0)
+        sdk_costs = [p["sdk_reported_cost_usd"] for p in parts if p["sdk_reported_cost_usd"] is not None]
         result.append(
             {
-                "session_id": row["session_id"],
+                "session_id": session_id,
                 "session_name": None,
                 "is_minion": False,
                 "parent_session_id": None,
-                "model": row["model"],
-                "turn_count": row["turn_count"] or 0,
+                "model": lead["model"],
+                "turn_count": sum(p["turn_count"] or 0 for p in parts),
                 **counts,
-                "estimated_cost_usd": estimated_cost,
-                "sdk_reported_cost_usd": row["sdk_reported_cost_usd"],
-                "rates_known": rates_known,
-                "last_active": row["last_active"],
-                "deleted_at": row["deleted_at"],
+                "estimated_cost_usd": cost,
+                "sdk_reported_cost_usd": sum(sdk_costs) if sdk_costs else None,
+                "rates_known": not default_rate,
+                "default_rate_models": sorted(set(default_rate)),
+                "prompt_tier_assumed": any(
+                    is_prompt_tiered(p["model"]) and pricing.get_rates(p["model"])[1]
+                    for p in parts
+                ),
+                "last_active": max(p["last_active"] for p in parts),
+                "deleted_at": max((p["deleted_at"] for p in parts if p["deleted_at"] is not None), default=None),
             }
         )
+    result.sort(key=lambda r: r["last_active"], reverse=True)
     return result
 
 
@@ -148,7 +179,8 @@ async def aggregate_by_time(
             SUM(turn_usage.input_tokens)       AS input_tokens,
             SUM(turn_usage.output_tokens)      AS output_tokens,
             SUM(turn_usage.cache_write_tokens) AS cache_write_tokens,
-            SUM(turn_usage.cache_read_tokens)  AS cache_read_tokens
+            SUM(turn_usage.cache_read_tokens)  AS cache_read_tokens,
+            SUM(turn_usage.cache_write_tokens_1h) AS cache_write_tokens_1h
         FROM turn_usage
         {join_clause}
         WHERE {where_clause}
@@ -179,7 +211,8 @@ async def aggregate_by_time(
             bucket["by_token_type"][f] += counts[f]
         rates, rates_known = pricing.get_rates(row["model"])
         if rates is not None:
-            breakdown = compute_cost_breakdown(rates, counts)
+            priced = {**counts, "cache_write_tokens_1h": row.get("cache_write_tokens_1h") or 0}
+            breakdown = compute_cost_breakdown(rates, priced)
             for k, v in breakdown.items():
                 bucket["by_token_type"][k] += v
             estimated_cost = sum(breakdown.values())
@@ -191,6 +224,7 @@ async def aggregate_by_time(
                 **counts,
                 "estimated_cost_usd": estimated_cost,
                 "rates_known": rates_known,
+                "prompt_tier_assumed": rates_known and is_prompt_tiered(row["model"]),
             }
         )
 
@@ -206,6 +240,21 @@ async def aggregate_by_time(
     return result
 
 
+def _pricing_notes(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Models priced at the default model's rate (named) and models priced at their lower tier."""
+    default_rate: set[str] = set()
+    for r in rows:
+        if r.get("default_rate_models"):
+            default_rate.update(r["default_rate_models"])
+        elif r.get("rates_known") is False:
+            default_rate.add(r.get("model") or UNKNOWN_MODEL_LABEL)
+    tiered = {r["model"] for r in rows if r.get("prompt_tier_assumed") and r.get("model")}
+    return {
+        "default_rate_models": sorted(default_rate),
+        "prompt_tier_models": sorted(tiered),
+            }
+
+
 def compute_session_totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Compute fleet-level totals across a list of session rows."""
     totals: dict[str, Any] = {
@@ -216,6 +265,7 @@ def compute_session_totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "estimated_cost_usd": 0.0,
         "session_count": len(rows),
         "top_session": None,
+        **_pricing_notes(rows),
     }
     top: dict[str, Any] | None = None
     for row in rows:
@@ -247,6 +297,7 @@ def compute_bucket_totals(buckets: list[dict[str, Any]]) -> dict[str, Any]:
         "estimated_cost_usd": 0.0,
         "session_count": None,
         "top_session": None,
+        **_pricing_notes([m for b in buckets for m in b.get("by_model", [])]),
     }
     for bucket in buckets:
         tt = bucket["by_token_type"]

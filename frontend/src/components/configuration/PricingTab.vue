@@ -30,7 +30,8 @@
             <th class="ps-0">Model</th>
             <th class="text-center" style="min-width:85px">Input</th>
             <th class="text-center" style="min-width:85px">Output</th>
-            <th class="text-center" style="min-width:95px">Cache write</th>
+            <th class="text-center" style="min-width:95px">Cache write 5m</th>
+            <th class="text-center" style="min-width:95px">Cache write 1h</th>
             <th class="text-center" style="min-width:85px">Cache read</th>
             <th></th>
           </tr>
@@ -117,7 +118,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 
-const RATE_FIELDS = ['input', 'output', 'cache_write', 'cache_read']
+const RATE_FIELDS = ['input', 'output', 'cache_write', 'cache_write_1h', 'cache_read']
 
 const props = defineProps({
   config: { type: Object, default: () => ({ default_model: '', rates: {} }) },
@@ -130,7 +131,7 @@ const errors = ref({})
 const addingModel = ref(false)
 const newModelId = ref('')
 const newModelIdError = ref(null)
-const newRates = ref({ input: 0, output: 0, cache_write: 0, cache_read: 0 })
+const newRates = ref({ input: 0, output: 0, cache_write: 0, cache_write_1h: 0, cache_read: 0 })
 
 const rateKeys = computed(() => Object.keys(props.config?.rates || {}))
 
@@ -202,7 +203,7 @@ function startAddModel() {
   addingModel.value = true
   newModelId.value = ''
   newModelIdError.value = null
-  newRates.value = { input: 0, output: 0, cache_write: 0, cache_read: 0 }
+  newRates.value = { input: 0, output: 0, cache_write: 0, cache_write_1h: 0, cache_read: 0 }
   clearModelErrors('__new__')
 }
 

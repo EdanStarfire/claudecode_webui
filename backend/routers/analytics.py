@@ -126,6 +126,7 @@ def build_router(webui) -> APIRouter:
             )
             await _enrich_session_rows(rows, webui)
             totals = compute_session_totals(rows)
+            totals["default_model"] = pricing.default_model
             return {
                 "group_by": "session",
                 "since": effective_since,
@@ -139,6 +140,7 @@ def build_router(webui) -> APIRouter:
                 include_deleted=include_deleted,
             )
             totals = compute_bucket_totals(buckets)
+            totals["default_model"] = pricing.default_model
             return {
                 "group_by": group_by,
                 "since": effective_since,

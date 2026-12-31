@@ -9,7 +9,7 @@ import pytest
 
 from backend.analytics import usage_recovery as ur
 from backend.analytics.database import AnalyticsDB
-from backend.config_manager import AppConfig
+from backend.config_manager import AppConfig, PricingConfig
 
 FIXTURE = Path(__file__).parent / "fixtures" / "raw" / "primary" / "messages.jsonl"
 COLS = ("input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens",
@@ -64,7 +64,11 @@ def _rows(data_dir):
 def test_discover_is_read_only_and_reports_models_and_unpriced(data_dir):
     _zero_rows(data_dir)
     before = (data_dir / "analytics.db").read_bytes()
-    report = ur.build_report(data_dir, AppConfig())
+    # The built-in table now prices both models (issue #2725); a config without rates reports them
+    assert ur.build_report(data_dir, AppConfig())["unpriced_models"] == []
+    bare = AppConfig()
+    bare.pricing = PricingConfig(rates={}, default_model="none")
+    report = ur.build_report(data_dir, bare)
     assert (data_dir / "analytics.db").read_bytes() == before
     models = {m["model"]: m for m in report["models_in_history"]}
     assert set(models) == {"claude-opus-5-5", "claude-sonnet-5-5"}
