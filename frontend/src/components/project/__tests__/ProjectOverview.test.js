@@ -372,116 +372,6 @@ describe('ProjectOverview - Stop All failure-path reconciliation (issue #1933)',
   })
 })
 
-async function mountInCustomFlatMode(project, sessions) {
-  const { useProjectStore } = await import('@/stores/project')
-  const { useSessionStore } = await import('@/stores/session')
-  const { useUIStore } = await import('@/stores/ui')
-
-  const rendered = renderWithStores(ProjectOverview, {
-    props: { projectId: project.project_id },
-    routes: [{ path: '/', component: { template: '<div/>' } }]
-  })
-
-  const projectStore = useProjectStore(rendered.pinia)
-  const sessionStore = useSessionStore(rendered.pinia)
-  const uiStore = useUIStore(rendered.pinia)
-
-  projectStore.projects.set(project.project_id, project)
-  for (const s of sessions) sessionStore.sessions.set(s.session_id, s)
-
-  uiStore.setProjectViewMode('flat')
-  uiStore.setFlatGroupMode('custom')
-  await new Promise(r => setTimeout(r, 0))
-
-  return { ...rendered, projectStore, sessionStore, uiStore }
-}
-
-describe('ProjectOverview - Custom kanban grouping (issue #1722)', () => {
-  it('Unassigned bucket renders normally (not stuck in edit/delete state) with zero groups and zero assignments', async () => {
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: ['s1'],
-      kanban_groups: [],
-      kanban_group_assignments: {}
-    })
-    const session = makeSession({ session_id: 's1', project_id: 'p1', name: 'Session One' })
-
-    const { container } = await mountInCustomFlatMode(project, [session])
-    // Scoped to .flat-list: the issue #2050 filter bar's group <select> also renders
-    // an "Unassigned" option, which would otherwise collide with the heading text.
-    const flatList = within(container.querySelector('.flat-list'))
-
-    // Regression: editingGroupId/confirmingDeleteGroupId used to default to `null`,
-    // which collided with Unassigned's groupId (also null), rendering the Unassigned
-    // heading as an open rename input plus a stray delete-confirmation banner on
-    // first load, with no click ever happening.
-    expect(flatList.getByText('Unassigned')).toBeTruthy()
-    expect(flatList.queryByRole('textbox')).toBeFalsy()
-    expect(flatList.queryByText(/Delete "Unassigned"/)).toBeFalsy()
-  })
-
-  it('empty custom groups still render with an empty-state hint (unlike status buckets)', async () => {
-    // A non-empty Unassigned bucket keeps the empty-state hint text unique to "Urgent"
-    // (Unassigned is also empty-rendered when it has zero members, which is correct —
-    // just not what this assertion targets).
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: ['s1'],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: {}
-    })
-    const session = makeSession({ session_id: 's1', project_id: 'p1', name: 'Session One' })
-
-    const { container } = await mountInCustomFlatMode(project, [session])
-    const flatList = within(container.querySelector('.flat-list'))
-
-    expect(flatList.getByText('Urgent')).toBeTruthy()
-    expect(flatList.getByText('No sessions in this group')).toBeTruthy()
-  })
-
-  it('switching away from and back to Custom preserves group state (groups live on the project object)', async () => {
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: [],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: {}
-    })
-
-    const { uiStore, container } = await mountInCustomFlatMode(project, [])
-    // Scoped to .flat-list: the issue #2050 filter bar's group <select> renders an
-    // "Urgent" option regardless of flatGroupMode, since the filter applies across
-    // all grouping modes — only the heading inside .flat-list is mode-specific.
-    const flatList = within(container.querySelector('.flat-list'))
-    expect(flatList.getByText('Urgent')).toBeTruthy()
-
-    uiStore.setFlatGroupMode('status')
-    await new Promise(r => setTimeout(r, 0))
-    expect(flatList.queryByText('Urgent')).toBeFalsy()
-
-    uiStore.setFlatGroupMode('custom')
-    await new Promise(r => setTimeout(r, 0))
-    expect(flatList.getByText('Urgent')).toBeTruthy()
-  })
-
-  it('clicking a group name enters rename mode without disturbing Unassigned', async () => {
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: [],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: {}
-    })
-
-    const { container } = await mountInCustomFlatMode(project, [])
-    const flatList = within(container.querySelector('.flat-list'))
-
-    await fireEvent.click(flatList.getByText('Urgent'))
-
-    const textbox = flatList.getByRole('textbox')
-    expect(textbox.value).toBe('Urgent')
-    expect(flatList.queryByText(/Delete "Unassigned"/)).toBeFalsy()
-  })
-})
-
 describe('ProjectOverview - Selection-based batch Stop/Start (issue #1934)', () => {
   it('Stop Selected terminates only the selected, non-terminated sessions and clears the selection', async () => {
     const ids = ['s1', 's2', 's3']
@@ -663,12 +553,10 @@ function flatListOf(container) {
 }
 
 describe('ProjectOverview - Filter bar (issue #2050, Stage A)', () => {
-  it('AND-combines search, status, and group filters', async () => {
+  it('AND-combines search and status filters', async () => {
     const project = makeProject({
       project_id: 'p1',
       session_ids: ['s1', 's2', 's3'],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: { s1: 'g1', s2: 'g1', s3: 'g1' },
     })
     const sessions = [
       makeSession({ session_id: 's1', project_id: 'p1', name: 'Alice Smith', role: 'Backend Dev', state: 'active' }),
@@ -682,7 +570,6 @@ describe('ProjectOverview - Filter bar (issue #2050, Stage A)', () => {
 
     await fireEvent.update(bar.getByLabelText('Search sessions by name or role'), 'alice')
     await fireEvent.click(bar.getByText('Active'))
-    await userEvent.selectOptions(bar.getByLabelText('Filter by custom group'), ['g1'])
     await flush()
 
     expect(list.getByText('Alice Smith')).toBeTruthy()
@@ -708,29 +595,6 @@ describe('ProjectOverview - Filter bar (issue #2050, Stage A)', () => {
 
     await fireEvent.update(bar.getByLabelText('Search sessions by name or role'), 'backend')
     await flush()
-    expect(list.getByText('Alice Smith')).toBeTruthy()
-    expect(list.queryByText('Bob Carter')).toBeFalsy()
-  })
-
-  it('filters to the implicit Unassigned bucket for sessions with no group assignment', async () => {
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: ['s1', 's2'],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: { s2: 'g1' },
-    })
-    const sessions = [
-      makeSession({ session_id: 's1', project_id: 'p1', name: 'Alice Smith', state: 'active' }),
-      makeSession({ session_id: 's2', project_id: 'p1', name: 'Bob Carter', state: 'active' }),
-    ]
-
-    const { container } = await mountForFilter(project, sessions)
-    const bar = filterBarOf(container)
-    const list = flatListOf(container)
-
-    await userEvent.selectOptions(bar.getByLabelText('Filter by custom group'), ['unassigned'])
-    await flush()
-
     expect(list.getByText('Alice Smith')).toBeTruthy()
     expect(list.queryByText('Bob Carter')).toBeFalsy()
   })
@@ -813,65 +677,6 @@ describe('ProjectOverview - Filter bar (issue #2050, Stage A)', () => {
     expect(container.querySelector('.filter-bar')).toBeTruthy()
   })
 
-  it('distinguishes a custom group that is genuinely empty from one whose members are merely filtered out', async () => {
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: ['s1', 's2'],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }, { group_id: 'g2', name: 'Empty Group' }],
-      kanban_group_assignments: { s1: 'g1' },
-    })
-    // s2 stays unassigned and keeps matching the search, so the overall list is
-    // never fully empty — this isolates the per-bucket (not the all-filtered-out) path.
-    const sessions = [
-      makeSession({ session_id: 's1', project_id: 'p1', name: 'Alice Smith', state: 'active' }),
-      makeSession({ session_id: 's2', project_id: 'p1', name: 'Bob Carter', state: 'active' }),
-    ]
-
-    const { container } = await mountForFilter(project, sessions, { flatGroupMode: 'custom' })
-    const bar = filterBarOf(container)
-    const list = flatListOf(container)
-
-    await fireEvent.update(bar.getByLabelText('Search sessions by name or role'), 'carter')
-    await flush()
-
-    // "Urgent" has a real member (Alice) hidden by the filter — distinct message from
-    // "Empty Group", which has zero members regardless of filtering.
-    expect(list.getByText('No sessions in this group match the active filters')).toBeTruthy()
-    expect(list.getByText('No sessions in this group')).toBeTruthy()
-    expect(list.getByText('Bob Carter')).toBeTruthy()
-  })
-
-  it('prunes a selected group filter when its group is deleted, restoring the full list', async () => {
-    const project = makeProject({
-      project_id: 'p1',
-      session_ids: ['s1', 's2'],
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: { s1: 'g1' },
-    })
-    const sessions = [
-      makeSession({ session_id: 's1', project_id: 'p1', name: 'Alice Smith', state: 'active' }),
-      makeSession({ session_id: 's2', project_id: 'p1', name: 'Bob Carter', state: 'active' }),
-    ]
-
-    const { container, projectStore } = await mountForFilter(project, sessions)
-    const bar = filterBarOf(container)
-    const list = flatListOf(container)
-
-    await userEvent.selectOptions(bar.getByLabelText('Filter by custom group'), ['g1'])
-    await flush()
-    expect(list.getByText('Alice Smith')).toBeTruthy()
-    expect(list.queryByText('Bob Carter')).toBeFalsy()
-
-    // Group gets deleted out from under the active filter — simulate the store mutation
-    // directly (same effect as projectStore.deleteKanbanGroup's success path).
-    projectStore.projects.set('p1', { ...project, kanban_groups: [], kanban_group_assignments: {} })
-    await flush()
-
-    // The stale 'g1' selection must be pruned — otherwise it matches nothing and
-    // silently hides every session with no visible cause.
-    expect(list.getByText('Alice Smith')).toBeTruthy()
-    expect(list.getByText('Bob Carter')).toBeTruthy()
-  })
 })
 
 describe('ProjectOverview - Hierarchy view filtering (issue #2050, Stage B)', () => {
@@ -1158,5 +963,20 @@ describe('ProjectOverview - Global group mode (issue #2556)', () => {
     r.gStore.setGroups([])
     await flush()
     expect(r.container.querySelector('[aria-label="Filter by global group"]')).toBeNull()
+  })
+})
+
+describe('ProjectOverview - project groups retired (issue #2701)', () => {
+  it('offers no Custom mode, no custom group filter and ignores a stored custom mode', async () => {
+    const project = makeProject({ project_id: 'p1', session_ids: ['s1'], kanban_groups: [{ group_id: 'g1', name: 'Urgent' }] })
+    const sessions = [makeSession({ session_id: 's1', project_id: 'p1', name: 'Alice Smith', state: 'active' })]
+    const { container, uiStore } = await mountForFilter(project, sessions)
+    uiStore.setFlatGroupMode('custom')
+    await flush()
+    expect(uiStore.flatGroupMode).not.toBe('custom')
+    expect(screen.queryByText('Custom')).toBeFalsy()
+    expect(screen.queryByLabelText('Filter by custom group')).toBeFalsy()
+    expect(screen.queryByText('+ New Group')).toBeFalsy()
+    expect(container.querySelector('.flat-list')).toBeTruthy()
   })
 })

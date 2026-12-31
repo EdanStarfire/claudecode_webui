@@ -3,9 +3,9 @@ import { buildPortfolioRows, NO_PROJECT_ID } from '@/utils/portfolioHierarchy'
 import { makeSessionFilter } from '@/utils/portfolioFilter'
 import { makeComparator } from '@/utils/portfolioSort'
 import {
-  applicable, moveAvailability, moveTargetItems, pruneIds, rangeBetween, subtreeIds, triState, visibleSessionIds,
+  applicable, pruneIds, rangeBetween, subtreeIds, triState, visibleSessionIds,
 } from '@/utils/portfolioSelection'
-import { groupMenuItems, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
+import { globalGroupMenuItems, projectMenuItems, sessionMenuItems } from '@/utils/portfolioMenus'
 import { countSessions } from '@/utils/portfolioScope'
 
 // Issue #2458 (P9): selection rules, pure.
@@ -132,23 +132,6 @@ describe('applicable', () => {
   })
 })
 
-describe('Move to group', () => {
-  const project = { id: 'p1', groups: [{ group_id: 'g1', name: 'One' }, { group_id: 'g2', name: 'Two' }], assignments: { a: 'g1', b: 'g1', c: 'gone' } }
-  it('availability reasons (D5)', () => {
-    expect(moveAvailability([], null).enabled).toBe(false)
-    expect(moveAvailability(['p1', 'p2'], null).reason).toMatch(/different projects/)
-    expect(moveAvailability([NO_PROJECT_ID], null).reason).toMatch(/without a project/)
-    expect(moveAvailability(['p1'], { id: 'p1', groups: [], assignments: {} }).reason).toMatch(/no custom groups/)
-    expect(moveAvailability(['p1'], project)).toEqual({ enabled: true, reason: '' })
-  })
-  it('omits the group all selected sessions already share', () => {
-    expect(moveTargetItems(project, ['a', 'b']).map((i) => i.key)).toEqual(['move:unassigned', 'move:g2'])
-    expect(moveTargetItems(project, ['a', 'x']).map((i) => i.key)).toEqual(['move:unassigned', 'move:g1', 'move:g2'])
-    // a stale assignment counts as Unassigned
-    expect(moveTargetItems(project, ['c']).map((i) => i.key)).toEqual(['move:g1', 'move:g2'])
-  })
-})
-
 describe('menu entry points (rule tables)', () => {
   it('session menu: Select after Open and Show last turn; Select with children (N) only with children; opt-in', () => {
     const s = S('x')
@@ -166,10 +149,9 @@ describe('menu entry points (rule tables)', () => {
     expect(projectMenuItems({ project, selectCount: 0 }).find((i) => i.key === 'select-all')).toMatchObject({ disabled: true, hint: 'No sessions shown' })
     expect(projectMenuItems({ project: { id: NO_PROJECT_ID }, selectCount: 3 })).toBeNull()
   })
-  it('custom group menu: Select all (N); status / synthetic groups still have none', () => {
-    const group = { kind: 'custom', groupId: 'g1' }
-    expect(groupMenuItems({ group, index: 0, count: 2 }).map((i) => i.key)).toEqual(['rename-group', 'move-up', 'move-down', 'd2', 'promote-group'])
-    expect(groupMenuItems({ group, index: 0, count: 2, selectCount: 2 })[0]).toMatchObject({ key: 'select-all', label: 'Select all (2)' })
-    expect(groupMenuItems({ group: { kind: 'status', groupId: 'x' }, selectCount: 1 })).toBeNull()
+  it('global group menu: Select all (N); status / synthetic groups have none', () => {
+    const group = { kind: 'global', groupId: 'g1' }
+    expect(globalGroupMenuItems({ group, index: 0, count: 2, selectCount: 2 })[0]).toMatchObject({ key: 'select-all', label: 'Select all (2)' })
+    expect(globalGroupMenuItems({ group: { kind: 'status', groupId: 'x' }, selectCount: 1 })).toBeNull()
   })
 })

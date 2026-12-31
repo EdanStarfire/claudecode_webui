@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { getApi, createProject, createSession, startSession, deleteAllProjects } from '../helpers/api';
+import { getApi, createProject, createSession, startSession, deleteAllProjects, deleteAllGlobalGroups } from '../helpers/api';
 import { THEMES, applyThemeOnLoad, currentTheme, type Theme } from './helpers/contrast';
 
 /**
@@ -26,6 +26,7 @@ let seq = 0;
 test.beforeAll(async () => {
   api = await getApi();
   await deleteAllProjects(api);
+  await deleteAllGlobalGroups(api);
 });
 
 async function seed(name: string, active: number, stopped: number) {
@@ -110,12 +111,10 @@ test.describe('Portfolio selection (#2458)', () => {
     await context.close();
   });
 
-  test('project menu Select all (N), ☰ entry, Mark read, and Move to group (disabled reasons, then a real move)', async ({ browser }) => {
+  test('project menu Select all (N), ☰ entry, Mark read, and Move to global group (a real move)', async ({ browser }) => {
     const a = await seed('moveA', 3, 0);
     const b = await seed('moveB', 1, 0);
-    const g = await api.post(`/api/projects/${a.projectId}/kanban-groups`, { data: { name: 'Review' } });
-    const groups = (await g.json()).project?.kanban_groups ?? [];
-    const gid = groups[groups.length - 1]?.group_id;
+    const gid = (await (await api.post('/api/global-groups', { data: { name: 'Review' } })).json()).group.group_id;
     const unread = a.act[0];
     const iso = (ago: number) => new Date(Date.now() - ago).toISOString();
     const { context, page, errors } = await open(browser, 'dark', DESKTOP, '/portfolio', {
@@ -146,20 +145,15 @@ test.describe('Portfolio selection (#2458)', () => {
     await expect(toasts(page).filter({ hasText: /Marked \d+ unread/ })).toHaveCount(1);
     await expect(count(page)).toHaveText('3 selected');
 
-    // Move to group: enabled for one project with groups; the menu lists the group
-    await page.getByTestId('portfolio-selection-move').click();
-    // all three are unassigned, so Unassigned is omitted (nothing to do there)
-    await expect(item(page, `move:${gid}`)).toBeVisible();
-    await expect(item(page, 'move:unassigned')).toHaveCount(0);
-    await item(page, `move:${gid}`).click();
+    // Move to global group: any selection, ONE request
+    await page.getByTestId('portfolio-selection-move-global').click();
+    await expect(item(page, `gmove:${gid}`)).toBeVisible();
+    await expect(item(page, 'gmove:none')).toHaveCount(0); // nobody is in a group yet
+    await item(page, `gmove:${gid}`).click();
     await expect(toasts(page).filter({ hasText: 'Moved 3 sessions to Review' })).toHaveCount(1);
-    const assigned = await (await api.get(`/api/projects/${a.projectId}`)).json();
-    expect(Object.keys(assigned.project?.kanban_group_assignments ?? assigned.kanban_group_assignments ?? {}).sort()).toEqual([...a.act].sort());
-
-    // a session of another project makes Move disabled, with a visible reason
-    await sess(page, b.act[0]).click({ position: { x: 100, y: 10 } });
-    await expect(page.getByTestId('portfolio-selection-move')).toBeDisabled();
-    await expect(page.getByTestId('portfolio-selection-move-reason')).toContainText(/different projects/);
+    const groups = (await (await api.get('/api/global-groups')).json()).groups;
+    expect(groups.find((x: any) => x.group_id === gid).member_count).toBe(3);
+    await expect(page.getByTestId('portfolio-selection-move')).toHaveCount(0); // no project group button any more
     await page.getByTestId('portfolio-selection-done').click();
 
     // ☰ Actions entry: empty select mode
@@ -255,9 +249,8 @@ test.describe('Portfolio selection evidence (#2458)', () => {
       const a = await seed('evidence-a', 5, 1);
       const b = await seed('evidence-b', 1, 0);
       const [idle, running, paused, , unread] = a.act;
-      const g = await api.post(`/api/projects/${a.projectId}/kanban-groups`, { data: { name: 'Review' } });
-      const gid = ((await g.json()).project?.kanban_groups ?? []).slice(-1)[0]?.group_id;
-      if (gid) await api.put(`/api/projects/${a.projectId}/sessions/${idle}/kanban-group`, { data: { group_id: gid } });
+      const gid = (await (await api.post('/api/global-groups', { data: { name: 'Review' } })).json()).group.group_id;
+      await api.put('/api/global-groups/members', { data: { session_ids: [idle], group_id: gid } });
       const rewrite = async (p: Page) => {
         await p.route('**/api/sessions', async (route) => {
           if (route.request().method() !== 'GET') return route.continue();
@@ -322,10 +315,10 @@ test.describe('Portfolio selection evidence (#2458)', () => {
         await page.getByTestId('portfolio-selection-clear-hidden').click();
         await toggleStopped();
 
-        // Mark read + Move to group (enabled)
+        // Mark read + Move to global group
         await page.getByTestId('portfolio-selection-all').click();
-        await page.getByTestId('portfolio-selection-move').click();
-        await frame(page, theme, 'Move to group menu (enabled)', frames, 'Unassigned');
+        await page.getByTestId('portfolio-selection-move-global').click();
+        await frame(page, theme, 'Move to global group menu', frames, 'New global group');
         await page.keyboard.press('Escape');
         await page.getByTestId('portfolio-selection-mark-read').click();
         await expect(toasts(page).filter({ hasText: 'Marked' })).toHaveCount(1);

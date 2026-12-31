@@ -66,21 +66,6 @@
         <i class="bi bi-magic me-2"></i>New Session From This Configuration
       </button>
 
-      <template v-if="projectId">
-        <div class="session-actions-divider"></div>
-        <div class="session-actions-heading">Move to</div>
-        <button
-          v-for="option in moveToOptions"
-          :key="option.groupId ?? 'unassigned'"
-          type="button"
-          class="session-actions-item"
-          role="menuitem"
-          @click="runAction(() => moveToGroup(option.groupId))"
-        >
-          {{ option.name }}
-        </button>
-      </template>
-
       <!-- Issue #2556: global group (read / assign; groups are managed in the Portfolio) -->
       <template v-if="canGlobalGroup">
         <div class="session-actions-divider"></div>
@@ -129,24 +114,18 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore, buildSeedSessionRoute } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
-import { useProjectStore } from '@/stores/project'
 import { useGlobalGroupsStore } from '@/stores/globalGroups'
 
 const props = defineProps({
   sessionId: {
     type: String,
     required: true
-  },
-  projectId: {
-    type: String,
-    default: null
   }
 })
 
 const router = useRouter()
 const sessionStore = useSessionStore()
 const uiStore = useUIStore()
-const projectStore = useProjectStore()
 const globalStore = useGlobalGroupsStore()
 
 const menuRef = ref(null)
@@ -159,26 +138,6 @@ const isUnreviewed = computed(() => sessionStore.isUnreviewed(props.sessionId))
 const hasFinishedTurn = computed(() => sessionStore.hasFinishedTurn(props.sessionId))
 const canMarkUnread = computed(() => hasFinishedTurn.value && !isUnreviewed.value)
 const canMarkRead = computed(() => hasFinishedTurn.value && isUnreviewed.value)
-
-const project = computed(() => props.projectId ? projectStore.getProject(props.projectId) : null)
-
-const currentGroupId = computed(() =>
-  project.value?.kanban_group_assignments?.[props.sessionId] || 'unassigned'
-)
-
-// "Move to" lists Unassigned plus the project's kanban groups, minus the session's current group
-const moveToOptions = computed(() => {
-  const options = []
-  if (currentGroupId.value !== 'unassigned') {
-    options.push({ groupId: null, name: 'Unassigned' })
-  }
-  for (const group of project.value?.kanban_groups || []) {
-    if (group.group_id !== currentGroupId.value) {
-      options.push({ groupId: group.group_id, name: group.name })
-    }
-  }
-  return options
-})
 
 // Issue #2556: "Global group" items (any non-ephemeral session). "New global group…" asks for a name inline, then creates the
 // group and moves this session (the same store calls and name rule as the Portfolio dialog).
@@ -273,15 +232,6 @@ async function newSessionFromConfig() {
   const source = liveSession.value
   if (!source) return
   router.push(buildSeedSessionRoute(source))
-}
-
-async function moveToGroup(groupId) {
-  if (!props.projectId) return
-  try {
-    await projectStore.assignSessionKanbanGroup(props.projectId, props.sessionId, groupId)
-  } catch (e) {
-    console.error('Failed to move session to kanban group:', e)
-  }
 }
 
 function handleClickOutside(event) {

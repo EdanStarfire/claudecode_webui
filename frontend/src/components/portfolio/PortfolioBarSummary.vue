@@ -25,17 +25,6 @@
         <span class="pf-bchip-x" aria-hidden="true">&times;</span>
       </button>
       <button
-        v-if="filters.groups.value.size"
-        type="button"
-        class="pf-bchip"
-        :aria-label="`Custom groups: ${filters.groupLabels.value.join(', ')}. Clear`"
-        data-testid="portfolio-bar-groups-chip"
-        @click="filters.clearGroups()"
-      >
-        <span class="pf-bchip-text" aria-hidden="true">{{ filters.groupLabels.value.join(', ') }}</span>
-        <span class="pf-bchip-x" aria-hidden="true">&times;</span>
-      </button>
-      <button
         v-if="filters.globalGroups.value.size"
         type="button"
         class="pf-bchip"
@@ -57,7 +46,7 @@ import { STATUS_FILTERS } from '@/utils/portfolioFilter'
 import { usePortfolioFiltersInject } from '@/composables/usePortfolioFilters'
 import PortfolioStatusDot from './PortfolioStatusDot.vue'
 
-// Issue #2612: the phone control bar shows only the selection: removable chips for the active status, search text and group filters
+// Issue #2612: the phone control bar shows only the selection: removable chips for the active status, search text and global group filters
 // (they scroll sideways, never wrap), or a quiet "All sessions · N". Every state, zero-count ones included, is chosen in the options panel.
 const props = defineProps({ counts: { type: Object, default: () => ({}) }, total: { type: Number, default: 0 } })
 const filters = usePortfolioFiltersInject()

@@ -51,18 +51,10 @@ test.beforeAll(async () => {
   ids.alpha = await createProject(api, 'Alpha Project');
   ids.beta = await createProject(api, 'Beta Project');
   ids.lead = await createSession(api, ids.alpha, 'lead-planner');
-  const alphaSessions: Record<string, string> = { 'lead-planner': ids.lead };
   for (const n of ['kid-paused', 'kid-error', 'kid-running', 'solo-unread', 'solo-quiet', 'solo-stopped']) {
-    alphaSessions[n] = await createSession(api, ids.alpha, n);
+    await createSession(api, ids.alpha, n);
   }
   ids.betaIdle = await createSession(api, ids.beta, 'beta-idle');
-  // custom groups: Alpha has "Next" and "Later" (empty) and Unassigned; Beta has none (all Unassigned)
-  const mk = async (name: string) => (await (await api.post(`/api/projects/${ids.alpha}/kanban-groups`, { data: { name } })).json()).project.kanban_groups.at(-1).group_id;
-  const next = await mk('Next');
-  await mk('Later');
-  for (const n of ['lead-planner', 'kid-paused']) {
-    await api.put(`/api/projects/${ids.alpha}/sessions/${alphaSessions[n]}/kanban-group`, { data: { group_id: next } });
-  }
 });
 
 async function open(browser: Browser, theme: Theme, viewport: { width: number; height: number }, hash = '/portfolio', ready = 'Paused on you, 1') {
@@ -121,15 +113,13 @@ const pick = async (p: Page, name: string, key: string) => {
 };
 
 test.describe('Portfolio view options (#2440)', () => {
-  test('groupings: status order, custom labels with Unassigned, none, project', async ({ browser }) => {
+  test('groupings: status order, no custom grouping, none, project', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', DESKTOP);
     const projectOrder = (await groupRows(page).allTextContents()).filter((n) => n !== 'No project'); // project order is the app's
-    const customLabels = projectOrder.flatMap((n) => (n === 'Alpha Project' ? ['Alpha Project › Next', 'Alpha Project › Unassigned'] : ['Beta Project › Unassigned']));
     await pick(page, 'group', 'status');
     await expect(groupRows(page)).toHaveText(['Error', 'Paused on you', 'Processing', 'Unread', 'Idle', 'Stopped']);
     await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-cwd')).toHaveCount(0);
-    await pick(page, 'group', 'custom');
-    await expect(groupRows(page)).toHaveText([...customLabels, 'No project']);
+    await expect(page.getByTestId('portfolio-view-group-custom')).toHaveCount(0);
     await pick(page, 'group', 'none');
     await expect(page.locator('[data-testid=portfolio-group-row]')).toHaveCount(0);
     expect(await sessionRows(page).count()).toBe(9);
@@ -232,22 +222,6 @@ test.describe('Portfolio view options (#2440)', () => {
       await context.close();
     });
   }
-  test('custom label keeps the group name visible at 360 px (project part shortens first)', async ({ browser }) => {
-    const { context, page } = await open(browser, 'light', PHONE_360);
-    await pick(page, 'group', 'custom');
-    const leaf = page.locator('[data-testid=portfolio-group-leaf]').first();
-    await expect(leaf).toBeVisible();
-    // the project part is the one that gives way: it is clipped and narrower than the group name
-    const m = await page.locator('[data-testid=portfolio-group-row]').first().evaluate((row) => {
-      const q = row.querySelector('[data-testid=portfolio-group-qualifier]') as HTMLElement;
-      const l = row.querySelector('[data-testid=portfolio-group-leaf]') as HTMLElement;
-      return { qClipped: q.scrollWidth > q.clientWidth, qW: q.clientWidth, lW: l.clientWidth };
-    });
-    expect(m.qClipped).toBe(true);
-    expect(m.lW).toBeGreaterThan(m.qW);
-    expect(m.lW).toBeGreaterThanOrEqual(60);
-    await context.close();
-  });
 
   test('768 px and wider: range buttons in the bar', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', { width: 768, height: 800 });
@@ -288,8 +262,6 @@ test.describe('Portfolio view options evidence (#2440)', () => {
         await frame(page, theme, 'project (default)', frames, clipH, 'Beta Project');
         await pick(page, 'group', 'status'); await closePanel();
         await frame(page, theme, 'group: status', frames, clipH, 'Paused on you');
-        await pick(page, 'group', 'custom'); await closePanel();
-        await frame(page, theme, 'group: custom', frames, clipH, 'Alpha Project › Next');
         await pick(page, 'group', 'none'); await closePanel();
         await frame(page, theme, 'group: none', frames, clipH, 'lead-planner');
         await pick(page, 'group', 'project');
@@ -354,25 +326,6 @@ test.describe('Portfolio sort direction evidence (#2506)', () => {
         await context.close();
         await sheet(browser, theme, vp.name, frames, phone ? 3 : 2, phone ? vp.size.width : 700, '#2506');
       }
-    }
-  });
-});
-
-test.describe('Portfolio custom-group label evidence (#2440)', () => {
-  test('custom-group frames: 1440 light, 390 and 360 in 4 themes', async ({ browser }) => {
-    test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR to capture');
-    test.setTimeout(600_000);
-    for (const vp of VIEWPORTS) {
-      const frames: Frame[] = [];
-      for (const theme of vp.name === '1440' ? (['light'] as const) : THEMES) {
-        const { context, page } = await open(browser, theme, vp.size);
-        await pick(page, 'group', 'custom');
-        await page.getByTestId('portfolio-options-button').click();
-        await expect(page.getByTestId('portfolio-group-leaf').first()).toBeVisible();
-        await frame(page, theme, `custom groups (${theme})`, frames, 400, 'Unassigned');
-        await context.close();
-      }
-      await sheet(browser, 'custom-groups' as any, vp.name, frames, vp.name === '1440' ? 1 : 4, vp.name === '1440' ? 900 : vp.size.width);
     }
   });
 });

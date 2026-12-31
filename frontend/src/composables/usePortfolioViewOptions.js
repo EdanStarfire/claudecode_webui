@@ -25,7 +25,9 @@ const DEFAULTS = { grouping: DEFAULT_GROUPING, sort: DEFAULT_SORT, sortDir: DEFA
 function read(name) {
   try {
     const v = window.localStorage.getItem(STORAGE_KEYS[name])
-    return ALLOWED[name].includes(v) ? v : DEFAULTS[name]
+    if (ALLOWED[name].includes(v)) return v
+    if (v !== null) window.localStorage.removeItem(STORAGE_KEYS[name]) // e.g. the retired 'custom' grouping
+    return DEFAULTS[name]
   } catch { return DEFAULTS[name] }
 }
 function write(name, value) {

@@ -90,71 +90,6 @@ describe('SessionActionsMenu', () => {
     expect(markReadSpy).toHaveBeenCalledWith('sess-1')
   })
 
-  it('Move to lists Unassigned plus other groups, excluding the session\'s current group', async () => {
-    const { pinia } = renderWithStores(SessionActionsMenu, {
-      props: { sessionId: 'sess-1', projectId: 'proj-1' }
-    })
-    const { useSessionStore } = await import('@/stores/session')
-    const { useProjectStore } = await import('@/stores/project')
-    const sessionStore = useSessionStore(pinia)
-    const projectStore = useProjectStore(pinia)
-    sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1' }))
-    projectStore.projects.set('proj-1', makeProject({
-      project_id: 'proj-1',
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }, { group_id: 'g2', name: 'Later' }],
-      kanban_group_assignments: { 'sess-1': 'g1' }
-    }))
-
-    await openMenu()
-
-    expect(screen.queryByRole('menuitem', { name: 'Unassigned' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'Later' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'Urgent' })).toBeFalsy()
-  })
-
-  it('Move to includes Unassigned-excluded when session already unassigned', async () => {
-    const { pinia } = renderWithStores(SessionActionsMenu, {
-      props: { sessionId: 'sess-1', projectId: 'proj-1' }
-    })
-    const { useSessionStore } = await import('@/stores/session')
-    const { useProjectStore } = await import('@/stores/project')
-    const sessionStore = useSessionStore(pinia)
-    const projectStore = useProjectStore(pinia)
-    sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1' }))
-    projectStore.projects.set('proj-1', makeProject({
-      project_id: 'proj-1',
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: {}
-    }))
-
-    await openMenu()
-
-    expect(screen.queryByRole('menuitem', { name: 'Unassigned' })).toBeFalsy()
-    expect(screen.queryByRole('menuitem', { name: 'Urgent' })).toBeTruthy()
-  })
-
-  it('clicking a Move to option calls projectStore.assignSessionKanbanGroup', async () => {
-    const { pinia } = renderWithStores(SessionActionsMenu, {
-      props: { sessionId: 'sess-1', projectId: 'proj-1' }
-    })
-    const { useSessionStore } = await import('@/stores/session')
-    const { useProjectStore } = await import('@/stores/project')
-    const sessionStore = useSessionStore(pinia)
-    const projectStore = useProjectStore(pinia)
-    sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1' }))
-    projectStore.projects.set('proj-1', makeProject({
-      project_id: 'proj-1',
-      kanban_groups: [{ group_id: 'g1', name: 'Urgent' }],
-      kanban_group_assignments: {}
-    }))
-    const assignSpy = vi.spyOn(projectStore, 'assignSessionKanbanGroup').mockResolvedValue()
-
-    await openMenu()
-    await fireEvent.click(screen.getByRole('menuitem', { name: 'Urgent' }))
-
-    expect(assignSpy).toHaveBeenCalledWith('proj-1', 'sess-1', 'g1')
-  })
-
   it('clicking New Session From This Configuration refreshes the session then navigates with seed params', async () => {
     const { pinia, router } = renderWithStores(SessionActionsMenu, {
       props: { sessionId: 'sess-1', projectId: 'proj-1' },
@@ -177,10 +112,8 @@ describe('SessionActionsMenu', () => {
     expect(router.currentRoute.value.query).toEqual({ project_id: 'proj-1', seed_session_id: 'sess-1' })
   })
 
-  it('hides the Move to section entirely when no projectId is provided', async () => {
-    renderWithStores(SessionActionsMenu, {
-      props: { sessionId: 'sess-1', projectId: null }
-    })
+  it('has no project group "Move to" section (issue #2701)', async () => {
+    renderWithStores(SessionActionsMenu, { props: { sessionId: 'sess-1' } })
     const { useSessionStore } = await import('@/stores/session')
     const sessionStore = useSessionStore()
     sessionStore.sessions.set('sess-1', makeSession({ session_id: 'sess-1' }))

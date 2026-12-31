@@ -100,24 +100,33 @@ describe('ui store', () => {
 
     it('prefers an existing flatGroupMode key over the legacy boolean', async () => {
       localStorage.setItem('webui-sidebar-groupByState', JSON.stringify(true))
+      localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('global'))
+      vi.resetModules()
+      const { useUIStore } = await import('@/stores/ui')
+      const store = useUIStore()
+
+      expect(store.flatGroupMode).toBe('global')
+    })
+
+    it('a stored retired "custom" mode falls back to none (issue #2701)', async () => {
       localStorage.setItem('webui-sidebar-flatGroupMode', JSON.stringify('custom'))
       vi.resetModules()
       const { useUIStore } = await import('@/stores/ui')
-      const store = useUIStore()
 
-      expect(store.flatGroupMode).toBe('custom')
+      expect(useUIStore().flatGroupMode).toBe('none')
     })
 
-    it('setFlatGroupMode only accepts none/status/custom and persists valid values', async () => {
+    it('setFlatGroupMode only accepts none/status/global and persists valid values', async () => {
       vi.resetModules()
       const { useUIStore } = await import('@/stores/ui')
       const store = useUIStore()
 
-      store.setFlatGroupMode('custom')
-      expect(store.flatGroupMode).toBe('custom')
+      store.setFlatGroupMode('status')
+      expect(store.flatGroupMode).toBe('status')
 
+      store.setFlatGroupMode('custom')
       store.setFlatGroupMode('bogus')
-      expect(store.flatGroupMode).toBe('custom')
+      expect(store.flatGroupMode).toBe('status')
     })
   })
 

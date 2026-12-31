@@ -91,34 +91,3 @@ export function applicable(ids, sessionOf, { isUnread = () => false, projectOf =
   out.projects = [...projects]
   return out
 }
-
-/**
- * Move to group (D5): enabled only when every selected-shown session belongs to ONE real project that has
- * at least one custom group. `project` = {id, groups:[{group_id, name}], assignments} for that project or
- * null. Returns {enabled, reason}.
- */
-export function moveAvailability(projectIds, project) {
-  if (projectIds.length === 0) return { enabled: false, reason: 'Select sessions first' }
-  if (projectIds.length > 1) return { enabled: false, reason: 'Selected sessions are in different projects' }
-  if (projectIds[0] === NO_PROJECT_ID) return { enabled: false, reason: 'Sessions without a project have no groups' }
-  if (!project || !Array.isArray(project.groups) || project.groups.length === 0) return { enabled: false, reason: 'This project has no custom groups' }
-  return { enabled: true, reason: '' }
-}
-
-/**
- * Menu items for Move to group: Unassigned plus the project's groups, the group ALL selected sessions are
- * already in left out (nothing to do there). Keys are `move:<group id>` like the row menu.
- */
-export function moveTargetItems(project, ids) {
-  if (!project) return []
-  const groups = project.groups || []
-  const currents = new Set(ids.map((id) => {
-    const g = project.assignments?.[id]
-    return g && groups.some((x) => x.group_id === g) ? g : 'unassigned'
-  }))
-  const common = currents.size === 1 ? [...currents][0] : null
-  const out = []
-  if (common !== 'unassigned') out.push({ key: 'move:unassigned', label: 'Unassigned' })
-  for (const g of groups) if (g.group_id !== common) out.push({ key: `move:${g.group_id}`, label: g.name || 'Untitled' })
-  return out
-}

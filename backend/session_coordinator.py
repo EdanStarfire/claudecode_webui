@@ -47,6 +47,7 @@ from .models.messages import (
 )
 from .models.permission_mode import PermissionMode
 from .pending_boot import PendingBoot
+from .project_group_conversion import convert_project_groups
 from .project_manager import ProjectInfo
 from .provider_model_switch import ProviderModelSwitch
 from .queue_processor import QueueProcessor, with_queue_stamp
@@ -670,7 +671,7 @@ class SessionCoordinator:
             await self.session_manager.initialize()
             await self._repair_crash_orphaned_tool_calls()
             await self.project_manager.initialize()
-
+            await self._convert_project_groups()  # issue #2701: first, before any other project write
             # Load templates from disk
             await self.template_manager.load_templates()
             # Create default templates if none exist
@@ -737,6 +738,14 @@ class SessionCoordinator:
         except Exception:
             logger.exception("Failed to initialize session coordinator")
             raise
+
+    async def _convert_project_groups(self) -> None:
+        """Issue #2701: old project groups -> global groups (never raises)."""
+        await convert_project_groups(
+            self.project_manager, self.session_manager, self.global_group_manager,
+            getattr(self, "broadcast_global_groups_updated", None),
+            getattr(self, "broadcast_global_group_assignment", None),
+        )
 
     async def _repair_crash_orphaned_tool_calls(self) -> None:
         """Issue #2189 (coordinator-split PR 7): relocated to ToolCallTracker —
@@ -1243,9 +1252,6 @@ class SessionCoordinator:
             project.project_id, session_id
         )
         self._log_project_detach_outcome(session_id, project, removal_success, project_was_deleted)
-        if removal_success and not project_was_deleted:
-            # Issue #1722: strip the deleted session's kanban group assignment
-            await self.project_manager.cleanup_session_group_assignment(project.project_id, session_id)
 
     def _log_project_detach_outcome(
         self, session_id: str, project: ProjectInfo, removal_success: bool, project_was_deleted: bool,

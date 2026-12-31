@@ -181,11 +181,12 @@ Credentials are **references to vault secrets by name** (`user_token_secret` `xo
 
 # Global groups
 
-Named groups spanning projects, next to the unchanged per-project kanban groups. Code: `backend/global_group_manager.py` (`data/global_groups.json`, list order = display order, atomic write, corrupt file moved aside), `backend/routers/global_groups.py`.
+The only session groups; they span projects. Code: `backend/global_group_manager.py` (`data/global_groups.json`, list order = display order, atomic write, corrupt file moved aside), `backend/routers/global_groups.py`.
 - **Membership lives on the session** (`SessionInfo.global_group_id`, in the session payload): at most one group; a dangling id (deleted group, restored archive) reads as ungrouped and readers check it against the definitions. Names: trimmed, 1-100 chars, unique case-insensitively (409); owner-only (no MCP tools).
 - **Eligibility**: any non-ephemeral session, project-less included; ephemeral ones are `rejected` by the batch assign (removal is always allowed). Assigning never touches `project_id`, `ProjectInfo.session_ids`, config, queue, schedules or the Legion hierarchy.
 - **Batch assign** `PUT /api/global-groups/members` (<= 200 ids) reports partial success per id and emits ONE `global_group_assignment` event; never reuse `project_updated` (its handler refetches every session).
-- **Deletion** removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted; deleting a project leaves the groups.
+- **Deletion** removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted; a project delete leaves them.
+- Old project groups convert at start (`project_group_conversion.py`).
 
 # Follow-ups
 

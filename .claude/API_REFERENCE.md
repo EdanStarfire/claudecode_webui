@@ -70,7 +70,7 @@ Event (ui queue): `attention_changed` `{data: {session_id, reason, attention}}`,
 
 ### Global Group Endpoints (issue #2550)
 
-Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Per-project kanban groups are unchanged. `member_count` counts sessions that carry the id (dangling ids excluded); `create`/`rename` return the group with its `member_count`. Deleting removes the definition first, then clears the members; a project delete leaves the groups. `reorder` and `members` are registered before `/{group_id}` (route order matters). Dev seed: `backend/tests/global_groups_demo.py`.
+Groups that span projects. Definitions in `data/global_groups.json` (list order = display order); membership is `SessionInfo.global_group_id` (in the session payload, `null` = ungrouped; a dangling id reads as ungrouped). Names: trimmed, 1-100 chars, case-insensitively unique (409). Project payloads carry no group fields (converted into global groups at start, see CLAUDE.md). `member_count` counts sessions that carry the id (dangling ids excluded); `create`/`rename` return the group with its `member_count`. Deleting removes the definition first, then clears the members; a project delete leaves the groups. `reorder` and `members` are registered before `/{group_id}` (route order matters). Dev seed: `backend/tests/global_groups_demo.py`.
 
 | Method | Path | Body | Result |
 |--------|------|------|--------|
@@ -80,10 +80,10 @@ Groups that span projects. Definitions in `data/global_groups.json` (list order 
 | `PUT` | `/api/global-groups/members` | `{session_ids (<=200), group_id: str\|null}` | `{updated[], unchanged[], missing[], rejected[]}` (partial success; `rejected` = ephemeral; sessions without a project are accepted; 404 unknown `group_id`) |
 | `PUT` | `/api/global-groups/{group_id}` | `{name}` | `{success, group}` (404, 409) |
 | `DELETE` | `/api/global-groups/{group_id}` | | `{success, cleared: N}` (members cleared, sessions never deleted; 404) |
-| `POST` | `/api/global-groups/promote` | `{project_id, project_group_id, mode: "create", name?}` | Promote a project group (never writes project data). Reuses the group whose `promoted_from == {project_id, group_id}`, else creates one named `name` or the project group's name. Sets `global_group_id` on its members unless already set. `{success, created, group, groups, added, added_session_ids, skipped (in another group), already_members, missing}`. 409 `{detail: {code: "name_taken", existing_group_id}}` (never auto-merges), 404 `project_not_found` / `project_group_not_found`, 400 wrong mode |
-| `POST` | `/api/global-groups/{group_id}/promote` | `{project_id, project_group_id, mode: "merge"}` | Same, adding to the existing group (`promoted_from` untouched); 404 unknown group |
 
-Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete/promote (when it creates); `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
+**Retired project groups** (`project_group_conversion.py`, run in `SessionCoordinator.initialize()` after the projects load): old `kanban_groups` / `kanban_group_assignments` live on in `ProjectInfo.legacy_groups` (never in the payload, kept on disk by every project write) until converted to global groups `<group> (<project>)` (numeric suffix on a name clash, 100 chars keeping the project part, ordered by project name then group order). A created group records `promoted_from {project_id, group_id}` and a rerun reuses it (no duplicates); a session already in a global group is skipped, missing / ephemeral / unknown-group assignments dropped; the old fields are cleared only after the whole project succeeded. Log: counts only.
+
+Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete and the start-up conversion; `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
 
 ### Follow-up Endpoints (issue #2631)
 
