@@ -75,16 +75,19 @@ describe('notificationTray store', () => {
     expect(store.entries).toEqual([])
   })
 
-  it('markReadAndNavigate removes the entry and returns its sessionId', async () => {
+  it('markReadAndNavigate removes the entry and returns its session, turn and run (#2709)', async () => {
     const { useNotificationTrayStore } = await import('@/stores/notificationTray')
     const store = useNotificationTrayStore()
 
-    store.addEntry('minion_comm', { fromMinion: 'Bob', sessionId: 'minion-42' })
-    const id = store.entries[0].id
+    store.addEntry('minion_comm', { fromMinion: 'Bob', sessionId: 'minion-42', turn: 7, run: 2 })
+    store.addEntry('minion_comm', { fromMinion: 'Bob', sessionId: 'minion-43' })
+    const old = store.entries[0].id
+    const id = store.entries[1].id
 
-    const sessionId = store.markReadAndNavigate(id)
+    expect(store.markReadAndNavigate(old)).toEqual({ sessionId: 'minion-43', turn: null, run: null })
+    const target = store.markReadAndNavigate(id)
 
-    expect(sessionId).toBe('minion-42')
+    expect(target).toEqual({ sessionId: 'minion-42', turn: 7, run: 2 })
     expect(store.entries).toEqual([])
   })
 
