@@ -29,10 +29,9 @@
       <section class="fh-section" aria-labelledby="fh-completed-h" data-testid="fh-completed">
         <div class="fh-h2-row">
           <h2 id="fh-completed-h" class="fh-h2">Completed by project <span class="fh-muted">({{ report.completed_with_actions.total }})</span></h2>
-          <button type="button" class="fh-btn" :disabled="copying" data-testid="fh-copy" @click="copyText">{{ copying ? 'Copying…' : 'Copy as text' }}</button>
+          <CopyIconButton :key="days" label="Copy report as text" testid="fh-copy" :announce="false" error-text="Could not copy. Select the text below instead." :get-text="readReportText" @start="copyState = ''; copyLive = ''" @copied="onCopied" @failed="onCopyFailed" />
         </div>
         <p class="fh-sr" role="status" aria-live="polite" data-testid="fh-copy-live">{{ copyLive }}</p>
-        <p v-if="copyState === 'error'" class="fh-note" data-testid="fh-copy-error">Could not copy. Select the text below instead.</p>
         <details v-if="copied" class="fh-copied" :open="copyState === 'error'" data-testid="fh-copied">
           <summary class="fh-link">{{ copyState === 'error' ? 'Text to copy' : 'Copied text' }}</summary>
           <pre class="fh-pre" data-testid="fh-copied-text">{{ copied }}</pre>
@@ -128,11 +127,12 @@ import {
   ACTIVITY_SERIES, FLOW_SERIES, buildCopyText, buildTiles, closedByText, groupByProject, longDate, periodText, plural, projectLabel,
   sessionLabel, shortDate, stepRows, whoNext,
 } from '@/utils/followupHistory'
+import CopyIconButton from '@/components/common/CopyIconButton.vue'
 import FhChart from './FhChart.vue'
 import FhTitle from './FhTitle.vue'
 
 // Issue #2675: the Report view. ONE request for everything on screen; tiles, lists and both charts read the same response, so they agree.
-// "Copy as text" is the only extra read (complete lists of the two groups, at the click).
+// The copy icon is the only extra read (complete lists of the two groups, at the click).
 const props = defineProps({ days: { type: Number, required: true } })
 const store = useFollowupHistoryStore()
 const actions = inject('fhActions')
@@ -145,53 +145,36 @@ const stepLimit = ref(25)
 const shownSteps = computed(() => steps.value.slice(0, stepLimit.value))
 const reload = () => store.load('report', props.days)
 
-const copying = ref(false)
 const copied = ref('')
 const copyState = ref('') // '' | ok | error
 const copyLive = ref('')
 watch(() => props.days, () => { stepLimit.value = 25; copied.value = ''; copyState.value = ''; reload() }, { immediate: true })
-async function writeClipboard(text) {
-  try { await navigator.clipboard.writeText(text); return true } catch { /* fall through */ }
-  try {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.setAttribute('readonly', '')
-    ta.style.position = 'fixed'
-    ta.style.opacity = '0'
-    document.body.appendChild(ta)
-    ta.select()
-    const ok = document.execCommand('copy')
-    ta.remove()
-    return ok
-  } catch { return false }
-}
-async function copyText() {
+async function readReportText() {
   const r = report.value
-  if (!r || copying.value) return
-  copying.value = true
-  copyState.value = ''
-  copyLive.value = ''
+  if (!r) return null
+  let done, waiting
   try {
     const base = { days: r.days, limit: 200 }
-    const [done, waiting] = await Promise.all([
+    ;[done, waiting] = await Promise.all([
       apiGet('/api/followups/actions', { params: { ...base, status: 'done' } }),
       apiGet('/api/followups/actions', { params: { ...base, status: 'open,snoozed,replied', direction: 'others' } }),
     ])
-    const sortByAction = (list) => [...(list || [])].sort((a, b) => (b.action_count - a.action_count) || String(b.last_action_at).localeCompare(String(a.last_action_at)))
-    copied.value = buildCopyText({
-      period: r.period, days: r.days, completed: sortByAction(done.followups), waiting: sortByAction(waiting.followups),
-      completedTotal: done.total, waitingTotal: waiting.total,
-    })
-    const ok = await writeClipboard(copied.value)
-    copyState.value = ok ? 'ok' : 'error'
-    copyLive.value = ok ? 'Copied the report as text.' : 'Copy failed.'
   } catch {
-    copyState.value = 'error'
     copied.value = ''
-    copyLive.value = 'Could not read the lists to copy.'
-  } finally {
-    copying.value = false
+    throw Object.assign(new Error('read'), { userMessage: 'Could not read the lists to copy.' })
   }
+  if (r !== report.value || r.days !== props.days) return null // the period changed while reading: copy nothing
+  const sortByAction = (list) => [...(list || [])].sort((a, b) => (b.action_count - a.action_count) || String(b.last_action_at).localeCompare(String(a.last_action_at)))
+  copied.value = buildCopyText({
+    period: r.period, days: r.days, completed: sortByAction(done.followups), waiting: sortByAction(waiting.followups),
+    completedTotal: done.total, waitingTotal: waiting.total,
+  })
+  return copied.value
+}
+function onCopied() { copyState.value = 'ok'; copyLive.value = 'Copied the report as text.' }
+function onCopyFailed(e) {
+  copyState.value = 'error'
+  copyLive.value = e?.userMessage || 'Copy failed.'
 }
 </script>
 
