@@ -1,6 +1,7 @@
 <template>
   <AagSection
     kind="completed"
+    collapsible
     title="Completed"
     :description="`Follow-ups closed in the last ${store.keepDays} ${store.keepDays === 1 ? 'day' : 'days'}, newest first. Older ones stay on the Follow-ups page.`"
     empty-text="Nothing was completed recently."

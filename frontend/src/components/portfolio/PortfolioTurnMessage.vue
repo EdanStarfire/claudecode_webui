@@ -1,6 +1,9 @@
 <template>
   <section class="pf-msg" aria-labelledby="pf-msg-h" data-testid="turn-message">
-    <h4 id="pf-msg-h">{{ title }}</h4>
+    <div class="pf-msg-head">
+      <h4 id="pf-msg-h">{{ title }}</h4>
+      <CopyIconButton v-if="text.trim()" :key="`c${turn.number}`" class="pf-copy" :label="markdown || turn.status === 'continued' ? 'Copy final message' : 'Copy latest message'" :get-text="() => text" :partial="!!finalMessage?.truncated" data-testid="turn-message-copy" />
+    </div>
     <div v-if="banner" class="pf-banner" role="alert" :data-kind="banner.kind" data-testid="turn-banner"><b>{{ banner.lead }}</b> {{ banner.text }}</div>
     <template v-if="markdown">
       <div v-if="text" class="pf-md" :class="{ 'pf-spaced': banner }" data-testid="turn-markdown">
@@ -22,6 +25,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import CopyIconButton from '@/components/common/CopyIconButton.vue'
 import MarkdownView from '@/components/common/MarkdownView.vue'
 import { countsLine, formatClock, interruptedBy, messageTitle, rendersMarkdown, snippet300 } from '@/utils/portfolioTurns'
 
@@ -57,7 +61,9 @@ const banner = computed(() => {
 </script>
 
 <style scoped>
-h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-muted); }
+h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--pf-muted); }
+.pf-msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-bottom: 6px; }
+.pf-copy { margin-left: auto; }
 .pf-banner { padding: 8px 12px; border: 2px solid var(--pf-st-error); border-radius: 8px; background: color-mix(in srgb, var(--pf-st-error) 10%, var(--pf-card)); margin-bottom: 8px; overflow-wrap: anywhere; }
 .pf-banner::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
 .pf-banner b { color: var(--pf-text); }
