@@ -370,14 +370,14 @@ function loadVoices() {
 }
 
 const eventOptions = [
-  { key: 'permission_prompt', label: 'Permission prompts' },
+  { key: 'permission_prompt', label: 'Permission prompts and questions' },
   { key: 'task_complete', label: 'Agent task completion' },
   { key: 'session_error', label: 'Session errors' },
   { key: 'minion_comm', label: 'Minion communications (Legion)' }
 ]
 
 const nativeEventOptions = [
-  { key: 'permission_prompt', label: 'Permission prompts' },
+  { key: 'permission_prompt', label: 'Permission prompts and questions' },
   { key: 'task_complete', label: 'Agent task completion' },
   { key: 'session_error', label: 'Session errors' },
   { key: 'minion_comm', label: 'Minion communications (Legion)' },
@@ -386,7 +386,7 @@ const nativeEventOptions = [
 ]
 
 const trayEventOptions = [
-  { key: 'permission_prompt', label: 'Permission prompts' },
+  { key: 'permission_prompt', label: 'Permission prompts and questions' },
   { key: 'task_complete', label: 'Agent task completion' },
   { key: 'session_error', label: 'Session errors' },
   { key: 'minion_comm', label: 'Minion communications (Legion)' },

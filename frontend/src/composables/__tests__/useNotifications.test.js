@@ -77,6 +77,20 @@ describe('useNotifications — tray settings (#1725)', () => {
     expect(body).toBe('Alpha has completed processing')
   })
 
+  it('getEventLabel() words a prompt by kind (#2711)', async () => {
+    const { getEventLabel } = await import('@/composables/useNotifications')
+
+    expect(getEventLabel('permission_prompt', { sessionName: 'Alpha', promptKind: 'question' })).toEqual({
+      title: 'Answer Needed', body: 'Alpha is waiting for your answer',
+    })
+    expect(getEventLabel('permission_prompt', { sessionName: 'Alpha', promptKind: 'permission', toolName: 'Bash' })).toEqual({
+      title: 'Permission Required', body: 'Permission required for Bash',
+    })
+    expect(getEventLabel('permission_prompt', { sessionName: 'Alpha' })).toEqual({
+      title: 'Waiting for You', body: 'Alpha is waiting for you',
+    })
+  })
+
   it('notify() adds a tray entry when only the tray channel is active (sound/native off)', async () => {
     const { updateSettings, notify } = await import('@/composables/useNotifications')
     updateSettings({ trayEnabled: true, soundEnabled: false, ttsEnabled: false, nativeEnabled: false })
