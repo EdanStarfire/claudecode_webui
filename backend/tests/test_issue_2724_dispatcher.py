@@ -795,6 +795,34 @@ class TestBurst:
         assert (await env.summarizer.status())["jobs_today"] == 100
 
 
+class TestBoundedWait:
+    async def test_100_waiting_jobs_hold_no_task_thread_or_text(self, make_env):
+        env = await make_env(session_count=1, delay=0.08)
+        sids = [await env.session(f"s{i}") for i in range(100)]
+        for sid in sids:
+            await env.finish_turn(sid)
+        await env.settle(lambda: env.dispatcher.snapshot()["ready"] > 30 and not env.dispatcher._waiting, timeout=20)
+        d = env.dispatcher
+        # one in flight; the rest are plain records in a dict: no task, no timer, no input text yet
+        assert d.snapshot()["in_flight"] <= 1
+        assert len(d._tasks) <= 6  # the pump, the running job and a result read at most
+        assert all(job.input_text == "" for job in d._ready.values())
+        assert not d._waiting
+        await env.idle(timeout=60)
+        assert len(await env.rows()) == 100
+
+    async def test_a_wait_longer_than_the_bound_is_skipped(self, make_env):
+        env = await make_env(delay=0.6)
+        env.dispatcher.ready_max_wait = 0.2
+        s1, s2 = await env.session("a"), await env.session("b")
+        await env.finish_turn(s1)
+        await env.finish_turn(s2)
+        await env.idle(timeout=10)
+        statuses = {r["session_id"]: r for r in await env.rows()}
+        assert sorted(r["status"] for r in statuses.values()) == ["done", "skipped"]
+        assert next(r for r in statuses.values() if r["status"] == "skipped")["reason"] == "no_summarizer"
+
+
 # ---------------------------------------------------------------------------------------
 # Storage
 # ---------------------------------------------------------------------------------------

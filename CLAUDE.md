@@ -27,7 +27,7 @@ A web interface for the Claude Agent SDK: **Single-Agent Mode** (streaming conve
 Changed files: `uv run ruff check --fix $(git diff --name-only --diff-filter=AM | grep '\.py$')` **Zero violations**: `uv run ruff check src/` must pass; no `# noqa` without PR-level justification. Rule sets (`pyproject.toml`): E, W, F, I, N, UP, B. Line length 100, `target-version = "py311"`, `requires-python >=3.13`; unused imports in `__init__.py` allowed.
 
 # Memory and Context Persistence
-Claude Code's auto-memory is per working directory (it cross-contaminates minions sharing one), so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only). Use history distillation, task messages, `state.json`, archives.
+Claude Code's auto-memory is per working directory, so sessions suppress it (`disable_auto_memory`); `auto_memory_mode = "claude"` re-enables it per session (single-agent only).
 
 # Architecture - Two Processes (Frontend API + Backend)
 
@@ -64,11 +64,10 @@ uv run python main.py --host 0.0.0.0 --debug-all --data-dir test_data --port 800
 uv run python main.py --port 8000                                                   # production
 cd frontend && VITE_BACKEND_PORT=8001 npm run dev   # Vite HMR on :5173, proxies to the Frontend API port
 ```
-Build: `cd frontend && npm run build` (-> `frontend/dist/`).
 `--debug-all` excludes `--debug-all-polling` / `--debug-proxy-capture`.
 
 ## Process Management - REQUIRED PATTERN
-**CRITICAL**: kill processes by PID, never by name. SIGTERM (not `-9`) on Frontend cascades to its auto-started Backend; after a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`). Find with `lsof -i :8001`, stop with `kill <PID>` (Windows: `netstat -ano`, `taskkill`).
+**CRITICAL**: kill processes by PID, never by name. SIGTERM (not `-9`) on Frontend cascades to its auto-started Backend; after a force-kill check for an orphaned Backend (`ps aux | grep "backend.main"`). Find with `lsof -i :8001`, stop with `kill <PID>`.
 
 ### Running Tests
 
@@ -120,7 +119,7 @@ TEST_WORKERS=2 TEST_DIST=load uv run python scripts/test_gate.py --run   # worke
 # Session Configuration and Environment
 
 ## Background-call suppression
-`background_calls` in `~/.config/cc_webui/config.json` (`BackgroundCallsConfig`) maps to env vars applied at launch (`_BACKGROUND_CALL_ENV_MAP`, `backend/claude_sdk.py`). Defaults ON: every flag except the two below (`disable_cron` is the CLI's cron, not our scheduler). Default **off**: `subprocess_env_scrub` (the CLI then forces permission_mode=default) and `dont_inherit_env` (breaks Docker/proxy flows). Per-session `extra_env` has top priority and can set or unset any variable.
+`background_calls` in `~/.config/cc_webui/config.json` (`BackgroundCallsConfig`) maps to env vars applied at launch (`_BACKGROUND_CALL_ENV_MAP`, `backend/claude_sdk.py`). Defaults ON: every flag except the two below. Default **off**: `subprocess_env_scrub` (the CLI then forces permission_mode=default) and `dont_inherit_env` (breaks Docker/proxy flows). Per-session `extra_env` has top priority and can set or unset any variable.
 
 ## Config cascade
 Most session options resolve **Profile -> Template -> Session** (`config_resolution.py`; env in `claude_sdk.py::_resolve_env_vars()`; launch decisions in `session_launcher.py`). Cascade-only opt-in fields emit nothing when `None`/`False` and stay out of `_BACKGROUND_CALL_ENV_MAP`:
@@ -182,11 +181,10 @@ Credentials are **references to vault secrets by name** (`user_token_secret` `xo
 # Global groups
 
 The only session groups; they span projects. Code: `backend/global_group_manager.py` (`data/global_groups.json`, list order = display order, atomic write, corrupt file moved aside), `backend/routers/global_groups.py`.
-- **Membership lives on the session** (`SessionInfo.global_group_id`, in the session payload): at most one group; a dangling id (deleted group, restored archive) reads as ungrouped and readers check it against the definitions. Names: trimmed, 1-100 chars, unique case-insensitively (409); owner-only (no MCP tools).
-- **Eligibility**: any non-ephemeral session, project-less included; ephemeral ones are `rejected` by the batch assign (removal is always allowed). Assigning never touches `project_id`, `ProjectInfo.session_ids`, config, queue, schedules or the Legion hierarchy.
+- **Membership lives on the session** (`SessionInfo.global_group_id`, in the session payload): at most one group; a dangling id (deleted group, restored archive) reads as ungrouped. Names: trimmed, 1-100 chars, unique case-insensitively (409); owner-only (no MCP tools).
+- **Eligibility**: any non-ephemeral session, project-less included; ephemeral ones are `rejected` by the batch assign (removal is always allowed). Assigning never touches `project_id`, config, queue, schedules or the Legion hierarchy.
 - **Batch assign** `PUT /api/global-groups/members` (<= 200 ids) reports partial success per id and emits ONE `global_group_assignment` event; never reuse `project_updated` (its handler refetches every session).
 - **Deletion** removes the definition first, then clears every member (`global_group_assignment` with `group_id: null` + `global_groups_updated`); sessions are never deleted; a project delete leaves them.
-- Old project groups convert at start (`project_group_conversion.py`).
 
 # Follow-ups
 
@@ -204,10 +202,10 @@ The only session groups; they span projects. Code: `backend/global_group_manager
 
 # Docker Proxy (`backend/docker/`)
 
-- **Sidecar lifecycle**: each proxy-enabled Docker session runs `claude-proxy-<launcher pid>-<8 hex>` beside agent container `claude-code-<pid>-<8 hex>` (`claude-docker`). Sidecars carry labels `cc-webui-role=proxy-sidecar` and `cc-webui-proxy-session-id` (deliberately not `cc-webui-session-id`, which marks the agent container). Removal is layered: launcher watcher, `docker_sidecar.reap_session_sidecars` on teardown, `SidecarSweeper` (startup + every 30 min; orphaned unused sidecars past the grace period only).
+- **Sidecar lifecycle**: each proxy-enabled Docker session runs a sidecar `claude-proxy-<pid>-<8 hex>` beside its agent container (`claude-docker`). Sidecars carry labels `cc-webui-role=proxy-sidecar` and `cc-webui-proxy-session-id` (deliberately not `cc-webui-session-id`, which marks the agent container). Removal is layered: launcher watcher, `docker_sidecar.reap_session_sidecars` on teardown, `SidecarSweeper` (startup + every 30 min; orphans past the grace period only).
 - **Routed bodies** (mitmproxy pinned `==11.0.2`; 11.1+ needs Python >= 3.12): `entrypoint.sh` sets `stream_large_bodies` to the routed cap (`PROXY_ROUTED_MAX_BODY_BYTES`, default 64 MiB), no `body_size_limit`: LiteLLM-routed bodies are buffered whole and their model rewritten by `addon.py`; non-routed bodies over 1 MiB stream. An unrewritable declared-JSON routed body gets a structured `proxy_model_rewrite_failed` error, never an unrewritten forward. Buffering is bounded by `PROXY_ROUTED_BUFFER_CONCURRENCY` / `PROXY_ROUTED_BUFFER_WAIT_SECONDS`; `passthrough_models` are not rewritten.
-- **Traffic capture is opt-in and sensitive**: only with `--debug-proxy-capture` (not implied by `--debug-all`). The addon (`ProxyAddon._capture_flow`) redacts a **copy** (credential-named headers/params, every known secret value in raw/encoded/decoded forms, undecodable bodies dropped); never use mitmproxy's `-w`/`-v` (they cannot redact). Log dir `0711`; logs carry no query strings.
-- **Rebuild required** after addon/entrypoint/Dockerfile changes: `docker build -t claude-proxy:local backend/docker/proxy` (only a missing image is auto-built; running sessions keep the old one). `PROXY_E2E_REQUIRED=1` fails the slow e2e tests when mitmproxy is unavailable.
+- **Traffic capture is opt-in and sensitive**: only with `--debug-proxy-capture` (not implied by `--debug-all`). The addon (`ProxyAddon._capture_flow`) redacts a **copy** (credential-named headers/params, every known secret value in raw/encoded/decoded forms, undecodable bodies dropped); never use mitmproxy's `-w`/`-v` (they cannot redact). Logs carry no query strings.
+- **Rebuild required** after addon/entrypoint/Dockerfile changes: `docker build -t claude-proxy:local backend/docker/proxy` (running sessions keep the old image). `PROXY_E2E_REQUIRED=1` fails slow e2e tests without mitmproxy.
 
 # Auditing Future SDK Versions
 
