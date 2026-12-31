@@ -187,9 +187,26 @@ describe('PortfolioView', () => {
     it('no projects', async () => {
       const { getByTestId, getByRole, getAllByRole } = await setup()
       expect(getByTestId('portfolio-timeline').textContent)
-        .toContain('No projects yet. Create a project from the project bar to see it here.')
+        .toContain('No projects yet. Use New project in the options menu to create one.')
       await fireEvent.click(getByRole('button', { name: /Project scope/ }))
       expect(getAllByRole('option').map((o) => o.textContent.replace(/\s+/g, ' ').trim())).toEqual(['All projects 0'])
+    })
+    it('#2715: the control bar and the options panel are available when empty; New project opens the dialog', async () => {
+      const { getByTestId, queryByTestId, ui } = await setup()
+      expect(getByTestId('portfolio-control-bar')).toBeTruthy()
+      await fireEvent.click(getByTestId('portfolio-options-button'))
+      expect(queryByTestId('portfolio-action-browse-deleted')).toBeNull()
+      await fireEvent.click(getByTestId('portfolio-action-new-project'))
+      await flushPromises()
+      expect(ui.activeModal).toBe('create-project')
+    })
+    it('#2715: a project without sessions offers Browse deleted sessions for that project', async () => {
+      const { getByTestId, ui } = await setup({ path: '/portfolio?project=p1', projects: [P('p1', 'Alpha')] })
+      await fireEvent.click(getByTestId('portfolio-options-button'))
+      await fireEvent.click(getByTestId('portfolio-action-browse-deleted'))
+      await flushPromises()
+      expect(ui.activeModal).toBe('deleted-agents')
+      expect(ui.modalData.project.project_id).toBe('p1')
     })
     it('project with no sessions', async () => {
       const { getByTestId } = await setup({ path: '/portfolio?project=p1', projects: [P('p1', 'Alpha')] })

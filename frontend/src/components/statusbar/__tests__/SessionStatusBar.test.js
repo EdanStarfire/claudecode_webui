@@ -203,3 +203,16 @@ describe('SessionStatusBar turn navigation (issue #2030)', () => {
     })
   })
 })
+
+// Issue #2715: the breadcrumb bar no longer loads the schedules; the status bar loads those of its session's project.
+describe('SessionStatusBar schedules (issue #2715)', () => {
+  it('loads the schedules of the session project for the auto-resume badge', async () => {
+    apiMock.get.mockReset()
+    apiMock.get.mockResolvedValue({ schedules: [], has_more: false })
+    const rendered = renderWithStores(SessionStatusBar, { props: { sessionId: SID } })
+    const { useSessionStore } = await import('@/stores/session')
+    useSessionStore(rendered.pinia).sessions.set(SID, makeSession({ session_id: SID, project_id: 'proj-9' }))
+    await flush()
+    expect(apiMock.get.mock.calls.some(([url]) => String(url).startsWith('/api/legions/proj-9/schedules'))).toBe(true)
+  })
+})

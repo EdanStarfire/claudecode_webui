@@ -111,10 +111,9 @@
 
 <script setup>
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useProjectStore, ATTENTION_REASON_ORDER } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
-import { useScheduleStore } from '@/stores/schedule'
 import { useUIStore } from '@/stores/ui'
 import BreadcrumbProjectDropdown from './BreadcrumbProjectDropdown.vue'
 import BreadcrumbSessionDropdown from './BreadcrumbSessionDropdown.vue'
@@ -122,10 +121,8 @@ import BreadcrumbSessionDropdown from './BreadcrumbSessionDropdown.vue'
 const MAX_CRUMB_LENGTH = 100
 
 const router = useRouter()
-const route = useRoute()
 const projectStore = useProjectStore()
 const sessionStore = useSessionStore()
-const scheduleStore = useScheduleStore()
 const uiStore = useUIStore()
 
 const headerEl = ref(null)
@@ -139,31 +136,16 @@ const browsingProject = computed(() => browsingProjectId.value ? projectStore.ge
 
 const activeProjectId = computed(() => sessionStore.currentSession?.project_id || null)
 
-// A project-scoped Portfolio names its own project (an unknown id names none).
-const routeProjectId = computed(() => {
-  if (route.name !== 'portfolio') return null
-  const raw = Array.isArray(route.query.project) ? route.query.project[0] : route.query.project
-  return raw && projectStore.getProject(raw) ? raw : null
-})
-
-// Keep the browsing project in step with the project-scoped Portfolio, else the current session; default to the first project.
+// The bar exists only in the full session view: the browsing project follows the opened session (also when the bar mounts
+// after it), else defaults to the first project.
 watch(activeProjectId, (newId) => {
-  if (newId && !routeProjectId.value) uiStore.setBrowsingProject(newId)
-})
-watch(routeProjectId, (newId, oldId) => {
   if (newId) uiStore.setBrowsingProject(newId)
-  else if (oldId && activeProjectId.value) uiStore.setBrowsingProject(activeProjectId.value) // left the project scope
 }, { immediate: true })
 
 watch(orderedProjects, (projects) => {
   if (!browsingProjectId.value && projects.length > 0) {
     uiStore.setBrowsingProject(projects[0].project_id)
   }
-}, { immediate: true })
-
-// Eager schedule load (the session status bar reads the auto-resume schedule from it)
-watch(browsingProjectId, (projectId) => {
-  if (projectId) scheduleStore.loadSchedules(projectId)
 }, { immediate: true })
 
 const projectSessionCount = computed(() => browsingProject.value?.session_ids?.length || 0)
@@ -243,7 +225,7 @@ function handleDocumentClick(e) {
   if (headerEl.value && headerEl.value.contains(e.target)) return
   projectDropdownOpen.value = false
   sessionDropdownOpen.value = false
-  const anchorId = routeProjectId.value || activeProjectId.value
+  const anchorId = activeProjectId.value
   if (anchorId && uiStore.browsingProjectId !== anchorId) {
     uiStore.setBrowsingProject(anchorId)
   }

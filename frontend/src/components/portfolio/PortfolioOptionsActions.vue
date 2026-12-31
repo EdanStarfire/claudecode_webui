@@ -5,7 +5,9 @@
       <template v-if="single">
         <button type="button" class="pf-opt-btn" data-testid="portfolio-action-new-session" @click="run('new-session')">+ New session</button>
         <button type="button" class="pf-opt-btn" data-testid="portfolio-action-edit-project" @click="run('edit-project')">Edit project</button>
+        <button type="button" class="pf-opt-btn" data-testid="portfolio-action-browse-deleted" @click="run('browse-deleted')">Browse deleted sessions…</button>
       </template>
+      <button type="button" class="pf-opt-btn" data-testid="portfolio-action-new-project" @click="newProject">+ New project</button>
       <button
         type="button"
         class="pf-opt-btn"
@@ -38,6 +40,7 @@ import { computed } from 'vue'
 import { usePortfolioActionsInject } from '@/composables/usePortfolioActions'
 import { usePortfolioPanelInject } from '@/composables/usePortfolioPanel'
 import { useProjectStore } from '@/stores/project'
+import { useUIStore } from '@/stores/ui'
 
 // Issue #2441 (P8): Actions for the current scope: project scope = that project, All = every project in
 // scope. Counts are live (stop: the sessions' states; resume: the persisted snapshot, "?" when unknown).
@@ -45,6 +48,7 @@ import { useProjectStore } from '@/stores/project'
 const actions = usePortfolioActionsInject()
 const panel = usePortfolioPanelInject()
 const projectStore = useProjectStore()
+const uiStore = useUIStore()
 
 const fleet = computed(() => actions.fleet)
 const scopeInfo = computed(() => actions.scopeInfo())
@@ -66,6 +70,7 @@ const resumeTitle = computed(() => {
 
 // focus returns to the ☰ button when the confirmation closes
 const opener = () => document.querySelector('[data-testid="portfolio-options-button"]')
+function newProject() { panel.close(); uiStore.showModal('create-project') }
 function run(key) { panel.close(); actions.runProject(key, scope.value, { returnFocus: opener() }) }
 // Select mode: close the panel first, then the selection bar appears (focus goes to the ☰ button, as for the confirmations)
 function select() { panel.close(); actions.selection.enter() }

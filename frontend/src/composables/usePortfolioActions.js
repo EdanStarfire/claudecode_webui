@@ -206,6 +206,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
     switch (key) {
       case 'new-session': router.push(`/settings/session/__new__/general?project_id=${projectId}`); return
       case 'edit-project': uiStore.showModal('edit-project', { project: p }); return
+      case 'browse-deleted': uiStore.showModal('deleted-agents', { project: p }); return
       case 'only-project': router.push({ path: '/portfolio', query: { project: projectId } }); return
       case 'select-all': selection?.enter(shownIdsOfProject(projectId)); return
       case 'stop-all': fleet.askStop([projectId], { returnFocus }); return

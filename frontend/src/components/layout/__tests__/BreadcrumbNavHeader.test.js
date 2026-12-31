@@ -15,9 +15,10 @@ const routes = [
   { path: '/settings/schedules', name: 'settings', component: stub },
 ]
 
-// Issue #2572: a project-scoped Portfolio makes its project the browsing project.
-async function setup() {
-  const r = renderWithStores(BreadcrumbNavHeader, { routes, initialRoute: '/session/b1' })
+// Issue #2715: the bar exists only in the full session view; its browsing project follows the opened session
+// (also when it mounts after the session is current).
+async function setup(initialRoute = '/session/b1') {
+  const r = renderWithStores(BreadcrumbNavHeader, { routes, initialRoute })
   const pStore = useProjectStore(r.pinia)
   const sStore = useSessionStore(r.pinia)
   const ui = useUIStore(r.pinia)
@@ -32,34 +33,27 @@ async function setup() {
   sStore.currentSessionId = 'b1'
   await r.router.isReady()
   await flushPromises()
-  return { ...r, ui }
+  return { ...r, ui, sStore }
 }
 const crumb = () => document.querySelector('.project-crumb .crumb-text').textContent.trim()
 
-describe('BreadcrumbNavHeader project crumb follows the route (#2572)', () => {
-  it('browsing Beta, opening Alpha\'s Portfolio shows Alpha and survives an outside click', async () => {
+describe('BreadcrumbNavHeader follows the opened session (#2715)', () => {
+  it('shows the project of the opened session and follows a session switch', async () => {
     const r = await setup()
     expect(r.ui.browsingProjectId).toBe('beta')
     expect(crumb()).toBe('Beta Project')
-    await r.router.push('/portfolio?project=alpha'); await flushPromises()
+    r.sStore.currentSessionId = 'a1'; await flushPromises()
     expect(r.ui.browsingProjectId).toBe('alpha')
     expect(crumb()).toBe('Alpha Project')
+  })
+  it('an outside click returns to the session project', async () => {
+    const r = await setup()
+    r.ui.setBrowsingProject('alpha'); await flushPromises()
     await fireEvent.click(document.body); await flushPromises()
-    expect(crumb()).toBe('Alpha Project')
-  })
-  it('leaving the project scope for a session returns to the session project; settings routes leave the crumb alone', async () => {
-    const r = await setup()
-    await r.router.push('/portfolio?project=alpha'); await flushPromises()
-    await r.router.push('/settings/schedules'); await flushPromises()
-    expect(r.ui.browsingProjectId).toBe('beta') // session project (the scope is left)
-    r.ui.setBrowsingProject('alpha')
-    await r.router.push('/'); await flushPromises()
-    expect(r.ui.browsingProjectId).toBe('alpha')
-  })
-  it('an unknown project scope names no project; the crumb link opens the project in the Portfolio', async () => {
-    const r = await setup()
-    await r.router.push('/portfolio?project=gone'); await flushPromises()
     expect(r.ui.browsingProjectId).toBe('beta')
+  })
+  it('the project crumb opens the project in the Portfolio', async () => {
+    const r = await setup()
     await fireEvent.click(document.querySelector('.project-crumb')); await flushPromises()
     expect(r.router.currentRoute.value.fullPath).toBe('/portfolio?project=beta')
   })

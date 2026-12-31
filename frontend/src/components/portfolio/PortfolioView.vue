@@ -5,7 +5,7 @@
       :notice="noticeVisible"
       @dismiss-notice="noticeVisible = false"
     />
-    <PortfolioControlBar v-if="showRows" class="pf-control-area" :counts="statusCounts" :total="counts.total" :grouping-label="viewOptions.groupingLabel.value" />
+    <PortfolioControlBar v-if="loaded" class="pf-control-area" :counts="statusCounts" :total="counts.total" :grouping-label="viewOptions.groupingLabel.value" />
     <PortfolioStintsNotice
       class="pf-notice-area"
       :notice="stints.notice"
@@ -195,7 +195,7 @@ const placeholderText = computed(() => {
   if (uiStore.appDataStatus === 'loading') return 'Loading projects…'
   if (uiStore.appDataStatus === 'failed') return 'Projects could not be loaded.'
   if (projectStore.projects.size === 0) {
-    return 'No projects yet. Create a project from the project bar to see it here.'
+    return 'No projects yet. Use New project in the options menu to create one.'
   }
   return `No sessions in ${scopeName.value} yet.`
 })
