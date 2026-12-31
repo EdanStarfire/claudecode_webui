@@ -56,8 +56,6 @@ test.beforeAll(async () => {
   }
   ids.betaIdle = await createSession(api, ids.beta, 'beta-idle');
 });
-  }
-});
 
 async function open(browser: Browser, theme: Theme, viewport: { width: number; height: number }, hash = '/portfolio', ready = 'Paused on you, 1') {
   const context = await browser.newContext({ viewport });
@@ -224,11 +222,6 @@ test.describe('Portfolio view options (#2440)', () => {
       await context.close();
     });
   }
-    expect(m.qClipped).toBe(true);
-    expect(m.lW).toBeGreaterThan(m.qW);
-    expect(m.lW).toBeGreaterThanOrEqual(60);
-    await context.close();
-  });
 
   test('768 px and wider: range buttons in the bar', async ({ browser }) => {
     const { context, page } = await open(browser, 'light', { width: 768, height: 800 });

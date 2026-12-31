@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { getApi, createProject, createSession, startSession, deleteAllProjects } from '../helpers/api';
+import { getApi, createProject, createSession, startSession, deleteAllProjects, deleteAllGlobalGroups } from '../helpers/api';
 import { applyThemeOnLoad } from './helpers/contrast';
 
 /**
@@ -30,6 +30,7 @@ const OVERRIDES: Record<string, (s: any) => any> = {
 test.beforeAll(async () => {
   api = await getApi();
   await deleteAllProjects(api);
+  await deleteAllGlobalGroups(api);
   ids.project = await createProject(api, 'Reach Project');
   ids.lead = await createSession(api, ids.project, 'lead-planner');
   ids.kid = await createSession(api, ids.project, 'kid-running');
@@ -260,7 +261,7 @@ for (const vp of SIZES) {
     test('R11 session menu: every overview item has an entry; Edit and Manage open, Show last turn opens the panel', async ({ browser }) => {
       const { context, page } = await open(browser, vp.size);
       await menuBtn(sess(page, ids.stopped)).click();
-      for (const k of ['open', 'show-turn', 'select', 'start', 'edit', 'manage', 'new-from-config', 'move:' + ids.group]) await expect(item(page, k)).toBeVisible();
+      for (const k of ['open', 'show-turn', 'select', 'start', 'edit', 'manage', 'new-from-config', 'gmove:' + ids.group]) await expect(item(page, k)).toBeVisible();
       await page.keyboard.press('Escape');
       await menuBtn(sess(page, ids.unread)).click();
       await expect(item(page, 'mark-read')).toBeVisible();

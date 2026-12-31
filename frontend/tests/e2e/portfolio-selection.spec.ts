@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { getApi, createProject, createSession, startSession, deleteAllProjects } from '../helpers/api';
+import { getApi, createProject, createSession, startSession, deleteAllProjects, deleteAllGlobalGroups } from '../helpers/api';
 import { THEMES, applyThemeOnLoad, currentTheme, type Theme } from './helpers/contrast';
 
 /**
@@ -26,6 +26,7 @@ let seq = 0;
 test.beforeAll(async () => {
   api = await getApi();
   await deleteAllProjects(api);
+  await deleteAllGlobalGroups(api);
 });
 
 async function seed(name: string, active: number, stopped: number) {
