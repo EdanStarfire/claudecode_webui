@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from backend import message_history_reader
 from backend.cold_scan import ColdScanManager
 from backend.config_manager import PerformanceConfig
 from backend.history_search import SearchCaps, SearchPage
@@ -278,8 +279,8 @@ async def test_waiter_cap_raises_busy_and_queued_job_never_starts():
         t0 = time.monotonic()
         with pytest.raises(SearchBusyError):
             await m.search("b", queued, "needle", None, caps)
-        waited = time.monotonic() - t0
-        assert 1.5 < waited < 4.0
+        # lower bound only: the cap really waited out its slack (an upper bound is machine speed)
+        assert time.monotonic() - t0 > 1.5
         assert m.timed_out == 1
         blocker.release.set()
         await hold
@@ -316,17 +317,15 @@ async def test_pools_are_separate_from_cold_scans_and_default_executor():
         await _until(lambda: cold.running == 1)
         fast = FakeReader()
         fast.release.set()
-        t0 = time.monotonic()
         assert (await search.search("s", fast, "needle", None, CAPS)).results
-        assert time.monotonic() - t0 < 1.0
+        assert not cold_task.done()  # answered while the cold pool was still saturated
 
         # saturate the search pool; the cold pool and the default executor still answer
         blocker = FakeReader("b")
         hold = asyncio.ensure_future(search.search("x", blocker, "block", None, SearchCaps(max_wall_s=30)))
         await _until(blocker.started.is_set)
-        t0 = time.monotonic()
         assert await asyncio.to_thread(lambda: 42) == 42
-        assert time.monotonic() - t0 < 0.5
+        assert not hold.done()  # answered while the search pool was still saturated
         gate.set()
         await cold_task
         blocker.release.set()
@@ -353,7 +352,7 @@ def test_search_workers_roundtrips_through_app_config():
 
 
 @pytest.mark.asyncio
-async def test_real_reader_wall_cap_is_enforced_in_the_pool(tmp_path):
+async def test_real_reader_wall_cap_is_enforced_in_the_pool(tmp_path, monkeypatch):
     path = tmp_path / "messages.jsonl"
     with open(path, "w", encoding="utf-8") as f:
         for i in range(3000):
@@ -361,18 +360,26 @@ async def test_real_reader_wall_cap_is_enforced_in_the_pool(tmp_path):
     reader = FileMessageHistoryReader(path)
     real = reader._try_json
 
+    # Virtual clock for the scan's time cap: each line costs exactly 10 ms of scan time, so the
+    # cap trips after ~30 lines whatever the machine speed or load (a real sleep made the result
+    # depend on scheduling). The reader and the pool are real.
+    virtual = [0.0]
+    clock = SimpleNamespace(
+        monotonic=lambda: virtual[0], perf_counter=time.perf_counter, sleep=time.sleep
+    )
+
     def slow(line):
-        time.sleep(0.01)
+        virtual[0] += 0.01
         return real(line)
+
+    monkeypatch.setattr(message_history_reader, "time", clock)
 
     reader._try_json = slow
     m = SearchScanManager(workers=2)
     try:
-        t0 = time.monotonic()
         page = await m.search(
             "k", reader, "needle", None, SearchCaps(max_results=10**6, max_wall_s=0.3)
         )
-        assert time.monotonic() - t0 < 1.5
         assert page.stopped_by == "time" and 0 < len(page.results) < 3000
         assert page.next_cursor
     finally:
