@@ -26,7 +26,7 @@
           :turn="showTurn ? turn : null"
           :latest="entry?.latest || 0"
           :now-ms="now"
-          :unread="unreadRing"
+          :archived="archivedRun"
           :can-mark-read="ctl.canMarkRead.value"
           :fallback-status="sessionStatus"
           :headline-text="stateHeadline"
@@ -295,7 +295,6 @@ const showTurn = computed(() => viewState.value === 'ready' && !!turn.value && !
 const busy = computed(() => viewState.value === 'loading' || (viewState.value === 'ready' && !showTurn.value))
 const stateHeadline = computed(() => ({ loading: 'Loading…', empty: 'No turns yet', error: 'Could not load turns', unsupported: 'History format not supported', archive_missing: 'Archive not found' }[viewState.value] || ''))
 const bodyLabel = computed(() => (ctl.state.number ? `Turn ${ctl.state.number} contents` : 'Turn contents'))
-const unreadRing = computed(() => ctl.isLatest.value && ctl.canMarkRead.value)
 const notes = computed(() => (showTurn.value ? turnNotes(turn.value, ctl.previousTurn.value, lookupTurn, ctl.waitingOn.value) : []))
 const lookupTurn = (n) => entry.value?.turns.get(n) ?? entry.value?.headlines.get(n) ?? null
 const prompts = ctl.shownPrompts

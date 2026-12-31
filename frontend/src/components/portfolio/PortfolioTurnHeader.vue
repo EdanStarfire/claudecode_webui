@@ -1,7 +1,7 @@
 <template>
-  <header class="pf-tp-head" data-testid="turn-header">
+  <header class="pf-tp-head" :class="`pf-hs-${accent}`" :title="accentLabel" data-testid="turn-header" :data-session-state="accent">
     <div class="pf-tp-r1">
-      <PortfolioStatusDot :status="visual" :unread="unread" />
+      <span class="pf-sr" data-testid="turn-session-state">{{ accentLabel }}</span>
       <h2 :id="titleId" class="pf-tp-name" data-testid="turn-name">{{ name }}</h2>
       <span v-if="project" class="pf-tp-proj pf-hide-sm">{{ project }}</span>
       <span class="pf-sr" role="status" aria-live="polite" data-testid="turn-new-live">{{ newerText }}</span>
@@ -119,10 +119,10 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { permissionModeIcon } from '@/utils/permissionModes'
-import PortfolioStatusDot from './PortfolioStatusDot.vue'
 import PortfolioMenuButton from './PortfolioMenuButton.vue'
 import PortfolioTurnRef from './PortfolioTurnRef.vue'
-import { OPEN_SESSION_LABEL, elapsedSeconds, formatDateTime, formatDuration, headlineFor, startedBy, turnStatusLabel, turnVisual } from '@/utils/portfolioTurns'
+import { bucketOfStatusKey, BUCKET_LABELS } from '@/utils/sessionBucket'
+import { OPEN_SESSION_LABEL, elapsedSeconds, formatDateTime, formatDuration, headlineFor, startedBy, turnStatusLabel } from '@/utils/portfolioTurns'
 
 // Issue #2460: header of the turn panel: status shape + name + project, meta line, headline, icon buttons.
 const props = defineProps({
@@ -133,7 +133,8 @@ const props = defineProps({
   turn: { type: Object, default: null },
   latest: { type: Number, default: 0 },
   nowMs: { type: Number, default: 0 },
-  unread: { type: Boolean, default: false },
+  // issue #2682: an archived run reads gray whatever the live session does
+  archived: { type: Boolean, default: false },
   canMarkRead: { type: Boolean, default: false },
   fallbackStatus: { type: Object, default: null },
   headlineText: { type: String, default: '' },
@@ -172,7 +173,9 @@ const newerText = computed(() => {
 function onNewer(e) { emit(e.shiftKey ? 'jump-newest' : 'step', ...(e.shiftKey ? [] : [1])) }
 const reasonId = `${props.titleId}-layout-reason`
 
-const visual = computed(() => (props.turn ? turnVisual(props.turn) : props.fallbackStatus || turnVisual(null)))
+// issue #2682: the header takes the SESSION's state colour (never the viewed turn's); the state is a tooltip and screen reader text
+const accent = computed(() => (props.archived ? 'archived' : bucketOfStatusKey(props.fallbackStatus?.key)))
+const accentLabel = computed(() => (accent.value === 'archived' ? 'Archived run' : `Session state: ${BUCKET_LABELS[accent.value]}`))
 const statusText = computed(() => turnStatusLabel(props.turn))
 const by = computed(() => startedBy(props.turn))
 const dur = computed(() => {
@@ -195,7 +198,13 @@ const headline = computed(() => props.headlineText || (props.turn ? headlineFor(
 </script>
 
 <style scoped>
-.pf-tp-head { flex: none; padding: 8px 14px; background: var(--pf-header); border-bottom: 1px solid var(--pf-line); }
+.pf-tp-head { --pf-muted: color-mix(in srgb, var(--pf-text) 97%, var(--pf-bg)); --pf-hs: var(--pf-st-stopped); --pf-hs-pct: var(--pf-tint-head); flex: none; padding: 8px 14px; background: color-mix(in srgb, var(--pf-hs) var(--pf-hs-pct), var(--pf-bg)); border-bottom: 1px solid var(--pf-line); box-shadow: inset 0 -3px 0 var(--pf-hs); }
+/* issue #2682: running purple, waiting yellow, error red (strong tint), idle green, off / archived gray (a little fainter) */
+.pf-hs-working { --pf-hs: var(--pf-st-processing);  }
+.pf-hs-waiting { --pf-hs: var(--pf-st-paused);  }
+.pf-hs-error { --pf-hs: var(--pf-st-error);  }
+.pf-hs-idle { --pf-hs: var(--pf-st-idle); }
+.pf-hs-off, .pf-hs-archived { --pf-hs: var(--pf-st-stopped); --pf-hs-pct: var(--pf-tint-head-off); }
 .pf-tp-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pf-tp-name { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-tp-proj { color: var(--pf-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

@@ -1,5 +1,6 @@
 <template>
-  <div class="header-row1">
+  <div class="header-row1" :class="{ 'has-accent': accentActive }" :style="accentStyle" :title="accentTitle" data-testid="header-accent" :data-accent="accentActive ? accentStates.join(' ') || 'none' : null">
+    <span class="pf-sr" role="status" aria-live="polite" data-testid="header-accent-live">{{ accentText }}</span>
     <div class="header-brand">
       <img class="header-logo" src="/favicon-32x32.png" alt="ccWebUI logo" width="20" height="20">
       <h1 class="header-title">ccWebUI</h1>
@@ -91,6 +92,8 @@ import AtAGlanceButton from './AtAGlanceButton.vue'
 import PortfolioViewSwitch from './PortfolioViewSwitch.vue'
 import FollowupsButton from './FollowupsButton.vue'
 import { useLongPress } from '@/composables/useLongPress'
+import { accentGradient } from '@/utils/accentGradient'
+import { presentAccentBuckets, BUCKET_LABELS } from '@/utils/sessionBucket'
 import { flushDebugBuffer } from '@/composables/useDebugBuffer'
 
 const uiStore = useUIStore()
@@ -182,6 +185,20 @@ const CONNECTION_LABELS = {
 }
 const connectionAriaLabel = computed(() => `Connection status: ${CONNECTION_LABELS[combinedConnectionState.value]}`)
 
+// Issue #2682: the bar takes the colour of the fleet states that are present (never counts). No accent before the
+// first load or while the backend cannot be reached, so it never reads as "nothing running".
+const accentActive = computed(() => uiStore.appDataStatus === 'loaded'
+  && wsStore.uiState === 'connected' && !backendChannelState.value)
+const accentStates = computed(() => (accentActive.value ? presentAccentBuckets(sessionStore.sessions.values()) : []))
+const accentStyle = computed(() => (accentActive.value ? { '--hdr-accent-line': accentGradient(accentStates.value) } : null))
+const accentText = computed(() => {
+  if (!accentActive.value) return ''
+  return accentStates.value.length
+    ? `Fleet states present: ${accentStates.value.map((b) => BUCKET_LABELS[b]).join(', ')}`
+    : 'Fleet states present: none running, waiting or in error'
+})
+const accentTitle = computed(() => accentText.value || null)
+
 // Issue #1931: right-click/long-press the connection indicator to submit the debug ring buffer.
 const justSubmitted = ref(false)
 let justSubmittedTimer = null
@@ -246,7 +263,20 @@ function toggleAudit() {
   padding: 0 16px;
   flex-shrink: 0;
   z-index: 100;
+  position: relative;
 }
+
+/* Issue #2682: muted tint (--pf-tint-bar) and a 2 px line in full colour along the bottom edge, both drawn from the same
+   gradient in pseudo-elements, so the 42 px height and the controls' stacking do not change. */
+.header-row1.has-accent { background: var(--bs-body-bg); }
+.header-row1.has-accent::before,
+.header-row1.has-accent::after { content: ''; position: absolute; left: 0; right: 0; pointer-events: none; background: var(--hdr-accent-line); }
+.header-row1.has-accent::before { top: 0; bottom: 0; opacity: var(--pf-tint-bar); }
+.header-row1.has-accent::after { bottom: 0; height: 3px; }
+/* icons that carry their own hue (link blue, theme toggle) take the body-text colour on a tint so they hold 3:1 on every state mix */
+.header-row1.has-accent .settings-btn, .header-row1.has-accent .nav-active, .header-row1.has-accent .theme-toggle-btn { color: var(--bs-emphasis-color); }
+.header-row1 > * { position: relative; z-index: 1; }
+.header-row1 > .pf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .header-brand {
   display: flex;

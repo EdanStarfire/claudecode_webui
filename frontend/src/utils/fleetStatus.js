@@ -1,5 +1,6 @@
 import { finishedAtMs } from './atAGlance'
 import { stateSinceMs } from './sessionRules'
+import { stateBucket } from './sessionBucket'
 
 // Issue #2681: the fleet status line of At a Glance. Pure functions over the session list the page already covers
 // (non-ephemeral, same assignment as Blocking / Unread), the fleet activity map and the clock. Each session is in exactly one count.
@@ -9,20 +10,7 @@ export const QUIET_MAX = 120
 export const QUIET_DEFAULT = 10
 
 /** Exclusive state of a session: working (processing or starting), waiting (prompt), error, idle (started, not processing), off. */
-export function fleetState(session) {
-  switch (session?.state) {
-    case 'starting':
-      return 'working'
-    case 'active':
-      return session.is_processing ? 'working' : 'idle'
-    case 'paused':
-      return 'waiting'
-    case 'error':
-      return 'error'
-    default:
-      return 'off' // created, terminated, terminating
-  }
-}
+export const fleetState = stateBucket // the one shared rule (utils/sessionBucket.js), also the top bar accent
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v * 1000 : null)
 
