@@ -252,10 +252,8 @@ test.describe('Portfolio actions evidence (#2441)', () => {
       const s = await seed('evidence', 5, 2);
       const [idle, running, paused, errored, unread] = s.act;
       const [stopped1, stopped2] = s.stop;
-      const g = await api.post(`/api/projects/${s.projectId}/kanban-groups`, { data: { name: 'Review' } });
-      const groups = (await g.json()).project?.kanban_groups ?? [];
-      const gid = groups[groups.length - 1]?.group_id;
-      if (gid) await api.put(`/api/projects/${s.projectId}/sessions/${idle}/kanban-group`, { data: { group_id: gid } });
+      const gid = (await (await api.post('/api/global-groups', { data: { name: 'Review' } })).json()).group.group_id;
+      await api.put('/api/global-groups/members', { data: { session_ids: [idle], group_id: gid } });
       // display states the mock SDK cannot produce in a stable way (and a stopped snapshot for Resume)
       const rewrite = async (p: Page) => {
         await p.route('**/api/sessions', async (route) => {
@@ -316,13 +314,13 @@ test.describe('Portfolio actions evidence (#2441)', () => {
         await item(page, 'stop').click();
         await frame(page, theme, 'toast: failure persists', frames, clipH, /Could not stop/);
 
-        // custom group menu
+        // global group menu
         await openPanel(page);
-        await page.locator('label.pf-opt-radio', { hasText: 'Custom group' }).click();
+        await page.locator('label.pf-opt-radio', { hasText: 'Global group' }).click();
         await page.keyboard.press('Escape');
-        const group = page.locator('[data-testid=portfolio-group-row][data-group-kind=custom]').first();
+        const group = page.locator('[data-testid=portfolio-group-row][data-group-kind=global]').first();
         await menuBtn(group).click();
-        await frame(page, theme, 'custom group menu', frames, clipH, /Rename group/);
+        await frame(page, theme, 'global group menu', frames, clipH, /Rename/);
         await page.keyboard.press('Escape');
 
         // edit page: timing note (stopped, active)

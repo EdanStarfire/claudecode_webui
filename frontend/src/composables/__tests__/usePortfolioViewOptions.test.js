@@ -96,7 +96,7 @@ describe('collapse sets', () => {
     c.toggle('status', 'st:idle')
     expect([...c.collapsedFor('project')]).toEqual(['p:a'])
     expect([...c.collapsedFor('status')]).toEqual(['st:idle'])
-    expect([...c.collapsedFor('custom')]).toEqual([])
+    expect([...c.collapsedFor('global')]).toEqual([])
   })
   it('collapse all: groups plus parents (hierarchy); groups only in a flat model; expand all clears', () => {
     const c = createPortfolioCollapse()

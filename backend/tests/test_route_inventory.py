@@ -37,7 +37,8 @@ Issue #2638 added 1 route: GET /api/schedule-health (problem schedules of all pr
 Issue #2639 added 1 route: GET /api/digest (At a Glance digest).
 Issue #2651 added 1 route: GET /api/analytics/usage-recovery (read-only usage recovery report).
 Issue #2672 added 3 routes: GET /api/followups/{closed,actions,report} (fleet-wide follow-up history).
-Issue #2554 added 2 routes: POST /api/global-groups/promote, POST /api/global-groups/{group_id}/promote.
+Issue #2554 added 2 routes (POST /api/global-groups/promote, .../{group_id}/promote); issue #2701
+removed them with the 5 project group routes (net -7).
 """
 
 
@@ -65,7 +66,7 @@ def test_route_count_unchanged():
     from backend.web_server import create_app
     app = create_app()
     api_routes_count = _count_api_routes(app)
-    assert api_routes_count == 250, (
+    assert api_routes_count == 243, (
         f"Expected 164 Backend routes post-#498 split (core.py's 3 browser routes "
         f"stayed Frontend-side only; config.py now has its own 2 backend-owned routes "
         f"here PLUS 2 more on the Frontend side doing merged-read/split-write; poll.py's "

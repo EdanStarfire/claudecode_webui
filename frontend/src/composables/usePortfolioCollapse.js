@@ -5,7 +5,7 @@ import { readCollapse, writeCollapse } from '@/utils/portfolioPersist'
 // Collapse state (issue #2429, reworked by #2440): one key set per grouping (so switching groupings keeps
 // each state). Issue #2462: persisted per browser (`webui-portfolio-collapse`), so it survives leaving the page
 // and reloads; ids that no longer exist are pruned once the app data has loaded (`prune`).
-// Keys: `p:` / `st:` / `cg:` group keys, `s:` session keys (hierarchy only).
+// Keys: `p:` / `st:` / `gg:` group keys, `s:` session keys (hierarchy only).
 export const PORTFOLIO_COLLAPSE = Symbol('portfolio-collapse')
 
 export function createPortfolioCollapse() {

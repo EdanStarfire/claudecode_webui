@@ -32,7 +32,7 @@ export function readCollapse() {
 
 /**
  * Predicate for `prune`: does the entity behind a collapse key still exist? Keys: `p:<project>` (also the
- * synthetic no-project group), `st:<status>`, `cg:<project>:<group>`, `gg:<group>` / `gg:none` and `s:<session>`; unknown shapes are dropped.
+ * synthetic no-project group), `st:<status>`, `gg:<group>` / `gg:none` and `s:<session>`; unknown shapes (including the retired `cg:` project group keys) are dropped.
  */
 export function collapseKeyExists({ projects, sessions, globalGroups = null, globalLoaded = false }) {
   return (key) => {
@@ -44,14 +44,6 @@ export function collapseKeyExists({ projects, sessions, globalGroups = null, glo
       return id === GLOBAL_NONE_ID || !globalLoaded || (globalGroups || []).some((g) => g.group_id === id)
     }
     if (key.startsWith('s:')) return sessions.has(key.slice(2))
-    if (key.startsWith('cg:')) {
-      const [pid, gid] = [key.slice(3).split(':')[0], key.slice(3).split(':').slice(1).join(':')]
-      if (pid === NO_PROJECT_ID) return true
-      const project = projects.get(pid)
-      if (!project) return false
-      if (!gid || gid === 'unassigned' || gid === '__none__') return true
-      return (project.kanban_groups || []).some((g) => g.group_id === gid)
-    }
     return false
   }
 }

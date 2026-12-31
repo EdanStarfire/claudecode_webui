@@ -37,9 +37,8 @@ test.beforeAll(async () => {
   ids.stopped = await createSession(api, ids.project, 'solo-stopped');
   ids.live = await createSession(api, ids.project, 'single_turn');
   await startSession(api, ids.live);
-  const group = await (await api.post(`/api/projects/${ids.project}/kanban-groups`, { data: { name: 'Next' } })).json();
-  ids.group = group.project.kanban_groups.at(-1).group_id;
-  await api.put(`/api/projects/${ids.project}/sessions/${ids.lead}/kanban-group`, { data: { group_id: ids.group } });
+  ids.group = (await (await api.post('/api/global-groups', { data: { name: 'Next' } })).json()).group.group_id;
+  await api.put('/api/global-groups/members', { data: { session_ids: [ids.lead], group_id: ids.group } });
 });
 
 async function open(browser: any, size: { width: number; height: number }) {
@@ -154,15 +153,15 @@ for (const vp of SIZES) {
         const sortOpts = await page.getByTestId('portfolio-view-sort-select').locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
         expect(sortOpts).toEqual(expect.arrayContaining(['created', 'name', 'activity', 'quiet']));
         const groupOpts = await page.getByTestId('portfolio-view-group-select').locator('option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
-        expect(groupOpts).toEqual(expect.arrayContaining(['project', 'status', 'custom', 'none']));
+        expect(groupOpts).toEqual(expect.arrayContaining(['project', 'status', 'global', 'none']));
       } else {
         for (const k of ['created', 'name', 'activity', 'quiet']) await expect(page.getByTestId(`portfolio-view-sort-${k}`)).toBeVisible();
-        for (const k of ['project', 'status', 'custom', 'none']) await expect(page.getByTestId(`portfolio-view-group-${k}`)).toBeVisible();
+        for (const k of ['project', 'status', 'global', 'none']) await expect(page.getByTestId(`portfolio-view-group-${k}`)).toBeVisible();
       }
       await pickView(page, 'sort', 'name');
       if (!phone) await expect(page.getByTestId('portfolio-view-sort-name')).toBeChecked();
-      await pickView(page, 'group', 'custom');
-      await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name')).toContainText([/Next/, /Unassigned/]);
+      await pickView(page, 'group', 'global');
+      await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name')).toContainText([/Next/, /No global group/]);
       await pickView(page, 'group', 'status');
       await expect(page.locator('[data-testid=portfolio-group-row] .pf-group-name').first()).toBeVisible();
       await pickView(page, 'group', 'none');
@@ -183,18 +182,19 @@ for (const vp of SIZES) {
       await context.close();
     });
 
-    test('R7 filter by custom group (#2507): the panel lists the groups plus Unassigned, filters and Clear restores', async ({ browser }) => {
+    test('R7 filter by global group: the panel lists the groups plus No global group, filters and Clear restores', async ({ browser }) => {
       const { context, page } = await open(browser, vp.size);
       await openPanel(page);
-      await expect(page.getByTestId('portfolio-options-groups')).toBeVisible();
-      await page.getByTestId(`portfolio-group-cg:${ids.project}:${ids.group}`).click();
+      await expect(page.getByTestId('portfolio-options-global-filter')).toBeVisible();
+      await expect(page.getByTestId('portfolio-options-groups')).toHaveCount(0); // project groups are retired
+      await page.getByTestId(`portfolio-global-filter-gg:${ids.group}`).click();
       await expect(sessionRows(page)).toHaveCount(1);
       await expect(sess(page, ids.lead)).toBeVisible();
-      await page.getByTestId(`portfolio-group-cg:${ids.project}:unassigned`).click();
+      await page.getByTestId('portfolio-global-filter-gg:none').click();
       await expect(sessionRows(page)).toHaveCount(5);
-      await page.getByTestId(`portfolio-group-cg:${ids.project}:${ids.group}`).click();
+      await page.getByTestId(`portfolio-global-filter-gg:${ids.group}`).click();
       await expect(sessionRows(page)).toHaveCount(4);
-      await page.getByTestId('portfolio-groups-clear').click();
+      await page.getByTestId('portfolio-global-groups-clear').click();
       await expect(sessionRows(page)).toHaveCount(5);
       expect(await noHScroll(page)).toBe(true);
       await context.close();

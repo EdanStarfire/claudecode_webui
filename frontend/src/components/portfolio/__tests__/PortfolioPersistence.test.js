@@ -137,10 +137,11 @@ describe('collapse persistence (#2462)', () => {
 
   it('collapseKeyExists knows each key shape', () => {
     const exists = collapseKeyExists({
-      projects: new Map([['p1', { kanban_groups: [{ group_id: 'g1' }] }]]), sessions: new Map([['s1', {}]]),
+      projects: new Map([['p1', {}]]), sessions: new Map([['s1', {}]]),
     })
-    expect(['p:p1', 'p:__none__', 'st:idle', 's:s1', 'cg:p1:g1', 'cg:p1:unassigned', 'cg:__none__'].map(exists)).toEqual(Array(7).fill(true))
-    expect(['p:x', 'st:x', 's:x', 'cg:x:g1', 'cg:p1:x', 'zz'].map(exists)).toEqual(Array(6).fill(false))
+    expect(['p:p1', 'p:__none__', 'st:idle', 's:s1', 'gg:none'].map(exists)).toEqual(Array(5).fill(true))
+    // the retired project group keys (issue #2701) are pruned
+    expect(['p:x', 'st:x', 's:x', 'cg:p1:g1', 'cg:p1:unassigned', 'cg:__none__', 'zz'].map(exists)).toEqual(Array(7).fill(false))
   })
 })
 

@@ -119,10 +119,10 @@ describe('options badge (AC3, T3)', () => {
     await fireEvent.click(r.getByTestId('portfolio-view-density-normal'))
     expect(badge(r)).toBeUndefined()
   })
-  it('the helper counts search, status, groups, grouping, sort, direction, density and range', () => {
+  it('the helper counts search, status, global groups, grouping, sort, direction, density and range', () => {
     const d = { grouping: 'project', sort: 'created', density: 'normal', range: '2w' }
     expect(changedOptionsCount(d)).toBe(0)
-    expect(changedOptionsCount({ ...d, query: ' x ', status: 'idle', groups: 2, globalGroups: 1, grouping: 'status', sort: 'name', sortReversed: true, density: 'compact', range: '1d' })).toBe(10)
+    expect(changedOptionsCount({ ...d, query: ' x ', status: 'idle', globalGroups: 1, grouping: 'status', sort: 'name', sortReversed: true, density: 'compact', range: '1d' })).toBe(8)
     expect(changedOptionsCount({ ...d, range: undefined })).toBe(0)
   })
 })

@@ -2,7 +2,6 @@
   <div :id="id" class="pf-options-panel" role="group" aria-label="Options" data-testid="portfolio-options-panel">
     <PortfolioOptionsSearch />
     <PortfolioOptionsStatus :counts="counts" />
-    <PortfolioOptionsGroups />
     <PortfolioOptionsGlobalFilter />
     <PortfolioOptionsGlobalGroups />
     <PortfolioOptionsView />
@@ -16,7 +15,6 @@
 import PortfolioOptionsSearch from './PortfolioOptionsSearch.vue'
 import PortfolioOptionsStatus from './PortfolioOptionsStatus.vue'
 import PortfolioOptionsKey from './PortfolioOptionsKey.vue'
-import PortfolioOptionsGroups from './PortfolioOptionsGroups.vue'
 import PortfolioOptionsGlobalFilter from './PortfolioOptionsGlobalFilter.vue'
 import PortfolioOptionsGlobalGroups from './PortfolioOptionsGlobalGroups.vue'
 import PortfolioOptionsView from './PortfolioOptionsView.vue'

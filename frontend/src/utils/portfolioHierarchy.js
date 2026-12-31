@@ -3,7 +3,7 @@
 import { NO_PROJECT_ID, assignSessions, isProcessing } from '@/utils/portfolioScope'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { activityMs } from '@/utils/portfolioLabels'
-import { NO_PROJECT_NAME, groupByCustom, groupByGlobal, groupByProject, groupByStatus, isHierarchical, sessionGlobalGroup } from '@/utils/portfolioGrouping'
+import { NO_PROJECT_NAME, groupByGlobal, groupByProject, groupByStatus, isHierarchical, sessionGlobalGroup } from '@/utils/portfolioGrouping'
 
 export { NO_PROJECT_ID, assignSessions }
 export { NO_PROJECT_NAME }
@@ -73,7 +73,7 @@ function layout(lists, hier, compare) {
  * @param {object[]} p.projects ordered projects
  * @param {object[]} p.sessions all sessions
  * @param {string} p.scope 'all' or a project id
- * @param {Set<string>} p.collapsed keys (`p:<id>` / `st:<status>` / `cg:<project>:<group>` / `s:<id>`)
+ * @param {Set<string>} p.collapsed keys (`p:<id>` / `st:<status>` / `gg:<group>` / `s:<id>`)
  * @param {(a: object, b: object) => number} p.compare sibling order
  * @param {(id: string) => boolean} [p.isUnread]
  * @param {((session: object, project: {id: string, name: string}) => boolean) | null} [p.filter]
@@ -82,8 +82,8 @@ function layout(lists, hier, compare) {
  *   Group collapse is honoured, `s:` keys are neither read nor written; `collapsed` is never mutated.
  *   The predicate gets the session's PROJECT whatever the grouping.
  * @param {{group_id: string, name: string}[]} [p.globalGroups] issue #2551: ordered global group definitions (`global` grouping and the row chips)
- * @param {'project'|'status'|'custom'|'global'|'none'} [p.grouping] issue #2440. Hierarchy (parents, carets, `s:`
- *   collapse) exists in project and none only; status and custom are always flat; none emits no group rows
+ * @param {'project'|'status'|'global'|'none'} [p.grouping] issue #2440. Hierarchy (parents, carets, `s:`
+ *   collapse) exists in project and none only; status and global are always flat; none emits no group rows
  *   (per-project parent trees, roots of all projects sorted together).
  * @returns {{rows: object[], counts: {sessions: number, processing: number},
  *           byProject: Map<string, {sessions: number, processing: number}>, shown: number, filtered: boolean,
@@ -109,7 +109,6 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
   }
   let groups
   if (grouping === 'status') groups = groupByStatus(projGroups.flatMap((g) => g.list), isUnread)
-  else if (grouping === 'custom') groups = groupByCustom(projects, assigned, scope)
   else if (grouping === 'global') groups = groupByGlobal(globalGroups, assigned, projGroups.flatMap((g) => g.list))
   else groups = projGroups
 
@@ -152,8 +151,9 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
   for (const g of groups) {
     g.totalCount = g.list.length
     if (filter) g.list = g.list.filter((s) => filter(s, projectOf.get(s.session_id)))
-    // Global: an empty defined group stays visible under All without a filter (user-managed); "No global group" never.
-    const keepEmpty = grouping === 'global' ? scope === 'all' && !filter && !g.synthetic : !filter && grouping === 'project'
+    // Global: an empty defined group stays visible (in any scope) without a filter (user-managed, so sessions of a single
+    // project can be moved into it); "No global group" never.
+    const keepEmpty = grouping === 'global' ? !filter && !g.synthetic : !filter && grouping === 'project'
     if (!g.list.length && !keepEmpty) continue
     shown += g.list.length
     byProject.set(g.id, countOf(g.list))
@@ -162,7 +162,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     const items = g.list.map((s) => ({ id: s.session_id, status: displayStatus(s).key, activityMs: activityMs(s) }))
     const expanded = !collapsed.has(g.key)
     rows.push({
-      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, qualifier: g.qualifier ?? null, cwd: g.cwd, projectId: g.projectId, ...(g.groupId ? { groupId: g.groupId } : {}), depth: 0,
+      type: 'group', key: g.key, id: g.id, kind: g.kind, name: g.name, label: g.label, cwd: g.cwd, projectId: g.projectId, ...(g.groupId ? { groupId: g.groupId } : {}), depth: 0,
       synthetic: !!g.synthetic, expanded, sessionCount: g.list.length, ...(filter ? { totalCount: g.totalCount } : {}), items, unreadCount,
       ...(g.kind === 'global' ? { programTotal: g.programTotal } : {}),
     })

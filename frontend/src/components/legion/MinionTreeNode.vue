@@ -73,7 +73,7 @@
 
         <!-- Action Buttons -->
         <div class="node-actions" @click.stop>
-          <SessionActionsMenu :session-id="minionData.id" :project-id="liveSession?.project_id" />
+          <SessionActionsMenu :session-id="minionData.id" />
         </div>
       </div>
     </div>

@@ -400,8 +400,7 @@ class TestDisposeMinionHardDeleteBroadcast:
             parent_overseer_id=parent_id,
         )
 
-        # Wire the parent/child relationship the way spawn_minion would (mirrors
-        # TestIssue1722DeleteSessionKanbanCleanup's cascading-delete test setup).
+        # Wire the parent/child relationship the way spawn_minion would.
         parent_info = await coordinator.session_manager.get_session_info(parent_id)
         parent_info.child_minion_ids = [child_id]
 

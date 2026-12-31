@@ -6,6 +6,7 @@ import PortfolioView from '@/components/portfolio/PortfolioView.vue'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
 import { useUIStore } from '@/stores/ui'
+import { useGlobalGroupsStore } from '@/stores/globalGroups'
 import { api, apiGet } from '@/utils/api'
 import { __resetPortfolioViewOptions } from '@/composables/usePortfolioViewOptions'
 
@@ -63,7 +64,7 @@ const item = (key) => tid(`portfolio-menu-item-${key}`)
 const toastTexts = () => qa('[data-testid="portfolio-toast"] .pf-toast-text').map((t) => t.textContent.replace(/\s+/g, ' ').trim())
 const esc = async () => { await fireEvent.keyDown(document.activeElement || document.body, { key: 'Escape' }); await flushPromises() }
 
-async function setup({ path = '/portfolio', projects, sessions, group = null } = {}) {
+async function setup({ path = '/portfolio', projects, sessions, group = null, globalGroups = null } = {}) {
   if (group) { localStorage.setItem('webui-portfolio-group', group); __resetPortfolioViewOptions() }
   const r = renderWithStores({ template: '<router-view />' }, { routes, initialRoute: path })
   await r.router.isReady()
@@ -73,6 +74,7 @@ async function setup({ path = '/portfolio', projects, sessions, group = null } =
   const ui = useUIStore(r.pinia)
   pStore.projects = new Map((projects ?? [P('p1', 'Alpha', ['a', 'b', 'c', 'd'])]).map((p) => [p.project_id, p]))
   sStore.sessions = new Map((sessions ?? [sess('a'), sess('b'), sess('c'), sess('d', { state: 'terminated' })]).map((s) => [s.session_id, s]))
+  if (globalGroups) useGlobalGroupsStore(r.pinia).setGroups(globalGroups)
   ui.setAppDataStatus('loaded')
   await flushPromises()
   return { ...r, pStore, sStore, ui }
@@ -121,10 +123,10 @@ describe('entry points', () => {
     expect(selected()).toEqual(['lead', 'x'])
   })
 
-  it('custom group menu "Select all (N)" selects that group\'s shown members', async () => {
-    const proj = P('p1', 'Alpha', ['a', 'b', 'c'], { kanban_groups: [{ group_id: 'g1', name: 'One' }], kanban_group_assignments: { a: 'g1', b: 'g1' } })
-    await setup({ projects: [proj], sessions: [sess('a'), sess('b'), sess('c')], group: 'custom' })
-    await openMenu(groupRow('custom', 'cg:p1:g1'))
+  it('global group menu "Select all (N)" selects that group\'s shown members', async () => {
+    const g1 = { group_id: 'g1', name: 'One' }
+    await setup({ sessions: [sess('a', { global_group_id: 'g1' }), sess('b', { global_group_id: 'g1' }), sess('c')], group: 'global', globalGroups: [g1] })
+    await openMenu(groupRow('global', 'gg:g1'))
     expect(item('select-all').textContent).toContain('Select all (2)')
     await click(item('select-all'))
     expect(selected()).toEqual(['a', 'b'])
@@ -339,46 +341,12 @@ describe('Mark read N', () => {
   })
 })
 
-describe('Move to group', () => {
-  const proj = (extra = {}) => P('p1', 'Alpha', ['a', 'b', 'c'], { kanban_groups: [{ group_id: 'g1', name: 'One' }, { group_id: 'g2', name: 'Two' }], kanban_group_assignments: { a: 'g1' }, ...extra })
-  it('opens the shared menu (Unassigned + groups, the common current group omitted) and moves one by one', async () => {
-    const r = await setup({ projects: [proj()], sessions: [sess('a'), sess('b'), sess('c')] })
-    await enter('a')
-    await click(row('c'))
-    await click(tid('portfolio-selection-move'))
-    expect(qa('[role="menuitem"]', q('.pf-menu')).map((e) => e.getAttribute('data-key'))).toEqual(['move:unassigned', 'move:g1', 'move:g2'])
-    await click(item('move:g2'))
-    expect(api.put.mock.calls.map(([u, b]) => [u, b.group_id])).toEqual([
-      ['/api/projects/p1/sessions/a/kanban-group', 'g2'], ['/api/projects/p1/sessions/c/kanban-group', 'g2'],
-    ])
-    expect(toastTexts()).toContain('Moved 2 sessions to Two')
-    expect(r.pStore.getProject('p1').kanban_group_assignments).toMatchObject({ a: 'g2', c: 'g2' })
-    expect(countText()).toBe('2 selected')
-  })
-
-  it('is disabled with a visible reason: several projects, no groups, a project-less session', async () => {
-    await setup({
-      projects: [proj(), P('p2', 'Beta', ['d'])],
-      sessions: [sess('a'), sess('b'), sess('c'), sess('d', { project_id: 'p2' }), sess('z', { project_id: undefined })],
-    })
-    await enter('a')
-    expect(tid('portfolio-selection-move').disabled).toBe(false)
-    await click(row('d'))
-    expect(tid('portfolio-selection-move').disabled).toBe(true)
-    expect(tid('portfolio-selection-move-reason').textContent).toMatch(/different projects/)
-    await click(row('a'))
-    expect(tid('portfolio-selection-move-reason').textContent).toMatch(/no custom groups/)
-    await click(row('d'))
-    await click(row('z'))
-    expect(tid('portfolio-selection-move-reason').textContent).toMatch(/without a project/)
-  })
-})
-
 // ---- compatibility matrix (plan T5): select mode on, a non-empty selection, the other features keep working ----
 describe('compatibility matrix', () => {
   const three = () => ({
-    projects: [P('p1', 'Alpha', ['a', 'b', 'c'], { kanban_groups: [{ group_id: 'g1', name: 'One' }], kanban_group_assignments: { a: 'g1' } })],
-    sessions: [sess('a'), unread('b'), sess('c', { state: 'terminated' })],
+    projects: [P('p1', 'Alpha', ['a', 'b', 'c'])],
+    sessions: [sess('a', { global_group_id: 'g1' }), unread('b'), sess('c', { state: 'terminated' })],
+    globalGroups: [{ group_id: 'g1', name: 'One' }],
   })
   const ptr = (el, type, x) => {
     const e = new Event(type, { bubbles: true, cancelable: true })
@@ -411,7 +379,7 @@ describe('compatibility matrix', () => {
     await setup(three())
     await enter('a')
     await openPanel()
-    for (const key of ['status', 'custom', 'none', 'project']) {
+    for (const key of ['status', 'global', 'none', 'project']) {
       await fireEvent.click(tid(`portfolio-view-group-${key}`))
       await flushPromises()
       expect(selected()).toEqual(['a'])
@@ -542,17 +510,17 @@ describe('compatibility matrix', () => {
     expect(countText()).toBe('1 selected')
   })
 
-  it('a confirmation (Rename group) swaps the bar; the selection survives Cancel and Confirm', async () => {
-    const r = await setup({ ...three(), group: 'custom' })
+  it('a confirmation (Rename global group) swaps the bar; the selection survives Cancel and Confirm', async () => {
+    const r = await setup({ ...three(), group: 'global' })
     await enter('a')
     await click(row('b'))
-    await pick(groupRow('custom', 'cg:p1:g1'), 'rename-group')
+    await pick(groupRow('global', 'gg:g1'), 'rename-group')
     expect(barVisible()).toBe(false)
     expect(tid('portfolio-confirm')).toBeTruthy()
     await click(tid('portfolio-confirm-cancel'))
     expect(barVisible()).toBe(true)
     expect(countText()).toBe('2 selected')
-    await pick(groupRow('custom', 'cg:p1:g1'), 'rename-group')
+    await pick(groupRow('global', 'gg:g1'), 'rename-group')
     await fireEvent.update(tid('portfolio-confirm-field-name'), 'Renamed')
     await click(tid('portfolio-confirm-go'))
     expect(barVisible()).toBe(true)

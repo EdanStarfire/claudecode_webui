@@ -120,33 +120,6 @@ describe('status grouping', () => {
   })
 })
 
-describe('custom grouping', () => {
-  const kan = { kanban_groups: [{ group_id: 'g1', name: 'Next' }, { group_id: 'g2', name: 'Later' }, { group_id: 'g3', name: 'Empty' }], kanban_group_assignments: { a: 'g2', b: 'g1', c: 'deleted' } }
-  const projects = [P('p1', 'Alpha', kan), P('p2', 'Beta')]
-  const sessions = [S('a'), S('b'), S('c'), S('d'), S('e', { project_id: 'p2' }), S('lost', { project_id: 'nope' })]
-  it('several projects: "Project › Group" labels, group order, Unassigned last, empty hidden, No project plain', () => {
-    const m = build({ projects, sessions, grouping: 'custom' })
-    const g = m.rows.filter((r) => r.type === 'group')
-    expect(g.map((r) => r.label)).toEqual(['Alpha › Next', 'Alpha › Later', 'Alpha › Unassigned', 'Beta › Unassigned', 'No project'])
-    expect(g.map((r) => r.key)).toEqual(['cg:p1:g1', 'cg:p1:g2', 'cg:p1:unassigned', 'cg:p2:unassigned', 'cg:__none__'])
-    expect(g.find((r) => r.key === 'cg:p1:unassigned').items.map((i) => i.id).sort()).toEqual(['c', 'd'])
-    expect(g.every((r) => r.kind === 'custom' && r.cwd === '')).toBe(true)
-  })
-  it('one project in scope: plain names', () => {
-    const m = build({ projects, sessions, grouping: 'custom', scope: 'p1' })
-    expect(m.rows.filter((r) => r.type === 'group').map((r) => r.label)).toEqual(['Next', 'Later', 'Unassigned'])
-  })
-  it('project without groups: all Unassigned; 500 groups stay fast', () => {
-    expect(build({ sessions: [S('x')], grouping: 'custom', scope: 'p1' }).rows[0]).toMatchObject({ label: 'Unassigned' })
-    const defs = Array.from({ length: 500 }, (_, i) => ({ group_id: `g${i}`, name: `G${i}` }))
-    const asg = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`s${i}`, `g${i}`]))
-    const t = performance.now()
-    const m = build({ projects: [P('p1', 'Alpha', { kanban_groups: defs, kanban_group_assignments: asg })], sessions: Array.from({ length: 500 }, (_, i) => S(`s${i}`)), grouping: 'custom', scope: 'p1' })
-    expect(m.rows.filter((r) => r.type === 'group')).toHaveLength(500)
-    expect(performance.now() - t).toBeLessThan(500)
-  })
-})
-
 describe('hierarchy rules per grouping', () => {
   const sessions = [S('lead', { name: 'a' }), S('kid', { name: 'b', parent_overseer_id: 'lead' }), S('o', { name: 'c', project_id: 'p2' })]
   it('default grouping equals the explicit project grouping', () => {
