@@ -1909,9 +1909,21 @@ class SessionCoordinator:
             session_id, permission_callback, _from_queue_processor, source=source
         )
 
+    async def _end_run(self, session_id: str, source: str) -> None:
+        """A reset / clear starts the next run (#2670) and ends its reply rights (#2745)."""
+        await self._followup_reply_port.advance_run(session_id, source)
+        await self._end_reply_grants(session_id)
+
+    async def _end_reply_grants(self, session_id: str) -> None:
+        """Issue #2745: a reset, clear or delete ends every reply right the session holds or is named in."""
+        try:
+            await self.session_manager.clear_reply_grants(session_id)
+        except Exception:
+            coord_logger.exception(f"Reply grants not cleared for {session_id} (non-fatal)")
+
     async def record_reset_audit(self, session_id: str, kind: str, source: str) -> None:
         """Issue #2537: audit row of a reset / clear (source owner | queue | clear), never raises."""
-        await self._followup_reply_port.advance_run(session_id, source)  # the next run (#2670)
+        await self._end_run(session_id, source)
         if self._audit_writer is None:
             return
         try:

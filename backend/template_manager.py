@@ -30,6 +30,7 @@ from shared.logging_config import get_logger
 
 from .models.minion_template import MinionTemplate
 from .models.permission_mode import PermissionMode
+from .reach_config import validate_reach_config
 from .relay.validation import validate_relay_config
 from .session_config import CONFIG_FIELDS, SessionConfig
 from .slug_utils import slugify as _slugify
@@ -271,6 +272,7 @@ class TemplateManager:
                     config_dict[k] = v
 
         validate_relay_config(config_dict, "template")
+        validate_reach_config(config_dict)
 
         template = MinionTemplate(
             template_id=str(uuid.uuid4()),
@@ -368,6 +370,11 @@ class TemplateManager:
         disable_web_fetch: bool | None = None,  # Issue #2287
         disable_file_mentions: bool | None = None,
         summarizer_opt_out: bool | None = None,
+        reach: str | None = None,  # Issue #2745
+        reach_include_siblings: bool | None = None,
+        reach_selected: dict | None = None,
+        reachable_by: str | None = None,
+        reachable_by_include_siblings: bool | None = None,
         disable_idle_compaction: bool | None = None,
         idle_compact_min_tokens: int | None = None,
         retry_watchdog: bool | None = None,
@@ -493,6 +500,11 @@ class TemplateManager:
             "disable_web_fetch": disable_web_fetch,
             "disable_file_mentions": disable_file_mentions,
             "summarizer_opt_out": summarizer_opt_out,
+            "reach": reach,
+            "reach_include_siblings": reach_include_siblings,
+            "reach_selected": reach_selected,
+            "reachable_by": reachable_by,
+            "reachable_by_include_siblings": reachable_by_include_siblings,
             "disable_idle_compaction": disable_idle_compaction,
             "idle_compact_min_tokens": idle_compact_min_tokens,
             "retry_watchdog": retry_watchdog,
@@ -530,6 +542,7 @@ class TemplateManager:
                     flat_updates[k] = v
 
         validate_relay_config({**template.config, **flat_updates}, "template")
+        validate_reach_config({**template.config, **flat_updates})
         template.config.update(flat_updates)
         template.updated_at = datetime.now(UTC)
 

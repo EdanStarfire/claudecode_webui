@@ -429,6 +429,24 @@ class AuditWriter:
         except Exception:
             logger.exception("AuditWriter.on_comm error (non-fatal)")
 
+    def record_reach(
+        self, session_id: str, project_id: str | None, status: str, extra: dict[str, Any],
+    ) -> None:
+        """Record a message to another project or its refusal (issue #2745): ``event_type='reach'``,
+        ``status`` ``sent`` | ``refused``. Addresses, ids and a reason code only: never message text.
+        Never raises; a no-op when the writer has no database."""
+        if self._db is None:
+            return
+        try:
+            to = extra.get("to_address") or extra.get("attempted") or "?"
+            summary = _truncate(
+                f"Message to {to} refused ({extra.get('reason')})" if status == "refused"
+                else f"Message to {to}"
+            )
+            self._enqueue(session_id, project_id, None, None, "reach", None, status, summary, None, extra)
+        except Exception:
+            logger.exception("AuditWriter.record_reach error (non-fatal)")
+
     # ------------------------------------------------------------------
     # Hook: Watchdog alerts
     # ------------------------------------------------------------------

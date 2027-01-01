@@ -131,6 +131,7 @@ class OverseerController:
         role: str,
         config: SessionConfig,
         capabilities: list[str] | None = None,
+        creator_id: str | None = None,
     ) -> dict[str, any]:
         """
         Spawn a child minion autonomously by a parent overseer.
@@ -143,6 +144,9 @@ class OverseerController:
             role: Role description for child
             config: Bundled configuration (permission, tools, model, etc.)
             capabilities: Capability keywords for discovery
+            creator_id: The agent that asked for the spawn (may differ from the parent when it
+                named a descendant as parent). The child starts with that agent's Reach limits
+                (issue #2745); None for owner-created sessions.
 
         Returns:
             dict: {"minion_id": str}
@@ -185,6 +189,11 @@ class OverseerController:
         if len(legion_minions) >= (project.max_concurrent_minions or default_max):
             raise ValueError(f"Legion at maximum capacity ({project.max_concurrent_minions or default_max} minions). Cannot spawn more.")
 
+        # Issue #2745: the child never reaches more than its creator could at this time
+        reach_ceilings = (
+            await self.system.reach.ceilings_for_child(creator_id) if creator_id else []
+        )
+
         # 5. Generate child minion ID
         child_minion_id = str(uuid.uuid4())
 
@@ -203,6 +212,10 @@ class OverseerController:
             overseer_level=overseer_level,
             can_spawn_minions=True,  # Child can spawn by default
         )
+        if reach_ceilings:
+            await self.system.session_port.session_manager.set_reach_ceilings(
+                child_minion_id, reach_ceilings
+            )
 
         # 8. Update parent: mark as overseer, add child to child_minion_ids
         if not parent_session.is_overseer:

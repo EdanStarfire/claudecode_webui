@@ -39,6 +39,12 @@ export const CONFIG_FIELDS_LIST = Object.freeze([
   'relay_footer_template',
   'relay_channel_policies',
   'relay_handle',
+  // reach area (issue #2745)
+  'reach',
+  'reach_include_siblings',
+  'reach_selected',
+  'reachable_by',
+  'reachable_by_include_siblings',
   // hooks area
   'hook_ids',
   // isolation area
@@ -130,6 +136,11 @@ export const FIELD_DEFAULTS = Object.freeze({
   relay_footer_template: null,
   relay_channel_policies: null,
   relay_handle: null,
+  reach: null,
+  reach_include_siblings: null,
+  reach_selected: null,
+  reachable_by: null,
+  reachable_by_include_siblings: null,
   hook_ids: null,
   bare_mode: false,
   env_scrub_enabled: false,
@@ -189,6 +200,12 @@ const _FIELD_TO_AREA = Object.freeze({
   relay_footer_template: 'relay',
   relay_channel_policies: 'relay',
   relay_handle: 'relay',
+  // reach
+  reach: 'reach',
+  reach_include_siblings: 'reach',
+  reach_selected: 'reach',
+  reachable_by: 'reach',
+  reachable_by_include_siblings: 'reach',
   // hooks
   hook_ids: 'hooks',
   // isolation

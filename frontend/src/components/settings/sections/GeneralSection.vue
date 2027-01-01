@@ -422,6 +422,7 @@ const PROFILE_AREAS = [
   { key: 'mcp',           label: 'MCP Servers' },
   { key: 'relay',         label: 'Relay' },
   { key: 'hooks',         label: 'Hooks' },
+  { key: 'reach',         label: 'Reach' },
   { key: 'isolation',     label: 'Isolation' },
   { key: 'features',      label: 'Features' },
 ]
@@ -432,6 +433,7 @@ const AREA_TO_SECTION = {
   mcp:           'mcp-servers',
   relay:         'relay',
   hooks:         'hooks',
+  reach:         'reach',
   features:      'features',
   system_prompt: 'system-prompt',
   isolation:     'isolation',

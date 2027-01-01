@@ -578,8 +578,8 @@ class TestProfileAreasStructure:
                 seen[field] = area
 
     def test_all_areas_non_empty(self):
-        """All 8 profile areas are non-empty."""
-        assert len(PROFILE_AREAS) == 8
+        """All 9 profile areas are non-empty."""
+        assert len(PROFILE_AREAS) == 9
         for area, fields in PROFILE_AREAS.items():
             assert len(fields) > 0, f"Area '{area}' has no fields"
 

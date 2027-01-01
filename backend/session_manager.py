@@ -23,6 +23,7 @@ from shared.logging_config import get_logger
 
 from .models.messages import CURRENT_MESSAGE_SCHEMA_VERSION, LegacyMessageFormatError
 from .models.permission_mode import PermissionMode
+from .reach_config import validate_reach_config
 from .relay.policy import diff_policies, normalize_policies
 from .relay.validation import validate_relay_config
 from .session_config import CONFIG_FIELDS, DEFAULTS, SessionConfig
@@ -178,6 +179,14 @@ class SessionInfo:
     error_at: datetime | None = None
     finished_headline: dict[str, Any] | None = None
 
+    # Issue #2745: limits a session inherits from the agents that created it, oldest first. Each is
+    # the creator's Reach when it spawned: {anchor_id, project_id, reach, include_siblings, selected}.
+    # Every call is checked against the session's own Reach AND each limit; only the owner clears them.
+    reach_ceilings: list[dict[str, Any]] = field(default_factory=list)
+    # Issue #2745: {sender_id: time of the sender's latest message}: who this session may answer even
+    # when they are outside its Reach. Ends on reset, delete, 7 days, or when the sender loses Reach.
+    reply_grants: dict[str, float] = field(default_factory=dict)
+
     # Per-session token for secrets resolve endpoint (issue #827)
     # Generated at start_session(), cleared at terminate_session()
     secret_fetch_token: str | None = None
@@ -230,6 +239,8 @@ class SessionInfo:
         data.pop("secret_fetch_token", None)
         data.pop("error_at", None)  # issue #2630: attention data only
         data.pop("finished_headline", None)
+        data.pop("reach_ceilings", None)  # issue #2745: served by GET /api/sessions/{id}/reach
+        data.pop("reply_grants", None)
         return data
 
     def to_state_dict(self) -> dict[str, Any]:
@@ -277,6 +288,8 @@ class SessionInfo:
             "project_id": self.project_id,
             "queue_config": self.queue_config,
             "queue_paused": self.queue_paused,
+            "reach_ceilings": self.reach_ceilings,
+            "reply_grants": self.reply_grants,
             "read_through_at": self.read_through_at.isoformat() if self.read_through_at else None,
             "read_up_to": self.read_up_to,
             "relay_summary": self.relay_summary,
@@ -786,6 +799,7 @@ class SessionManager:
         }
 
         validate_relay_config(config_dict, "session")
+        validate_reach_config(config_dict)
 
         session_info = SessionInfo(
             session_id=session_id,
@@ -1536,6 +1550,39 @@ class SessionManager:
             await self._notify_metadata_change_callbacks(session_id)
             return True
 
+    async def set_reach_ceilings(self, session_id: str, ceilings: list[dict]) -> bool:
+        """Store the limits inherited from the creating agents (issue #2745); [] lifts them."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if not session:
+                return False
+            session.reach_ceilings = list(ceilings)
+            session.updated_at = datetime.now(UTC)
+            await self._persist_session_state(session_id)
+            return True
+
+    async def record_reply_grant(self, session_id: str, sender_id: str, ts: float) -> bool:
+        """Remember that ``sender_id`` messaged this session at ``ts`` (issue #2745)."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if not session:
+                return False
+            session.reply_grants[sender_id] = ts
+            await self._persist_session_state(session_id)
+            return True
+
+    async def clear_reply_grants(self, session_id: str) -> None:
+        """A reset or delete of ``session_id`` ends every reply grant it holds or appears in."""
+        for sid, session in list(self._active_sessions.items()):
+            if sid == session_id:
+                changed = bool(session.reply_grants)
+                session.reply_grants = {}
+            else:
+                changed = session.reply_grants.pop(session_id, None) is not None
+            if changed:
+                async with self._get_session_lock(sid):
+                    await self._persist_session_state(sid)
+
     def has_session(self, session_id: str) -> bool:
         return session_id in self._active_sessions
 
@@ -2110,6 +2157,8 @@ class SessionManager:
                 # Only remove from memory after successful file deletion
                 del self._active_sessions[session_id]
                 self._awaiting_override_pass.discard(session_id)
+                for other in self._active_sessions.values():  # issue #2745: a delete ends reply rights
+                    other.reply_grants.pop(session_id, None)
 
                 # Remove session lock
                 if session_id in self._session_locks:

@@ -86,6 +86,22 @@ def sample_minion():
     return mock
 
 
+def _install_sessions(sm, session_map):
+    """Serve these mock sessions through get_session_info and list_sessions with the fields the
+    reach rule reads (issue #2745); everything else about them stays as the test built it."""
+    for info in session_map.values():
+        info.project_id = "p1"
+        info.is_ephemeral = False
+        info.system_kind = None
+        info.global_group_id = None
+        info.template_id = None
+        info.config = {}
+        info.reach_ceilings = []
+        info.reply_grants = {}
+    sm.get_session_info = AsyncMock(side_effect=lambda sid: session_map.get(sid))
+    sm.list_sessions = AsyncMock(return_value=list(session_map.values()))
+
+
 class TestVisibleMinions:
     """Test cases for get_visible_minions recursive hierarchy traversal."""
 
@@ -116,7 +132,7 @@ class TestVisibleMinions:
         }
 
         sm = comm_router.system.session_port.session_manager
-        sm.get_session_info = AsyncMock(side_effect=lambda sid: session_map.get(sid))
+        _install_sessions(sm, session_map)
 
         visible = await comm_router.get_visible_minions("child-id")
         visible_set = set(visible)
@@ -152,7 +168,7 @@ class TestVisibleMinions:
         }
 
         sm = comm_router.system.session_port.session_manager
-        sm.get_session_info = AsyncMock(side_effect=lambda sid: session_map.get(sid))
+        _install_sessions(sm, session_map)
 
         visible = await comm_router.get_visible_minions("grandparent-id")
         visible_set = set(visible)
@@ -200,7 +216,7 @@ class TestVisibleMinions:
         }
 
         sm = comm_router.system.session_port.session_manager
-        sm.get_session_info = AsyncMock(side_effect=lambda sid: session_map.get(sid))
+        _install_sessions(sm, session_map)
 
         visible = await comm_router.get_visible_minions("leaf-a-id")
         visible_set = set(visible)
@@ -241,7 +257,7 @@ class TestVisibleMinions:
         }
 
         sm = comm_router.system.session_port.session_manager
-        sm.get_session_info = AsyncMock(side_effect=lambda sid: session_map.get(sid))
+        _install_sessions(sm, session_map)
 
         visible = await comm_router.get_visible_minions("sibling-a-id")
         visible_set = set(visible)
@@ -253,7 +269,7 @@ class TestVisibleMinions:
     async def test_visible_minions_nonexistent_caller(self, comm_router):
         """Non-existent caller should return empty list."""
         sm = comm_router.system.session_port.session_manager
-        sm.get_session_info = AsyncMock(return_value=None)
+        _install_sessions(sm, {})
 
         visible = await comm_router.get_visible_minions("nonexistent-id")
         assert visible == []

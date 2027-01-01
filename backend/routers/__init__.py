@@ -35,6 +35,7 @@ from . import (
     provider_catalog,
     proxy,
     queue,
+    reach,
     relay,
     schedules,
     secrets,
@@ -67,6 +68,7 @@ def register_all(app: FastAPI, webui) -> None:
     app.include_router(project_moves.build_router(webui))
     app.include_router(provider_catalog.build_router(webui))
     app.include_router(proxy.build_router(webui))
+    app.include_router(reach.build_router(webui))
     app.include_router(relay.build_router(webui))
     app.include_router(secrets.build_router(webui))
     app.include_router(profiles.build_router(webui))

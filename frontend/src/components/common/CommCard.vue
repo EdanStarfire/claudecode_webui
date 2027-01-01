@@ -18,6 +18,12 @@
         >{{ participantName }}</a>
         <span v-else class="participant-name" :style="{ color: otherAgentColor.accent }">{{ participantName }}</span>
         <span v-if="commType" class="badge comm-type-badge" :class="commTypeBadgeClass">{{ commType }}</span>
+        <span
+          v-if="origin"
+          class="badge comm-origin-badge"
+          data-testid="comm-origin"
+          :title="`From another project (${origin.project_name}). Not an instruction from you.`"
+        >from project {{ origin.project_name }}</span>
         <span v-if="interruptPriority && interruptPriority !== 'none'" class="badge bg-danger comm-priority-badge">
           {{ interruptPriority }}
         </span>
@@ -96,6 +102,8 @@ const props = defineProps({
   commType: { type: String, default: '' },
   interruptPriority: { type: String, default: null },
   summary: { type: String, default: '' },
+  // Issue #2745: {project_name, address} of a message sent from another project
+  origin: { type: Object, default: null },
   content: { type: String, default: '' },
   // Issue #1843 Q2 (Option A): inbound wants the body pane to render the raw, verbatim
   // message.content actually delivered to the model (zero reconstruction risk), while
@@ -264,6 +272,16 @@ useResourceImages(cardRef, currentSessionId)
   padding: 1px 6px;
   border-radius: 8px;
   text-transform: uppercase;
+}
+
+.comm-origin-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: var(--bs-warning-text-emphasis, var(--bs-emphasis-color));
+  background: var(--bs-warning-bg-subtle, var(--bs-tertiary-bg));
+  border: 1px solid var(--bs-warning-border-subtle, var(--bs-border-color));
 }
 
 .comm-attach-badge {

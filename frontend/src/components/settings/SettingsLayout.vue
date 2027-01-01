@@ -78,6 +78,7 @@ import FeaturesSection from './sections/FeaturesSection.vue'
 import SystemPromptSection from './sections/SystemPromptSection.vue'
 import IsolationSection from './sections/IsolationSection.vue'
 import RelaySection from './sections/RelaySection.vue'
+import ReachSection from './sections/ReachSection.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -100,6 +101,7 @@ const EDIT_SECTION_MAP = {
   'tools-permissions': ToolsPermissionsSection,
   'mcp-servers':       McpServersSection,
   'relay':             RelaySection,
+  'reach':             ReachSection,
   'hooks':             HooksSection,
   'features':          FeaturesSection,
   'system-prompt':     SystemPromptSection,

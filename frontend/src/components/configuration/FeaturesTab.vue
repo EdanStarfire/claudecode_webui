@@ -187,6 +187,28 @@
       </small>
     </div>
 
+    <div class="mb-3">
+      <label class="form-label" for="crossProjectMessagesPerHour">Messages to other projects per hour</label>
+      <input
+        id="crossProjectMessagesPerHour"
+        type="number"
+        class="form-control form-control-sm"
+        :class="{ 'is-invalid': crossProjectLimitError }"
+        min="1"
+        max="1000"
+        step="1"
+        data-testid="cross-project-per-hour"
+        :value="config?.cross_project_messages_per_hour ?? 30"
+        @input="onCrossProjectLimitInput($event.target.value)"
+      >
+      <div v-if="crossProjectLimitError" class="invalid-feedback">{{ crossProjectLimitError }}</div>
+      <small class="form-text text-muted">
+        How many messages one agent may send to agents in other projects in an hour (default: 30,
+        1 to 1000). Above it the call fails with the reason. Protects against two agents
+        answering each other without end. Applies to the next message.
+      </small>
+    </div>
+
     <hr class="my-3">
 
     <h6 class="mb-2">Legion</h6>
@@ -248,6 +270,7 @@ const maxMinionsError = ref(null)
 const maxSubagentsError = ref(null)
 const resumeBatchSizeError = ref(null)
 const resumeBatchDelayError = ref(null)
+const crossProjectLimitError = ref(null)
 const retentionDaysError = ref(null)
 
 function onRetentionDaysInput(value) {
@@ -278,6 +301,16 @@ function onResumeBatchSizeInput(value) {
   }
   resumeBatchSizeError.value = null
   emit('update:config', { ...props.config, resume_batch_size: parsed })
+}
+
+function onCrossProjectLimitInput(value) {
+  const parsed = parseInt(value, 10)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+    crossProjectLimitError.value = 'Must be a whole number from 1 to 1000'
+    return
+  }
+  crossProjectLimitError.value = null
+  emit('update:config', { ...props.config, cross_project_messages_per_hour: parsed })
 }
 
 function onResumeBatchDelayInput(value) {
