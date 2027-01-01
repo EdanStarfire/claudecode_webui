@@ -40,7 +40,7 @@ async function openThenPortfolio(browser: any, theme: Theme, projectId: string, 
   await expect(page.locator('.header-indicator.connected')).toBeVisible({ timeout: 20_000 });
   if (opts.turnFirst) {
   await turn(sid);
-  await expect.poll(async () => { const s = await serverState(sid); const d = s.session ?? s; return !!d.last_completion_at && !!d.last_viewed_at && d.last_viewed_at >= d.last_completion_at; }, { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => { const s = await serverState(sid); const d = s.session ?? s; return !!d.last_completion_at && !!d.read_through_at && d.read_through_at >= d.last_completion_at; }, { timeout: 30_000 }).toBe(true);
   }
   await page.goto(`/#/portfolio?project=${projectId}`);
   await expect(row(page, sid)).toBeVisible({ timeout: 20_000 });
@@ -68,7 +68,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await page.reload();
       await expect(row(page, sid)).toHaveAttribute('aria-label', /unread/, { timeout: 20_000 });
       const d = await serverState(sid);
-      expect((d.session ?? d).last_viewed_at).toBeNull();
+      expect((d.session ?? d).read_through_at).toBeNull();
       await context.close();
     });
 
@@ -90,8 +90,8 @@ for (const theme of ['light', 'dark'] as Theme[]) {
 
 // The mock SDK stamps fixture-time (1970) completions, which the client's optimistic local viewed
 // timestamp (set on opening) would mask in the row, so AC7 / regression assert the SERVER state:
-// last_viewed_at is the record the poll used to overwrite.
-const viewedState = async (sid: string) => { const d = await serverState(sid); const s = d.session ?? d; return { completed: !!s.last_completion_at, viewed: s.last_viewed_at as string | null }; };
+// read_through_at is the record the poll used to overwrite.
+const viewedState = async (sid: string) => { const d = await serverState(sid); const s = d.session ?? d; return { completed: !!s.last_completion_at, viewed: s.read_through_at as string | null }; };
 
 test('AC7: a turn that completes while the session is only subscribed is not marked viewed', async ({ browser }) => {
   const { projectId, sid } = await seed();

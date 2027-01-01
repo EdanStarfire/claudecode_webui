@@ -25,22 +25,21 @@ async def test_viewed_with_turn_partially_reads(api_integration_env):
     assert body["finished_turn_count"] == 3 and body["read_up_to"] == 2 and body["unread"] is True
 
 
-async def test_viewed_old_tab_without_body_reads_all(api_integration_env):
+async def test_issue_2489_viewed_without_turn_is_rejected_and_changes_nothing(api_integration_env):
     client, info, sid = await _setup(api_integration_env)
-    assert (await client.post(f"/api/sessions/{sid}/viewed")).status_code == 200
-    assert info.read_up_to == 3
-    mgr = api_integration_env["webui"].coordinator.session_manager
-    assert mgr.viewed_without_turn_total == 1
-
-
-async def test_viewed_empty_and_invalid_body_treated_as_bodyless(api_integration_env):
-    client, info, sid = await _setup(api_integration_env)
-    r = await client.post(f"/api/sessions/{sid}/viewed", content=b"{not json",
-                          headers={"content-type": "application/json"})
-    assert r.status_code == 200 and info.read_up_to == 3
-    await api_integration_env["webui"].coordinator.session_manager.mark_unread(sid)
-    r = await client.post(f"/api/sessions/{sid}/viewed", json={})
-    assert r.status_code == 200 and info.read_up_to == 3
+    before = info.to_dict()
+    cases = [
+        {},
+        {"content": b"{not json", "headers": {"content-type": "application/json"}},
+        {"json": {}},
+        {"json": {"turn": None}},
+    ]
+    for kwargs in cases:
+        r = await client.post(f"/api/sessions/{sid}/viewed", **kwargs)
+        assert r.status_code == 422, kwargs
+        assert "turn" in r.json()["detail"]
+    assert info.to_dict() == before
+    assert info.read_up_to == 0 and info.read_through_at is None
 
 
 async def test_viewed_rejects_bad_turn(api_integration_env):

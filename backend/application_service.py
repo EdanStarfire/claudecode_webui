@@ -723,7 +723,7 @@ class ApplicationService:
     def drop_session_queue(self, session_id: str) -> None:
         self.coordinator.session_queues.pop(session_id, None)
 
-    async def mark_session_viewed(self, session_id: str, turn: int | None = None) -> None:
+    async def mark_session_viewed(self, session_id: str, turn: int) -> None:
         await self.coordinator.session_manager.mark_viewed(session_id, turn)
 
     # =========================================================================

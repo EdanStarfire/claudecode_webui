@@ -29,7 +29,7 @@ const iso = (ms) => new Date(ms).toISOString()
 const sess = (id, extra = {}) => ({
   session_id: id, name: id, project_id: 'p1', state: 'active', is_processing: false, last_activity_at: iso(Date.now() - H), ...extra,
 })
-const unread = (id, extra = {}) => sess(id, { last_completion_at: iso(Date.now() - H), last_viewed_at: iso(Date.now() - 3 * H), finished_turn_count: 1, read_up_to: 0, ...extra })
+const unread = (id, extra = {}) => sess(id, { last_completion_at: iso(Date.now() - H), read_through_at: iso(Date.now() - 3 * H), finished_turn_count: 1, read_up_to: 0, ...extra })
 const P = (id, name, session_ids = [], extra = {}) => ({ project_id: id, name, session_ids, order: 0, ...extra })
 
 let errorSpy
@@ -261,7 +261,7 @@ describe('selection bar', () => {
     expect(tid('portfolio-selection-mark-read')).toBeNull()
     await click(row('b'))
     expect(tid('portfolio-selection-mark-read').textContent.trim()).toBe('Mark read 1')
-    r.sStore.sessions.set('b', { ...r.sStore.sessions.get('b'), last_viewed_at: iso(Date.now()), read_up_to: 1 })
+    r.sStore.sessions.set('b', { ...r.sStore.sessions.get('b'), read_through_at: iso(Date.now()), read_up_to: 1 })
     r.sStore.sessions = new Map(r.sStore.sessions)
     await flushPromises()
     expect(tid('portfolio-selection-mark-read')).toBeNull()

@@ -20,8 +20,8 @@ const viewedCalls = () => apiMock.post.mock.calls.filter(([u]) => u.endsWith('/v
 let mounted = null
 function setup() {
   const store = useSessionStore()
-  store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: iso(5000), last_viewed_at: null, finished_turn_count: 1, read_up_to: 0 }))
-  store.sessions.set('B', makeSession({ session_id: 'B', last_completion_at: iso(5000), last_viewed_at: null, finished_turn_count: 1, read_up_to: 0 }))
+  store.sessions.set('A', makeSession({ session_id: 'A', last_completion_at: iso(5000), read_through_at: null, finished_turn_count: 1, read_up_to: 0 }))
+  store.sessions.set('B', makeSession({ session_id: 'B', last_completion_at: iso(5000), read_through_at: null, finished_turn_count: 1, read_up_to: 0 }))
   const wrapper = mounted = mount(defineComponent({ setup() { useViewedReporting(); return () => h('div') } }))
   return { store, wrapper }
 }

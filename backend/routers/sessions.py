@@ -220,7 +220,7 @@ def build_router(webui) -> APIRouter:
     @router.post("/api/sessions/{session_id}/mark-unread")
     @handle_exceptions("mark session unread")
     async def mark_session_unread(session_id: str):
-        """Restore the unread indicator by clearing last_viewed_at (issue #1597)."""
+        """Restore the unread indicator by stepping read_up_to back one turn (issues #1597, #2489)."""
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
 
@@ -230,27 +230,25 @@ def build_router(webui) -> APIRouter:
     @router.post("/api/sessions/{session_id}/viewed")
     @handle_exceptions("mark session viewed")
     async def mark_session_viewed(session_id: str, request: Request):
-        """Record that the owner is displaying this session (issues #2472, #2488).
+        """Record that the owner is displaying this session (issues #2472, #2488, #2489).
 
-        Sent by the browser only for the displayed session in a visible document. The optional
-        JSON body ``{"turn": N}`` is the finished-turn count the browser displayed; the server
-        raises ``read_up_to`` to ``min(N, finished_turn_count)`` (never lowers it). A missing,
-        empty or unparseable body is an old tab: everything finished counts as read (counted
-        and logged for retirement). Poll subscriptions never call this.
+        The JSON body ``{"turn": N}`` is required: N is the finished-turn count the browser
+        displayed; the server raises ``read_up_to`` to ``min(N, finished_turn_count)`` (never
+        lowers it). A missing, empty, unparseable or turn-less body is 422 and changes nothing.
+        Poll subscriptions never call this.
         """
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
 
-        turn = None
         try:
-            raw = await request.body()
-            body = json.loads(raw) if raw.strip() else None
+            body = json.loads(await request.body() or b"null")
         except ValueError:
             body = None
-        if isinstance(body, dict) and body.get("turn") is not None:
-            turn = body["turn"]
-            if isinstance(turn, bool) or not isinstance(turn, int) or turn < 0:
-                raise HTTPException(status_code=422, detail="turn must be a non-negative integer")
+        turn = body.get("turn") if isinstance(body, dict) else None
+        if isinstance(turn, bool) or not isinstance(turn, int) or turn < 0:
+            raise HTTPException(
+                status_code=422, detail="required {turn: N}: a non-negative integer"
+            )
 
         await webui.service.mark_session_viewed(session_id, turn)
         return {"success": True}
@@ -258,7 +256,7 @@ def build_router(webui) -> APIRouter:
     @router.post("/api/sessions/{session_id}/mark-read")
     @handle_exceptions("mark session read")
     async def mark_session_read(session_id: str):
-        """Clear the unread indicator by aligning last_viewed_at with last_completion_at (issue #1646)."""
+        """Clear the unread indicator by reading every finished turn (issues #1646, #2489)."""
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
 
