@@ -111,6 +111,10 @@ class SchedulerService:
         # Issue #1372: Per-legion metrics cache and rotation trigger counter
         self._metrics_cache: dict[str, dict[str, ScheduleMetrics]] = {}  # legion_id -> {schedule_id -> ScheduleMetrics}
         self._appends_since_rotation: dict[str, int] = {}  # legion_id -> count
+        # Held while a tick fires schedules, a manual run fires one, or a project move transfers
+        # schedules: a due run is neither fired against half-moved data nor lost (it fires on
+        # the next tick, in the new project).
+        self._move_lock = asyncio.Lock()
 
     def set_schedule_broadcast_callback(self, callback):
         """Set callback for broadcasting schedule events to WebSocket clients.
@@ -154,6 +158,10 @@ class SchedulerService:
 
     async def _tick(self):
         """Evaluate all active schedules and fire any that are due."""
+        async with self._move_lock:
+            await self._tick_locked()
+
+    async def _tick_locked(self):
         now = datetime.now(UTC).timestamp()
         for schedule in list(self._schedules.values()):
             if schedule.status != ScheduleStatus.ACTIVE:
@@ -577,6 +585,45 @@ class SchedulerService:
         executions.reverse()
         return executions[offset : offset + limit]
 
+    # ── Project move ──
+
+    async def move_schedules(
+        self, session_ids: list[str], src: str, dst: str, planned_ids: set[str] | None = None,
+    ) -> set[str]:
+        """Move the schedules of ``session_ids`` (plus ``planned_ids``) from project ``src`` to ``dst``.
+
+        State, next run, history and figures are copied as they are; only ``legion_id`` changes.
+        Idempotent. Runs under the tick lock. Returns the moved schedule ids."""
+        from backend.legion import schedule_transfer
+        from backend.legion.history_rotator import HistoryRotator
+
+        wanted = set(session_ids)
+        async with self._move_lock:
+            ids = set(planned_ids or ())
+            ids |= {
+                s.schedule_id for s in self._schedules.values()
+                if s.legion_id == src and s.minion_id in wanted
+            }
+            moved = [self._schedules[i] for i in ids if i in self._schedules]
+            for schedule in moved:
+                schedule.legion_id = dst
+            if moved:
+                await self._persist_schedules(dst)
+            data_dir = self.system.session_port.data_dir
+            rotator = getattr(self.system, "history_rotator", None)
+            if isinstance(rotator, HistoryRotator):
+                first, second = sorted((src, dst))
+                async with rotator.appender_lock(first), rotator.appender_lock(second):
+                    schedule_transfer.transfer_all(data_dir, ids, list(session_ids), src, dst)
+            else:
+                schedule_transfer.transfer_all(data_dir, ids, list(session_ids), src, dst)
+            self._metrics_cache.pop(src, None)
+            self._metrics_cache.pop(dst, None)
+            for schedule in moved:
+                await self._broadcast_schedule_event(src, schedule, deleted=True)
+                await self._broadcast_schedule_event(dst, schedule)
+            return ids
+
     # ── Manual Trigger ──
 
     async def run_now(self, schedule_id: str) -> dict:
@@ -589,6 +636,10 @@ class SchedulerService:
             ValueError: If schedule not found or cancelled.
             RuntimeError: If ephemeral agent is currently active.
         """
+        async with self._move_lock:
+            return await self._run_now_locked(schedule_id)
+
+    async def _run_now_locked(self, schedule_id: str) -> dict:
         schedule = self._schedules.get(schedule_id)
         if not schedule:
             raise ValueError(f"Schedule {schedule_id} not found")

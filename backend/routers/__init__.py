@@ -30,6 +30,7 @@ from . import (
     poll,
     portfolio,
     profiles,
+    project_moves,
     projects,
     provider_catalog,
     proxy,
@@ -63,6 +64,7 @@ def register_all(app: FastAPI, webui) -> None:
     app.include_router(fleet.build_router(webui))
     app.include_router(followups.build_router(webui))
     app.include_router(global_groups.build_router(webui))
+    app.include_router(project_moves.build_router(webui))
     app.include_router(provider_catalog.build_router(webui))
     app.include_router(proxy.build_router(webui))
     app.include_router(relay.build_router(webui))

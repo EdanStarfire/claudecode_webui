@@ -62,6 +62,15 @@
         data-testid="portfolio-selection-move-global"
         @click="openMoveGlobal"
       >Move to global group</button>
+      <button
+        v-if="selection.shownCount > 0"
+        type="button"
+        class="pf-selbar-btn"
+        :disabled="busy"
+        data-pf-no-open
+        data-testid="portfolio-selection-move-project"
+        @click="actions.moveSelected()"
+      >Move to project…</button>
       <button type="button" class="pf-selbar-btn pf-selbar-done" data-testid="portfolio-selection-done" @click="selection.done()">Done</button>
     </div>
   </section>

@@ -30,6 +30,10 @@ SAMPLE_EVENTS_BY_TYPE = {
         "type": "global_group_assignment",
         "data": {"changes": [{"session_id": "s1", "group_id": None}]},
     },
+    "sessions_moved": {
+        "type": "sessions_moved",
+        "data": {"moves": [], "projects": [], "schedule_ids": []},
+    },
     "attention_changed": {
         "type": "attention_changed",
         "data": {"session_id": "s1", "reason": "prompt_raised", "attention": None},

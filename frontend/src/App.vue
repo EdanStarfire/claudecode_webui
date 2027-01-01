@@ -46,6 +46,7 @@
     <FolderBrowserModal />
     <ProjectCreateModal />
     <ProjectEditModal />
+    <SessionMoveModal />
     <SessionManageModal />
     <SessionInfoModal />
     <MinionViewModal />
@@ -66,6 +67,7 @@ import FolderBrowserModal from './components/common/FolderBrowserModal.vue'
 import ProjectCreateModal from './components/project/ProjectCreateModal.vue'
 import ProjectEditModal from './components/project/ProjectEditModal.vue'
 import SessionManageModal from './components/session/SessionManageModal.vue'
+import SessionMoveModal from './components/session/SessionMoveModal.vue'
 import SessionInfoModal from './components/session/SessionInfoModal.vue'
 import MinionViewModal from './components/legion/MinionViewModal.vue'
 import DeletedAgentsModal from './components/layout/DeletedAgentsModal.vue'

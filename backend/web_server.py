@@ -317,6 +317,7 @@ class BackendApp:
         self.coordinator.broadcast_session_deleted = self._broadcast_session_deleted
         self.coordinator.broadcast_global_groups_updated = self._broadcast_global_groups_updated
         self.coordinator.broadcast_global_group_assignment = self._broadcast_global_group_assignment
+        self.coordinator.broadcast_sessions_moved = self._broadcast_sessions_moved  # issue #2744
         self.coordinator.followups.emit = self._broadcast_followup_updated  # issue #2631
         self.coordinator.broadcast_queue_update = self._broadcast_queue_update
         self.coordinator.broadcast_state_change = self._broadcast_state_change
@@ -600,6 +601,16 @@ class BackendApp:
             )
         except Exception:
             logger.exception("Error appending global_group_assignment")
+
+    def _broadcast_sessions_moved(self, data: dict) -> None:
+        """Emit sessions_moved (issue #2744): one event per moved group, ``{moves, projects, schedule_ids}``."""
+        try:
+            emit(
+                self.ui_queue, QUEUE_UI, "sessions_moved", {"data": data},
+                backend_id=self.tenant_context.backend_id,
+            )
+        except Exception:
+            logger.exception("Error appending sessions_moved")
 
     def _broadcast_project_deleted(self, project_id: str) -> None:
         """Emit project_deleted to the global UI poll queue."""

@@ -464,6 +464,43 @@ class ProjectManager:
                 logger.error(f"Failed to remove session from project: {e}")
                 return (False, False)
 
+    async def move_sessions(
+        self, from_id: str | None, to_id: str | None, session_ids: list[str],
+        restore_order: list[str] | None = None,
+    ) -> None:
+        """Move session ids between two projects' lists (idempotent, safe to repeat after a crash).
+
+        The target is written first, so a crash in between leaves an id in both lists (the move
+        journal finishes it), never in none. Moved ids go to the top in their given order; a
+        source's fleet-stop snapshot forgets them. ``restore_order`` (an undo) puts them back at
+        their old places in the target. A missing project is skipped.
+        """
+        ids = list(dict.fromkeys(session_ids))
+        if to_id and to_id != from_id and to_id in self._active_projects:
+            async with self._get_project_lock(to_id):
+                project = self._active_projects[to_id]
+                if restore_order is not None:
+                    have = set(project.session_ids) | set(ids)
+                    back = [s for s in restore_order if s in have]
+                    project.session_ids = [s for s in project.session_ids if s not in back] + back
+                else:
+                    project.session_ids = ids + [s for s in project.session_ids if s not in ids]
+                project.updated_at = datetime.now(UTC)
+                await self._persist_project_state(to_id)
+        if from_id and from_id != to_id and from_id in self._active_projects:
+            async with self._get_project_lock(from_id):
+                project = self._active_projects[from_id]
+                gone = set(ids)
+                project.session_ids = [s for s in project.session_ids if s not in gone]
+                project.fleet_stopped_session_ids = [
+                    s for s in project.fleet_stopped_session_ids if s not in gone
+                ]
+                project.fleet_stopped_processing_ids = [
+                    s for s in project.fleet_stopped_processing_ids if s not in gone
+                ]
+                project.updated_at = datetime.now(UTC)
+                await self._persist_project_state(from_id)
+
     async def reorder_project_sessions(self, project_id: str, session_ids: list[str]) -> bool:
         """Reorder sessions within a project"""
         async with self._get_project_lock(project_id):
@@ -700,8 +737,10 @@ class ProjectManager:
                 # Not converted yet: keep the old fields on disk so no other write loses them.
                 payload['kanban_groups'] = project.legacy_groups["groups"]
                 payload['kanban_group_assignments'] = project.legacy_groups["assignments"]
-            with open(state_file, 'w') as f:
+            tmp_file = state_file.with_suffix('.json.tmp')  # replace, never half-write (move journal)
+            with open(tmp_file, 'w') as f:
                 json.dump(payload, f, indent=2)
+            os.replace(tmp_file, state_file)
 
         except Exception as e:
             logger.error(f"Failed to persist project state for {project_id}: {e}")

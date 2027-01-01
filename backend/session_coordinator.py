@@ -49,6 +49,7 @@ from .models.permission_mode import PermissionMode
 from .pending_boot import PendingBoot
 from .project_group_conversion import convert_project_groups
 from .project_manager import ProjectInfo
+from .project_move import ProjectMoveService
 from .provider_model_switch import ProviderModelSwitch
 from .queue_processor import QueueProcessor, with_queue_stamp
 from .restart_required import LaunchSnapshot
@@ -326,6 +327,13 @@ class SessionCoordinator:
         self._tool_call_broadcast_callbacks: list[Callable] = []
         self._followup_reply_port = FollowUpReplyPort(self).wire()  # issue #2637: owner replies
         self.summarizer = SummarizerService(self)  # issue #2723: hidden summarizer project
+        self.project_mover = ProjectMoveService(  # issue #2744: crash-safe session move
+            self.data_dir, self.session_manager, self.project_manager,
+            scheduler=self._scheduler_service_or_none,
+            open_prompts=self._open_prompt_count,
+            default_max=lambda: getattr(self.legion_system, "default_max_minions", 20),
+            on_moved=self._on_sessions_moved,
+        )
 
 
         # Track applied permission updates for state management
@@ -675,6 +683,7 @@ class SessionCoordinator:
             await self._repair_crash_orphaned_tool_calls()
             await self.project_manager.initialize()
             await self._convert_project_groups()  # issue #2701: first, before any other project write
+            await self.project_mover.recover()  # issue #2744: before storage managers / scheduler load
             # Load templates from disk
             await self.template_manager.load_templates()
             # Create default templates if none exist
@@ -741,6 +750,38 @@ class SessionCoordinator:
         except Exception:
             logger.exception("Failed to initialize session coordinator")
             raise
+
+    def _scheduler_service_or_none(self):
+        system = getattr(self, "legion_system", None)
+        return system.scheduler_service if system is not None else None
+
+    def _open_prompt_count(self, session_id: str) -> int:
+        """Prompts of the session still waiting for the owner (permission, question, relay)."""
+        pending = self.permission_service.pending_by_session.get(session_id) if self.permission_service else None
+        return len(pending or ()) + self.attention.open_prompt_count(session_id)
+
+    async def _on_sessions_moved(self, moved: dict) -> None:
+        """Issue #2744: caches that hold a session's project, then one event for the browser."""
+        for sid in moved["moved_ids"]:
+            manager = self._storage_managers.get(sid)
+            if manager is not None:
+                manager._project_id = moved["to"]  # audit rows written from now on
+        broadcast = getattr(self, "broadcast_sessions_moved", None)
+        if broadcast is None:
+            return
+        projects = []
+        for pid in (moved["from"], moved["to"]):
+            project = await self.project_manager.get_project(pid)
+            if project is not None:
+                projects.append(project.to_dict())
+        broadcast({
+            "moves": [
+                {"session_id": sid, "from_project_id": moved["from"], "to_project_id": moved["to"]}
+                for sid in moved["moved_ids"]
+            ],
+            "projects": projects,
+            "schedule_ids": moved["schedule_ids"],
+        })
 
     async def _convert_project_groups(self) -> None:
         """Issue #2701: old project groups -> global groups (never raises)."""
