@@ -1,16 +1,18 @@
 <template>
-  <section class="sj" data-testid="summarizer-job" :aria-labelledby="`sj-h-${sessionId}`">
+  <section class="sj" :class="{ 'sj-turn': turnView }" data-testid="summarizer-job" :aria-labelledby="`sj-h-${sessionId}`">
     <header class="sj-head">
       <h3 :id="`sj-h-${sessionId}`" class="sj-title">Summarizer job</h3>
-      <span class="sj-status" :class="`sj-${status}`" data-testid="summarizer-job-status">{{ statusLabel }}</span>
+      <span v-if="!stale" class="sj-status" :class="`sj-${status}`" data-testid="summarizer-job-status">{{ statusLabel }}</span>
       <span class="sj-system" title="System session: read-only apart from start, stop, reset and restart">System · read-only</span>
     </header>
 
-    <p v-if="entry?.state === 'loading' && !job" class="sj-note" role="status">Loading the job…</p>
+    <p v-if="stale" class="sj-note" data-testid="summarizer-job-stale">The session now holds a newer job, so this turn's job details are no longer available.</p>
+    <p v-else-if="entry?.state === 'loading' && !job" class="sj-note" role="status">Loading the job…</p>
     <p v-else-if="entry?.state === 'error' && !job" class="sj-note sj-bad" role="status">{{ entry.error }}</p>
     <p v-else-if="!job" class="sj-note" data-testid="summarizer-job-empty">No job yet. A job appears here once a message has been sent to this session.</p>
 
     <template v-else>
+      <p v-if="entry?.state === 'error'" class="sj-note sj-bad" role="status" data-testid="summarizer-job-load-error">{{ entry.error }}</p>
       <dl class="sj-stats" data-testid="summarizer-job-stats">
         <div><dt>Time</dt><dd data-testid="sj-time">{{ timeText }}</dd></div>
         <div><dt>Tokens</dt><dd data-testid="sj-tokens">{{ tokensText }}</dd></div>
@@ -19,20 +21,10 @@
         <div v-if="job.structured_output_status"><dt>Result</dt><dd>{{ job.structured_output_status }}</dd></div>
       </dl>
 
-      <div v-if="job.errors?.length" class="sj-errors" data-testid="summarizer-job-errors">
+      <div v-if="!turnView && job.errors?.length" class="sj-errors" data-testid="summarizer-job-errors">
         <p class="sj-label">Errors</p>
         <ul><li v-for="(e, i) in job.errors" :key="i">{{ e }}</li></ul>
       </div>
-
-      <details class="sj-block" open>
-        <summary>Exact message ({{ job.message.text.length }} characters)</summary>
-        <pre class="sj-pre" data-testid="summarizer-job-message">{{ job.message.text }}</pre>
-      </details>
-
-      <details v-if="job.structured_output != null" class="sj-block" open>
-        <summary>Structured result</summary>
-        <pre class="sj-pre" data-testid="summarizer-job-result">{{ pretty(job.structured_output) }}</pre>
-      </details>
 
       <details v-if="hasMeta" class="sj-block">
         <summary>Message metadata</summary>
@@ -51,12 +43,21 @@ import { formatCost, formatTokens } from '@/utils/analytics'
 // Issue #2723: the debug view of one summarizer session: the exact message submitted, the structured result, errors,
 // tokens and time of its latest job (each job resets the session first, so only the latest one is there).
 // Every value is rendered as plain text.
-const props = defineProps({ sessionId: { type: String, required: true } })
+// Issue #2740: the message and the result are shown once, by the turn (Queued, Final message) or the message list. The
+// card keeps what only it knows. `turnView` (turn panel) also leaves the errors to Final message; `messageId` is the
+// message of the displayed turn: a different current job (the next job resets the session) is never shown under it.
+const props = defineProps({
+  sessionId: { type: String, required: true },
+  turnView: { type: Boolean, default: false },
+  messageId: { type: String, default: '' },
+})
 
 const sessionStore = useSessionStore()
 const store = useSummarizerStore()
 const entry = computed(() => store.jobs.get(props.sessionId) || null)
-const job = computed(() => entry.value?.data?.job || null)
+const current = computed(() => entry.value?.data?.job || null)
+const stale = computed(() => !!current.value && !store.jobFor(props.sessionId, props.messageId))
+const job = computed(() => (stale.value ? null : current.value))
 const session = computed(() => sessionStore.getSession(props.sessionId))
 
 const status = computed(() => {
@@ -105,6 +106,7 @@ watch(
   font-size: 13px;
   min-width: 0;
 }
+.sj-turn { margin: 12px 0 0; }
 .sj-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
 .sj-title { margin: 0; font-size: 13px; font-weight: 700; }
 .sj-status, .sj-system {

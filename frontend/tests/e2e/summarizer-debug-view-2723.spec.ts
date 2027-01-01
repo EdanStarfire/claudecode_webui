@@ -143,7 +143,7 @@ test('stays out of At a Glance, the project list and the breadcrumb when shown',
   await expect(page.getByTestId('summarizer-session-bar')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.breadcrumb-bar')).toHaveCount(0);
   await expect(page.locator('textarea:visible')).toHaveCount(0); // read-only: no message box
-  await expect(page.getByTestId('summarizer-job-message')).toContainText('Why is the nightly export slow?');
+  await expect(page.getByTestId('sj-time')).toHaveText('2.4 s');
   await context.close();
   await putSummarizer({ show_project: false });
 });
@@ -159,8 +159,8 @@ for (const theme of THEME_SET) {
       await page.evaluate((id) => { location.hash = `/portfolio?panel=${id}`; }, sumSession);
       const panel = page.getByTestId('turn-panel');
       await expect(panel).toBeVisible();
-      await expect(page.getByTestId('summarizer-job-message')).toContainText('Why is the nightly export slow?');
-      await expect(page.getByTestId('summarizer-job-result')).toContainText('needs_you');
+      await expect(page.getByTestId('turn-start-body')).toContainText('Why is the nightly export slow?');
+      await expect(page.getByTestId('structured-output-body')).toContainText('needs_you');
       await expect(page.getByTestId('sj-tokens')).toContainText('118 out');
       await expect(page.getByTestId('sj-time')).toHaveText('2.4 s');
       await expect(page.getByTestId('turn-reply')).toHaveCount(0); // read-only

@@ -125,11 +125,10 @@
                   </template>
                 </div>
               </div>
-              <SummarizerJob v-if="session?.system_kind" :key="`sj${ctl.state.sessionId}`" :session-id="ctl.state.sessionId" />
               <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
               <PortfolioTurnSummary v-if="turnSummary" :key="`c${turn.number}`" :text="turnSummary.text" :items="turnSummary.changed" :rule="headlineFor(turn)" :text-id="summaryId" />
-              <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :now-ms="now" :expand="expandFinal" />
+              <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :job="summarizerJob" :now-ms="now" :expand="expandFinal" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
               <PortfolioTurnFollowups v-if="turnFollowups.length" :items="turnFollowups" :marked-id="markedFollowup" :now-ms="now" @open="openTrayAt" />
@@ -155,6 +154,8 @@
                   </div>
                 </template>
               </PortfolioTurnPrompt>
+              <!-- issue #2740: the job details close the turn -->
+              <SummarizerJob v-if="session?.system_kind" :key="`sj${ctl.state.sessionId}`" :session-id="ctl.state.sessionId" :message-id="startId" turn-view />
             </template>
             <div v-else class="pf-skel-wrap" aria-busy="true" data-testid="turn-loading">
               <p class="pf-sr" role="status">Loading turn…</p>
@@ -199,6 +200,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useSessionStore } from '@/stores/session'
 import { useProjectStore } from '@/stores/project'
 import SummarizerJob from '@/components/summarizer/SummarizerJob.vue'
+import { useSummarizerStore } from '@/stores/summarizer'
 import { useResourceStore } from '@/stores/resource'
 import { useDiffStore } from '@/stores/diff'
 import { usePortfolioTurnsStore } from '@/stores/portfolioTurns'
@@ -275,6 +277,9 @@ const scrimDown = ref(false)
 const entry = ctl.entry
 const turn = ctl.turn
 const session = computed(() => sessionStore.getSession(ctl.state.sessionId))
+// issue #2740: a summarizer turn tells its job's failure and result status in Final message; only the job of this turn counts
+const startId = computed(() => turn.value?.starting_message?.message_id || '')
+const summarizerJob = computed(() => (session.value?.system_kind ? useSummarizerStore().jobFor(ctl.state.sessionId, startId.value) : null))
 const name = computed(() => session.value?.name || ctl.state.name || ctl.state.sessionId || '')
 const projectName = computed(() => (session.value?.project_id ? projectStore.getProject(session.value.project_id)?.name || '' : ''))
 const sessionStatus = computed(() => displayStatus(session.value))
