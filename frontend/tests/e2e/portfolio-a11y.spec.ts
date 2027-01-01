@@ -261,16 +261,18 @@ test.describe('Targets and motion (#2487)', () => {
         const hit = (el: Element) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; };
         const chrome = box(document.querySelector('.header-btn'));
         const icons = [...document.querySelectorAll('[data-testid=turn-header] .pf-tp-tools button')].map((el) => ({ id: el.getAttribute('data-testid'), ...box(el)!, hit: hit(el) }));
-        const token = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hdr-btn-size')); // #2675 shrinks the token only inside .header-row1 below 400 px, so the panel follows the root token
+        const token = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hdr-btn-size'));
         const svg = document.querySelector('[data-testid=turn-header] .pf-ib svg')?.getBoundingClientRect();
         const r1 = document.querySelector('[data-testid=turn-header] .pf-tp-r1')!.getBoundingClientRect();
         return { chrome, token, icons, svg: svg ? { w: svg.width, h: svg.height } : null, r1h: r1.height };
       });
       expect(m.chrome).not.toBeNull();
+      expect(m.chrome!.w, 'header button = the shared token').toBe(m.token);
+      expect(m.chrome!.h).toBe(m.token);
       expect(m.icons.length).toBeGreaterThanOrEqual(4);
       for (const i of m.icons) {
-        expect(i.w, `${i.id} width`).toBe(m.token);
-        expect(i.h, `${i.id} height`).toBe(m.token);
+        expect(i.w, `${i.id} width`).toBe(m.chrome!.w); // the app header button, at every phone width (#2752)
+        expect(i.h, `${i.id} height`).toBe(m.chrome!.h);
         expect(i.radius, `${i.id} radius`).toBe(m.chrome!.radius);
         expect(i.border, `${i.id} border`).toBe(m.chrome!.border);
         expect(i.hit.h, `${i.id} hit height`).toBeGreaterThanOrEqual(44);
