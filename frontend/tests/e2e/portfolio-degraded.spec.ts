@@ -33,12 +33,12 @@ function sessionRows(rows: any[], old: boolean) {
       'dg-running': { state: 'active', is_processing: true },
       'dg-paused': { state: 'paused' },
       'dg-error': { state: 'error' },
-      'dg-unread': { state: 'active', is_processing: false, last_completion_at: iso(H), last_viewed_at: iso(5 * H), finished_turn_count: 3, read_up_to: 1 },
+      'dg-unread': { state: 'active', is_processing: false, last_completion_at: iso(H), read_through_at: iso(5 * H), finished_turn_count: 3, read_up_to: 1 },
       'dg-idle': { state: 'active', is_processing: false, finished_turn_count: 1, read_up_to: 1 },
       'dg-stopped': { state: 'terminated' },
     }[n] ?? {};
     const out = { ...base, ...o };
-    if (old) { delete out.finished_turn_count; delete out.read_up_to; out.last_completion_at = iso(H); out.last_viewed_at = iso(5 * H); }
+    if (old) { delete out.finished_turn_count; delete out.read_up_to; out.last_completion_at = iso(H); out.read_through_at = iso(5 * H); }
     return out;
   });
 }

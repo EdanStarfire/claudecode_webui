@@ -47,7 +47,7 @@ function overrideSession(s: any) {
     ...s, state, is_processing: processing, last_activity_at: new Date(Date.now() - 2 * H).toISOString(),
     role: name === 'docs-rewrite' ? 'writer' : undefined,
     last_completion_at: lastDone ? new Date(lastDone.ended_at * 1000).toISOString() : undefined,
-    last_viewed_at: read?.ended_at ? new Date((read.ended_at + 1) * 1000).toISOString() : (SCENARIOS[name].readThroughTurn === 0 ? undefined : new Date().toISOString()),
+    read_through_at: read?.ended_at ? new Date((read.ended_at + 1) * 1000).toISOString() : (SCENARIOS[name].readThroughTurn === 0 ? undefined : new Date().toISOString()),
   };
 }
 

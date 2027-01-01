@@ -1333,10 +1333,10 @@ class TestMarkUnread:
     """Tests for SessionManager.mark_unread() (issue #1597)."""
 
     @pytest.mark.asyncio
-    async def test_mark_unread_clears_last_viewed_at(
+    async def test_mark_unread_clears_read_through_at(
         self, temp_session_manager, sample_session_config
     ):
-        """Happy path: session with completion+viewed → mark_unread clears last_viewed_at."""
+        """Happy path: session with completion+viewed → mark_unread clears read_through_at."""
         manager = temp_session_manager
         sid = str(uuid.uuid4())
         await manager.create_session(sid, config=sample_session_config)
@@ -1344,10 +1344,10 @@ class TestMarkUnread:
         # Record completion and viewed timestamps
         completion_ts = datetime.now(UTC)
         await manager.mark_completion(sid, completion_ts)
-        await manager.mark_viewed(sid)
+        await manager.mark_viewed(sid, 1)
 
         session = manager._active_sessions.get(sid)
-        assert session.last_viewed_at is not None, "Expected last_viewed_at set after mark_viewed"
+        assert session.read_through_at is not None, "Expected read_through_at set after mark_viewed"
 
         # Issue #2159: mark_unread is a metadata-only update, not a SessionState
         # transition — it fires the metadata-change callback, not state-change.
@@ -1362,14 +1362,14 @@ class TestMarkUnread:
 
         assert result is True
         session = manager._active_sessions.get(sid)
-        assert session.last_viewed_at is None, "last_viewed_at must be None after mark_unread"
+        assert session.read_through_at is None, "read_through_at must be None after mark_unread"
 
         # Confirm persisted to disk (reload and check)
         data_dir = manager.sessions_dir.parent
         manager2 = SessionManager(data_dir)
         await manager2.initialize()
         reloaded = await manager2.get_session_info(sid)
-        assert reloaded.last_viewed_at is None, "last_viewed_at must persist as None"
+        assert reloaded.read_through_at is None, "read_through_at must persist as None"
 
         # Metadata-change broadcast fired
         assert sid in metadata_changes, "mark_unread must broadcast metadata change"
@@ -1390,7 +1390,7 @@ class TestMarkUnread:
 
         assert result is False
         session = manager._active_sessions.get(sid)
-        assert session.last_viewed_at is None  # unchanged (was already None)
+        assert session.read_through_at is None  # unchanged (was already None)
 
     @pytest.mark.asyncio
     async def test_mark_unread_missing_session_returns_false(self, temp_session_manager):
@@ -1412,7 +1412,7 @@ class TestMarkRead:
     async def test_mark_read_sets_viewed_to_completion(
         self, temp_session_manager, sample_session_config
     ):
-        """Happy path: session with completion → mark_read sets last_viewed_at == last_completion_at."""
+        """Happy path: session with completion → mark_read sets read_through_at == last_completion_at."""
         manager = temp_session_manager
         sid = str(uuid.uuid4())
         await manager.create_session(sid, config=sample_session_config)
@@ -1427,7 +1427,7 @@ class TestMarkRead:
 
         assert result is True
         session = manager._active_sessions.get(sid)
-        assert session.last_viewed_at == completion_ts, "last_viewed_at must equal last_completion_at"
+        assert session.read_through_at == completion_ts, "read_through_at must equal last_completion_at"
 
     @pytest.mark.asyncio
     async def test_mark_read_no_completion_returns_false(
@@ -1445,7 +1445,7 @@ class TestMarkRead:
 
         assert result is False
         session = manager._active_sessions.get(sid)
-        assert session.last_viewed_at is None  # unchanged
+        assert session.read_through_at is None  # unchanged
 
     @pytest.mark.asyncio
     async def test_mark_read_missing_session_returns_false(self, temp_session_manager):
@@ -1484,7 +1484,7 @@ class TestMarkRead:
         manager2 = SessionManager(data_dir)
         await manager2.initialize()
         reloaded = await manager2.get_session_info(sid)
-        assert reloaded.last_viewed_at == completion_ts, "last_viewed_at must persist"
+        assert reloaded.read_through_at == completion_ts, "read_through_at must persist"
 
     @pytest.mark.asyncio
     async def test_mark_read_is_idempotent(
@@ -1500,11 +1500,11 @@ class TestMarkRead:
 
         await manager.mark_read(sid)
         session_after_first = manager._active_sessions.get(sid)
-        viewed_after_first = session_after_first.last_viewed_at
+        viewed_after_first = session_after_first.read_through_at
 
         await manager.mark_read(sid)
         session_after_second = manager._active_sessions.get(sid)
-        assert session_after_second.last_viewed_at == viewed_after_first, "idempotent"
+        assert session_after_second.read_through_at == viewed_after_first, "idempotent"
 
 
 class TestIssue1942WindowsRmtreeFallbackDispatch:

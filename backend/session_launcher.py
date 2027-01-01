@@ -1914,7 +1914,7 @@ class SessionLauncher:
                 await self.session_manager.update_session(
                     session_id,
                     last_completion_at=None,
-                    last_viewed_at=None,
+                    read_through_at=None,
                     finished_turn_count=0,  # issue #2488
                     read_up_to=0,
                     last_counted_result_id=None,

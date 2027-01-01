@@ -3,19 +3,20 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-// Issue #2488 (PR-C): unread / "has a finished turn" decisions use the counters
-// (finished_turn_count / read_up_to), never the clock fields. Raw reads of last_viewed_at /
-// last_completion_at are allowed ONLY where a time is the point: activity labels, the turn
-// panel's "since you last looked" boundary and staleness signature, and the store's
-// readThroughMs. A new use anywhere else fails here with file:line.
+// Issues #2488 / #2489: unread / "has a finished turn" decisions use the counters
+// (finished_turn_count / read_up_to), never a clock. last_viewed_at no longer exists; raw reads
+// of last_completion_at (the "last completion" fact) are allowed ONLY where a time is the point:
+// activity labels, finish-time order and the turn panel's staleness signature. The "since you
+// last looked" boundary comes from read_through_at through sessionStore.readThroughMs. A new use
+// anywhere else fails here with file:line.
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const FIELD = /\b(last_viewed_at|last_completion_at)\b/
+const FORBIDDEN = /\blast_viewed_at\b/
 const ALLOWED = {
   'utils/atAGlance.js': 'finishedAtMs: finish time label and order of the Unread list',
   'utils/portfolioLabels.js': 'activityMs: newest activity time',
   'components/portfolio/PortfolioSessionRow.vue': 'sinceMs: unread age label',
   'composables/usePortfolioTurnPanel.js': 'staleness signature',
-  'stores/session.js': 'readThroughMs (timestamps stay dual-written) and comments',
 }
 
 function walk(dir, out = []) {
@@ -31,14 +32,14 @@ function walk(dir, out = []) {
   return out
 }
 
-describe('raw timestamp reads (issue #2488)', () => {
+describe('raw timestamp reads (issues #2488, #2489)', () => {
   const files = walk(SRC)
 
   it('scans the whole source tree', () => {
     expect(files.length).toBeGreaterThan(100)
   })
 
-  it('only the allow-listed files mention last_viewed_at / last_completion_at', () => {
+  it('only the allow-listed files mention last_completion_at', () => {
     const offenders = []
     for (const file of files) {
       const rel = path.relative(SRC, file).split(path.sep).join('/')
@@ -48,6 +49,11 @@ describe('raw timestamp reads (issue #2488)', () => {
       })
     }
     expect(offenders, `use finished_turn_count / hasFinishedTurn instead:\n${offenders.join('\n')}`).toEqual([])
+  })
+
+  it('last_viewed_at is mentioned nowhere in the source tree', () => {
+    const offenders = files.filter((file) => FORBIDDEN.test(readFileSync(file, 'utf8')))
+    expect(offenders.map((f) => path.relative(SRC, f))).toEqual([])
   })
 
   it('every allow-list entry still exists and still uses a field (no stale entries)', () => {
