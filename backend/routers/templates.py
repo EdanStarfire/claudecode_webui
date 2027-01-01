@@ -12,7 +12,6 @@ from shared.exception_handlers import handle_exceptions
 from ..template_manager import TemplateConflictError, TemplateInUseError
 from ._models import TemplateCreateRequest, TemplateUpdateRequest
 
-
 # Issue #2746: the triage setup of the guide. Created only when the owner asks; an existing template
 # of the same name is never touched.
 EXAMPLE_TEMPLATES = (
