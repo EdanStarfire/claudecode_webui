@@ -27,7 +27,7 @@ const iso = (ms) => new Date(ms).toISOString()
 const sess = (id, extra = {}) => ({
   session_id: id, name: id, project_id: 'p1', state: 'active', is_processing: false, last_activity_at: iso(Date.now() - H), ...extra,
 })
-const unread = (id, extra = {}) => sess(id, { last_completion_at: iso(Date.now() - H), last_viewed_at: iso(Date.now() - 3 * H), ...extra })
+const unread = (id, extra = {}) => sess(id, { last_completion_at: iso(Date.now() - H), read_through_at: iso(Date.now() - 3 * H), ...extra })
 const P = (id, name, session_ids = [], extra = {}) => ({ project_id: id, name, session_ids, order: 0, ...extra })
 
 let errorSpy

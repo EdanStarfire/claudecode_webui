@@ -65,10 +65,10 @@ New components go into the matching `components/<area>/` folder; add a folder on
 
 ### Read state (client side)
 
-Unread is a **counter comparison, never a clock comparison**: `sessionStore.isUnreviewed(id)` = not displayed, not processing, `finished_turn_count > max(read_up_to, local position)`; payloads without the counters are never unread. `src/__tests__/readStateRawTimestamps.test.js` (and `backend/tests/test_read_state_raw_timestamps_2488.py`) fail when a non-test file outside the allow-list (labels, turn-panel boundary, `readThroughMs`) mentions `last_viewed_at` / `last_completion_at`; use `hasFinishedTurn` (`utils/sessionRules.js`, `sessionStore.hasFinishedTurn`).
+Unread is a **counter comparison, never a clock comparison**: `sessionStore.isUnreviewed(id)` = not displayed, not processing, `finished_turn_count > max(read_up_to, local position)`; payloads without the counters are never unread. `src/__tests__/readStateRawTimestamps.test.js` fail when a non-test file mentions `last_viewed_at` (gone) or mentions `last_completion_at` outside the allow-list (labels, finish-time order, panel staleness signature); use `hasFinishedTurn` (`utils/sessionRules.js`, `sessionStore.hasFinishedTurn`).
 
 - Being subscribed to the poll stream is NOT viewing. The server learns "viewed" only from `POST /api/sessions/{id}/viewed {turn: N}` (`sessionStore.reportViewed`, N = `finished_turn_count` at call time; the server never lowers `read_up_to`) and from mark-read.
-- `localReadUpTo` is an optimistic position that counts only while the payload's `read_up_to` still equals the captured `base`, so another tab's read / Mark unread / a reset is never masked. `localViewedAt` exists only for `readThroughMs` (turn panel "since you last looked").
+- `localReadUpTo` is an optimistic position that counts only while the payload's `read_up_to` still equals the captured `base`, so another tab's read / Mark unread / a reset is never masked. `localViewedAt` exists only for `readThroughMs` = max(`read_through_at`, local time), 0 when absent (turn panel "since you last looked").
 - `displayedSessionId` = first non-null getter among sources registered with `registerDisplayedSource(name, getter)` (null while the document is hidden). `composables/useViewedReporting.js` (mounted in `App.vue`) registers the session route; the turn panel registers `portfolio-turn-panel`. Reporting triggers: the displayed session changes or its `finished_turn_count` changes while displayed (no timer).
 
 ## Composables and utils: contracts that are not obvious

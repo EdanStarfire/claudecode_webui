@@ -357,7 +357,7 @@ describe('session store', () => {
       store.sessions.set('sess-active', makeSession({
         session_id: 'sess-active',
         last_completion_at: recent,
-        last_viewed_at: past,
+        read_through_at: past,
         is_processing: false
       }))
       store.currentSessionId = 'sess-active'
@@ -372,7 +372,7 @@ describe('session store', () => {
       store.sessions.set('s1', makeSession({
         session_id: 's1',
         last_completion_at: new Date(Date.now() - 1000).toISOString(),
-        last_viewed_at: null,
+        read_through_at: null,
         finished_turn_count: 1,
         read_up_to: 0,
         is_processing: false
@@ -466,7 +466,7 @@ describe('session store', () => {
       store.sessions.set('sess-other', makeSession({
         session_id: 'sess-other',
         last_completion_at: recent,
-        last_viewed_at: past,
+        read_through_at: past,
         finished_turn_count: 1,
         read_up_to: 0,
         is_processing: false
@@ -487,7 +487,7 @@ describe('session store', () => {
       store.sessions.set('sess-read', makeSession({
         session_id: 'sess-read',
         last_completion_at: recent,
-        last_viewed_at: evenMoreRecent,
+        read_through_at: evenMoreRecent,
         finished_turn_count: 1,
         read_up_to: 1,
         is_processing: false
@@ -567,7 +567,7 @@ describe('session store', () => {
         const { useSessionStore } = await import('@/stores/session')
         const store = useSessionStore()
         store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 2, read_up_to: 1,
-          last_completion_at: '2000-01-01T00:00:00Z', last_viewed_at: '2099-01-01T00:00:00Z' }))
+          last_completion_at: '2000-01-01T00:00:00Z', read_through_at: '2099-01-01T00:00:00Z' }))
         expect(store.isUnreviewed('a')).toBe(true)
         vi.setSystemTime(new Date('2090-01-01'))
         expect(store.isUnreviewed('a')).toBe(true)
@@ -604,15 +604,33 @@ describe('session store', () => {
       const { useSessionStore } = await import('@/stores/session')
       const store = useSessionStore()
       const server = '2026-01-01T00:00:10Z'
-      store.sessions.set('a', makeSession({ session_id: 'a', last_viewed_at: server }))
+      store.sessions.set('a', makeSession({ session_id: 'a', read_through_at: server }))
       store.sessions.set('b', makeSession({ session_id: 'b' }))
-      store.sessions.set('c', makeSession({ session_id: 'c', last_viewed_at: 'garbage' }))
+      store.sessions.set('c', makeSession({ session_id: 'c', read_through_at: 'garbage' }))
       expect(store.readThroughMs('a')).toBe(Date.parse(server))
       expect(store.readThroughMs('b')).toBe(0)
       expect(store.readThroughMs('c')).toBe(0)
       expect(store.readThroughMs('missing')).toBe(0)
       store.localViewedAt.set('a', Date.parse(server) + 5000)
       expect(store.readThroughMs('a')).toBe(Date.parse(server) + 5000)
+    })
+
+    it('issue #2489: a rejected /viewed (422) is swallowed, the local position stays and the next trigger retries', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 2, read_up_to: 0 }))
+      apiMock.post.mockRejectedValueOnce(Object.assign(new Error('required {turn: N}'), { status: 422 }))
+      await expect(store.reportViewed('a')).resolves.toBeUndefined()
+      apiMock.post.mockResolvedValue({ success: true })
+      await store.reportViewed('a')
+      expect(apiMock.post).toHaveBeenLastCalledWith('/api/sessions/a/viewed', { turn: 2 })
+    })
+
+    it('issue #2489: a payload without read_through_at (stale server/tab) has boundary 0, not NaN', async () => {
+      const { useSessionStore } = await import('@/stores/session')
+      const store = useSessionStore()
+      store.sessions.set('a', makeSession({ session_id: 'a', finished_turn_count: 1, read_up_to: 1 }))
+      expect(store.readThroughMs('a')).toBe(0)
     })
   })
 

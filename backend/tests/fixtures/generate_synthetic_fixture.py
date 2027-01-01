@@ -462,7 +462,7 @@ def _build_synthetic_state() -> dict[str, Any]:
         "last_activity_at": now,
         "last_completion_at": now,
         "last_timestamp_injection_date": None,
-        "last_viewed_at": now,
+        "read_through_at": now,
         "links": [],
         "name": "mock_sdk_synthetic",
         "order": 0,

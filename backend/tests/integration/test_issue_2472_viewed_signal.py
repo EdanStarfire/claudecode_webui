@@ -27,15 +27,15 @@ class TestIssue2472ViewedSignal:
         client, webui, sid = await _setup(api_integration_env)
         mgr = webui.coordinator.session_manager
         await mgr.mark_completion(sid, datetime.now(UTC))
-        assert (await client.post(f"/api/sessions/{sid}/viewed")).status_code == 200
-        assert _info(webui, sid).last_viewed_at is not None
+        assert (await client.post(f"/api/sessions/{sid}/viewed", json={"turn": 1})).status_code == 200
+        assert _info(webui, sid).read_through_at is not None
 
         assert (await client.post(f"/api/sessions/{sid}/mark-unread")).json()["success"]
         for _ in range(3):  # the owner's repro: next poll starts ~100 ms later
             await _poll(client, sid)
 
         info = _info(webui, sid)
-        assert info.last_viewed_at is None
+        assert info.read_through_at is None
         assert info.last_completion_at is not None
 
     async def test_issue_2472_completion_while_only_subscribed_becomes_and_stays_unread(
@@ -44,7 +44,7 @@ class TestIssue2472ViewedSignal:
         client, webui, sid = await _setup(api_integration_env)
         mgr = webui.coordinator.session_manager
         await mgr.mark_completion(sid, datetime.now(UTC))
-        await client.post(f"/api/sessions/{sid}/viewed")
+        await client.post(f"/api/sessions/{sid}/viewed", json={"turn": 1})
         await _poll(client, sid)
 
         await mgr.mark_completion(sid, datetime.now(UTC))  # turn finishes, only subscribed
@@ -52,35 +52,35 @@ class TestIssue2472ViewedSignal:
         await _poll(client, sid)
 
         info = _info(webui, sid)
-        assert info.last_completion_at > info.last_viewed_at
+        assert info.last_completion_at > info.read_through_at
 
     async def test_issue_2472_viewed_route_marks_read_when_completion_newer(
         self, api_integration_env
     ):
         client, webui, sid = await _setup(api_integration_env)
         await webui.coordinator.session_manager.mark_completion(sid, datetime.now(UTC))
-        assert _info(webui, sid).last_viewed_at is None
+        assert _info(webui, sid).read_through_at is None
 
-        resp = await client.post(f"/api/sessions/{sid}/viewed")
+        resp = await client.post(f"/api/sessions/{sid}/viewed", json={"turn": 1})
 
         assert resp.status_code == 200
         info = _info(webui, sid)
-        assert info.last_viewed_at >= info.last_completion_at
+        assert info.read_through_at >= info.last_completion_at
 
     async def test_issue_2472_viewed_route_noop_without_completion_or_when_read(
         self, api_integration_env
     ):
         client, webui, sid = await _setup(api_integration_env)
-        await client.post(f"/api/sessions/{sid}/viewed")
-        assert _info(webui, sid).last_viewed_at is None
+        await client.post(f"/api/sessions/{sid}/viewed", json={"turn": 1})
+        assert _info(webui, sid).read_through_at is None
 
         await webui.coordinator.session_manager.mark_completion(sid, datetime.now(UTC))
-        await client.post(f"/api/sessions/{sid}/viewed")
-        first = _info(webui, sid).last_viewed_at
-        await client.post(f"/api/sessions/{sid}/viewed")
-        assert _info(webui, sid).last_viewed_at == first
+        await client.post(f"/api/sessions/{sid}/viewed", json={"turn": 1})
+        first = _info(webui, sid).read_through_at
+        await client.post(f"/api/sessions/{sid}/viewed", json={"turn": 1})
+        assert _info(webui, sid).read_through_at == first
 
     async def test_issue_2472_viewed_route_unknown_session_404(self, api_integration_env):
         client = api_integration_env["client"]
-        resp = await client.post("/api/sessions/does-not-exist/viewed")
+        resp = await client.post("/api/sessions/does-not-exist/viewed", json={"turn": 1})
         assert resp.status_code == 404

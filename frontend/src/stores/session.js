@@ -71,12 +71,9 @@ export const useSessionStore = defineStore('session', () => {
   // Last viewed archive per session (so chip clicks restore archive view)
   const lastViewedArchive = ref(new Map())
 
-  // Issue #1589: Optimistic local "viewed" timestamps to clear the unreviewed
-  // (orange) indicator immediately on selection, without waiting for the
-  // server's mark_viewed write at the next poll boundary (up to 30s away).
-  // Server-side last_viewed_at remains the source of truth across reloads.
-  // Kept ONLY for readThroughMs (the turn-panel "since you last looked" boundary); the unread
-  // decision itself no longer uses clocks (issue #2488, see localReadUpTo).
+  // Optimistic local "read through" time, used ONLY by readThroughMs (the turn-panel "since you
+  // last looked" boundary); the server's read_through_at is the source of truth across reloads.
+  // The unread decision never uses clocks (issues #2488, #2489, see localReadUpTo).
   const localViewedAt = ref(new Map()) // sessionId → epoch ms
 
   // Issue #2488: optimistic local read position, sessionId → { n, base }. `n` = finished-turn
@@ -369,19 +366,19 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   // Issue #2488: true once the session has finished at least one turn (what "can mark read /
-  // unread" rules need instead of reading last_completion_at).
+  // unread" rules need instead of a completion time).
   function hasFinishedTurn(sessionId) {
     const s = sessions.value.get(sessionId)
     return Number.isInteger(s?.finished_turn_count) && s.finished_turn_count > 0
   }
 
-  // Issue #2460 (Portfolio P11): the read boundary, max(server last_viewed_at, local optimistic
-  // timestamp) in epoch ms; 0 when the session was never viewed (or is unknown). The turn panel
-  // reads it through this getter, not the raw field.
+  // Issue #2460 (Portfolio P11): the read boundary, max(server read_through_at, local optimistic
+  // timestamp) in epoch ms; 0 when the session was never read (or is unknown; also after Mark
+  // unread). The turn panel reads it through this getter, not the raw field.
   function readThroughMs(sessionId) {
     const s = sessions.value.get(sessionId)
     if (!s) return 0
-    const serverViewed = s.last_viewed_at ? Date.parse(s.last_viewed_at) : 0
+    const serverViewed = s.read_through_at ? Date.parse(s.read_through_at) : 0
     const localViewed = localViewedAt.value.get(sessionId) || 0
     return Math.max(Number.isFinite(serverViewed) ? serverViewed : 0, localViewed)
   }
@@ -1275,7 +1272,7 @@ export const useSessionStore = defineStore('session', () => {
       if (previousReadUpTo !== undefined) patch(previousReadUpTo)
       throw error
     }
-    // The server's metadata broadcast confirms read_up_to / last_viewed_at in the sessions Map.
+    // The server's metadata broadcast confirms read_up_to / read_through_at in the sessions Map.
   }
 
   /**

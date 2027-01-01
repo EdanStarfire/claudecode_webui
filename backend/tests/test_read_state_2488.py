@@ -12,17 +12,8 @@ import pytest
 from backend.session_config import SessionConfig
 from backend.session_coordinator import SessionCoordinator
 from backend.session_manager import SessionManager, SessionState, is_unread
-from backend.session_read_state_dryrun import scan
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-
-
-def old_unread(info) -> bool:
-    """What an old build (timestamps only) computes."""
-    return bool(
-        info.last_completion_at
-        and (info.last_viewed_at is None or info.last_completion_at > info.last_viewed_at)
-    )
 
 
 def new_unread(info) -> bool:
@@ -62,7 +53,6 @@ def _write_old_state(tmp_path, sid, **fields):
 
 def _assert_invariants(info):
     assert 0 <= info.read_up_to <= info.finished_turn_count
-    assert old_unread(info) == new_unread(info)
 
 
 # --- counting -------------------------------------------------------------
@@ -86,7 +76,7 @@ async def test_duplicate_result_id_counts_once_distinct_ids_count(tmp_path):
     await mgr.mark_completion(sid, T0, result_id="r2")  # same timestamp, new id: counts
     info = mgr._active_sessions[sid]
     assert info.finished_turn_count == 2
-    assert info.last_completion_at > T0
+    assert info.last_completion_at == T0
     assert info.to_dict()["unread"] is True
 
 
@@ -144,10 +134,10 @@ async def test_viewed_n_below_count_leaves_unread_then_catches_up(tmp_path):
         await mgr.mark_completion(sid, T0 + timedelta(minutes=i), result_id=f"r{i}")
     await mgr.mark_viewed(sid, 2)  # UC2: a third turn finished between render and report
     info = mgr._active_sessions[sid]
-    assert info.read_up_to == 2 and new_unread(info) and old_unread(info)
+    assert info.read_up_to == 2 and new_unread(info)
     await mgr.mark_viewed(sid, 3)
-    assert info.read_up_to == 3 and not new_unread(info) and not old_unread(info)
-    assert info.last_viewed_at >= info.last_completion_at
+    assert info.read_up_to == 3 and not new_unread(info)
+    assert info.read_through_at >= info.last_completion_at
 
 
 @pytest.mark.asyncio
@@ -185,24 +175,11 @@ async def test_mark_unread_then_stale_viewed_cannot_reread_newer_turns(tmp_path)
     await mgr.mark_read(sid)
     await mgr.mark_unread(sid)
     info = mgr._active_sessions[sid]
-    assert info.read_up_to == 2 and new_unread(info) and old_unread(info)
+    assert info.read_up_to == 2 and new_unread(info)
     await mgr.mark_viewed(sid, 2)  # what the browser displayed before Mark unread
     assert info.read_up_to == 2 and new_unread(info)
     await mgr.mark_viewed(sid, 3)
     assert not new_unread(info)
-
-
-@pytest.mark.asyncio
-async def test_viewed_without_turn_reads_everything_and_is_counted(tmp_path):
-    mgr, sid = await _mgr(tmp_path)
-    await mgr.mark_completion(sid, T0, result_id="r1")
-    await mgr.mark_completion(sid, T0, result_id="r2")
-    assert await mgr.mark_viewed(sid)
-    info = mgr._active_sessions[sid]
-    assert info.read_up_to == 2 and not old_unread(info)
-    assert mgr.viewed_without_turn_total == 1
-    await mgr.mark_viewed(sid, 2)
-    assert mgr.viewed_without_turn_total == 1
 
 
 @pytest.mark.asyncio
@@ -235,63 +212,10 @@ async def test_mark_read_unread_edges(tmp_path):
     await mgr.mark_completion(sid, T0, result_id="r1")
     assert await mgr.mark_unread(sid)  # one turn: read_up_to 0
     info = mgr._active_sessions[sid]
-    assert info.read_up_to == 0 and info.last_viewed_at is None
+    assert info.read_up_to == 0 and info.read_through_at is None
     assert await mgr.mark_read(sid)
     assert await mgr.mark_read(sid)
-    assert info.read_up_to == 1 and info.last_viewed_at == info.last_completion_at
-
-
-# --- rollback parity + clock skew ------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_old_predicate_matches_after_every_operation_and_after_reload(tmp_path):
-    mgr, sid = await _mgr(tmp_path)
-    steps = [
-        ("c", None), ("v", 1), ("c", None), ("c", None), ("v", 2), ("u", None),
-        ("v", 3), ("r", None), ("c", None), ("v", None), ("u", None), ("c", None),
-    ]
-    n = 0
-    for op, arg in steps:
-        if op == "c":
-            n += 1
-            await mgr.mark_completion(sid, T0 + timedelta(minutes=n), result_id=f"r{n}")
-        elif op == "v":
-            await mgr.mark_viewed(sid, arg)
-        elif op == "u":
-            await mgr.mark_unread(sid)
-        else:
-            await mgr.mark_read(sid)
-        info = mgr._active_sessions[sid]
-        assert 0 <= info.read_up_to <= info.finished_turn_count
-        assert old_unread(info) == new_unread(info)
-        # restart persistence: the reloaded session decides identically
-        reloaded = (await _reload(tmp_path))._active_sessions[sid]
-        assert new_unread(reloaded) == new_unread(info)
-        assert old_unread(reloaded) == old_unread(info)
-        # an old build only keeps the timestamps it reads
-        disk = _disk(tmp_path, sid)
-        assert "unread" not in disk
-
-
-@pytest.mark.asyncio
-async def test_clock_skew_does_not_change_decision(tmp_path):
-    mgr, sid = await _mgr(tmp_path)
-    for skew in (timedelta(hours=-5), timedelta(hours=7)):
-        await mgr.mark_completion(sid, datetime.now(UTC) + skew)
-        info = mgr._active_sessions[sid]
-        assert new_unread(info)
-        await mgr.mark_viewed(sid, info.finished_turn_count)
-        assert not new_unread(info)
-        # Legacy timestamps are written exactly as before (viewed = now()), so a completion
-        # stamped in the future stays "unread" for an old build, as it always did.
-        assert old_unread(info) == (skew > timedelta(0))
-    # timestamps shifted by hours in the file: the counters still decide
-    data = _disk(tmp_path, sid)
-    data["last_viewed_at"] = (T0 - timedelta(days=30)).isoformat()
-    _state_path(tmp_path, sid).write_text(json.dumps(data))
-    reloaded = (await _reload(tmp_path))._active_sessions[sid]
-    assert not new_unread(reloaded)
+    assert info.read_up_to == 1 and info.read_through_at == info.last_completion_at
 
 
 # --- migration -----------------------------------------------------------------
@@ -318,9 +242,9 @@ async def test_migration_grid(tmp_path, case):
     info = (await _reload(tmp_path))._active_sessions[sid]
     expect = 0 if case == "never_completed" else 1
     assert (info.finished_turn_count, info.read_up_to) == (expect, expect)
-    assert not new_unread(info) and not old_unread(info)
+    assert not new_unread(info)
     if expect:
-        assert info.last_viewed_at == info.last_completion_at
+        assert info.read_through_at == info.last_completion_at
     disk = _disk(tmp_path, sid)
     assert (disk["finished_turn_count"], disk["read_up_to"]) == (expect, expect)
 
@@ -346,7 +270,7 @@ async def test_migration_with_self_healed_completion(tmp_path):
     info = (await _reload(tmp_path))._active_sessions[sid]
     assert info.last_completion_at == T0
     assert (info.finished_turn_count, info.read_up_to) == (1, 1)
-    assert info.last_viewed_at == T0
+    assert info.read_through_at == T0
 
 
 @pytest.mark.asyncio
@@ -426,49 +350,14 @@ async def test_restart_leaves_counters_unchanged_and_reset_clears_all(coordinato
     coordinator.legion_system = None
     assert await coordinator.reset_session(sid)
     assert (info.finished_turn_count, info.read_up_to, info.last_counted_result_id) == (0, 0, None)
-    assert info.last_completion_at is None and info.last_viewed_at is None
+    assert info.last_completion_at is None and info.read_through_at is None
     await sm.mark_viewed(sid, 4)  # stale N after a reset is clamped
     assert info.read_up_to == 0
 
 
-# --- dry-run tool -----------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_dryrun_counts_and_writes_nothing(tmp_path):
-    mgr, a = await _mgr(tmp_path)
-    b, c, d = (str(uuid.uuid4()) for _ in range(3))
-    for sid in (b, c, d):
-        await mgr.create_session(sid, config=SessionConfig(working_directory="/p"))
-    done = T0.isoformat()
-    _write_old_state(tmp_path, a)  # never completed
-    _write_old_state(tmp_path, b, last_completion_at=done, last_viewed_at=done)  # read
-    _write_old_state(tmp_path, c, last_completion_at=done)  # unread -> flips
-    (tmp_path / "sessions" / d / "messages.jsonl").write_text(
-        json.dumps({"type": "result", "timestamp": done}) + "\n"
-    )
-    _write_old_state(tmp_path, d)  # self-heal -> unread -> flips
-    (tmp_path / "sessions" / "junk").mkdir()
-    (tmp_path / "sessions" / "junk" / "state.json").write_text("{not json")
-    snapshot = {p: p.read_bytes() for p in (tmp_path / "sessions").rglob("*") if p.is_file()}
-
-    counts = scan(tmp_path)
-
-    assert counts["sessions"] == 5 and counts["unparseable_state"] == 1
-    assert counts["would_migrate"] == 4 and counts["already_migrated"] == 0
-    assert counts["with_completion_field"] == 2 and counts["with_completion_derivable"] == 1 and counts["would_self_heal"] == 1
-    assert counts["would_migrate_unread_flip_to_read"] == 2
-    assert counts["would_migrate_read_stays_read"] == 1
-    assert snapshot == {p: p.read_bytes() for p in (tmp_path / "sessions").rglob("*") if p.is_file()}
-    # and the real loader agrees on what flips
-    await _reload(tmp_path)
-    after = scan(tmp_path)
-    assert after["would_migrate"] == 0 and after["already_migrated"] == 4
-
-
 @pytest.mark.asyncio
 async def test_viewed_writes_now_not_completion_time_like_before(tmp_path):
-    """Turn-panel boundary: a catch-up stamps last_viewed_at = now(), so a turn that ended
+    """Turn-panel boundary: a catch-up stamps read_through_at = now(), so a turn that ended
     after the last completion without a ResultMessage (interrupt/error) counts as seen."""
     mgr, sid = await _mgr(tmp_path)
     done = datetime.now(UTC) - timedelta(minutes=10)
@@ -476,18 +365,100 @@ async def test_viewed_writes_now_not_completion_time_like_before(tmp_path):
     before = datetime.now(UTC)
     await mgr.mark_viewed(sid, 1)
     info = mgr._active_sessions[sid]
-    assert info.last_viewed_at >= before and info.last_viewed_at > info.last_completion_at
-    stamp = info.last_viewed_at
+    assert info.read_through_at >= before and info.read_through_at > info.last_completion_at
+    stamp = info.read_through_at
     await mgr.mark_viewed(sid, 1)  # repeat: no rewrite
-    await mgr.mark_viewed(sid)
-    assert info.last_viewed_at == stamp
+    assert info.read_through_at == stamp
+
+
+# --- issue #2489: read_through_at (panel boundary), legacy files ---------------------------
+
+
+async def _stamp(mgr, sid, *ops):
+    """Run ('c'ompletion | ('v'iewed, n) | 'u'nread | 'r'ead | 'q'uiet completion); return the boundary."""
+    n = mgr._active_sessions[sid].finished_turn_count or 0
+    for op in ops:
+        if op == "c":
+            n += 1
+            await mgr.mark_completion(sid, T0 + timedelta(minutes=n), result_id=f"r{n}")
+        elif op == "q":
+            n += 1
+            mgr.note_turn_origin(sid, True)
+            await mgr.mark_completion(sid, T0 + timedelta(minutes=n), result_id=f"r{n}")
+            mgr.note_turn_origin(sid, False)
+        elif op == "u":
+            await mgr.mark_unread(sid)
+        elif op == "r":
+            await mgr.mark_read(sid)
+        else:
+            await mgr.mark_viewed(sid, op[1])
+    return mgr._active_sessions[sid].read_through_at
 
 
 @pytest.mark.asyncio
-async def test_old_tab_viewed_rewrites_stale_timestamp_like_before(tmp_path):
+async def test_issue_2489_boundary_behaviour_table(tmp_path):
     mgr, sid = await _mgr(tmp_path)
-    await mgr.mark_completion(sid, T0, result_id="r1")
-    await mgr.mark_read(sid)
-    mgr._active_sessions[sid].last_viewed_at = T0 - timedelta(hours=1)  # legacy-only drift
-    await mgr.mark_viewed(sid)
-    assert mgr._active_sessions[sid].last_viewed_at > T0
+    assert await _stamp(mgr, sid) is None  # never viewed: boundary 0
+    assert await _stamp(mgr, sid, "c", "c") is None  # unread turns do not move it
+    assert await _stamp(mgr, sid, ("v", 1)) is None  # partial read: boundary stays
+    full = await _stamp(mgr, sid, ("v", 2))
+    assert full is not None and full > mgr._active_sessions[sid].last_completion_at
+    assert await _stamp(mgr, sid, ("v", 2)) == full  # repeat: not rewritten
+    assert await _stamp(mgr, sid, "c") == full  # new unread turn: unchanged
+    assert await _stamp(mgr, sid, "u") is None  # Mark unread clears it
+    info = mgr._active_sessions[sid]
+    assert await _stamp(mgr, sid, "r") == info.last_completion_at  # mark read aligns with completion
+    assert await _stamp(mgr, sid, "q") == info.last_completion_at  # quiet turn on a read session follows
+    assert not new_unread(info)
+    await _stamp(mgr, sid, "u")
+    assert await _stamp(mgr, sid, "q") is None  # quiet turn on an unread session: stays unread
+    assert new_unread(info)
+
+
+@pytest.mark.asyncio
+async def test_issue_2489_boundary_survives_reload_and_reset_clears_it(tmp_path):
+    mgr, sid = await _mgr(tmp_path)
+    await _stamp(mgr, sid, "c", ("v", 1))
+    stamp = mgr._active_sessions[sid].read_through_at
+    assert stamp is not None
+    reloaded = (await _reload(tmp_path))._active_sessions[sid]
+    assert reloaded.read_through_at == stamp
+    assert _disk(tmp_path, sid)["read_through_at"] == stamp.isoformat()
+    assert reloaded.to_dict()["read_through_at"] == stamp.isoformat()
+    assert "last_viewed_at" not in reloaded.to_dict()
+
+
+@pytest.mark.asyncio
+async def test_issue_2489_legacy_fields_load_seed_once_and_are_not_resurrected(tmp_path):
+    mgr, sid = await _mgr(tmp_path)
+    viewed = T0 - timedelta(hours=1)
+    data = _disk(tmp_path, sid)
+    data.update(finished_turn_count=2, read_up_to=1, last_completion_at=T0.isoformat(),
+                last_viewed_at=viewed.isoformat())
+    data.pop("read_through_at", None)
+    _state_path(tmp_path, sid).write_text(json.dumps(data))
+    info = (await _reload(tmp_path))._active_sessions[sid]
+    assert info.read_through_at == viewed  # same boundary as before the cleanup
+    assert (info.finished_turn_count, info.read_up_to) == (2, 1)
+    disk = _disk(tmp_path, sid)
+    assert "last_viewed_at" not in disk and disk["read_through_at"] == viewed.isoformat()
+    assert "last_viewed_at" not in info.to_dict()
+    # Mark unread clears it for good: the legacy value never comes back
+    mgr2 = await _reload(tmp_path)
+    await mgr2.mark_unread(sid)
+    assert "last_viewed_at" not in _disk(tmp_path, sid)
+    assert (await _reload(tmp_path))._active_sessions[sid].read_through_at is None
+
+
+@pytest.mark.asyncio
+async def test_issue_2489_legacy_never_viewed_and_garbage_values(tmp_path):
+    mgr, sid = await _mgr(tmp_path)
+    data = _disk(tmp_path, sid)
+    data.update(finished_turn_count=1, read_up_to=0, last_completion_at=T0.isoformat(),
+                last_viewed_at=None)
+    data.pop("read_through_at", None)
+    _state_path(tmp_path, sid).write_text(json.dumps(data))
+    assert (await _reload(tmp_path))._active_sessions[sid].read_through_at is None
+    data["read_through_at"] = "garbage"
+    _state_path(tmp_path, sid).write_text(json.dumps(data))
+    assert (await _reload(tmp_path))._active_sessions[sid].read_through_at is None

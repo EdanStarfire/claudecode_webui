@@ -50,7 +50,7 @@ async def test_quiet_turn_keeps_a_read_session_read(tmp_path):
     assert info.finished_turn_count == 2 and info.read_up_to == 2
     assert not is_unread(info.finished_turn_count, info.read_up_to)
     # legacy predicate (old builds / dual write) agrees
-    assert not (info.last_completion_at > info.last_viewed_at)
+    assert not (info.last_completion_at > info.read_through_at)
 
 
 @pytest.mark.asyncio
