@@ -8,7 +8,7 @@
         :role="mode.split.value ? 'complementary' : 'dialog'"
         :aria-modal="mode.modal.value ? 'true' : mode.split.value ? null : 'false'"
         :aria-labelledby="titleId"
-        :aria-describedby="headlineId"
+        :aria-describedby="turnSummary ? summaryId : headlineId"
         :aria-busy="busy ? 'true' : null"
         aria-keyshortcuts="ArrowLeft ArrowRight End Escape"
         tabindex="-1"
@@ -128,7 +128,7 @@
               <SummarizerJob v-if="session?.system_kind" :key="`sj${ctl.state.sessionId}`" :session-id="ctl.state.sessionId" />
               <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
-              <PortfolioTurnChanged v-if="changedItems.length" :key="`c${turn.number}`" :items="changedItems" :rule="headlineFor(turn)" />
+              <PortfolioTurnSummary v-if="turnSummary" :key="`c${turn.number}`" :text="turnSummary.text" :items="turnSummary.changed" :rule="headlineFor(turn)" :text-id="summaryId" />
               <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :now-ms="now" :expand="expandFinal" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
@@ -235,7 +235,7 @@ import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
 import PortfolioTurnAnswer from './PortfolioTurnAnswer.vue'
 import PortfolioTurnQuestion from './PortfolioTurnQuestion.vue'
 import PortfolioTurnMessage from './PortfolioTurnMessage.vue'
-import PortfolioTurnChanged from './PortfolioTurnChanged.vue'
+import PortfolioTurnSummary from './PortfolioTurnSummary.vue'
 import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
@@ -267,6 +267,7 @@ const mode = usePortfolioPanelMode() // issue 2538: modal / non-blocking fly-in 
 const uid = Math.random().toString(36).slice(2, 8)
 const titleId = `pf-tp-name-${uid}`
 const headlineId = `pf-tp-headline-${uid}`
+const summaryId = `pf-tp-summary-${uid}`
 const panelEl = ref(null)
 const bodyEl = ref(null)
 const scrimDown = ref(false)
@@ -312,8 +313,8 @@ watch(() => [ctl.state.open, ctl.state.sessionId, ctl.state.run?.archiveId ?? nu
 onBeforeUnmount(() => toolCalls.clear())
 // issue #2568: answered questions (persisted + optimistic) in reading order; one builder, so both render identically
 const viewOf = (e) => fromTurnItem(e)
-// Issue #2732: "what changed" of the turn's summary, only on a finished turn (never on an archived run)
-const changedItems = computed(() => (turn.value?.status === 'done' && !archivedRun.value ? summaryOf(turn.value.headline)?.changed ?? [] : []))
+// Issue #2739: the turn's summary block (headline + changes), only on a finished turn (never on an archived run); it is also the panel's description
+const turnSummary = computed(() => (showTurn.value && turn.value?.status === 'done' && !archivedRun.value ? summaryOf(turn.value.headline) : null))
 const answered = computed(() => splitAnswered(ctl.answeredEntries.value, turn.value?.final_message?.timestamp))
 const answeredViews = computed(() => Object.fromEntries(ctl.answeredEntries.value.filter((e) => e.tool_use_id).map((e) => [e.tool_use_id, fromTurnItem(e)])))
 const isAnswerable = (p) => answerState(p, { sessionState: session.value?.state, turnStatus: turn.value?.status }) === 'actionable' && ctl.answers[p.requestId]?.phase !== 'gone' && ctl.answers[p.requestId]?.phase !== 'stopped' && activeId.value === p.requestId
