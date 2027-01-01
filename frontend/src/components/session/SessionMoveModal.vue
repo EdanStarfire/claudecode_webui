@@ -41,7 +41,7 @@
                   data-testid="move-include-children"
                   :disabled="phase === 'moving'"
                 />
-                <label class="form-check-label" for="moveIncludeChildren">Move the sessions below them too</label>
+                <label class="form-check-label" for="moveIncludeChildren">{{ sessionIds.length === 1 ? 'Move the sessions below it too' : 'Move the sessions below them too' }}</label>
                 <div class="form-text">
                   {{ includeChildren ? 'A session moves together with everything below it.' : 'Only the selected sessions move; their children stay and become top-level sessions.' }}
                 </div>
@@ -130,7 +130,7 @@
               <span v-if="phase === 'moving'" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
               {{ confirmLabel }}
             </button>
-            <button v-else type="button" class="btn btn-primary" data-bs-dismiss="modal" data-testid="move-close">Close</button>
+            <button v-else ref="closeButton" type="button" class="btn btn-primary" data-bs-dismiss="modal" data-testid="move-close">Close</button>
           </div>
         </form>
       </div>
@@ -139,7 +139,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { api } from '@/utils/api'
 import { useProjectStore } from '@/stores/project'
 import { useSessionStore } from '@/stores/session'
@@ -155,6 +155,7 @@ const uiStore = useUIStore()
 
 const modalElement = ref(null)
 const targetSelect = ref(null)
+const closeButton = ref(null)
 let modalInstance = null
 let onDone = null
 
@@ -172,7 +173,7 @@ let timer = null
 
 const nameOf = (id) => sessionStore.getSession(id)?.name || ''
 const hasChildren = computed(() => sessionIds.value.some((id) => (sessionStore.getSession(id)?.child_minion_ids || []).length > 0))
-const title = computed(() => (sessionIds.value.length === 1 ? `Move ${nameOf(sessionIds.value[0]) || 'session'} to another project` : `Move ${sessionIds.value.length} sessions to another project`))
+const title = computed(() => (phase.value === 'report' ? 'Move result' : sessionIds.value.length === 1 ? `Move ${nameOf(sessionIds.value[0]) || 'session'} to another project` : `Move ${sessionIds.value.length} sessions to another project`))
 // A project is offered unless every selected session is already in it; the summarizer project never is.
 const targets = computed(() => projectStore.orderedProjects.filter((p) => !sessionIds.value.every((id) => sessionStore.getSession(id)?.project_id === p.project_id)))
 const targetName = computed(() => projectStore.getProject(targetId.value)?.name || 'the new project')
@@ -233,6 +234,7 @@ async function submit() {
   try {
     report.value = await api.post('/api/sessions/move', body(false))
     phase.value = 'report'
+    nextTick(() => closeButton.value?.focus()) // the submit button is gone: keep the keyboard inside the dialog
     if (onDone) onDone(report.value)
   } catch (e) {
     phase.value = 'form'

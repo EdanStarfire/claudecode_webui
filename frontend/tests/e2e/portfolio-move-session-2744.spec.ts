@@ -14,6 +14,7 @@ const SHOT_THEMES: readonly Theme[] = SHOTS_DIR ? (['light', 'dark'] as const) :
 const SIZES = [
   { name: '1440', size: { width: 1440, height: 900 } },
   { name: '390', size: { width: 390, height: 844 } },
+  { name: '360', size: { width: 360, height: 740 } },
 ];
 const ids: Record<string, string> = {};
 let api: APIRequestContext;
@@ -46,7 +47,7 @@ async function resetData() {
   ids.solo = await mkSession('solo', ids.Alpha);
   ids.betaSolo = await mkSession('solo', ids.Beta);
 }
-test.beforeAll(async () => { api = await getApi(); });
+test.beforeAll(async () => { mkdirSync('/tmp/e2e', { recursive: true }); api = await getApi(); });
 
 async function open(browser: Browser, theme: Theme, size = SIZES[0].size) {
   const context = await browser.newContext({ viewport: size });
@@ -61,6 +62,7 @@ async function openMove(p: Page, id: string) {
   await row(p, id).getByTestId('portfolio-menu-button').click();
   await p.getByTestId('portfolio-menu-item-move-project').click();
   await expect(p.getByTestId('move-sessions-modal')).toBeVisible();
+  await p.waitForTimeout(450); // Bootstrap ignores Escape while the fade-in runs
 }
 const pickTarget = async (p: Page, id: string) => { await p.getByTestId('move-target').selectOption(id); };
 async function shot(p: Page, theme: Theme, size: string, name: string) {
@@ -144,6 +146,7 @@ test.describe('Move sessions to another project (#2744)', () => {
 
   test('evidence frames', async ({ browser }) => {
     test.skip(!SHOTS_DIR, 'set E2E_SHOTS_DIR');
+    test.setTimeout(240_000);
     for (const theme of SHOT_THEMES) {
       for (const sz of SIZES) {
         await resetData();
@@ -152,6 +155,7 @@ test.describe('Move sessions to another project (#2744)', () => {
         await page.getByTestId('portfolio-menu-item-move-project').scrollIntoViewIfNeeded();
         await shot(page, theme, sz.name, '1-menu-entry');
         await page.getByTestId('portfolio-menu-item-move-project').click();
+        await page.waitForTimeout(450); // Bootstrap ignores Escape while the fade-in runs
         await pickTarget(page, ids.Beta);
         await expect(page.getByTestId('move-problems')).toBeVisible();
         await shot(page, theme, sz.name, '2-dialog-refusal');
@@ -162,6 +166,7 @@ test.describe('Move sessions to another project (#2744)', () => {
         await expect(page.getByTestId('move-will-move')).toBeVisible();
         await page.getByTestId('move-include-children').uncheck();
         await expect(page.getByTestId('move-children-stay')).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); // no horizontal scroll
         await shot(page, theme, sz.name, '3-dialog-children-option');
         await page.getByTestId('move-include-children').check();
         await page.getByTestId('move-confirm').click();
