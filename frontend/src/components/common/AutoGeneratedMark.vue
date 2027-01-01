@@ -1,7 +1,7 @@
 <template>
   <span
     class="agm"
-    :class="{ 'agm-on': shown, 'agm-icon-narrow': iconNarrow }"
+    :class="{ 'agm-on': shown, 'agm-icon': iconOnly, 'agm-touch': focusable }"
     role="img"
     :aria-label="label"
     :tabindex="focusable ? 0 : null"
@@ -26,8 +26,8 @@ import { AUTO_LABEL, autoMarkText } from '@/utils/summaryHeadline'
 
 // Small mark next to a summary headline: a name for assistive tech and a tooltip that also gives the rule-based headline.
 // The tooltip is fixed-positioned and clamped into the viewport, so it is never clipped by a scrolling list and never adds
-// page width. `focusable` is false inside a button (no nested tab stops). `iconNarrow` drops the word on a narrow screen (the accessible name stays).
-const props = defineProps({ rule: { type: String, default: '' }, focusable: { type: Boolean, default: true }, iconNarrow: { type: Boolean, default: false } })
+// page width. `focusable` is false inside a button (no nested tab stops, no touch hit area). `iconOnly` drops the word wherever the mark shares a line with a headline (the accessible name stays).
+const props = defineProps({ rule: { type: String, default: '' }, focusable: { type: Boolean, default: true }, iconOnly: { type: Boolean, default: false } })
 const label = computed(() => autoMarkText(props.rule))
 const shown = ref(false)
 const pos = ref({})
@@ -47,13 +47,13 @@ const hide = () => { shown.value = false }
 .agm { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-right: 6px; padding: 0 5px; border: 1px solid var(--pf-line); border-radius: 9px; font-size: 10.5px; line-height: 16px; color: var(--pf-muted); background: var(--pf-panel); vertical-align: baseline; cursor: help; white-space: nowrap; }
 .agm:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
 .agm-tip { position: fixed; z-index: 1100; padding: 6px 8px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-card); color: var(--pf-text); font-size: 12px; line-height: 1.35; font-weight: 400; white-space: normal; overflow-wrap: anywhere; box-shadow: 0 2px 8px color-mix(in srgb, var(--pf-text) 25%, transparent); cursor: default; }
-@media (max-width: 767.98px) {
-  .agm-icon-narrow .agm-word { display: none; }
-  .agm-icon-narrow { padding: 0 4px; }
-}
-/* a coarse pointer gets the 44 px target from a transparent hit area; the visible mark stays small */
+/* icon only: no word, no empty gap */
+.agm-icon .agm-word { display: none; }
+.agm-icon { padding: 0 4px; }
+/* a coarse pointer gets the 44 px target from a transparent hit area; the visible mark stays small (the padding box is 16 px tall, about 19 px wide) */
 @media (pointer: coarse) {
-  .agm { position: relative; }
-  .agm::before { content: ''; position: absolute; inset: -14px -6px; }
+  .agm-touch { position: relative; }
+  .agm-touch::before { content: ''; position: absolute; inset: -14px -6px; }
+  .agm-icon.agm-touch::before { inset: -14px -13px; }
 }
 </style>

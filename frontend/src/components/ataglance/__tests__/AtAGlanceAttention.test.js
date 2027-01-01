@@ -145,6 +145,8 @@ describe('At a Glance page with attention data (issue #2633)', () => {
     expect(lines[0].querySelectorAll('[data-testid="auto-generated-mark"]')).toHaveLength(1)
     const mark = lines[0].querySelector('[data-testid="auto-generated-mark"]')
     expect(mark.getAttribute('aria-label')).toBe('Auto-generated summary. Rule-based headline: First sentence of the report.')
+    expect(mark.classList.contains('agm-icon')).toBe(true) // issue #2747: icon only
+    expect(lines[0].querySelector('.aag-hl-text').textContent).toBe(markup)
     expect(lines[1].textContent).toBe('Second report.')
     expect(queryAllByTestId('auto-generated-mark')).toHaveLength(1)
     await fireEvent.click(getAllByTestId('aag-follow-up')[0])

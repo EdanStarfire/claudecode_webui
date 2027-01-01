@@ -14,7 +14,7 @@ import { SCENARIOS, serveTurns } from './helpers/turnsFixture';
  *   E2E_SHOTS_DIR  write single-state screenshots per theme x width
  */
 const SHOTS_DIR = process.env.E2E_SHOTS_DIR;
-const WIDTHS = [1440, 390, 360];
+const WIDTHS = [1440, 768, 390, 360];
 const THEME_SET: readonly Theme[] = SHOTS_DIR ? (['light', 'dark'] as Theme[]).filter((t) => THEMES.includes(t)) : ['light'];
 const WIDTH_SET = SHOTS_DIR ? WIDTHS : [1440, 360];
 const NAMES = ['docs-rewrite', 'nightly-report'];
@@ -130,6 +130,8 @@ for (const theme of THEME_SET) {
 
       const mark = unread.getByTestId('auto-generated-mark').first();
       await expect(mark).toHaveAttribute('aria-label', /Auto-generated summary\. Rule-based headline: /);
+      await expect(mark.locator('.agm-dot')).toBeVisible();
+      await expect(mark.locator('.agm-word')).toBeHidden(); // issue #2747: icon only at every width
       await mark.hover();
       if (width > 800) await expect(page.getByTestId('auto-generated-tip')).toContainText('Rule-based headline:');
       else { await mark.focus(); await expect(page.getByTestId('auto-generated-tip')).toContainText('Rule-based headline:'); }
@@ -234,6 +236,101 @@ for (const theme of THEME_SET) {
       await expect(panel).toBeVisible();
       expect(await panel.getAttribute('aria-describedby')).toMatch(/headline/);
       await expect(next).toBeFocused();
+      await context.close();
+    });
+
+    for (const host of ['at-a-glance', 'followups', 'portfolio']) {
+      test(`turn panel opened from ${host}: icon only in the list, "✦ Auto" in the Summary block: ${theme} ${width}`, async ({ browser }) => {
+        test.setTimeout(120_000);
+        const ctl: Ctl = { summary: true, pending: [], wake: null };
+        const { context, page } = await open(browser, theme, width, ctl, `/#/${host}?panel=${ids['docs-rewrite']}`);
+        const since = page.getByTestId('turn-since');
+        await expect(since).toBeVisible({ timeout: 20_000 });
+        const marks = since.getByTestId('auto-generated-mark');
+        await expect(marks.first()).toBeVisible();
+        await expect(marks.first().locator('.agm-word')).toBeHidden();
+        await expect(marks.first()).toHaveAttribute('aria-label', /Auto-generated summary\. Rule-based headline: /);
+        // no empty gap: the headline text starts right after the icon
+        const gap = await since.locator('.pf-hl').filter({ has: page.getByTestId('auto-generated-mark') }).first().evaluate((hl) => {
+          const m = hl.querySelector('[data-testid="auto-generated-mark"]')!.getBoundingClientRect();
+          return hl.getBoundingClientRect().right - m.right;
+        });
+        expect(gap).toBeGreaterThan(20);
+        const block = page.getByTestId('turn-summary');
+        await expect(block).toBeVisible();
+        if (width < 768) await block.getByTestId('turn-summary-toggle').click();
+        await expect(block.getByTestId('auto-generated-mark')).toContainText('Auto');
+        await expect(block.locator('.agm-word')).toBeVisible();
+        expect(await noHScroll(page)).toBe(true);
+        await shot(page, theme, width, `since-${host}`);
+        await context.close();
+      });
+    }
+
+    test(`unread row on a touch device: 44 px target that leaves the row controls alone: ${theme} ${width}`, async ({ browser }) => {
+      test.skip(width >= 768, 'touch devices are narrow here');
+      test.setTimeout(120_000);
+      const ctl: Ctl = { summary: true, pending: [], wake: null };
+      const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+      await applyThemeOnLoad(context, theme);
+      const page = await context.newPage();
+      await routes(page, ctl);
+      await page.goto('/#/at-a-glance');
+      const unread = page.getByTestId('aag-section-unread');
+      await expect(unread.getByTestId('auto-generated-mark')).toHaveCount(2, { timeout: 20_000 });
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+      const mark = unread.getByTestId('auto-generated-mark').first();
+      await mark.scrollIntoViewIfNeeded();
+      // probe a grid around the mark: the points that resolve to the mark are its hit area
+      const res = await mark.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const controls = [...document.querySelectorAll('[data-testid="aag-section-unread"] button, [data-testid="aag-section-unread"] a')].map((b) => b.getBoundingClientRect());
+        let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, stolen = 0;
+        for (let dx = -40; dx <= 40; dx += 1) for (let dy = -40; dy <= 40; dy += 1) {
+          const x = cx + dx, y = cy + dy;
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+          const hit = document.elementFromPoint(x, y);
+          const onMark = !!hit && (hit === el || el.contains(hit));
+          const inControl = controls.some((c) => x >= c.left && x <= c.right && y >= c.top && y <= c.bottom);
+          if (onMark) {
+            if (inControl) stolen++;
+            minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+          }
+        }
+        return { w: maxX - minX + 1, h: maxY - minY + 1, stolen, markW: r.width, cx, cy, left: minX, top: minY };
+      });
+      expect(res.markW).toBeLessThan(30); // the visible mark stays small
+      expect(res.w).toBeGreaterThanOrEqual(44);
+      expect(res.h).toBeGreaterThanOrEqual(44);
+      expect(res.stolen).toBe(0);
+      // a tap at the edge of the hit area opens the tooltip; a tap on a row control does not
+      await page.touchscreen.tap(res.left + 1, res.cy);
+      await expect(page.getByTestId('auto-generated-tip')).toContainText('Rule-based headline:');
+      await unread.locator('[data-aag-row]').first().getByTestId('aag-follow-up').tap();
+      await expect(page.getByTestId('auto-generated-tip')).toHaveCount(0);
+      await expect(unread.locator('[data-aag-row]').first().getByTestId('aag-mark-read')).toBeVisible();
+      expect(await noHScroll(page)).toBe(true);
+      await context.close();
+    });
+
+    test(`unread row: the icon sits on the first line of a wrapping headline: ${theme} ${width}`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const ctl: Ctl = { summary: true, pending: [], wake: null };
+      const { context, page } = await open(browser, theme, width, ctl, '/#/at-a-glance');
+      const unread = page.getByTestId('aag-section-unread');
+      await expect(unread.getByTestId('auto-generated-mark')).toHaveCount(2, { timeout: 20_000 });
+      for (const line of await unread.getByTestId('aag-headline').all()) {
+        const g = await line.evaluate((p) => {
+          const m = p.querySelector('[data-testid="auto-generated-mark"]')!.getBoundingClientRect();
+          const t = p.querySelector('.aag-hl-text')!;
+          const rng = document.createRange(); rng.selectNodeContents(t);
+          const first = rng.getClientRects()[0];
+          return { markMid: m.top + m.height / 2, firstMid: first.top + first.height / 2, textLeft: t.getBoundingClientRect().left, markRight: m.right };
+        });
+        expect(Math.abs(g.markMid - g.firstMid)).toBeLessThanOrEqual(2);
+        expect(g.textLeft - g.markRight).toBeLessThanOrEqual(8); // no empty gap where the word was
+      }
       await context.close();
     });
 
