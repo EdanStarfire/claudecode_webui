@@ -686,6 +686,7 @@ def build_router(webui) -> APIRouter:
             raise HTTPException(status_code=422, detail={"code": "legacy_format"}) from e
         if payload is None:
             raise HTTPException(status_code=404, detail="Session not found")
+        await webui.service.summarizer.annotate_turns(session_id, payload)  # issue #2732
         return await offload_large_json(payload)
 
     @router.get("/api/sessions/{session_id}/turns/{number}/tool-calls/{tool_use_id}")

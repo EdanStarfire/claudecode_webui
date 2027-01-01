@@ -20,6 +20,7 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from .history_turn_text import HEADLINE_MAX_CHARS, one_line
 from .models.permission_mode import PermissionMode
 from .session_config import SessionConfig
 from .session_lifecycle import (
@@ -45,6 +46,8 @@ STRUCTURED_OUTPUT_TOOL = "StructuredOutput"  # the schema's own tool, the only t
 MAX_JOB_MESSAGES = 500
 MAX_JOB_TEXT = 64_000
 MAX_JOB_METADATA_CHARS = 8_000
+CHANGED_MAX_ITEMS = 10  # issue #2732: items of "what changed" served to the pages
+CHANGED_MAX_CHARS = 300
 
 OUTCOMES = ["finished", "partial", "blocked", "needs_you"]
 
@@ -324,11 +327,16 @@ class SummarizerService:
         # Mirrors config.summarizer.show_project for the (synchronous) event filters.
         self._show_project = False
         self._enabled = False
+        # Issue #2732: "Use summary headlines" (mirrored like the flags above) and the newest usable summary
+        # of each session, so the fleet attention data stays memory-only
+        self._use_headlines = False
+        self._latest: dict[str, dict[str, Any]] = {}
         # Issue #2724: job storage (its own database file) and the dispatcher of shadow mode
         from .summary_dispatcher import SummaryDispatcher
         from .summary_store import SummaryStore
 
         self.store = SummaryStore(coordinator.data_dir)
+        self.store.on_change = self._on_store_change
         self.dispatcher = SummaryDispatcher(self)
 
     # ---- config ----------------------------------------------------------------------
@@ -403,6 +411,104 @@ class SummarizerService:
         cfg = self._config()
         self._enabled = cfg.enabled
         self._show_project = cfg.show_project
+        self._use_headlines = cfg.use_headlines
+
+    # ---- summary headlines (issue #2732) -----------------------------------------------
+
+    @property
+    def use_headlines(self) -> bool:
+        return self._use_headlines
+
+    @staticmethod
+    def summary_payload(row: dict[str, Any]) -> dict[str, Any]:
+        """What the pages get of a summary: plain text only (a string is never interpreted)."""
+        changed = [one_line(c, CHANGED_MAX_CHARS) for c in (row.get("changed") or []) if isinstance(c, str) and c.strip()]
+        return {"text": one_line(row.get("headline"), HEADLINE_MAX_CHARS), "changed": changed[:CHANGED_MAX_ITEMS]}
+
+    async def load_latest(self) -> None:
+        latest: dict[str, dict[str, Any]] = {}
+        for row in await self.store.latest_usable():
+            cached = latest.get(row["session_id"])
+            if cached is None or self._age(row) >= self._age(cached):
+                latest[row["session_id"]] = row
+        self._latest = latest
+
+    @staticmethod
+    def _age(row: dict[str, Any]) -> tuple:
+        """Later turn first, then later write: a summary that finishes late never displaces a newer turn's."""
+        return (row.get("run") or 0, row.get("turn") or 0, row.get("ts") or 0)
+
+    def headline_for(self, session_id: str, result_id: str | None) -> dict[str, Any] | None:
+        """The usable summary of exactly this finished turn (by result id), only while the setting is on."""
+        if not self._use_headlines or not result_id:
+            return None
+        row = self._latest.get(session_id)
+        if row is None or row.get("result_id") != result_id:
+            return None
+        return self.summary_payload(row)
+
+    async def annotate_turns(self, session_id: str, payload: dict[str, Any]) -> None:
+        """Put ``headline.summary`` on the finished turns of one turns page that have a usable summary of
+        exactly that turn (same run and turn number, and the rule headline it was written against is
+        still the turn's). One query per page; only while the setting is on. Never mutates cached turns."""
+        from .summary_dispatcher import ELIGIBLE_RULES
+
+        if not self._use_headlines or not isinstance(payload, dict):
+            return
+        turns = [
+            t for t in payload.get("turns") or []
+            if t.get("status") == "done" and isinstance(t.get("headline"), dict)
+            and t["headline"].get("rule") in ELIGIBLE_RULES and isinstance(t.get("number"), int)
+        ]
+        resolver = self.dispatcher.run_resolver
+        if not turns or resolver is None:
+            return
+        try:
+            run = await resolver(session_id)
+            if run is None:
+                return
+            found = await self.store.turn_summaries(session_id, run, [t["number"] for t in turns])
+        except Exception:
+            logger.exception("summary headlines unavailable (no text logged)")
+            return
+        for turn in turns:
+            row = found.get(turn["number"])
+            if row and one_line(row.get("rule_headline")) == one_line(turn["headline"].get("text")):
+                turn["headline"] = {**turn["headline"], "summary": self.summary_payload(row)}
+
+    def _on_store_change(self, row: dict[str, Any]) -> None:
+        """A summary was stored or (un)marked: keep the cache exact and tell the pages."""
+        sid = row.get("session_id")
+        if not sid:
+            return
+        usable = (
+            row.get("status") == "done" and bool(row.get("headline")) and row.get("mark") != "bad"
+            and row.get("kind") in (None, "turn_summary")
+        )
+        cached = self._latest.get(sid)
+        if usable:
+            if cached is None or self._age(row) >= self._age(cached):
+                self._latest[sid] = row
+        elif cached is not None and cached.get("job_id") == row.get("job_id"):
+            del self._latest[sid]
+        if not self._use_headlines:
+            return
+        try:
+            self._coordinator.attention.refresh(sid, "summary_changed")
+            _call(self._coordinator, "broadcast_summary_headline", {
+                "session_id": sid, "run": row.get("run"), "turn": row.get("turn"),
+                "rule_headline": row.get("rule_headline"),
+                "summary": self.summary_payload(row) if usable else None,
+            })
+        except Exception:
+            logger.exception("summary headline update failed (no text logged)")
+
+    def _announce_headlines(self) -> None:
+        """The setting changed: pages re-read their headlines (no restart)."""
+        attention = self._coordinator.attention
+        for info in self._coordinator.session_manager.snapshot_sessions():
+            attention.refresh(info.session_id, "summary_setting")
+        _call(self._coordinator, "broadcast_summary_headlines_changed", {"enabled": self._use_headlines})
 
     @property
     def show_project(self) -> bool:
@@ -536,7 +642,10 @@ class SummarizerService:
     async def apply_config(self) -> None:
         """Make the running state and the visibility match the config, without a restart."""
         was_shown = self._show_project
+        was_headlines = self._use_headlines
         self.refresh_flags()
+        if was_headlines != self._use_headlines:
+            self._announce_headlines()
         cfg = self._config()
         if cfg.enabled:
             await self.ensure()
@@ -557,6 +666,10 @@ class SummarizerService:
         except Exception:
             logger.exception("Summary store failed to open")
             return
+        try:
+            await self.load_latest()
+        except Exception:
+            logger.exception("Could not load the stored summaries")
         self.dispatcher.start()
         if self._enabled:
             try:
@@ -698,6 +811,7 @@ class SummarizerService:
             "enabled": cfg.enabled,
             "session_count": cfg.session_count,
             "show_project": cfg.show_project,
+            "use_headlines": cfg.use_headlines,
             "project_id": project.project_id if project else None,
             "template_id": template_id,
             "sessions": [

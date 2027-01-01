@@ -132,6 +132,25 @@ describe('At a Glance page with attention data (issue #2633)', () => {
     expect(lines[0].querySelector('i')).toBeNull()
   })
 
+  it('Unread rows show a summary headline as plain text with the auto-generated mark; the follow-up starts with it (issue #2732)', async () => {
+    const markup = '**bold** <b>x</b> [link](http://example.test)'
+    const { getAllByTestId, getByTestId, queryAllByTestId } = await setup(
+      [mk('a', { finished_turn_count: 2 }), mk('b', { finished_turn_count: 2, last_completion_at: '2025-12-01T00:00:00Z' })],
+      [att('a', { state: 'idle', unread: { headline: { text: 'First sentence of the report.', rule: 'sentence' }, summary: { text: markup }, headline_missing: false } }),
+        att('b', { state: 'idle', unread: { headline: { text: 'Second report.', rule: 'sentence' }, summary: null, headline_missing: false } })]
+    )
+    const lines = getAllByTestId('aag-headline')
+    expect(lines[0].textContent).toContain(markup)
+    expect(lines[0].querySelector('b, a, strong')).toBeNull()
+    expect(lines[0].querySelectorAll('[data-testid="auto-generated-mark"]')).toHaveLength(1)
+    const mark = lines[0].querySelector('[data-testid="auto-generated-mark"]')
+    expect(mark.getAttribute('aria-label')).toBe('Auto-generated summary. Rule-based headline: First sentence of the report.')
+    expect(lines[1].textContent).toBe('Second report.')
+    expect(queryAllByTestId('auto-generated-mark')).toHaveLength(1)
+    await fireEvent.click(getAllByTestId('aag-follow-up')[0])
+    expect(getByTestId('aag-fu-what-input').value).toBe(markup)
+  })
+
   it('a failed attention request keeps the lists, says so and retries', async () => {
     const { getAllByTestId, getAllByText, store } = await setup([mk('s1', { state: 'paused' }), mk('u', { finished_turn_count: 2 })], new Error('down'))
     expect(getAllByTestId('aag-row')).toHaveLength(2)

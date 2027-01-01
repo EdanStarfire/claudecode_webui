@@ -26,12 +26,13 @@ Complete REST and WebSocket API reference for Claude WebUI. For backend architec
   session_id, project_id | null, state,
   prompts: [{request_id, kind: "permission"|"question"|"relay", tool, summary, raised_at}],   // oldest first
   error: null | {message | null, at | null, at_known, resume_at | null},
-  unread: null | {finished_turns, read_up_to, headline: {text, rule} | null, headline_missing, finished_at | null, latest_turn | null, trigger | null}
+  unread: null | {finished_turns, read_up_to, headline: {text, rule} | null, summary: {text} | null, headline_missing, finished_at | null, latest_turn | null, trigger | null}
 }]}
 ```
 
 - `summary` follows the turn headline rule (`history_turn_text.compute_headline`, e.g. `Wants to run Bash: <command line>`, the first question for questions).
 - `error.at` is when the session last entered ERROR (persisted, replaced by a newer error, cleared on leaving ERROR); `at_known: false` (`at: null`) for an ERROR that predates the feature. `resume_at` is the planned auto-resume time, if any.
+- `unread.summary` (issue #2732) is the summarizer's headline of exactly that turn (matched by result id), only while `summarizer.use_headlines` is on and the row is usable (done, not marked Bad); else `null`. `headline` stays the rule-based one. The setting and new summaries refresh the entry (`attention_changed`, reasons `summary_changed`, `summary_setting`). Turns API (`GET /api/sessions/{id}/turns`, live sessions only, both views): a finished turn of rule `heading|sentence` gets `headline.summary {text, changed[<=10]}` when its (current run, turn number) has a usable summary written against the same rule headline, one query per page.
 - `unread.headline` is the headline of the latest finished turn, equal to the turns API's (`GET /api/sessions/{id}/turns`), stored when the turn finishes. `headline_missing: true` until it is known (sessions unread at upgrade are filled by a bounded background catch-up; the request never waits). `finished_at` is `null` while the headline is missing. `latest_turn` / `trigger` are the turns-API `number` / `trigger` (`user|comm|schedule|followup_reply|queue`) of that same latest finished turn, stored with the headline (`null` while it is missing); they let the At a Glance reply tag ("Answers your reply to ...") be confirmed without a per-session turns request: the tag shows when `trigger` is `followup_reply` and `latest_turn` equals the `last_reply.turn` of the follow-up.
 - Prompts are in memory: a restart lists none. Clients reload this endpoint after a lost connection or a `stream_reset`; the result is the full state.
 
@@ -555,6 +556,8 @@ into the delivered envelope.
 | `global_groups_updated` | ui | `data` (`{groups}`) |
 | `global_group_assignment` | ui | `data` (`{changes: [{session_id, group_id}]}`) |
 | `attention_changed` | ui | `data` (`{session_id, reason, attention}`) |
+| `summary_headline` | ui | `data` (`{session_id, run, turn, rule_headline, summary: {text, changed} \| null}`), only while the setting is on |
+| `summary_headlines_changed` | ui | `data` (`{enabled}`) |
 | `followup_updated` | ui | `data` (`{followup}`) |
 | `session_deleted` | ui | `data` |
 | `state_change` | ui | `data` |
@@ -635,7 +638,7 @@ stage 2b-C (#2075) — this is the only shape that has ever existed on the wire 
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/api/summarizer` | `{enabled, session_count, show_project, daily_limit, jobs_today, limit_reached, dispatcher {waiting, ready, in_flight}, project_id, template_id, sessions [{session_id, name, state, is_processing, active}]}`. `jobs_today` counts done and failed jobs of the local day. |
+| `GET` | `/api/summarizer` | `{enabled, session_count, show_project, use_headlines, daily_limit, jobs_today, limit_reached, dispatcher {waiting, ready, in_flight}, project_id, template_id, sessions [{session_id, name, state, is_processing, active}]}`. `jobs_today` counts done and failed jobs of the local day. |
 | `GET` | `/api/summarizer/sessions/{id}/job` | Latest job of a summarizer session (404 otherwise): `{session_id, state, is_processing, job: null \| {status running\|done\|error, message {text, message_id, timestamp, metadata}, started_at, ended_at, duration_s, duration_ms, structured_output, structured_output_status, errors[], usage {input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens}, cost_usd, model}}`. Read from the (reset-per-job) `messages.jsonl`. |
 | `POST` | `/api/summarizer/test-job` | `{message?}`: queues one message (default: a sample report) with a reset on a free session; 409 when off or none is free. |
 | `GET` | `/api/summarizer/jobs?limit&before&status&kind&unmarked` | Stored summary jobs of issue #2724, newest first (`before` = `ts` of the last row; `status` done\|failed\|skipped, else 400; `unmarked=true` (issue #2731) = done rows without a Good/Bad mark, filtered in SQL, asks never count): `{jobs: [{job_id, session_id, session_name (null once deleted), result_id, run, turn, project_id, ts, status, reason, rule, rule_headline, headline, outcome finished\|partial\|blocked\|needs_you, changed[<=5], asks[<=3 {what, quote}], dropped_asks, model, template_version, input_tokens, output_tokens, cost_usd, duration_s, mark good\|bad\|null, ask_marks (null without asks, else one right\|wrong\|null per ask), agent_followup (the agent added/updated/closed a follow-up in this run+turn), link (the session exists and the row is in its current run), debug (input and raw output kept)}]}`. Only turns sent to a summarizer are listed (`kind` default `turn_summary`; rows carry `kind`; other kinds put their checked result in `output`). Failed / skipped rows keep `reason` (timeout, input_too_large, summarizer_error, summarizer_stopped, invalid_output, submit_failed, no_summarizer, daily_limit, input_unavailable) and no summary text. |

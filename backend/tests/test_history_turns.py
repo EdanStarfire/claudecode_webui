@@ -691,6 +691,7 @@ async def test_route_status_codes_and_validation():
     service = MagicMock()
     service.get_session_exists = AsyncMock(return_value=True)
     service.get_session_turns = AsyncMock(return_value={"schema_version": 1, "turns": []})
+    service.summarizer.annotate_turns = AsyncMock()
     app = _app(service)
     ok = await _get(app, f"/api/sessions/{SID}/turns?limit=3&view=headlines&before=9")
     assert ok.status_code == 200 and ok.json()["schema_version"] == 1

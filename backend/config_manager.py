@@ -442,6 +442,7 @@ class SummarizerConfig:
     session_count: int = SUMMARIZER_MIN_SESSIONS
     show_project: bool = False
     daily_limit: int = SUMMARIZER_DEFAULT_DAILY_LIMIT
+    use_headlines: bool = False  # issue #2732: show summary headlines instead of rule-based ones
 
 
 @dataclass
@@ -577,6 +578,7 @@ class AppConfig:
             session_count=normalize_summarizer_sessions(summarizer_data.get("session_count")),
             show_project=summarizer_data.get("show_project") is True,
             daily_limit=normalize_summarizer_daily_limit(summarizer_data.get("daily_limit")),
+            use_headlines=summarizer_data.get("use_headlines") is True,
         )
         # Strip legacy key so next save cleans up old config files (migration handled by ProviderCatalogStore)
         data.pop("provider_catalog", None)
@@ -723,6 +725,7 @@ class AppConfig:
                 "session_count": self.summarizer.session_count,
                 "show_project": self.summarizer.show_project,
                 "daily_limit": self.summarizer.daily_limit,
+                "use_headlines": self.summarizer.use_headlines,
             },
         }
 

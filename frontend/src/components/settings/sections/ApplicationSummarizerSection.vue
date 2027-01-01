@@ -22,6 +22,17 @@
           </div>
         </div>
 
+        <div class="form-check form-switch mb-3">
+          <input id="sum-use" class="form-check-input" type="checkbox" role="switch" :checked="status.use_headlines" :disabled="busy" aria-describedby="sum-use-figures" data-testid="summarizer-use-headlines" @change="save({ use_headlines: $event.target.checked })">
+          <label class="form-check-label" for="sum-use">Use summary headlines</label>
+          <div class="form-text">
+            Off by default. Unread on At a Glance, “Since you last looked” and the turn panel's recent turns show the summary headline (marked
+            auto-generated) instead of the first sentence of the report; the turn panel also lists what changed. Display only: the rule-based headline stays
+            stored and is used whenever a turn has no usable summary. It works whether or not the summarizer is running: stored summaries keep showing.
+          </div>
+          <div id="sum-use-figures" class="form-text fw-semibold" data-testid="summarizer-figures">{{ figures }}</div>
+        </div>
+
         <p v-if="status.limit_reached" class="alert alert-warning py-2 small" role="status" data-testid="summarizer-limit-notice">
           The daily limit of {{ status.daily_limit }} jobs is reached ({{ status.jobs_today }} today). Rule-based headlines are used until the next local day.
         </p>
@@ -130,7 +141,19 @@ async function sendTest() {
   }
 }
 
-onMounted(() => store.loadStatus())
+// Issue #2732: shadow-mode figures next to the switch (last 90 days); they inform and never block the switch.
+const FIGURES_DAYS = 90
+const pct = (x) => `${Math.round(x * 100)}%`
+const figures = computed(() => {
+  const s = store.stats
+  if (!s) return store.statsError ? 'Shadow-mode figures are unavailable.' : 'Loading shadow-mode figures…'
+  const jobs = s.totals?.jobs ?? 0
+  const good = s.good_share === null || s.good_share === undefined ? 'no Good share yet' : `${pct(s.good_share)} Good`
+  const failed = jobs ? `${pct((s.totals.failed ?? 0) / jobs)} of jobs failed` : 'no jobs yet'
+  return `Shadow mode, last ${FIGURES_DAYS} days: ${s.marked ?? 0} marked, ${good}, ${failed}. Suggested before turning it on: about 100 marked, 90% Good, under 5% failed.`
+})
+
+onMounted(() => { store.loadStatus(); store.loadStats(FIGURES_DAYS) })
 </script>
 
 <style scoped>

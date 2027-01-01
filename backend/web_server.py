@@ -287,6 +287,8 @@ class BackendApp:
             return await current_run(self._analytics_db, session_id)
 
         self.coordinator.summarizer.dispatcher.run_resolver = _summary_run
+        self.coordinator.broadcast_summary_headline = self._broadcast_summary_headline
+        self.coordinator.broadcast_summary_headlines_changed = self._broadcast_summary_headlines_changed
         self.audit_writer = self._audit_writer
         self.history_backfill = None  # issue #2437: set in initialize() when enabled
         self.analytics_retention = None  # issue #2619: set in initialize()
@@ -1629,6 +1631,25 @@ class BackendApp:
             )
         except Exception:
             logger.exception("Error appending attention_changed")
+
+    def _broadcast_summary_headline(self, data: dict) -> None:
+        """Emit summary_headline (issue #2732): one turn's summary arrived, changed or was withdrawn."""
+        try:
+            emit(
+                self.ui_queue, QUEUE_UI, "summary_headline", {"data": data},
+                scope=data.get("session_id"), backend_id=self.tenant_context.backend_id,
+            )
+        except Exception:
+            logger.exception("Error appending summary_headline")
+
+    def _broadcast_summary_headlines_changed(self, data: dict) -> None:
+        try:
+            emit(
+                self.ui_queue, QUEUE_UI, "summary_headlines_changed", {"data": data},
+                backend_id=self.tenant_context.backend_id,
+            )
+        except Exception:
+            logger.exception("Error appending summary_headlines_changed")
 
     async def _on_attention_state_change(self, state_data: dict) -> None:
         session_id = state_data.get("session_id")

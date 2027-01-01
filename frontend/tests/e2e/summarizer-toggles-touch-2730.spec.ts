@@ -29,7 +29,10 @@ async function open(browser: Browser, theme: Theme, touch: boolean) {
   return { context, page };
 }
 
-const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
+const box = async (page: Page, testId: string) => {
+  await page.getByTestId(testId).scrollIntoViewIfNeeded(); // the page is longer than a phone screen
+  return (await page.getByTestId(testId).boundingBox())!;
+};
 
 async function featuresBox(page: Page) {
   await page.goto('/#/settings/features');

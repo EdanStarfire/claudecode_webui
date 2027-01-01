@@ -128,6 +128,7 @@
               <SummarizerJob v-if="session?.system_kind" :key="`sj${ctl.state.sessionId}`" :session-id="ctl.state.sessionId" />
               <PortfolioTurnStart :key="`s${hlEpoch}`" :turn="turn" :expand="expandStart" />
               <PortfolioAnsweredQuestions v-for="e in answered.before" :key="e.tool_use_id" :view="viewOf(e)" />
+              <PortfolioTurnChanged v-if="changedItems.length" :key="`c${turn.number}`" :items="changedItems" :rule="headlineFor(turn)" />
               <PortfolioTurnMessage :key="`m${hlEpoch}`" :turn="turn" :now-ms="now" :expand="expandFinal" />
               <PortfolioTurnResources v-if="turn.resources?.length" :resources="turn.resources" :session-id="ctl.state.sessionId" @add="addToChat" />
               <PortfolioTurnLinks v-if="turn.links?.length" :links="turn.links" :session-id="archivedRun ? '' : ctl.state.sessionId" :read-only="archivedRun" />
@@ -208,6 +209,7 @@ import { ESC_PRIORITY, ESC_PRIORITY_NONMODAL, usePortfolioEscLayer } from '@/com
 import { displayStatus } from '@/utils/portfolioStatus'
 import { permissionModeBlocked, permissionModeLabel } from '@/utils/portfolioMenus'
 import { answerState } from '@/utils/portfolioAnswer'
+import { summaryOf } from '@/utils/summaryHeadline'
 import { headerShowsHeadline, headlineFor, toMs, turnNotes, turnStatusLabel } from '@/utils/portfolioTurns'
 import PortfolioTurnHeader from './PortfolioTurnHeader.vue'
 import { usePortfolioStintsStore } from '@/stores/portfolioStints'
@@ -233,6 +235,7 @@ import PortfolioTurnPrompt from './PortfolioTurnPrompt.vue'
 import PortfolioTurnAnswer from './PortfolioTurnAnswer.vue'
 import PortfolioTurnQuestion from './PortfolioTurnQuestion.vue'
 import PortfolioTurnMessage from './PortfolioTurnMessage.vue'
+import PortfolioTurnChanged from './PortfolioTurnChanged.vue'
 import PortfolioTurnResources from './PortfolioTurnResources.vue'
 import PortfolioTurnLinks from './PortfolioTurnLinks.vue'
 import PortfolioTurnTools from './PortfolioTurnTools.vue'
@@ -309,6 +312,8 @@ watch(() => [ctl.state.open, ctl.state.sessionId, ctl.state.run?.archiveId ?? nu
 onBeforeUnmount(() => toolCalls.clear())
 // issue #2568: answered questions (persisted + optimistic) in reading order; one builder, so both render identically
 const viewOf = (e) => fromTurnItem(e)
+// Issue #2732: "what changed" of the turn's summary, only on a finished turn (never on an archived run)
+const changedItems = computed(() => (turn.value?.status === 'done' && !archivedRun.value ? summaryOf(turn.value.headline)?.changed ?? [] : []))
 const answered = computed(() => splitAnswered(ctl.answeredEntries.value, turn.value?.final_message?.timestamp))
 const answeredViews = computed(() => Object.fromEntries(ctl.answeredEntries.value.filter((e) => e.tool_use_id).map((e) => [e.tool_use_id, fromTurnItem(e)])))
 const isAnswerable = (p) => answerState(p, { sessionState: session.value?.state, turnStatus: turn.value?.status }) === 'actionable' && ctl.answers[p.requestId]?.phase !== 'gone' && ctl.answers[p.requestId]?.phase !== 'stopped' && activeId.value === p.requestId
