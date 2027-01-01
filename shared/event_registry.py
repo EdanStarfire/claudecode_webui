@@ -43,6 +43,9 @@ TOP_LEVEL_EVENT_TYPES: dict[str, EventTypeSpec] = {
     # their own events so the frontend never refetches sessions (project_updated would).
     "global_groups_updated": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "global_group_assignment": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
+    # Issue #2744: a group of sessions changed project ({moves, projects, schedule_ids}); patches
+    # the stores in place, never a session refetch.
+    "sessions_moved": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     # Issue #2630: one session's fleet attention entry changed (None = needs nothing any more)
     "attention_changed": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),
     "summary_headline": EventTypeSpec(frozenset({QUEUE_UI}), frozenset({"data"})),

@@ -93,6 +93,8 @@ export function sessionMenuItems(session, { unread = false, globalGroups = null,
     out.push(item('permission-mode', `Permission mode: ${permissionModeLabel(session.current_permission_mode)}…`, blocked ? { disabled: true, hint: blocked } : {}))
   }
   out.push(item('new-from-config', 'New session from this configuration'))
+  // issue #2744: a session that belongs to a schedule cannot move (the backend refuses it too)
+  out.push(item('move-project', 'Move to project…', session.is_ephemeral ? { disabled: true, hint: 'Belongs to a schedule' } : {}))
   if (globalGroups) out.push(divider('d3'), heading('gmove-h', 'Global group'), ...globalGroupMoveItems(globalGroups.groups, [globalGroups.current || null]))
   return out
 }

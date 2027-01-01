@@ -1991,6 +1991,30 @@ class SessionManager:
             await self._persist_session_state(session_id)
             return "updated"
 
+    MOVE_FIELDS = frozenset({
+        "project_id", "parent_overseer_id", "overseer_level", "child_minion_ids", "is_overseer",
+        "name", "slug",
+    })
+
+    async def apply_move_fields(self, session_id: str, fields: dict[str, Any]) -> bool:
+        """Project move: set exactly these fields (``MOVE_FIELDS`` only) and persist.
+
+        Idempotent; never notifies (the move service notifies once everything is in place).
+        Returns False for an unknown session."""
+        async with self._get_session_lock(session_id):
+            session = self._active_sessions.get(session_id)
+            if not session:
+                return False
+            for key, value in fields.items():
+                if key in self.MOVE_FIELDS:
+                    setattr(session, key, list(value or []) if key == "child_minion_ids" else value)
+            session.updated_at = datetime.now(UTC)
+            await self._persist_session_state(session_id)
+            return True
+
+    async def notify_metadata_changed(self, session_id: str) -> None:
+        await self._notify_metadata_change_callbacks(session_id)
+
     async def mark_unread(self, session_id: str) -> bool:
         """Restore the unread indicator (issues #1597, #2488).
 

@@ -42,6 +42,15 @@ class ProjectReorderRequest(BaseModel):
     project_ids: list[str]
 
 
+class SessionMoveRequest(BaseModel):
+    """Issue #2744: move sessions to another project (``dry_run`` only checks)."""
+    session_ids: list[str] = Field(min_length=1, max_length=200)
+    target_project_id: str
+    include_children: bool = True
+    renames: dict[str, str] = Field(default_factory=dict)
+    dry_run: bool = False
+
+
 class SessionCreateRequest(SessionConfig):
     project_id: str
     name: str | None = None
