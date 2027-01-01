@@ -100,9 +100,9 @@ function go() {
 /* narrow header: icon + badge only (the name stays in aria-label) so the row keeps fitting 360 px */
 @media (max-width: 480px) {
   .aag-nav-label { display: none; }
-  .aag-nav-btn { padding: 0 4px; }
+  .aag-nav-btn { width: var(--hdr-btn-size, 28px); height: var(--hdr-btn-size, 28px); padding: 0; justify-content: center; border-radius: var(--hdr-btn-radius, 6px); }
   /* the badge overlaps the icon corner instead of widening the button */
-  .aag-nav-badge { position: absolute; top: -7px; right: -8px; z-index: 1; }
+  .aag-nav-badge { position: absolute; top: -6px; right: -4px; z-index: 1; }
 }
 @media (pointer: coarse) {
   .aag-nav-btn::before { height: 44px; min-width: 44px; left: 50%; right: auto; width: max(100%, 44px); transform: translate(-50%, -50%); }

@@ -261,6 +261,7 @@ function toggleAudit() {
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
+  --hdr-gap: 8px;
   flex-shrink: 0;
   z-index: 100;
   position: relative;
@@ -301,7 +302,7 @@ function toggleAudit() {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--hdr-gap);
 }
 
 .header-indicator {
@@ -453,13 +454,8 @@ function toggleAudit() {
   .header-brand { gap: 4px; }
   /* Issue #2632: the At a Glance button joined the brand block; the logo yields so the row still fits 360 px */
   .header-logo { display: none; }
-  .header-right { gap: 3px; }
+  .header-row1 { --hdr-gap: 3px; }
 }
-/* Issue #2675: the Follow-ups entry joined the brand block; below 400 px the header icon buttons shrink a little (the 44 px coarse target is a ::before) so 360 px still fits */
-@media (max-width: 400px) {
-  .header-row1 { --hdr-btn-size: 23px; }
-}
-
 
 @keyframes pulse-error {
   0%, 100% { opacity: 1; }

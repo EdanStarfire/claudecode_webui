@@ -288,7 +288,7 @@ test.describe('Portfolio shell (#2428)', () => {
     }
   });
 
-  test('Portfolio button matches At a Glance and Follow-ups: 24px / 11px, 44px coarse target, icon-only on narrow', async ({ browser }) => {
+  test('Portfolio button matches At a Glance and Follow-ups: 11px font, 24px high on desktop / the 28px chrome token up to 480, 44px coarse target, icon-only on narrow', async ({ browser }) => {
     for (const vp of [DESKTOP, PHONE_360, PHONE_390]) {
       const { context, page } = await open(browser, 'light', vp, '/');
       await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
@@ -306,6 +306,8 @@ test.describe('Portfolio shell (#2428)', () => {
         return { pf: read('portfolio-button'), aag: read('at-a-glance-button'), fu: read('followups-button'), order };
       });
       expect(m.pf.h).toBe(m.aag.h);
+      expect(m.fu.h).toBe(m.aag.h);
+      expect(m.pf.h).toBe(vp.width <= 480 ? 28 : 24); // #2752: 28 px = --hdr-btn-size on phones; desktop labelled buttons unchanged
       expect(m.pf.font).toBe(m.aag.font);
       expect(m.pf.hit).toBe(m.fu.hit);
       expect(m.pf.label).toBe(m.fu.label);
@@ -315,6 +317,76 @@ test.describe('Portfolio shell (#2428)', () => {
       expect(header).toBe(42); // the button does not grow the header
       await context.close();
     }
+  });
+
+  test('#2752: header buttons are 28 px at every phone width, inside the padding, touch areas tile without overlap', async ({ browser }) => {
+    test.setTimeout(180_000);
+    const measure = (page: Page) => page.evaluate(() => {
+      const hdr = document.querySelector('.header-row1')!;
+      const token = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hdr-btn-size'));
+      const btns = [...hdr.querySelectorAll('.header-brand button, .header-right button')] as HTMLElement[];
+      const boxes = btns.map((b) => { const r = b.getBoundingClientRect(); return { id: b.getAttribute('data-testid') || b.getAttribute('aria-label'), l: r.left, r: r.right, w: r.width, h: r.height, right: !!b.closest('.header-right') }; });
+      const ind = hdr.querySelector('.header-indicator')!.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(hdr.querySelector('.header-right')!).columnGap);
+      const hit = btns.filter((b) => b.closest('.header-right')).map((b) => { const r = b.getBoundingClientRect(); const c = getComputedStyle(b, '::before'); const w = parseFloat(c.width); const mid = (r.left + r.right) / 2; return { l: mid - w / 2, r: mid + w / 2, h: parseFloat(c.height) }; });
+      return { token, boxes, indRight: ind.right, gap, hit, hdrH: hdr.getBoundingClientRect().height, pad: parseFloat(getComputedStyle(hdr).paddingRight) };
+    });
+    for (const w of [360, 390, 400, 401, 412, 480]) {
+      const { context, page } = await open(browser, 'light', { width: w, height: 800 }, '/');
+      await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
+      const m = await measure(page);
+      expect(m.token).toBe(28);
+      expect(m.hdrH).toBe(42);
+      for (const b of m.boxes) {
+        expect([b.w, b.h], `${b.id} at ${w}`).toEqual([28, 28]);
+        expect(b.r, `${b.id} inside the padding at ${w}`).toBeLessThanOrEqual(w - m.pad);
+      }
+      expect(m.gap).toBeGreaterThanOrEqual(3);
+      expect(m.indRight).toBeLessThan(m.boxes.find((b) => b.right)!.l);
+      expect(await noHScroll(page), `no sideways scroll at ${w}`).toBe(true);
+      await context.close();
+    }
+    for (const w of [360, 390, 400]) {
+      const context = await browser.newContext({ viewport: { width: w, height: 800 }, hasTouch: true, isMobile: true });
+      await applyThemeOnLoad(context, 'light');
+      const page = await context.newPage();
+      await page.goto('/#/');
+      await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
+      const m = await measure(page);
+      expect(m.hit.length).toBe(6);
+      for (const [i, h] of m.hit.entries()) {
+        expect(h.h, `hit height ${i} at ${w}`).toBe(42); // as tall as the header
+        if (i > 0) expect(h.l, `hit ${i} starts at or after the previous one ends (${w})`).toBeGreaterThanOrEqual(m.hit[i - 1].r - 0.01);
+        if (i > 0) expect(h.l - m.hit[i - 1].r, 'no dead gap either').toBeLessThanOrEqual(0.01);
+      }
+      await context.close();
+    }
+  });
+
+  test('#2752: two-digit badges at 360 stay inside the header and off the neighbouring buttons', async ({ browser }) => {
+    const { context, page } = await open(browser, 'light', PHONE_360, '/');
+    await expect(page.getByTestId('portfolio-button')).toBeVisible({ timeout: 20_000 });
+    await page.evaluate(() => {
+      const pinia = (document.querySelector('#app') as any).__vue_app__.config.globalProperties.$pinia;
+      for (let i = 0; i < 12; i++) pinia._s.get('session').sessions.set(`badge${i}`, { session_id: `badge${i}`, name: `b${i}`, state: 'error', project_id: null });
+      const tray = pinia._s.get('notificationTray');
+      for (let i = 0; i < 12; i++) tray.entries.push({ id: `t${i}`, eventType: 'task_complete', title: 't', body: '', sessionId: 's', sessionName: 'n', timestamp: Date.now() });
+    });
+    await expect(page.getByTestId('at-a-glance-badge')).toHaveText(/^\d\d/);
+    const m = await page.evaluate(() => {
+      const box = (el: Element | null) => { const r = el!.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+      const btn = (sel: string) => box(document.querySelector(sel));
+      return {
+        aag: box(document.querySelector('.aag-nav-badge')), pf: btn('[data-testid=portfolio-button]'),
+        tray: box(document.querySelector('.tray-badge')), theme: btn('.theme-toggle-btn'), trayTxt: document.querySelector('.tray-badge')!.textContent,
+        hdr: box(document.querySelector('.header-row1')),
+      };
+    });
+    expect(m.trayTxt).toMatch(/^\d\d$/);
+    expect(m.aag.r).toBeLessThanOrEqual(m.pf.l);
+    expect(m.tray.r).toBeLessThanOrEqual(m.theme.l);
+    for (const b of [m.aag, m.tray]) { expect(b.t).toBeGreaterThanOrEqual(m.hdr.t); expect(b.b).toBeLessThanOrEqual(m.hdr.b); expect(b.l).toBeGreaterThanOrEqual(0); }
+    await context.close();
   });
 
   test('keyboard: tab order reaches the Portfolio button and the dropdown with visible focus rings', async ({ browser }) => {

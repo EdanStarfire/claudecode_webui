@@ -84,11 +84,11 @@ Unread is a **counter comparison, never a clock comparison**: `sessionStore.isUn
 
 ## Theme tokens (Portfolio)
 
-All Portfolio colours come from `assets/portfolio-theme.css` (`--pf-*`, defined for all four themes); only that file may hold colour literals, everything else derives from `--bs-*`. `src/__tests__/portfolioNoColorLiterals.test.js` scans every file whose path matches `/portfolio/i` (and the At a Glance files) for hex / `rgb()` / named colours with no escape hatch; Relay UI uses theme variables only (no hex/rgb in `components/relay/`).
+All Portfolio colours come from `assets/portfolio-theme.css` (`--pf-*`, defined for all four themes); only that file may hold colour literals, everything else derives from `--bs-*`. `src/__tests__/portfolioNoColorLiterals.test.js` scans every file whose path matches `/portfolio/i` (and the At a Glance files) for hex / `rgb()` / named colours with no escape hatch; Relay UI: theme variables only.
 
 **State accents**: the session bucket (working / waiting / error / idle / off; ephemeral none) is ONE pure rule, `utils/sessionBucket.js` (top bar and At a Glance). Top bar = which of working / waiting / error are present, never counts; panel header = the SESSION's bucket, never the viewed turn's.
 
-Status is never colour alone: processing = filled circle, paused = half-filled circle, error = triangle, idle = hollow ring (green family), stopped = square, unread = 2 px ring overlay. Components use `var(--pf-*)` plus `transparent/currentColor/inherit` only. Chrome icon buttons share `--hdr-btn-size` (28 px), `--hdr-btn-radius`, `--hdr-icon-size` from `assets/styles.css` (app header `.header-btn` and the turn panel `.pf-ib`); on a coarse pointer the 44 px target comes from a transparent `::before`, never a bigger visual box.
+Status is never colour alone: processing = filled circle, paused = half-filled circle, error = triangle, idle = hollow ring, stopped = square, unread = 2 px ring overlay. Chrome icon buttons share `--hdr-btn-size` (28 px, no per-width override), `--hdr-btn-radius`, `--hdr-icon-size` (`assets/styles.css`): header `.header-btn`, icon-only nav buttons (<= 480 px), panel `.pf-ib`; the coarse-pointer target is a transparent `::before` (44 px; right-side header buttons: 42 px tall, half a `--hdr-gap` past each side), never a bigger box.
 
 ## At a Glance
 

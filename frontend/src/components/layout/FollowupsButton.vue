@@ -49,7 +49,7 @@ function go() {
 .fu-nav-icon { flex: none; }
 @media (max-width: 480px) {
   .fu-nav-label { display: none; }
-  .fu-nav-btn { padding: 0 4px; }
+  .fu-nav-btn { width: var(--hdr-btn-size, 28px); height: var(--hdr-btn-size, 28px); padding: 0; justify-content: center; border-radius: var(--hdr-btn-radius, 6px); }
 }
 @media (pointer: coarse) {
   .fu-nav-btn::before { height: 44px; min-width: 44px; left: 50%; right: auto; width: max(100%, 44px); transform: translate(-50%, -50%); }
