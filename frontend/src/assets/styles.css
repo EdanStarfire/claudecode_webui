@@ -810,6 +810,12 @@ button:focus {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    position: relative;
+}
+
+/* Touch area: as tall as the 42 px header, reaching halfway into the gap (--hdr-gap, set by the header row) on each side, so neighbours never overlap */
+@media (pointer: coarse) {
+    .header-btn::before { content: ''; position: absolute; top: 50%; height: 42px; left: calc(-1px - var(--hdr-gap, 8px) / 2); right: calc(-1px - var(--hdr-gap, 8px) / 2); transform: translateY(-50%); }
 }
 
 .header-btn:hover {

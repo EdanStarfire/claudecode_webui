@@ -133,6 +133,11 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
+/* narrow header: the badge stays within the 3 px gap to the next button */
+@media (max-width: 480px) {
+  .tray-badge { right: -3px; }
+}
+
 .tray-popover {
   position: absolute;
   top: calc(100% + 4px);
