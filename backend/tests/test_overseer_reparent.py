@@ -50,6 +50,8 @@ def _make_session(
     s.is_processing = False
     s.working_directory = "/tmp/test"
     s.role = "worker"
+    s.is_ephemeral = False
+    s.system_kind = None
     return s
 
 
@@ -60,6 +62,7 @@ def _build_system(session_map):
     """
     sm = Mock()
     sm.get_session_info = AsyncMock(side_effect=lambda sid: session_map.get(sid))
+    sm.peek_session = Mock(side_effect=lambda sid: session_map.get(sid))
 
     async def _update_session(sid, **kwargs):
         s = session_map.get(sid)
@@ -330,8 +333,23 @@ class TestEdgeNoOp:
 # ──────────────────────────────────────────────────────────────────────────────
 
 class TestEdgeCrossLegion:
+    """Issue #2746: only the owner may set a parent in another project."""
+
     @pytest.mark.asyncio
-    async def test_cross_legion_reparent_raises(self):
+    async def test_agent_cross_legion_reparent_raises(self):
+        caller = _make_session("c-id", "Caller", project_id="legion-A", children=["s-id"], is_overseer=True)
+        subject = _make_session("s-id", "Subject", project_id="legion-A", parent_id="c-id")
+        target_parent = _make_session("t-id", "Target", project_id="legion-B")
+        session_map = {"c-id": caller, "s-id": subject, "t-id": target_parent}
+
+        system = _build_system(session_map)
+        oc = OverseerController(system)
+
+        with pytest.raises(ValueError, match="different legion"):
+            await oc.reparent_minion(subject_id="s-id", new_parent_id="t-id", caller_id="c-id")
+
+    @pytest.mark.asyncio
+    async def test_owner_cross_legion_reparent_is_allowed(self):
         subject = _make_session("s-id", "Subject", project_id="legion-A")
         target_parent = _make_session("t-id", "Target", project_id="legion-B")
         session_map = {"s-id": subject, "t-id": target_parent}
@@ -339,8 +357,8 @@ class TestEdgeCrossLegion:
         system = _build_system(session_map)
         oc = OverseerController(system)
 
-        with pytest.raises(ValueError, match="different legion"):
-            await oc.reparent_minion(subject_id="s-id", new_parent_id="t-id", caller_id=None)
+        result = await oc.reparent_minion(subject_id="s-id", new_parent_id="t-id", caller_id=None)
+        assert result["success"] and subject.parent_overseer_id == "t-id"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
