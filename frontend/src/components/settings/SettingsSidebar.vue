@@ -364,6 +364,7 @@ const APP_ITEMS = [
   { to: '/settings/pricing',       icon: '💰', label: 'Token Pricing',   sectionKey: 'pricing' },
   { to: '/settings/summarizer',    icon: '📝', label: 'Summarizer',      sectionKey: 'summarizer' },
   { to: '/settings/summarizer-comparison', icon: '⚖️', label: 'Summary comparison', sectionKey: 'summarizer-comparison' },
+  { to: '/settings/reach-guide', icon: '🧭', label: 'Triage setup guide', sectionKey: 'reach-guide' },
 ]
 
 const libraryItems = [

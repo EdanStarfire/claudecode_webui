@@ -57,6 +57,21 @@
       <span v-if="row.projectName" class="pf-chip pf-chip-project" :title="`Project: ${row.projectName}`" data-testid="portfolio-project-chip">{{ row.projectName }}</span>
       <span v-if="row.globalGroupName" class="pf-chip pf-chip-global" :title="`Global group: ${row.globalGroupName}`" data-testid="portfolio-global-chip">{{ row.globalGroupName }}</span>
       <span v-if="role" class="pf-role" :title="role">— {{ role }}</span>
+      <button
+        v-if="row.crossParent"
+        type="button"
+        class="pf-chip pf-chip-parent"
+        data-pf-no-open
+        data-testid="portfolio-cross-parent"
+        :title="`Parent in another project: ${row.crossParent.address}. Open its turn panel`"
+        @click.stop="openCrossParent"
+      >Parent: {{ row.crossParent.address }}</button>
+      <span
+        v-if="row.crossChildren"
+        class="pf-chip pf-chip-children"
+        data-testid="portfolio-cross-children"
+        :title="`Children in other projects: ${row.crossChildren.map((c) => c.address).join(', ')}`"
+      >{{ row.crossChildren.length }} in other projects<span class="pf-cross-names">: {{ crossChildNames }}</span></span>
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
       </span>
@@ -175,6 +190,10 @@ function parseMs(v) {
 // Issue #2460 (P11): a row click opens the turn panel (the session itself stays in the menu / panel header);
 // without an actions provider (standalone mounts) it still opens the session.
 const rowEl = ref(null)
+const crossChildNames = computed(() => (props.row.crossChildren || []).map((c) => c.address).join(', '))
+function openCrossParent() {
+  if (actions.enabled && props.row.crossParent) actions.turnPanel.open(props.row.crossParent.id, { opener: rowEl.value })
+}
 const turnOpen = computed(() => !!actions.turnPanel?.state.open && actions.turnPanel.state.sessionId === props.row.id)
 // Issue #2538 (AC3): a row that becomes the shown one without having been clicked (URL, the panel's own navigation) is scrolled into
 // view, vertically only: a horizontal scroll would move the track under the sticky columns.
@@ -230,7 +249,7 @@ function onClick(e) {
 .pf-session-row[data-select-mode] { user-select: none; }
 .pf-session-row .pf-cell-name,
 .pf-session-row .pf-cell-activity { background: var(--pf-row-bg); }
-.pf-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-name { min-width: 8ch; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-muted-row .pf-name { color: var(--pf-muted); }
 .pf-role,
 .pf-children {
@@ -258,6 +277,13 @@ function onClick(e) {
   color: var(--pf-muted);
 }
 .pf-chip-global { border-style: dashed; }
+.pf-chip-parent { flex: 0 1 auto; min-width: 12ch; max-width: 24ch; background: transparent; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; position: relative; color: var(--pf-text); }
+.pf-chip-parent:hover,
+.pf-chip-parent:focus-visible { border-color: var(--pf-text); }
+.pf-chip-children { flex: 0 1 auto; min-width: 12ch; max-width: 40ch; }
+@media (pointer: coarse) {
+  .pf-chip-parent::before { content: ''; position: absolute; inset: -14px -4px; }
+}
 .pf-children { flex: none; }
 .pf-crown { flex: none; font-size: 13px; color: var(--pf-muted); }
 .pf-label { font-size: 12px; color: var(--pf-muted); white-space: nowrap; }
@@ -266,7 +292,8 @@ function onClick(e) {
   .pf-role,
   .pf-crown,
   .pf-children-word,
-  .pf-chip-global { display: none; }
+  .pf-chip-global,
+  .pf-cross-names { display: none; }
   .pf-chip-project { max-width: 9ch; }
 }
 </style>
