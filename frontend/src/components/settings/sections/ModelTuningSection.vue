@@ -80,7 +80,7 @@ const SECTION_KEY  = 'model-tuning'
 
 const AREA_LABEL = {
   model: 'Model Tuning', permissions: 'Tools & Permissions',
-  system_prompt: 'System Prompt', mcp: 'MCP Servers', relay: 'Relay',
+  system_prompt: 'System Prompt', mcp: 'MCP Servers', relay: 'Relay', reach: 'Reach',
   isolation: 'Isolation', features: 'Features',
 }
 

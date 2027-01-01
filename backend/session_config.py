@@ -14,6 +14,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, field_validator
 
 from .output_schema import validate_output_schema
+from .reach_config import validate_reach_config
 from .relay.validation import validate_assigned_secrets, validate_relay_config
 
 
@@ -156,6 +157,14 @@ class SessionConfig(BaseModel):
     relay_channel_policies: dict[str, dict[str, str]] | None = None
     relay_handle: str | None = None
 
+    # Agent reach (issue #2745): whom this agent can see and message, and who can see and message
+    # it. None = the default (Project tree, siblings on / Anyone allowed); read live on every call.
+    reach: str | None = None
+    reach_include_siblings: bool | None = None
+    reach_selected: dict[str, list[str]] | None = None
+    reachable_by: str | None = None
+    reachable_by_include_siblings: bool | None = None
+
     # Hooks (issue #1629)
     hook_ids: list[str] | None = None  # Global hook config IDs to attach, in order
 
@@ -228,6 +237,15 @@ class SessionConfig(BaseModel):
         validate_relay_config({info.field_name: v}, "session")
         return v
 
+    @field_validator(
+        "reach", "reach_include_siblings", "reach_selected",
+        "reachable_by", "reachable_by_include_siblings",
+    )
+    @classmethod
+    def _validate_reach_field(cls, v, info):
+        validate_reach_config({info.field_name: v})
+        return v
+
     @field_validator("output_schema")
     @classmethod
     def _validate_output_schema(cls, v):
@@ -281,6 +299,8 @@ CONFIG_FIELDS: set[str] = {
     "provider_default_tier",
     "relay_id", "relay_footer_enabled", "relay_footer_template",
     "relay_channel_policies", "relay_handle",
+    "reach", "reach_include_siblings", "reach_selected",
+    "reachable_by", "reachable_by_include_siblings",
 }
 
 # Default values for all CONFIG_FIELDS — derived from a fresh SessionConfig instance.

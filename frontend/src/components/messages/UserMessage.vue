@@ -7,6 +7,7 @@
       :participant-session-id="commSenderSessionId"
       :comm-type="message.metadata.comm.comm_type"
       :summary="message.metadata.comm.summary"
+      :origin="message.metadata.comm.origin || null"
       :content="commContent"
       :body-content="commBodyContent"
       :timestamp="message.timestamp"

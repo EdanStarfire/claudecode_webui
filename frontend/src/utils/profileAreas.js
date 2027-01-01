@@ -13,6 +13,7 @@ export const PROFILE_AREAS = Object.freeze([
   'mcp',
   'relay',
   'hooks',
+  'reach',
   'isolation',
   'features',
 ])
@@ -24,6 +25,7 @@ export const PROFILE_AREA_LABELS = Object.freeze({
   mcp: 'MCP',
   relay: 'Relay',
   hooks: 'Hooks',
+  reach: 'Reach',
   isolation: 'Isolation',
   features: 'Features',
 })

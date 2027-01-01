@@ -142,6 +142,13 @@ export const settingsIndex = [
 
   { section: 'edit-hooks', fieldKey: 'hook_ids', label: 'Hooks' },
 
+  // Reach section (issue #2745)
+  { section: 'edit-reach', fieldKey: 'reach',                         label: 'Reach: whom this agent can message' },
+  { section: 'edit-reach', fieldKey: 'reach_include_siblings',         label: 'Reach: include siblings' },
+  { section: 'edit-reach', fieldKey: 'reach_selected',                 label: 'Reach: selected sessions, projects and groups' },
+  { section: 'edit-reach', fieldKey: 'reachable_by',                   label: 'Reachable by: who can message this agent' },
+  { section: 'edit-reach', fieldKey: 'reachable_by_include_siblings',  label: 'Reachable by: include siblings' },
+
   // Features section
   { section: 'edit-features', fieldKey: 'history_distillation_enabled', label: 'History Distillation' },
   { section: 'edit-features', fieldKey: 'archive_on_reset_delete', label: 'Archive on clear, reset and delete' },

@@ -15,6 +15,7 @@ from ..fixture_export import FixtureExportError
 from ..history_index import HistoryIndexBuildingError
 from ..message_history_reader import is_plain_id
 from ..models.messages import LegacyMessageFormatError
+from ..reach_config import validate_reach_config
 from ..relay.handles import HandleConflictError
 from ..response_offload import offload_large_json, offload_no_store
 from ..session_lifecycle import is_deliverable
@@ -40,6 +41,7 @@ async def _validate_relay_config(webui, session_id: str, config: dict) -> dict:
     stays stable across whole-config saves).
     """
     try:
+        validate_reach_config(config)  # issue #2745
         return await webui.service.relay_service.validate_session_config(session_id, config)
     except HandleConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e

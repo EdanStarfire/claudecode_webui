@@ -214,6 +214,23 @@
         @update:value="$emit('update:value', $event)"
       />
 
+      <OptionListWidget
+        v-else-if="field.widget === 'option-list'"
+        :value="value"
+        :disabled="isDisabled"
+        :options="field.options || []"
+        :default-value="field.defaultValue !== undefined ? field.defaultValue : null"
+        :label="field.label"
+        @update:value="$emit('update:value', $event)"
+      />
+
+      <ReachPickerWidget
+        v-else-if="field.widget === 'reach-picker'"
+        :value="value"
+        :disabled="isDisabled"
+        @update:value="$emit('update:value', $event)"
+      />
+
       <div v-if="error" class="field-error" role="alert" :data-testid="`field-error-${field.key}`">{{ error }}</div>
 
       <small v-if="field.description" class="field-description">
@@ -242,6 +259,8 @@ import ProviderSelectWidget from './ProviderSelectWidget.vue'
 import ProviderModelSelectWidget from './ProviderModelSelectWidget.vue'
 import ClassifierModelWidget from './ClassifierModelWidget.vue'
 import RelaySelectWidget from './RelaySelectWidget.vue'
+import OptionListWidget from './OptionListWidget.vue'
+import ReachPickerWidget from './ReachPickerWidget.vue'
 import SourceMarker from '../../settings/SourceMarker.vue'
 
 const props = defineProps({

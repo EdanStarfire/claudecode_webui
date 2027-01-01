@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 
 from shared.exception_handlers import handle_exceptions
 
+from ..reach_config import validate_reach_config
 from ._models import (
     ProjectCreateRequest,
     ProjectReorderRequest,
@@ -64,12 +65,18 @@ def build_router(webui) -> APIRouter:
     @handle_exceptions("update project")
     async def update_project(project_id: str, request: ProjectUpdateRequest):
         """Update project metadata"""
+        try:
+            validate_reach_config({"reachable_by": request.reachable_by or None})
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
         result = await webui.service.update_project(
             project_id,
             name=request.name,
             is_expanded=request.is_expanded,
             max_concurrent_minions=request.max_concurrent_minions,
             summarizer_opt_out=request.summarizer_opt_out,
+            reachable_by=request.reachable_by,
+            reachable_by_include_siblings=request.reachable_by_include_siblings,
         )
         if not result:
             raise HTTPException(status_code=404, detail="Project not found")

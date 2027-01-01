@@ -89,6 +89,11 @@ def build_router(webui) -> APIRouter:
                 if not isinstance(val, bool):
                     raise ValueError("compact_minion_tree_rows must be a boolean")
                 config.features.compact_minion_tree_rows = val
+            if "cross_project_messages_per_hour" in features:
+                val = features["cross_project_messages_per_hour"]
+                if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 1000):
+                    raise ValueError("cross_project_messages_per_hour must be an integer between 1 and 1000")
+                config.features.cross_project_messages_per_hour = val
 
         # Merge proxy section (issue #1050)
         if "proxy" in body:

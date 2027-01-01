@@ -16,6 +16,54 @@ async def _get_tools_by_name(server_config):
     return {t.name: t for t in result.tools}
 
 
+@pytest.fixture(autouse=True)
+def _legacy_reach_for_mock_systems(monkeypatch):
+    """Mock-based systems in this module predate the reach service (issue #2745): name lookup and the
+    allow check still follow their `get_minion_by_name_in_legion` / `validate_comm_target` mocks. The
+    real rule has its own tests (test_issue_2745_reach.py); a real LegionSystem is left untouched."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from backend.legion.mcp import legion_mcp_tools as module
+    from backend.legion.reach import Action, Decision, MessageGate, Resolution
+
+    original_init = module.LegionMCPTools.__init__
+
+    def init(self, system):
+        original_init(self, system)
+        if not isinstance(system, MagicMock):
+            return
+        reach = MagicMock()
+        reach.context = AsyncMock(return_value=SimpleNamespace(sessions={}, projects={}))
+
+        async def resolve(caller, name, action, ctx=None):
+            sm = system.session_port.session_manager
+            info = await sm.get_session_info(caller)
+            target = await system.legion_coordinator.get_minion_by_name_in_legion(
+                getattr(info, "project_id", None), name
+            )
+            if not target:
+                return Resolution("not_found")
+            allowed = True
+            if action == Action.MESSAGE:
+                allowed = await system.comm_router.validate_comm_target(
+                    sender_id=caller, recipient_id=target.session_id
+                )
+            decision = Decision(bool(allowed), "ok" if allowed else "out_of_reach")
+            return Resolution("ok" if allowed else "blocked", target, [target], decision, own_project=True)
+
+        reach.resolve = resolve
+        reach.authorize_message = AsyncMock(return_value=MessageGate(True))
+        reach.record_delivery = AsyncMock()
+        reach.audit_sent = AsyncMock()
+        reach.audit_refusal = AsyncMock()
+        reach.display_of = lambda ctx, caller, info: info.name
+        reach.address_of = lambda ctx, info: info.name
+        system.reach = reach
+
+    monkeypatch.setattr(module.LegionMCPTools, "__init__", init)
+
+
 @pytest.fixture
 def legion_system():
     """Create mock LegionSystem for testing."""

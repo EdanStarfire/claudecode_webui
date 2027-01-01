@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from .reach_config import REACH_KEYS, validate_reach_config
 from .session_config import CONFIG_FIELDS, SessionConfig
 from .summarizer import is_system, lockdown_config
 from .template_manager import TemplateManager
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# 8 config areas — every field in CONFIG_FIELDS belongs to exactly one area.
+# 9 config areas — every field in CONFIG_FIELDS belongs to exactly one area.
 PROFILE_AREAS: dict[str, set[str]] = {
     "model": {
         "model", "thinking_mode", "thinking_budget_tokens", "effort",
@@ -78,6 +79,11 @@ PROFILE_AREAS: dict[str, set[str]] = {
         "relay_id", "relay_footer_enabled", "relay_footer_template",
         "relay_channel_policies", "relay_handle",
     },
+    # Issue #2745: agent reach, read live on every call (never from the start-time snapshot).
+    "reach": {
+        "reach", "reach_include_siblings", "reach_selected",
+        "reachable_by", "reachable_by_include_siblings",
+    },
 }
 
 # The valid profile area keys, for validation without exposing field details.
@@ -130,23 +136,14 @@ async def _load_profile_cached(
     return cache[profile_id]
 
 
-async def resolve_effective_config(
+async def layered_config(
     session_info: SessionInfo,
     template_manager: TemplateManager,
     profile_manager: ProfileManager | None = None,
-) -> SessionConfig:
-    """Build effective SessionConfig from the 3-tier resolution chain.
+) -> dict:
+    """The cascade as a plain dict: profile values, then template.config, then session.config.
 
-    Priority (high to low):
-      session.config > template.config > profile.config > field defaults
-
-    Called in start_session() — config takes effect at the next session start/restart.
-    Template updates between restarts are invisible to running sessions.
-
-    Args:
-        session_info: Session state (template_id, config dict).
-        template_manager: Used to fetch the linked template.
-        profile_manager: Optional; enables profile resolution from template.profile_ids.
+    Only CONFIG_FIELDS keys, no defaults, no validation (issue #2745 reads single fields live).
     """
     config_data: dict = {}
 
@@ -169,11 +166,40 @@ async def resolve_effective_config(
     for k, v in (session_info.config or {}).items():
         if k in CONFIG_FIELDS:
             config_data[k] = v
+    return config_data
+
+
+async def resolve_effective_config(
+    session_info: SessionInfo,
+    template_manager: TemplateManager,
+    profile_manager: ProfileManager | None = None,
+) -> SessionConfig:
+    """Build effective SessionConfig from the 3-tier resolution chain.
+
+    Priority (high to low):
+      session.config > template.config > profile.config > field defaults
+
+    Called in start_session() — config takes effect at the next session start/restart.
+    Template updates between restarts are invisible to running sessions.
+
+    Args:
+        session_info: Session state (template_id, config dict).
+        template_manager: Used to fetch the linked template.
+        profile_manager: Optional; enables profile resolution from template.profile_ids.
+    """
+    config_data = await layered_config(session_info, template_manager, profile_manager)
 
     # Relay policies are read live per call by RelayService (never from this start-time snapshot),
     # which also tolerates legacy flat dicts and dangling relay ids. Keep them out of the snapshot so
     # SessionConfig's write-path validation cannot fail a session start on stored data.
     config_data.pop("relay_channel_policies", None)
+    # Issue #2745: an unreadable stored reach value must not fail a session start; the reach
+    # service reads these fields live and treats them as unresolvable (strict defaults).
+    try:
+        validate_reach_config(config_data)
+    except ValueError:
+        for key in REACH_KEYS:
+            config_data.pop(key, None)
 
     # Filter orphaned keys (fields removed from CONFIG_FIELDS in a future release)
     known = {k: v for k, v in config_data.items() if k in CONFIG_FIELDS}

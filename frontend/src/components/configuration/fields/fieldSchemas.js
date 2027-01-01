@@ -325,6 +325,65 @@ export const FIELD_SCHEMAS = {
     },
   ],
 
+  // Issue #2745: whom this agent can see and message, and who can see and message it.
+  reach: [
+    {
+      key: 'reach',
+      label: 'Reach',
+      widget: 'option-list',
+      defaultValue: 'project_tree',
+      sectionHeader: 'Whom this agent can message',
+      options: [
+        { value: 'project_tree', label: 'Project tree (default)', description: 'Related agents in its own project: parents, children and, with Include siblings, siblings.' },
+        { value: 'project', label: 'Project', description: 'All agents in its own project.' },
+        { value: 'global_tree', label: 'Global tree', description: 'Related agents in any project. Equals Project tree for now: parents in other projects are not possible yet.' },
+        { value: 'global', label: 'Global', description: 'All agents in all projects.' },
+        { value: 'selected', label: 'Selected', description: 'Project tree, plus the agents, projects and global groups you choose.' },
+      ],
+      description: '<strong>Prompt injection:</strong> an agent that reads tickets, mail or web pages can be misled by what they say. ' +
+                   'The wider its Reach, the more agents that text can steer. Messages from other projects are labelled with where they come from and are never your instructions. ' +
+                   'Agents whose Reachable by refuses them are still off limits, a session created by an agent never reaches more than its creator did, and ephemeral and system sessions are never included. ' +
+                   'Applies on the next call, no restart.',
+    },
+    {
+      key: 'reach_include_siblings',
+      label: 'Include siblings',
+      widget: 'toggle',
+      defaultValue: true,
+      showWhen: (config) => !['project', 'global'].includes(config.reach ?? 'project_tree'),
+      description: 'On: the tree also contains agents with the same parent. Off: parents and children only.',
+    },
+    {
+      key: 'reach_selected',
+      label: 'Selected',
+      widget: 'reach-picker',
+      defaultValue: null,
+      showWhen: (config) => config.reach === 'selected',
+    },
+    {
+      key: 'reachable_by',
+      label: 'Reachable by',
+      widget: 'option-list',
+      defaultValue: 'anyone',
+      sectionHeader: 'Who can message this agent',
+      options: [
+        { value: 'anyone', label: 'Anyone allowed (default)', description: 'Every agent whose Reach includes this one.' },
+        { value: 'own_tree', label: 'Own tree', description: 'Related agents in any project (with or without siblings).' },
+        { value: 'own_project_tree', label: 'Own project tree', description: 'Related agents in its own project only (with or without siblings).' },
+        { value: 'nobody', label: 'Nobody', description: 'Only you. For sensitive work, for example assigned security reviews.' },
+      ],
+      description: 'Whoever writes to this agent may always be answered. The project can set this for all its sessions; the stricter of project and session applies.',
+    },
+    {
+      key: 'reachable_by_include_siblings',
+      label: 'Include siblings',
+      widget: 'toggle',
+      defaultValue: true,
+      showWhen: (config) => ['own_tree', 'own_project_tree'].includes(config.reachable_by),
+      description: 'On: agents with the same parent may also message this one. Off: parents and children only.',
+    },
+  ],
+
   isolation: [
     {
       key: 'cli_path',

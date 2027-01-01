@@ -21,6 +21,8 @@ from typing import Any
 
 from shared.logging_config import get_logger
 
+from .reach_config import validate_reach_config
+
 logger = logging.getLogger(__name__)
 project_logger = get_logger('project_manager', category='PROJECT_MANAGER')
 
@@ -61,6 +63,11 @@ class ProjectInfo:
 
     # Issue #2724: True keeps the text of every session of this project away from the summarizer.
     summarizer_opt_out: bool = False
+
+    # Issue #2745: who can see and message the agents of this project (None = Anyone allowed). The
+    # stricter of this and a session's own setting applies; see reach_config.py.
+    reachable_by: str | None = None
+    reachable_by_include_siblings: bool | None = None
 
     def __post_init__(self):
         if self.created_at is None:
@@ -119,6 +126,8 @@ class ProjectInfo:
             data['fleet_stopped_processing_ids'] = []
         data.setdefault('system_kind', None)
         data.setdefault('summarizer_opt_out', False)
+        data.setdefault('reachable_by', None)
+        data.setdefault('reachable_by_include_siblings', None)
         project = cls(**data)
         project.legacy_groups = legacy
         return project
@@ -268,6 +277,8 @@ class ProjectManager:
         order: int | None = None,
         max_concurrent_minions: int | None = None,
         summarizer_opt_out: bool | None = None,
+        reachable_by: str | None = None,
+        reachable_by_include_siblings: bool | None = None,
     ) -> bool:
         """Update project metadata (name, expansion state, order only - path is immutable)"""
         async with self._get_project_lock(project_id):
@@ -288,6 +299,12 @@ class ProjectManager:
                     project.max_concurrent_minions = max_concurrent_minions
                 if summarizer_opt_out is not None:
                     project.summarizer_opt_out = summarizer_opt_out
+                # Issue #2745: "" clears the setting back to Anyone allowed
+                if reachable_by is not None:
+                    validate_reach_config({"reachable_by": reachable_by or None})
+                    project.reachable_by = reachable_by or None
+                if reachable_by_include_siblings is not None:
+                    project.reachable_by_include_siblings = reachable_by_include_siblings
 
                 project.updated_at = datetime.now(UTC)
                 await self._persist_project_state(project_id)

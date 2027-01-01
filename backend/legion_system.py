@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from backend.legion.memory_manager import MemoryManager
     from backend.legion.overseer_controller import OverseerController
     from backend.legion.ports import LegionCoordinatorPort
+    from backend.legion.reach import ReachService
     from backend.legion.scheduler_service import SchedulerService
     from backend.template_manager import TemplateManager
 
@@ -72,6 +73,7 @@ class LegionSystem:
     legion_coordinator: 'LegionCoordinator' = field(init=False)
     overseer_controller: 'OverseerController' = field(init=False)
     comm_router: 'CommRouter' = field(init=False)
+    reach: 'ReachService' = field(init=False)
     memory_manager: 'MemoryManager' = field(init=False)
     archive_manager: 'ArchiveManager' = field(init=False)
     scheduler_service: 'SchedulerService' = field(init=False)
@@ -107,11 +109,13 @@ class LegionSystem:
         from backend.legion.mcp.legion_mcp_tools import LegionMCPTools
         from backend.legion.memory_manager import MemoryManager
         from backend.legion.overseer_controller import OverseerController
+        from backend.legion.reach import ReachService
         from backend.legion.scheduler_service import SchedulerService
 
         # Initialize components in dependency order
         # Lower-level components first (fewer dependencies)
         self.comm_router = CommRouter(self)
+        self.reach = ReachService(self)
         self.memory_manager = MemoryManager(self)
         self.archive_manager = ArchiveManager(self)
         self.scheduler_service = SchedulerService(self)

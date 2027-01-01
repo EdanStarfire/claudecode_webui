@@ -258,6 +258,7 @@ class FeaturesConfig:
     resume_batch_delay_seconds: int = 5  # Issue #1791 — default pause between resume batches
     block_cross_session_messaging: bool = True  # Issue #1901/#1899 — force crossSessionInbound="refuse" and deny outbound SendMessage/ListAgents to non-local targets
     auto_mode_server_classifier: bool = True  # Issue #2009 — server-side Auto Mode classifier (free when eligible, silent fallback to local otherwise; default on per owner decision, may revisit after real-world observation)
+    cross_project_messages_per_hour: int = 30  # Issue #2745 — per agent, to agents in other projects
     compact_minion_tree_rows: bool = True  # Issue #2061 — opt-out compact single-line minion tree rows (default: on)
 
 
@@ -490,6 +491,9 @@ class AppConfig:
             compact_minion_tree_rows=features_data.get(
                 "compact_minion_tree_rows", True
             ),
+            cross_project_messages_per_hour=features_data.get(
+                "cross_project_messages_per_hour", 30
+            ),
         )
         proxy_data = data.get("proxy", {})
         proxy = ProxyConfig(
@@ -623,6 +627,7 @@ class AppConfig:
                 "block_cross_session_messaging": self.features.block_cross_session_messaging,
                 "auto_mode_server_classifier": self.features.auto_mode_server_classifier,
                 "compact_minion_tree_rows": self.features.compact_minion_tree_rows,
+                "cross_project_messages_per_hour": self.features.cross_project_messages_per_hour,
             },
             "proxy": {
                 "proxy_image": self.proxy.proxy_image,

@@ -73,6 +73,32 @@
               </div>
             </div>
 
+            <div class="mb-3" data-testid="project-reachable-by">
+              <label class="form-label">Reachable by</label>
+              <OptionListWidget
+                :value="formData.reachableBy"
+                :options="REACHABLE_BY_OPTIONS"
+                default-value="anyone"
+                label="Reachable by"
+                @update:value="formData.reachableBy = $event"
+              />
+              <div v-if="formData.reachableBy === 'own_tree' || formData.reachableBy === 'own_project_tree'" class="form-check form-switch mt-2">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="form-check-input"
+                  id="editReachableBySiblings"
+                  data-testid="project-reachable-by-siblings"
+                  v-model="formData.reachableBySiblings"
+                />
+                <label class="form-check-label" for="editReachableBySiblings">Include siblings</label>
+              </div>
+              <div class="form-text">
+                Who can message the agents of this project. Applies to all its sessions; the stricter of this and a session's own setting wins.
+                Whoever writes to an agent may always be answered.
+              </div>
+            </div>
+
             <div v-if="errorMessage" class="alert alert-danger" role="alert">
               {{ errorMessage }}
             </div>
@@ -146,6 +172,10 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useProjectStore } from '@/stores/project'
 import { useUIStore } from '@/stores/ui'
+import OptionListWidget from '@/components/configuration/fields/OptionListWidget.vue'
+import { FIELD_SCHEMAS } from '@/components/configuration/fields/fieldSchemas.js'
+
+const REACHABLE_BY_OPTIONS = FIELD_SCHEMAS.reach.find((f) => f.key === 'reachable_by').options
 
 const projectStore = useProjectStore()
 const uiStore = useUIStore()
@@ -155,7 +185,9 @@ const project = ref(null)
 const formData = ref({
   name: '',
   maxConcurrentMinions: 20,
-  summarizerOptOut: false
+  summarizerOptOut: false,
+  reachableBy: 'anyone',
+  reachableBySiblings: true
 })
 const errors = ref({
   name: '',
@@ -204,7 +236,10 @@ async function handleSubmit() {
     await projectStore.updateProject(project.value.project_id, {
       name: formData.value.name,
       max_concurrent_minions: formData.value.maxConcurrentMinions,
-      summarizer_opt_out: formData.value.summarizerOptOut
+      summarizer_opt_out: formData.value.summarizerOptOut,
+      // "" clears the setting back to Anyone allowed
+      reachable_by: formData.value.reachableBy === 'anyone' ? '' : formData.value.reachableBy,
+      reachable_by_include_siblings: formData.value.reachableBySiblings
     })
 
     // Close modal
@@ -246,7 +281,9 @@ function resetForm() {
   formData.value = {
     name: '',
     maxConcurrentMinions: 20,
-    summarizerOptOut: false
+    summarizerOptOut: false,
+    reachableBy: 'anyone',
+    reachableBySiblings: true
   }
   errors.value = {}
   errorMessage.value = ''
@@ -281,6 +318,8 @@ watch(
         formData.value.name = project.value.name
         formData.value.maxConcurrentMinions = project.value.max_concurrent_minions ?? 20
         formData.value.summarizerOptOut = project.value.summarizer_opt_out === true
+        formData.value.reachableBy = project.value.reachable_by || 'anyone'
+        formData.value.reachableBySiblings = project.value.reachable_by_include_siblings !== false
       }
       modalInstance.show()
     }

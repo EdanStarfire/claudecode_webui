@@ -84,6 +84,7 @@ const PROFILE_AREAS = [
   { key: 'mcp',           label: 'MCP Servers' },
   { key: 'relay',         label: 'Relay' },
   { key: 'hooks',         label: 'Hooks' },
+  { key: 'reach',         label: 'Reach' },
   { key: 'isolation',     label: 'Isolation' },
   { key: 'features',      label: 'Features' },
 ]

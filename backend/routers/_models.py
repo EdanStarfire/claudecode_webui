@@ -36,6 +36,8 @@ class ProjectUpdateRequest(BaseModel):
     is_expanded: bool | None = None
     max_concurrent_minions: int | None = Field(None, ge=1)
     summarizer_opt_out: bool | None = None  # issue #2724
+    reachable_by: str | None = None  # issue #2745; "" clears
+    reachable_by_include_siblings: bool | None = None
 
 
 class ProjectReorderRequest(BaseModel):
@@ -355,6 +357,12 @@ class TemplateUpdateRequest(BaseModel):
     disable_web_fetch: bool | None = None
     disable_file_mentions: bool | None = None
     summarizer_opt_out: bool | None = None
+    # Issue #2745: agent reach
+    reach: str | None = None
+    reach_include_siblings: bool | None = None
+    reach_selected: dict[str, list[str]] | None = None
+    reachable_by: str | None = None
+    reachable_by_include_siblings: bool | None = None
     disable_idle_compaction: bool | None = None
     idle_compact_min_tokens: int | None = Field(None, ge=1)
     # Issue #2287 (stage B): unattended-run retry options (bounds mirror the CLI)

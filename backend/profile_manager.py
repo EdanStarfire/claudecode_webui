@@ -23,6 +23,7 @@ from shared.logging_config import get_logger
 
 from .config_resolution import PROFILE_AREA_KEYS, PROFILE_AREAS
 from .models.config_profile import ConfigProfile
+from .reach_config import validate_reach_config
 from .relay.validation import validate_relay_config
 from .slug_utils import slugify as _slugify
 
@@ -212,6 +213,7 @@ class ProfileManager:
             )
 
         validate_relay_config(config, "profile")
+        validate_reach_config(config)
 
         now = datetime.now(UTC)
         profile = ConfigProfile(
@@ -273,6 +275,7 @@ class ProfileManager:
                     f"Valid keys: {PROFILE_AREAS[profile.area]}"
                 )
             validate_relay_config(config, "profile")
+            validate_reach_config(config)
             profile.config = config
 
         profile.updated_at = datetime.now(UTC)
