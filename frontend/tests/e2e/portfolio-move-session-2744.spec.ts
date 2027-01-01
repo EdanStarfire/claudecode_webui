@@ -164,6 +164,8 @@ test.describe('Move sessions to another project (#2744)', () => {
         await openMove(page, ids.boss);
         await pickTarget(page, ids.Gamma);
         await expect(page.getByTestId('move-will-move')).toBeVisible();
+        await expect(page.getByTestId('move-include-children')).toBeChecked(); // the default
+        await shot(page, theme, sz.name, '3a-dialog-children-default');
         await page.getByTestId('move-include-children').uncheck();
         await expect(page.getByTestId('move-children-stay')).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); // no horizontal scroll
