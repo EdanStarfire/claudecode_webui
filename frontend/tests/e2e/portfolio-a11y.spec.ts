@@ -261,22 +261,23 @@ test.describe('Targets and motion (#2487)', () => {
         const hit = (el: Element) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; };
         const chrome = box(document.querySelector('.header-btn'));
         const icons = [...document.querySelectorAll('[data-testid=turn-header] .pf-tp-tools button')].map((el) => ({ id: el.getAttribute('data-testid'), ...box(el)!, hit: hit(el) }));
+        const token = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hdr-btn-size')); // #2675 shrinks the token only inside .header-row1 below 400 px, so the panel follows the root token
         const svg = document.querySelector('[data-testid=turn-header] .pf-ib svg')?.getBoundingClientRect();
         const r1 = document.querySelector('[data-testid=turn-header] .pf-tp-r1')!.getBoundingClientRect();
-        return { chrome, icons, svg: svg ? { w: svg.width, h: svg.height } : null, r1h: r1.height };
+        return { chrome, token, icons, svg: svg ? { w: svg.width, h: svg.height } : null, r1h: r1.height };
       });
       expect(m.chrome).not.toBeNull();
       expect(m.icons.length).toBeGreaterThanOrEqual(4);
       for (const i of m.icons) {
-        expect(i.w, `${i.id} width`).toBe(m.chrome!.w);
-        expect(i.h, `${i.id} height`).toBe(m.chrome!.h);
+        expect(i.w, `${i.id} width`).toBe(m.token);
+        expect(i.h, `${i.id} height`).toBe(m.token);
         expect(i.radius, `${i.id} radius`).toBe(m.chrome!.radius);
         expect(i.border, `${i.id} border`).toBe(m.chrome!.border);
         expect(i.hit.h, `${i.id} hit height`).toBeGreaterThanOrEqual(44);
         expect(i.hit.w, `${i.id} hit width`).toBeGreaterThanOrEqual(34);
       }
       expect(m.svg!.w).toBe(16);
-      expect(m.r1h).toBeLessThanOrEqual(m.chrome!.h + 1); // the icon row is exactly one chrome button tall
+      expect(m.r1h).toBeLessThanOrEqual(m.token + 1); // the icon row is exactly one chrome button tall
       // reply bar: the expanded single-line row is as tall as the collapsed bar, and its buttons keep the bar's height
       const dock = page.getByTestId('turn-reply');
       const collapsed = (await dock.boundingBox())!.height;
