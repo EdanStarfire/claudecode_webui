@@ -143,6 +143,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
       case 'select': selection?.enter([sessionId]); return
       case 'select-subtree': selection?.enter(selection.subtreeOf(sessionId)); return
       case 'edit': router.push(`/settings/session/${sessionId}/general`); return
+      case 'move-project': openMove([sessionId]); return
       case 'manage': uiStore.showModal('manage-session', { session: s, fromPortfolio: true, notify: (t) => toast.push(t) }); return
       case 'new-from-config':
         try { await sessionStore.fetchSessionDetails(sessionId) } catch (e) { console.error('Failed to refresh session before seeding:', e) }
@@ -212,6 +213,10 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
         }
     }
   }
+
+  /** Issue #2744: the "Move to project" dialog (a Bootstrap modal, it checks, confirms and reports by itself). */
+  const openMove = (ids) => uiStore.showModal('move-sessions', { sessionIds: [...ids] })
+  const moveSelected = () => { if (selection && selection.shownCount > 0) openMove(selection.selectedShown) }
 
   // ---- project ------------------------------------------------------------------------------------
   async function runProject(key, projectId, { returnFocus = null } = {}) {
@@ -403,7 +408,7 @@ export function createPortfolioActions({ getScope = () => 'all', getProjectIds =
   }
 
   return {
-    selection, batch, batchBusy, markReadSelected, markUnreadSelected,
+    selection, batch, batchBusy, moveSelected, markReadSelected, markUnreadSelected,
     moveGlobalState, moveGlobalItems, moveGlobalSelected, newGlobalGroup, runGlobalGroup, deleteText, assignGlobal,
     turnPanel, enabled: true, scopeInfo: () => ({ scope: getScope(), projectIds: getProjectIds() }), menus, toasts: toast, confirm, fleet, pending,
     sessionItems, panelMenuProps, openModePicker, projectItems, groupItems, runSession, runProject, runGroup,

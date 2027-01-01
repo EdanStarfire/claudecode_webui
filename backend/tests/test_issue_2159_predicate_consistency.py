@@ -92,6 +92,11 @@ ALLOWLIST: dict[str, set[str]] = {
         # _restart_monitor (issue #2293): don't revive a session ended during the wait.
         "if session_info.state == SessionState.TERMINATED:",
     },
+    # Issue #2744: a project move refuses a STARTING session by name (a reason of its own, not a
+    # deliverability check).
+    "backend/project_move.py": {
+        "if state == SessionState.STARTING:",
+    },
     "backend/legion/scheduler_service.py": {
         # _fire_auto_resume_schedule: decide whether the #1019-pattern unstick
         # (recover_session()) is needed before the ACTIVE/auto-startable check below.

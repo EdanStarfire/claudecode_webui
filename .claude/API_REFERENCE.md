@@ -86,6 +86,10 @@ Groups that span projects. Definitions in `data/global_groups.json` (list order 
 
 Events (ui queue): `global_groups_updated` `{data: {groups: [{group_id, name, created_at, promoted_from}]}}` after create/rename/reorder/delete and the start-up conversion; `global_group_assignment` `{data: {changes: [{session_id, group_id}]}}` once per batch assign and once per group delete (`group_id: null` = removed). `project_updated` is not used.
 
+### Move Sessions (issue #2744)
+
+`POST /api/sessions/move` `{session_ids (1-200), target_project_id, include_children: true, renames: {session_id: new_name}, dry_run: false}` (owner only; agents have no tool for it). `dry_run` changes nothing. Response `{target: {project_id, name}, dry_run, moved, refused, results: [{session_id, name, status: ok|moved|refused|failed, reasons: [{code, message, session_id?, session_name?, suggestion?}], moves: [{session_id, name}], detached_from_parent, children_detached, summaries_warning, schedule_count, moves_with?}]}`. One group = the session plus (default) everything below it; it moves completely or not at all; a session selected together with its parent joins the parent's group (`moves_with`). Reason codes: `not_found no_project same_project summarizer schedule_owned inconsistent working waiting starting stopping name_clash (suggestion) agent_limit move_failed`. Request errors: 400 `no_sessions|invalid_name`, 404 `target_not_found`, 409 `target_system`. Event (ui queue): `sessions_moved` `{data: {moves: [{session_id, from_project_id, to_project_id}], projects: [project dicts of source and target], schedule_ids}}` once per moved group (the moved sessions also get `session_metadata_updated`; schedules get `schedule_updated`, deleted on the old project). Crash safety: `data/project_move_journal.json` (plan with new and previous fields) is completed at start-up before anything loads.
+
 ### Follow-up Endpoints (issue #2631)
 
 Next steps recorded per session. All rules live in `backend/followups.py::FollowUpService` (REST, AG7 agent tools and AG9 replies share it). Storage: `sessions/{id}/followups.json` (survives restart/reset; kept after the session is deleted, see Deleted sessions; an unreadable file is kept aside as `followups.corrupt-<ts>.json` and logged without text). Non-ephemeral sessions only (409 `ephemeral_session`).
@@ -555,6 +559,7 @@ into the delivered envelope.
 | `project_deleted` | ui | `data` |
 | `global_groups_updated` | ui | `data` (`{groups}`) |
 | `global_group_assignment` | ui | `data` (`{changes: [{session_id, group_id}]}`) |
+| `sessions_moved` | ui | `data` (`{moves, projects, schedule_ids}`, issue #2744) |
 | `attention_changed` | ui | `data` (`{session_id, reason, attention}`) |
 | `summary_headline` | ui | `data` (`{session_id, run, turn, rule_headline, summary: {text, changed} \| null}`), only while the setting is on |
 | `summary_headlines_changed` | ui | `data` (`{enabled}`) |

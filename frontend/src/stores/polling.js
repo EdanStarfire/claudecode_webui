@@ -1199,6 +1199,15 @@ export const usePollingStore = defineStore('polling', () => {
       }
     },
 
+    // Issue #2744: a group of sessions changed project. The session payloads arrive as session_metadata_updated; this patches the
+    // two projects' lists in place (no session refetch, open pages stay open) and the views that show project names.
+    sessions_moved: (payload) => {
+      const projectStore = useProjectStore()
+      for (const project of payload.data?.projects || []) projectStore.updateProjectLocal(project.project_id, project)
+      useScheduleHealthStore().onScheduleChanged()
+      useFollowupHistoryStore().onUpdated()
+    },
+
     // Issues #2550 / #2551: definitions (full list) and membership changes. `project_updated` is not involved.
     global_groups_updated: (payload) => {
       if (Array.isArray(payload.data?.groups)) useGlobalGroupsStore().setGroups(payload.data.groups)

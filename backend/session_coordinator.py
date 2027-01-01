@@ -49,6 +49,7 @@ from .models.permission_mode import PermissionMode
 from .pending_boot import PendingBoot
 from .project_group_conversion import convert_project_groups
 from .project_manager import ProjectInfo
+from .project_move import build_project_mover
 from .provider_model_switch import ProviderModelSwitch
 from .queue_processor import QueueProcessor, with_queue_stamp
 from .restart_required import LaunchSnapshot
@@ -742,8 +743,17 @@ class SessionCoordinator:
             logger.exception("Failed to initialize session coordinator")
             raise
 
+    @property
+    def project_mover(self):
+        """Issue #2744: the crash-safe session move service, created on first use."""
+        if self.__dict__.get("_project_mover") is None:
+            self.__dict__["_project_mover"] = build_project_mover(self)
+        return self.__dict__["_project_mover"]
+
     async def _convert_project_groups(self) -> None:
-        """Issue #2701: old project groups -> global groups (never raises)."""
+        """Issue #2701: old project groups -> global groups (never raises); then finish an
+        interrupted session move (issue #2744), before storage managers and the scheduler load."""
+        await self.project_mover.recover()
         await convert_project_groups(
             self.project_manager, self.session_manager, self.global_group_manager,
             getattr(self, "broadcast_global_groups_updated", None),
