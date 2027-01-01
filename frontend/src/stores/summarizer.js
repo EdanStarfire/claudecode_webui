@@ -48,6 +48,13 @@ export const useSummarizerStore = defineStore('summarizer', () => {
     }
   }
 
+  /** The latest job of a session when it is the one of `messageId` (empty = any); null for another job or none. */
+  function jobFor(sessionId, messageId = '') {
+    const job = jobs.value.get(sessionId)?.data?.job || null
+    const id = job?.message?.message_id
+    return job && messageId && id && id !== messageId ? null : job
+  }
+
   async function sendTestJob(message) {
     return apiPost('/api/summarizer/test-job', message ? { message } : {})
   }
@@ -134,7 +141,7 @@ export const useSummarizerStore = defineStore('summarizer', () => {
   }
 
   return {
-    status, statusError, jobs, loadStatus, saveSettings, loadJob, sendTestJob,
+    status, statusError, jobs, loadStatus, saveSettings, loadJob, jobFor, sendTestJob,
     rows, rowsState, rowsError, hasMore, stats, statsError, debugByJob, loadRows, loadStats, setMark, setAskMark, loadDebug,
   }
 })
