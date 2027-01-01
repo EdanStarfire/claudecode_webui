@@ -1964,6 +1964,7 @@ class SessionCoordinator:
             service = AttentionService.for_coordinator(self)
             # issue #2724: a stored finished-turn headline is the summarizer's trigger
             service.on_headline_stored = self.summarizer.dispatcher.on_headline_stored
+            service.summary_lookup = self.summarizer.headline_for  # issue #2732
             self.__dict__["_attention"] = service
         return self.__dict__["_attention"]
 

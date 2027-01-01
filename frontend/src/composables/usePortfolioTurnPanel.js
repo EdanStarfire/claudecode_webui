@@ -723,6 +723,8 @@ export function createPortfolioTurnPanel({
     const s = session.value
     return state.open && s ? [s.state, s.is_processing, s.last_completion_at, s.finished_turn_count, s.latest_message].join('|') : null
   }
+  // issue #2732: the "Use summary headlines" setting flipped: the open session reloads its headlines at once
+  watch(() => turnsStore.settingEpoch, () => { if (state.open) scheduleRefresh() })
   watch(signature, (sig, prev) => { if (sig !== null && prev !== null && sig !== prev) scheduleRefresh() })
   // issue #2460: a live session that stops while the panel is open gets a small neutral banner (the data stays)
   watch(() => (state.open && session.value ? displayStatus(session.value).key : null), (now, prev) => {

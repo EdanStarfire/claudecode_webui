@@ -62,6 +62,8 @@ class AttentionService:
         self.headline_reader = headline_reader
         self.auto_resume_lookup: Callable[[str], float | None] | None = None
         self.emitter: Callable[[dict], None] | None = None
+        # issue #2732: (session_id, result_id) -> {"text", "changed"} of the turn's summary, or None
+        self.summary_lookup: Callable[[str, str | None], dict | None] | None = None
         # issue #2724: called (sync, never awaited) after a finished turn's headline was stored
         self.on_headline_stored: Callable[[str], None] | None = None
         self._prompts: dict[str, dict[str, dict]] = {}
@@ -183,7 +185,16 @@ class AttentionService:
 
     def _unread_part(self, info: SessionInfo) -> dict[str, Any]:
         stored = self._stored_headline(info)
+        summary = None
+        if stored is not None and self.summary_lookup is not None:
+            try:
+                found = self.summary_lookup(info.session_id, info.last_counted_result_id)
+            except Exception:
+                found = None
+            if found and found.get("text"):
+                summary = {"text": found["text"]}
         return {
+            "summary": summary,
             "finished_turns": info.finished_turn_count,
             "read_up_to": info.read_up_to,
             "headline": (

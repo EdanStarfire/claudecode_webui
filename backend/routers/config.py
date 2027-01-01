@@ -148,7 +148,7 @@ def build_router(webui) -> APIRouter:
         if "summarizer" in body:
             from ..config_manager import SUMMARIZER_MAX_SESSIONS, SUMMARIZER_MIN_SESSIONS
             summarizer_body = body["summarizer"]
-            for key in ("enabled", "show_project"):
+            for key in ("enabled", "show_project", "use_headlines"):
                 if key in summarizer_body:
                     val = summarizer_body[key]
                     if not isinstance(val, bool):

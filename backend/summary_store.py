@@ -35,6 +35,12 @@ PRUNE_BATCH = 2000
 # The comparison page, its totals and the daily limit see only turns sent to the summarizer.
 _SENT = f"status != '{RECORDED}' AND (kind IS NULL OR kind = '{DEFAULT_KIND}')"
 
+# A summary the pages may show (issue #2732): finished, has text, not marked Bad, a turn summary.
+_USABLE = (
+    "status = 'done' AND headline IS NOT NULL AND headline != '' AND (mark IS NULL OR mark != 'bad') "
+    f"AND (kind IS NULL OR kind = '{DEFAULT_KIND}')"
+)
+
 # Added by #2733 to existing databases (ALTER TABLE, nullable: old rows are kept as they are).
 _ADDED_COLUMNS = (
     ("kind", "TEXT"), ("trigger", "TEXT"), ("turn_status", "TEXT"), ("unread", "INTEGER"),
@@ -123,6 +129,8 @@ class SummaryStore:
         self._clock = clock
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
+        # issue #2732: called (sync, in the event loop) with the row after a done row was stored or its mark changed
+        self.on_change = None
 
     # ---- lifecycle --------------------------------------------------------------------
 
@@ -195,7 +203,27 @@ class SummaryStore:
 
     async def record(self, job: dict[str, Any]) -> bool:
         """Store one job row; False when a done/failed row of this turn already exists."""
-        return await asyncio.to_thread(self._record, job)
+        stored = await asyncio.to_thread(self._record, job)
+        if stored and job.get("status") == "done":
+            await self._notify(job.get("job_id"))
+        return stored
+
+    def _get_job(self, job_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._db().execute("SELECT * FROM summaries WHERE job_id=?", (job_id,)).fetchone()
+        return None if row is None else _row(row)
+
+    async def _notify(self, job_id: Any) -> None:
+        if self.on_change is None or not isinstance(job_id, str):
+            return
+        try:
+            row = await asyncio.to_thread(self._get_job, job_id)
+            if row is not None:
+                self.on_change(row)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("summary change hook failed (no text logged)")
 
     def _record_turn(self, rec: dict[str, Any]) -> bool:
         values = {key: rec.get(key) for key in _COLUMNS}
@@ -255,7 +283,10 @@ class SummaryStore:
     async def set_mark(self, job_id: str, mark: str | None) -> bool:
         if mark is not None and mark not in MARKS:
             raise ValueError("mark must be 'good', 'bad' or null")
-        return await asyncio.to_thread(self._set_mark, job_id, mark)
+        found = await asyncio.to_thread(self._set_mark, job_id, mark)
+        if found:
+            await self._notify(job_id)
+        return found
 
     def _set_ask_mark(self, job_id: str, index: int, mark: str | None) -> bool:
         with self._lock:
@@ -414,6 +445,34 @@ class SummaryStore:
 
     async def get(self, session_id: str, result_id: str) -> dict[str, Any] | None:
         return await asyncio.to_thread(self._get, session_id, result_id)
+
+    def _turn_summaries(self, session_id: str, run: int, numbers: list[int]) -> dict[int, dict[str, Any]]:
+        if not numbers:
+            return {}
+        marks = ",".join("?" for _ in numbers)
+        with self._lock:
+            rows = self._db().execute(
+                "SELECT turn, headline, changed, rule_headline, ts FROM summaries "
+                f"WHERE session_id=? AND run=? AND turn IN ({marks}) AND {_USABLE} ORDER BY ts",
+                (session_id, run, *numbers),
+            ).fetchall()
+        return {r["turn"]: _row(r) for r in rows}  # the newest row of a turn wins
+
+    async def turn_summaries(self, session_id: str, run: int, numbers: list[int]) -> dict[int, dict[str, Any]]:
+        """Usable summaries of the turns ``numbers`` of one run of a session, in ONE query."""
+        return await asyncio.to_thread(self._turn_summaries, session_id, run, numbers)
+
+    def _latest_usable(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db().execute(
+                "SELECT session_id, result_id, run, turn, headline, changed, rule_headline FROM summaries "
+                f"WHERE {_USABLE} AND session_id != '' ORDER BY ts"
+            ).fetchall()
+        return [_row(r) for r in rows]
+
+    async def latest_usable(self) -> list[dict[str, Any]]:
+        """Every usable summary, oldest first (the caller keeps the newest per session)."""
+        return await asyncio.to_thread(self._latest_usable)
 
     def _has_final(self, session_id: str, result_id: str) -> bool:
         with self._lock:

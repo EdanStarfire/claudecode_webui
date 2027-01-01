@@ -668,3 +668,35 @@ def test_is_system_accepts_objects_and_payloads():
     assert is_system({"system_kind": "summarizer"}) and not is_system({"system_kind": None})
     assert not is_system(None) and not is_system({})
     assert is_system(Mock(system_kind="summarizer")) and not is_system(Mock())
+
+
+class TestUseHeadlines:
+    """Issue #2732: the display setting is live, independent of the summarizer, and announced."""
+
+    async def test_off_by_default_and_switch_is_live_and_announced(self, webui):
+        svc = webui.service.summarizer
+        assert (await svc.status())["use_headlines"] is False
+        webui.events.clear()
+        assert (await _put_config(webui, use_headlines=True)).status_code == 200
+        assert (await svc.status())["use_headlines"] is True and svc.use_headlines
+        assert (await svc.status())["enabled"] is False  # the summarizer itself stays off
+        changed = [e for e in webui.events if e["type"] == "summary_headlines_changed"]
+        assert [e["data"]["enabled"] for e in changed] == [True]
+        await _put_config(webui, use_headlines=False)
+        assert not svc.use_headlines and svc.headline_for("s", "r") is None
+
+    async def test_a_stored_summary_is_announced_only_while_on_and_shown_with_the_summarizer_off(self, webui):
+        svc = webui.service.summarizer
+        row = {"job_id": "j1", "session_id": "s1", "result_id": "r1", "run": 1, "turn": 1, "ts": 1.0,
+               "status": "done", "headline": "Summary", "changed": ["a"], "rule_headline": "Rule."}
+        webui.events.clear()
+        await svc.store.record(row)
+        assert "summary_headline" not in _types(webui)
+        await _put_config(webui, use_headlines=True)
+        await svc.store.record({**row, "job_id": "j2", "result_id": "r2", "turn": 2, "ts": 2.0})
+        [event] = [e for e in webui.events if e["type"] == "summary_headline"]
+        assert event["data"]["turn"] == 2 and event["data"]["summary"]["text"] == "Summary"
+        assert svc.headline_for("s1", "r2")["text"] == "Summary"
+
+    async def test_non_boolean_value_is_refused(self, webui):
+        assert (await _put_config(webui, use_headlines="yes")).status_code == 400

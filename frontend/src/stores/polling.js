@@ -24,6 +24,8 @@ import { useGlobalGroupsStore } from './globalGroups'
 import { useFollowUpsStore } from './followups'
 import { useUsageStore } from './usage'
 import { useAtAGlanceStore } from './atAGlance'
+import { usePortfolioTurnsStore } from './portfolioTurns'
+import { useSummarizerStore } from './summarizer'
 import router from '@/router'
 import { goToStartPage } from '@/utils/startPage'
 import { notify } from '@/composables/useNotifications'
@@ -1208,6 +1210,16 @@ export const usePollingStore = defineStore('polling', () => {
     // Issue #2630: fleet attention entry of one session (replace it, or drop it when null); read by the At a Glance page (issue #2633).
     attention_changed: (payload) => {
       useAtAGlanceStore().applyAttention(payload.data)
+    },
+
+    // Issue #2732: a turn's summary headline arrived / changed / was withdrawn (applied in place), or the setting flipped
+    summary_headline: (payload) => {
+      const d = payload.data
+      if (d?.session_id) usePortfolioTurnsStore().applySummary(d.session_id, d)
+    },
+    summary_headlines_changed: (payload) => {
+      usePortfolioTurnsStore().onSettingChanged(!!payload.data?.enabled)
+      useSummarizerStore().onHeadlinesSetting(!!payload.data?.enabled)
     },
 
     // Issues #2631 / #2636: one event per follow-up change (create, edit, status change, snooze return).

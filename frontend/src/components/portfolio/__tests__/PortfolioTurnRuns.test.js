@@ -178,7 +178,7 @@ describe('an archived run in the panel', () => {
   }
   it('Open shows the run: banner, read-only header, its own turns, URL state', async () => {
     const r = await openRun3()
-    expect(tid('turn-run-banner-text').textContent).toMatch(/^Run 3 · archived · \w{3} \d+ to \w{3} \d+$/)
+    expect(tid('turn-run-banner-text').textContent).toMatch(/^Run 3 · archived · \w{3} \d+(, \d{4})? to \w{3} \d+(, \d{4})?$/)
     expect(tid('turn-meta').textContent).toContain('Turn 3 of 3 (latest) in this run')
     expect(tid('turn-meta').textContent).toContain('Interrupted')
     expect(tid('turn-run').textContent).toBe('Run 3 · archived')

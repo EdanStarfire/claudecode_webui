@@ -20,6 +20,11 @@ export const useSummarizerStore = defineStore('summarizer', () => {
     return status.value
   }
 
+  /** The "Use summary headlines" setting changed elsewhere (event): keep the settings page in step. */
+  function onHeadlinesSetting(enabled) {
+    if (status.value) status.value = { ...status.value, use_headlines: enabled }
+  }
+
   /** PUT /api/config for the summarizer section (applied without a restart); returns the saved section. */
   async function saveSettings(patch) {
     const data = await apiPut('/api/config', { summarizer: patch })

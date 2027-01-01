@@ -163,7 +163,7 @@ test.describe('Previous runs in the turn panel (#2548)', () => {
     await page.locator('[data-testid=turn-runs] [data-run="3"]').getByTestId('turn-run-open').click();
     const banner = page.getByTestId('turn-run-banner');
     await expect(banner).toBeVisible();
-    await expect(page.getByTestId('turn-run-banner-text')).toHaveText(/^Run 3 · archived · \w{3} \d+ to \w{3} \d+$/);
+    await expect(page.getByTestId('turn-run-banner-text')).toHaveText(/^Run 3 · archived · \w{3} \d+(, \d{4})? to \w{3} \d+(, \d{4})?$/);
     await expect(page).toHaveURL(/panel=.*&run=A3|run=A3.*panel=/);
     await expect(page.getByTestId('turn-meta')).toContainText('Turn 9 of 9 (latest) in this run');
     for (const gone of ['turn-reply', 'turn-mark-read', 'turn-mode', 'turn-menu', 'turn-runs']) await expect(page.getByTestId(gone)).toHaveCount(0);

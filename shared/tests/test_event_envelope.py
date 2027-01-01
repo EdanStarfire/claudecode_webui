@@ -34,6 +34,11 @@ SAMPLE_EVENTS_BY_TYPE = {
         "type": "attention_changed",
         "data": {"session_id": "s1", "reason": "prompt_raised", "attention": None},
     },
+    "summary_headline": {
+        "type": "summary_headline",
+        "data": {"session_id": "s1", "run": 1, "turn": 2, "summary": None, "rule_headline": "x"},
+    },
+    "summary_headlines_changed": {"type": "summary_headlines_changed", "data": {"enabled": True}},
     "followup_updated": {"type": "followup_updated", "data": {"followup": {}}},
     "session_deleted": {"type": "session_deleted", "data": {"session_id": "s1"}},
     "state_change": {"type": "state_change", "data": {"session_id": "s1"}},

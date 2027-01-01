@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { apiGet } from '@/utils/api'
 import { retryDelayMs } from '@/utils/retryAfter'
 
@@ -259,7 +259,52 @@ export const usePortfolioTurnsStore = defineStore('portfolioTurns', () => {
     }
   }
 
+  // Issue #2732: a summary arrived / changed / was withdrawn for turn `turn` of the session's CURRENT run. It is applied in place
+  // (no refetch, no reorder) and only to a turn whose rule-based headline is the one the summary was written against.
+  // Archived runs live under their own keys and are never touched.
+  const sameText = (a, b) => String(a ?? '').trim() === String(b ?? '').trim()
+  function withSummary(t, ruleHeadline, summary) {
+    const h = t?.headline
+    if (!h || typeof h !== 'object' || !sameText(h.text, ruleHeadline)) return t
+    if (!summary && !h.summary) return t
+    const { summary: _old, ...rest } = h
+    return { ...t, headline: summary ? { ...rest, summary } : rest }
+  }
+  function applySummary(id, { turn, rule_headline: ruleHeadline, summary }) {
+    const cur = entryOf(id)
+    if (!cur || cur.status !== 'ready' || !Number.isFinite(turn)) return
+    const hl = cur.headlines.get(turn)
+    const full = cur.turns.get(turn)
+    const nextHl = hl ? withSummary(hl, ruleHeadline, summary) : hl
+    const nextFull = full ? withSummary(full, ruleHeadline, summary) : full
+    if (nextHl === hl && nextFull === full) return
+    const headlines = new Map(cur.headlines)
+    const turns = new Map(cur.turns)
+    if (nextHl !== hl) headlines.set(turn, nextHl)
+    if (nextFull !== full) turns.set(turn, nextFull)
+    put(id, { ...cur, headlines, turns })
+  }
+  const settingEpoch = ref(0)
+  /** The "Use summary headlines" setting changed: off strips every cached summary at once; on drops the cached older full
+   * turns (they lack it) and bumps `settingEpoch`, which the open panel answers with a refresh. */
+  function onSettingChanged(enabled) {
+    const next = new Map()
+    for (const [id, e] of entries.value) {
+      const headlines = new Map(e.headlines)
+      const turns = new Map(e.turns)
+      if (enabled) {
+        for (const n of [...turns.keys()]) if (n !== e.latest) turns.delete(n)
+      } else {
+        for (const [n, t] of headlines) headlines.set(n, withSummary(t, t?.headline?.text, null))
+        for (const [n, t] of turns) turns.set(n, withSummary(t, t?.headline?.text, null))
+      }
+      next.set(id, { ...e, headlines, turns })
+    }
+    entries.value = next
+    settingEpoch.value += 1
+  }
+
   function $reset() { for (const ac of aborts.values()) ac.abort(); aborts.clear(); seqs.clear(); runRoutes.clear(); entries.value = new Map() }
 
-  return { entries, entryOf, registerRun, open, loadTurn, prefetch, loadOlderHeadlines, refresh, drop, $reset }
+  return { entries, settingEpoch, applySummary, onSettingChanged, entryOf, registerRun, open, loadTurn, prefetch, loadOlderHeadlines, refresh, drop, $reset }
 })
