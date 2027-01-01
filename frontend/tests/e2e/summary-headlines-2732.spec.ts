@@ -6,7 +6,7 @@ import { THEMES, applyThemeOnLoad, type Theme } from './helpers/contrast';
 import { SCENARIOS, serveTurns } from './helpers/turnsFixture';
 
 /**
- * Issue #2732: summary headlines on At a Glance (Unread), the turn panel (Since you last looked / recent turns, "what changed")
+ * Issue #2732: summary headlines on At a Glance (Unread), the turn panel (Since you last looked / recent turns, the summary block)
  * and the Summarizer settings (switch + shadow-mode figures).
  *
  * Real Backend (mock SDK) supplies projects, sessions and the config endpoint; the attention data, the turns pages and the live
@@ -25,7 +25,9 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MARKUP = '**Nightly** <b>report</b>: two endpoints regressed [details](http://example.test/x)';
 const DOCS_SUMMARY = 'Docs rewrite: install and quickstart merged into two pages; troubleshooting still open';
 
-type Ctl = { summary: boolean; pending: any[]; wake: (() => void) | null };
+type Ctl = { summary: boolean; pending: any[]; wake: (() => void) | null; latest?: { text: string; changed: string[] } };
+const LONG_HEADLINE = 'Docs rewrite: the install and quickstart pages are merged into three pages with redirects; troubleshooting is still open'; // 120 chars
+const FOUR_CHANGES = ['Merged the install guides into one page', 'Quickstart is now a 5-minute path', 'Added redirects for the old URLs', 'Troubleshooting page left open'];
 const unreadOf = (name: string, ctl: Ctl) => {
   if (name === 'docs-rewrite') return { finished_turns: 7, read_up_to: 6, headline: { text: 'Docs rewrite: install and quickstart pages are done', rule: 'heading' }, summary: ctl.summary ? { text: DOCS_SUMMARY } : null, headline_missing: false, finished_at: ago(40 * MIN) };
   return { finished_turns: 9, read_up_to: 3, headline: { text: 'The nightly report for Dec 22 has two regressed endpoints, and a long list of slow endpoints follows in the next paragraphs of the report', rule: 'sentence' }, summary: ctl.summary ? { text: MARKUP } : null, headline_missing: false, finished_at: ago(70 * MIN) };
@@ -54,7 +56,7 @@ async function routes(page: Page, ctl: Ctl) {
       for (const t of body.turns) {
         if (t.status !== 'done' || !t.headline || t.headline.rule === 'error') continue;
         if (t.number === sc.latest || t.number === sc.latest - 1) {
-          t.headline = { ...t.headline, summary: { text: t.number === sc.latest ? DOCS_SUMMARY : `${MARKUP}`, changed: ['Merged the install guides into one page', 'Quickstart is now a 5-minute path', 'Added redirects for the old URLs'] } };
+          t.headline = { ...t.headline, summary: t.number === sc.latest && ctl.latest ? ctl.latest : { text: t.number === sc.latest ? DOCS_SUMMARY : `${MARKUP}`, changed: ['Merged the install guides into one page', 'Quickstart is now a 5-minute path', 'Added redirects for the old URLs'] } };
         }
       }
     }
@@ -151,18 +153,19 @@ for (const theme of THEME_SET) {
       expect(await noHScroll(page)).toBe(true);
       await shot(page, theme, width, 'since');
 
-      const changed = page.getByTestId('turn-changed');
-      await expect(changed).toBeVisible();
+      const block = page.getByTestId('turn-summary');
+      await expect(block).toBeVisible();
+      await expect(block.getByTestId('turn-summary-headline')).toHaveText(DOCS_SUMMARY);
       if (width < 768) {
-        await expect(changed.locator('li').first()).toBeHidden(); // collapsed on a narrow screen
-        await changed.getByTestId('turn-changed-toggle').click();
+        await expect(block.locator('li').first()).toBeHidden(); // collapsed on a narrow screen
+        await block.getByTestId('turn-summary-toggle').click();
       }
-      await expect(changed.locator('li')).toHaveCount(3);
-      await expect(changed.getByTestId('auto-generated-mark')).toBeVisible();
+      await expect(block.locator('li')).toHaveCount(3);
+      await expect(block.getByTestId('auto-generated-mark')).toBeVisible();
       await expect(page.getByTestId('turn-message')).toBeVisible(); // the final message stays
-      await changed.scrollIntoViewIfNeeded();
+      await block.scrollIntoViewIfNeeded();
       expect(await noHScroll(page)).toBe(true);
-      await shot(page, theme, width, 'changed');
+      await shot(page, theme, width, 'summary-open');
 
       // a summary withdrawn (marked Bad) restores the rule headline in place
       const row7 = since.locator('[data-turn="7"] .pf-hl');
@@ -170,6 +173,96 @@ for (const theme of THEME_SET) {
       await push(ctl, { type: 'summary_headline', data: { session_id: ids['docs-rewrite'], run: 1, turn: 7, rule_headline: 'Docs rewrite: install and quickstart pages are done', summary: null } });
       await expect(row7).toHaveText('Docs rewrite: install and quickstart pages are done');
       await expect(row7.getByTestId('auto-generated-mark')).toHaveCount(0);
+      await context.close();
+    });
+
+    test(`turn panel: summary block states: ${theme} ${width}`, async ({ browser }) => {
+      test.setTimeout(120_000);
+      const ctl: Ctl = { summary: true, pending: [], wake: null, latest: { text: LONG_HEADLINE, changed: FOUR_CHANGES } };
+      const { context, page } = await open(browser, theme, width, ctl, '/#/at-a-glance');
+      const unread = page.getByTestId('aag-section-unread');
+      await expect(unread.getByTestId('aag-headline')).toHaveCount(2, { timeout: 20_000 });
+      await unread.locator('[data-aag-row]', { hasText: 'docs-rewrite' }).first().getByTestId('aag-open').click();
+      const panel = page.getByTestId('turn-panel');
+      const block = page.getByTestId('turn-summary');
+      await expect(block).toBeVisible({ timeout: 15_000 });
+      expect(LONG_HEADLINE).toHaveLength(120);
+
+      // 1. long headline fully visible; four changes behind "Show 4 changes" on a narrow screen, open on a wide one
+      const headline = block.getByTestId('turn-summary-headline');
+      await expect(headline).toHaveText(LONG_HEADLINE);
+      await expect.poll(() => headline.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= window.innerWidth)).toBe(true); // polled: the panel slides in
+      // the description of the panel is the summary headline, and it is that one element (not a second, hidden copy)
+      const describedBy = await panel.getAttribute('aria-describedby');
+      expect(await page.locator(`#${describedBy}`).textContent()).toBe(LONG_HEADLINE);
+      if (width < 768) {
+        const toggle = block.getByTestId('turn-summary-toggle');
+        await expect(toggle).toHaveText('Show 4 changes');
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(block.locator('li').first()).toBeHidden();
+        const box = await toggle.boundingBox();
+        if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(await noHScroll(page)).toBe(true);
+        await block.scrollIntoViewIfNeeded();
+        await shot(page, theme, width, 'summary-collapsed');
+        await toggle.click();
+        await expect(toggle).toHaveText('Hide changes');
+      } else {
+        await expect(block.getByTestId('turn-summary-toggle')).toHaveCount(0);
+      }
+      await expect(block.locator('li')).toHaveCount(4);
+      expect(await noHScroll(page)).toBe(true);
+
+      // 2. no changes: the headline alone, no toggle
+      ctl.latest = { text: DOCS_SUMMARY, changed: [] };
+      await push(ctl, { type: 'summary_headline', data: { session_id: ids['docs-rewrite'], run: 1, turn: 7, rule_headline: 'Docs rewrite: install and quickstart pages are done', summary: ctl.latest } });
+      await expect(headline).toHaveText(DOCS_SUMMARY);
+      await expect(block.getByTestId('turn-summary-toggle')).toHaveCount(0);
+      await expect(block.locator('li')).toHaveCount(0);
+      expect(await noHScroll(page)).toBe(true);
+      await block.scrollIntoViewIfNeeded();
+      await shot(page, theme, width, 'summary-headline-only');
+
+      // 3. setting turned off while open: the block goes, the rest of the panel stays, focus stays where it was
+      const bodyText = await page.getByTestId('turn-message').textContent();
+      const next = panel.getByTestId('turn-body');
+      await next.focus();
+      ctl.summary = false;
+      await push(ctl, { type: 'summary_headlines_changed', data: { enabled: false } });
+      await expect(block).toHaveCount(0, { timeout: 10_000 });
+      await expect(page.getByTestId('turn-message')).toHaveText(bodyText!);
+      await expect(panel).toBeVisible();
+      expect(await panel.getAttribute('aria-describedby')).toMatch(/headline/);
+      await expect(next).toBeFocused();
+      await context.close();
+    });
+
+    test(`turn panel: recent turns list on a narrow screen: ${theme} ${width}`, async ({ browser }) => {
+      test.skip(width >= 768, 'narrow screens only');
+      test.setTimeout(120_000);
+      const ctl: Ctl = { summary: true, pending: [], wake: null };
+      const { context, page } = await open(browser, theme, width, ctl, '/#/at-a-glance');
+      const unread = page.getByTestId('aag-section-unread');
+      await expect(unread.getByTestId('aag-headline')).toHaveCount(2, { timeout: 20_000 });
+      await unread.locator('[data-aag-row]', { hasText: 'docs-rewrite' }).first().getByTestId('aag-open').click();
+      const since = page.getByTestId('turn-since');
+      await expect(since).toBeVisible({ timeout: 15_000 });
+      const mark = since.getByTestId('auto-generated-mark').first();
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveAttribute('aria-label', /Auto-generated summary/);
+      await expect(mark.locator('.agm-word')).toBeHidden(); // icon only
+      // a headline is at most two lines, turn number and time stay on the row
+      await expect.poll(() => since.locator('li button').evaluateAll((els) => Math.max(...els.map((b) => b.getBoundingClientRect().right)))).toBeLessThanOrEqual(width);
+      const rows = await since.locator('li button').evaluateAll((els) => els.map((b) => {
+        const hl = b.querySelector('.pf-hl') as HTMLElement;
+        const lh = parseFloat(getComputedStyle(hl).lineHeight) || 16;
+        return { lines: Math.round(hl.getBoundingClientRect().height / lh), tn: !!b.querySelector('.pf-tn'), tm: !!b.querySelector('.pf-tm'), right: b.getBoundingClientRect().right};
+      }));
+      expect(rows.length).toBeGreaterThan(1);
+      for (const r of rows) { expect(r.lines).toBeLessThanOrEqual(2); expect(r.tn && r.tm).toBe(true); }
+      await expect.poll(() => since.locator('li button').evaluateAll((els) => Math.max(...els.map((b) => b.getBoundingClientRect().right)))).toBeLessThanOrEqual(width); // after the panel slid in
+      expect(await noHScroll(page)).toBe(true);
+      await shot(page, theme, width, 'since-narrow');
       await context.close();
     });
 
