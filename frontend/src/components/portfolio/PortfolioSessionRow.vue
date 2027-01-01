@@ -249,7 +249,7 @@ function onClick(e) {
 .pf-session-row[data-select-mode] { user-select: none; }
 .pf-session-row .pf-cell-name,
 .pf-session-row .pf-cell-activity { background: var(--pf-row-bg); }
-.pf-name { min-width: 8ch; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-name { min-width: 6ch; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-muted-row .pf-name { color: var(--pf-muted); }
 .pf-role,
 .pf-children {
@@ -277,10 +277,10 @@ function onClick(e) {
   color: var(--pf-muted);
 }
 .pf-chip-global { border-style: dashed; }
-.pf-chip-parent { flex: 0 1 auto; min-width: 12ch; max-width: 24ch; background: transparent; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; position: relative; color: var(--pf-text); }
+.pf-chip-parent { flex: 0 1 auto; min-width: 8ch; max-width: 24ch; background: transparent; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; position: relative; color: var(--pf-text); }
 .pf-chip-parent:hover,
 .pf-chip-parent:focus-visible { border-color: var(--pf-text); }
-.pf-chip-children { flex: 0 1 auto; min-width: 12ch; max-width: 40ch; }
+.pf-chip-children { flex: 0 1 auto; min-width: 8ch; max-width: 40ch; }
 @media (pointer: coarse) {
   .pf-chip-parent::before { content: ''; position: absolute; inset: -14px -4px; }
 }
