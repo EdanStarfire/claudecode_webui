@@ -17,12 +17,10 @@ def build_router(webui) -> APIRouter:
     @handle_exceptions("move sessions")
     async def move_sessions(request: SessionMoveRequest):
         """Dry run (``dry_run``) or move; the body reports every session as ok/moved/refused."""
-        mover = webui.coordinator.project_mover
         try:
-            run = mover.check if request.dry_run else mover.move
-            return await run(
+            return await webui.service.move_sessions(
                 request.session_ids, request.target_project_id,
-                request.include_children, request.renames,
+                request.include_children, request.renames, dry_run=request.dry_run,
             )
         except MoveError as e:
             raise HTTPException(status_code=e.status, detail={"code": e.code, "message": e.message}) from e

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.legion import schedule_transfer
-from backend.session_lifecycle import SessionState
+from backend.session_lifecycle import SessionState, is_terminating
 from backend.slug_utils import slugify_name
 from backend.summarizer import is_system
 from shared.logging_config import get_logger
@@ -289,7 +289,7 @@ class ProjectMoveService:
         state = info.state
         if state == SessionState.STARTING:
             return _reason("starting", "is starting", info)
-        if state == SessionState.TERMINATING:
+        if is_terminating(state):
             return _reason("stopping", "is stopping", info)
         if info.is_processing:
             return _reason("working", "is working", info)
@@ -452,3 +452,45 @@ class ProjectMoveService:
                 if s.legion_id == project_id and s.minion_id in wanted
             }
         return ids
+
+
+def build_project_mover(coordinator) -> ProjectMoveService:
+    """The service wired to a SessionCoordinator (scheduler, open prompts, caches and the UI event)."""
+
+    def scheduler():
+        system = getattr(coordinator, "legion_system", None)
+        return system.scheduler_service if system is not None else None
+
+    def open_prompts(session_id: str) -> int:
+        permissions = coordinator.permission_service
+        pending = permissions.pending_by_session.get(session_id) if permissions else None
+        return len(pending or ()) + coordinator.attention.open_prompt_count(session_id)
+
+    async def on_moved(moved: dict) -> None:
+        for sid in moved["moved_ids"]:
+            manager = coordinator._storage_managers.get(sid)
+            if manager is not None:
+                manager._project_id = moved["to"]  # audit rows written from now on
+        broadcast = getattr(coordinator, "broadcast_sessions_moved", None)
+        if broadcast is None:
+            return
+        projects = []
+        for pid in (moved["from"], moved["to"]):
+            project = await coordinator.project_manager.get_project(pid)
+            if project is not None:
+                projects.append(project.to_dict())
+        broadcast({
+            "moves": [
+                {"session_id": sid, "from_project_id": moved["from"], "to_project_id": moved["to"]}
+                for sid in moved["moved_ids"]
+            ],
+            "projects": projects,
+            "schedule_ids": moved["schedule_ids"],
+        })
+
+    return ProjectMoveService(
+        coordinator.data_dir, coordinator.session_manager, coordinator.project_manager,
+        scheduler=scheduler, open_prompts=open_prompts,
+        default_max=lambda: getattr(getattr(coordinator, "legion_system", None), "default_max_minions", 20),
+        on_moved=on_moved,
+    )

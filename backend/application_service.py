@@ -906,6 +906,12 @@ class ApplicationService:
             self.coordinator.broadcast_global_group_assignment(changes)
         return result
 
+    async def move_sessions(self, session_ids, target_project_id, include_children, renames, *, dry_run=False) -> dict:
+        """Issue #2744: move sessions to another project (or only check it); raises MoveError."""
+        mover = self.coordinator.project_mover
+        run = mover.check if dry_run else mover.move
+        return await run(session_ids, target_project_id, include_children, renames)
+
     async def is_system_project(self, project_id: str) -> bool:
         project = await self.coordinator.project_manager.get_project(project_id)
         return project is not None and project.system_kind is not None

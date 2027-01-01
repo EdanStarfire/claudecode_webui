@@ -498,18 +498,19 @@ async def test_unreadable_journal_is_moved_aside(world):
 
 
 async def test_moved_sessions_audit_under_the_new_project():
-    from backend.session_coordinator import SessionCoordinator
+    from backend.project_move import build_project_mover
 
     manager = SimpleNamespace(_project_id="old")
     events: list[dict] = []
     project = SimpleNamespace(to_dict=lambda: {"project_id": "x"})
     fake = SimpleNamespace(
+        data_dir=Path("."), session_manager=None, legion_system=None,
         _storage_managers={"s1": manager, "s2": SimpleNamespace(_project_id="old")},
         project_manager=SimpleNamespace(get_project=AsyncMock(return_value=project)),
         broadcast_sessions_moved=events.append,
     )
-    await SessionCoordinator._on_sessions_moved(
-        fake, {"from": "old", "to": "new", "moved_ids": ["s1"], "schedule_ids": ["z"]})
+    await build_project_mover(fake).on_moved(
+        {"from": "old", "to": "new", "moved_ids": ["s1"], "schedule_ids": ["z"]})
     assert manager._project_id == "new" and fake._storage_managers["s2"]._project_id == "old"
     assert events[0]["moves"] == [{"session_id": "s1", "from_project_id": "old", "to_project_id": "new"}]
     assert events[0]["schedule_ids"] == ["z"]
@@ -539,8 +540,11 @@ async def test_route_reports_moves_and_maps_request_errors(world):
 
     f = await build_fleet(world)
     app = FastAPI()
-    app.include_router(project_moves.build_router(SimpleNamespace(
-        coordinator=SimpleNamespace(project_mover=world.mover))))
+    from backend.application_service import ApplicationService
+
+    service = SimpleNamespace(move_sessions=lambda *a, dry_run=False: (
+        ApplicationService.move_sessions(SimpleNamespace(coordinator=SimpleNamespace(project_mover=world.mover)), *a, dry_run=dry_run)))
+    app.include_router(project_moves.build_router(SimpleNamespace(service=service)))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
         body = {"session_ids": [f.solo], "target_project_id": f.dst.project_id}
         dry = (await client.post("/api/sessions/move", json={**body, "dry_run": True})).json()
