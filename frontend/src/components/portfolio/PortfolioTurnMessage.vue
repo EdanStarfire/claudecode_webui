@@ -10,8 +10,9 @@
         <MarkdownView :content="text" />
       </div>
       <p v-if="finalMessage?.truncated" class="pf-trunc">Shown up to {{ finalMessage.text.length.toLocaleString() }} of {{ finalMessage.total_chars.toLocaleString() }} characters. Open the session at this turn for the full text.</p>
-      <StructuredOutputBlock v-if="!text && structured" class="pf-spaced" :value="structured" />
-      <p v-else-if="!text && !banner" class="pf-empty">No message in this turn.</p>
+      <p v-if="resultNote" class="pf-note" :class="{ 'pf-spaced': text || banner }" data-testid="turn-result-note">{{ resultNote }}</p>
+      <StructuredOutputBlock v-if="structured && (job || !text)" class="pf-spaced" :value="structured" />
+      <p v-else-if="!text && !banner && !resultNote" class="pf-empty">No message in this turn.</p>
     </template>
     <template v-else>
       <p v-if="counts" class="pf-counts" data-testid="turn-counts">{{ counts }}</p>
@@ -35,7 +36,9 @@ import { countsLine, formatClock, interruptedBy, messageTitle, rendersMarkdown, 
 // Everything else: the last real assistant text verbatim, capped at 300 characters (Show more) + a counts line
 // from the stored records. No generated summaries.
 // Issue #2618: `expand` (a search hit lies in this message) shows the whole preview text, once per value change.
-const props = defineProps({ turn: { type: Object, required: true }, nowMs: { type: Number, default: 0 }, expand: { type: Number, default: 0 } })
+// Issue #2740: `job` is the summarizer job of this turn (null for ordinary sessions, which stay as they were): its failure
+// reason and result status are told here, and the structured result is shown next to the text, not only instead of it.
+const props = defineProps({ turn: { type: Object, required: true }, job: { type: Object, default: null }, nowMs: { type: Number, default: 0 }, expand: { type: Number, default: 0 } })
 const more = ref(props.expand > 0)
 watch(() => [props.turn.number, props.turn.status], () => { more.value = !!props.expand })
 watch(() => props.expand, (n) => { if (n) more.value = true })
@@ -52,8 +55,19 @@ const counts = computed(() => countsLine(props.turn, props.nowMs))
 const emptyText = computed(() => {
   return 'The assistant has not written any text yet.'
 })
+const jobErrors = computed(() => (props.job?.errors || []).filter((e) => typeof e === 'string' && e))
+// a result too large for the turn, or one the job did not return (missing / invalid)
+const resultNote = computed(() => {
+  if (!props.job) return ''
+  if (props.turn.structured_output?.truncated) return 'The structured result is too large to show in the turn. Open the session at this turn to read it.'
+  if (structured.value != null) return props.job.structured_output_status === 'invalid' ? 'The structured result is invalid.' : ''
+  if (props.job.structured_output_status === 'invalid') return 'The job ended with an invalid structured result.'
+  if (props.job.structured_output_status === 'missing') return 'The job returned no structured result.'
+  return ''
+})
 const banner = computed(() => {
   const t = props.turn
+  if (props.job && (props.job.status === 'error' || t.status === 'error') && jobErrors.value.length) return { kind: 'error', lead: 'Error:', text: jobErrors.value.join('\n') }
   if (t.status === 'error') return { kind: 'error', lead: 'Error:', text: t.headline?.rule === 'error' ? t.headline.text : 'The turn ended with an error.' }
   if (t.status === 'interrupted') {
     const restart = interruptedBy(t) === 'restart'
@@ -70,6 +84,8 @@ h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04
 .pf-copy { margin-left: auto; }
 .pf-banner { padding: 8px 12px; border: 2px solid var(--pf-st-error); border-radius: 8px; background: color-mix(in srgb, var(--pf-st-error) 10%, var(--pf-card)); margin-bottom: 8px; overflow-wrap: anywhere; }
 .pf-banner::before { content: '! '; font-weight: 700; color: var(--pf-st-error); }
+.pf-banner { white-space: pre-wrap; }
+.pf-note { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--pf-line); border-radius: 6px; background: var(--pf-panel); overflow-wrap: anywhere; }
 .pf-banner b { color: var(--pf-text); }
 .pf-counts { margin: 0 0 4px; font-size: 12px; color: var(--pf-muted); }
 .pf-raw { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit; }
