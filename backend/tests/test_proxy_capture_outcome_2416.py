@@ -364,7 +364,9 @@ def test_issue_2416_capture_off_no_file_and_quiet_stdout(make_stack):
     assert re.search(r"ALLOW .* -> 127\.0\.0\.1/v1/x \[cred:", out), out[-1500:]
     assert re.search(r"ALLOW .* -> localhost/v1/y$", out, re.M), out[-1500:]
     access = [json.loads(line) for line in (stack.logdir / "access.log").read_text().splitlines()]
-    assert access and all("?" not in e["path"] for e in access)
+    http_lines = [e for e in access if e.get("source", "http") == "http"]  # issue #1464: v2 stream
+    assert http_lines and all("?" not in e["path"] for e in http_lines)
+    assert any(e.get("source") == "routing" and e.get("event") == "startup" for e in access)
 
 
 @pytest.mark.slow
