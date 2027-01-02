@@ -830,6 +830,7 @@ class ProxyAddon:
         except Exception as exc:
             ctx.log.error(f"[proxy] Failed to fetch secrets for session {self._session_id}: {self._scrub_text(exc)}")
 
+        fetch_error_class = None
         try:
             self._routing = await self._fetch_routing()
             self._routing_checked_at = time.monotonic()
@@ -838,12 +839,14 @@ class ProxyAddon:
                     f"[proxy] Routing enabled: {self._routing['hostname_rewrites']}"
                 )
         except Exception as exc:
+            fetch_error_class = exc.__class__.__name__
             ctx.log.warn(
                 f"[proxy] Failed to fetch routing for session {self._session_id}: {self._scrub_text(exc)}"
             )
             self._routing = {"hostname_rewrites": {}, "virtual_key": None, "model_map": {}, "default_model": None}
 
-        self._write_startup_log()
+        self._write_startup_log(fetch_error_class)
+        self._emit_routing_startup(fetch_error_class)
 
     async def requestheaders(self, flow: http.HTTPFlow) -> None:
         """Fires after client headers arrive, before upstream forwarding.
@@ -1150,6 +1153,8 @@ class ProxyAddon:
             except Exception as exc:
                 if not self._routing_refresh_warned:
                     self._routing_refresh_warned = True
+                    self._emit(source="routing", event="error", error_code="routing_fetch_failed",
+                               detail={"fetch_error_class": exc.__class__.__name__})
                     self._write_diag(f"routing refresh failed, keeping cached routing: {self._scrub_text(exc)}")
                 return
             finally:
@@ -1166,7 +1171,15 @@ class ProxyAddon:
                     f"routing refreshed: default_model {self._routing.get('default_model')} "
                     f"-> {fresh.get('default_model')} (version {fresh.get('version')})"
                 )
+            changed = int(fresh.get("version") or 0) != int(self._routing.get("version") or 0)
             self._routing = fresh
+            if changed:
+                self._emit(source="routing", event="route",
+                           detail={"routing_enabled": True, "has_virtual_key": True,
+                                   "default_model": fresh.get("default_model"),
+                                   "rewrite_hosts": list(fresh.get("hostname_rewrites") or {})},
+                           litellm_model=fresh.get("default_model"),
+                           catalog_entry=access_events.catalog_entry_of(fresh.get("default_model")))
 
     def _rewrite_model_in_body(self, flow: http.HTTPFlow) -> tuple[int, str, str] | None:
         """Rewrite top-level `model` field in the JSON body to the LiteLLM alias.
@@ -1583,6 +1596,7 @@ class ProxyAddon:
         allowed: bool,
         reason: str,
     ) -> None:
+        """Legacy socks5.log line (truncated per sidecar start) plus the unified v2 event."""
         entry = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "session_id": self._session_id,
@@ -1592,12 +1606,43 @@ class ProxyAddon:
             "reason": reason,
         }
         if self._socks5_log_file:
-            self._socks5_log_file.write(json.dumps(entry) + "\n")
+            try:
+                self._socks5_log_file.write(json.dumps(entry) + "\n")
+            except Exception as exc:  # logging never breaks the flow
+                self._note_log_failure(exc)
         else:
             # Log to access log if socks5 log not available
             ctx.log.info(f"[proxy:socks5] {json.dumps(entry)}")
+        self._emit(
+            source="socks5",
+            event="allow" if allowed else "deny",
+            original_host=host,
+            port=port,
+            deny_reason=None if allowed else reason,
+            host=host,
+            allowed=allowed,
+            reason=reason,
+        )
 
-    def _write_startup_log(self) -> None:
+    def _emit_routing_startup(self, fetch_error_class: str | None) -> None:
+        """One unified ``routing/startup`` event after the routing fetch (ok, failed, disabled)."""
+        routing = self._routing or {}
+        rewrites = routing.get("hostname_rewrites") or {}
+        self._emit(
+            source="routing",
+            event="startup",
+            error_code="routing_fetch_failed" if fetch_error_class else None,
+            detail={
+                "routing_enabled": bool(rewrites and routing.get("virtual_key")),
+                "rewrite_hosts": list(rewrites),
+                "has_virtual_key": bool(routing.get("virtual_key")),
+                "secret_count": len(self._records),
+                "default_model": routing.get("default_model"),
+                "fetch_error_class": fetch_error_class,
+            },
+        )
+
+    def _write_startup_log(self, fetch_error_class: str | None = None) -> None:
         """Append one startup diagnostic line to startup.log (sibling of access.log)."""
         if not Path(LOG_DIR).is_dir():
             return
@@ -1610,6 +1655,7 @@ class ProxyAddon:
             "hostname_rewrites": routing.get("hostname_rewrites", {}),
             "has_virtual_key": bool(routing.get("virtual_key")),
             "secret_count": len(self._records),
+            "routing_fetch_error": fetch_error_class,
         }
         try:
             with open(startup_path, "a", buffering=1) as f:
