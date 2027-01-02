@@ -22,7 +22,9 @@ FIXTURES_RAW_DIR = Path(__file__).parent / "fixtures" / "raw"
 # provenance.json starts matching the installed SDK version again without actually
 # updating the entry (e.g. after a real re-capture) — forcing removal of the stale
 # entry rather than letting it drift unnoticed either direction.
-KNOWN_SDK_VERSION_DRIFT_FIXTURES: dict[str, tuple[str, str]] = {}
+KNOWN_SDK_VERSION_DRIFT_FIXTURES: dict[str, tuple[str, str]] = {
+    "primary": ("#2765", "real recording; needs a live re-record on the owner host"),
+}
 
 
 def installed_sdk_version() -> str:

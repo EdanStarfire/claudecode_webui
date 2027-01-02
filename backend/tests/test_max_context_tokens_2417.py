@@ -14,7 +14,11 @@ import pytest
 
 from backend.litellm_proxy_manager import LiteLLMProxyManager, compute_max_context_tokens
 from backend.provider_catalog import CatalogModelEntry, ProviderCatalogManager
-from backend.session_launcher import MAX_CONTEXT_TOKENS_ENV, _resolve_max_context_tokens
+from backend.session_launcher import (
+    DISABLE_1M_CONTEXT_ENV,
+    MAX_CONTEXT_TOKENS_ENV,
+    _resolve_max_context_tokens,
+)
 
 
 @pytest.mark.parametrize(
@@ -145,6 +149,7 @@ from backend.tests.test_session_provider_routing import (  # noqa: E402,F401
 
 _KEY = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
 _AUTO = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+_NO_1M = "CLAUDE_CODE_DISABLE_1M_CONTEXT"
 
 
 @pytest.fixture
@@ -186,10 +191,46 @@ async def test_launcher_single_non_docker_emits(coordinator, window):
 
 
 @pytest.mark.asyncio
-async def test_launcher_single_non_docker_unknown_emits_nothing(coordinator):
+async def test_launcher_single_non_docker_unknown_disables_1m(coordinator):
+    # Issue #2763: CLI >= 2.1.323 assumes 1M for an unknown window; keep the 200k assumption.
     cfg = SessionConfig(provider_catalog_id="bedrock", provider_model_id="m")
     env = await _launch(coordinator, cfg, {})
+    assert env[_NO_1M] == "1"
     assert _KEY not in env and _AUTO not in env
+
+
+@pytest.mark.asyncio
+async def test_launcher_known_window_does_not_disable_1m(coordinator):
+    cfg = SessionConfig(provider_catalog_id="bedrock", provider_model_id="m")
+    env = await _launch(coordinator, cfg, {"bedrock--m": 1000000})
+    assert _NO_1M not in env
+
+
+@pytest.mark.asyncio
+async def test_launcher_docker_unknown_disables_1m_in_container_env(coordinator):
+    cfg = SessionConfig(
+        provider_catalog_id="bedrock", provider_model_id="m",
+        docker_enabled=True, cli_path="/usr/bin/claude",
+    )
+    env = await _launch(coordinator, cfg, {})
+    assert _docker_env(env)[_NO_1M] == "1"
+    assert _KEY not in _docker_env(env)
+    assert _NO_1M not in env
+
+
+@pytest.mark.asyncio
+async def test_launcher_user_disable_1m_value_wins(coordinator):
+    cfg = SessionConfig(
+        provider_catalog_id="bedrock", provider_model_id="m", extra_env={_NO_1M: "0"}
+    )
+    env = await _launch(coordinator, cfg, {})
+    assert env[_NO_1M] == "0"
+
+
+@pytest.mark.asyncio
+async def test_launcher_non_routed_session_does_not_disable_1m(coordinator):
+    env = await _launch(coordinator, SessionConfig(), {})
+    assert _NO_1M not in env
 
 
 @pytest.mark.asyncio
@@ -292,6 +333,7 @@ def _binary_contains(path: Path, needle: bytes) -> bool:
 
 def test_env_constant_matches_cli_variable():
     assert MAX_CONTEXT_TOKENS_ENV == "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
+    assert DISABLE_1M_CONTEXT_ENV == "CLAUDE_CODE_DISABLE_1M_CONTEXT"
 
 
 def test_bundled_cli_still_reads_max_context_tokens_variable():
@@ -307,6 +349,13 @@ def test_bundled_cli_still_reads_max_context_tokens_variable():
         "renamed or removed the variable that sets the window of unrecognised models; routed "
         "sessions fall back to 200k. Follow the CLAUDE.md SDK upgrade audit."
     )
+
+
+def test_bundled_cli_still_reads_disable_1m_context_variable():
+    """Guard (issue #2763): the unknown-window fallback relies on this variable."""
+    if not _BUNDLED_CLI.exists():
+        pytest.skip("bundled claude binary not present")
+    assert _binary_contains(_BUNDLED_CLI, DISABLE_1M_CONTEXT_ENV.encode())
 
 
 def test_max_context_tokens_guard_is_not_vacuous():

@@ -3,7 +3,7 @@
 The CLI lets ``env`` and ``apiKeyHelper`` in its user/project/local/managed settings override the
 process environment the launcher sets, so a user's own gateway could silently displace a
 LiteLLM-routed session. Routing values are therefore pinned in the per-session ``--settings``
-payload (verified to beat user, project and local layers on CLI 2.1.309). The managed (policy)
+payload (verified to beat user, project and local layers on CLI 2.1.309; pin precedence not re-measured on 2.1.358). The managed (policy)
 layer ranks above ``--settings`` and cannot be pinned, so it is detected and reported instead.
 
 Only key names, layers and file paths are ever reported, never values.

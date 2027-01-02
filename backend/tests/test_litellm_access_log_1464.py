@@ -141,7 +141,7 @@ async def test_write_errors_do_not_kill_the_writer(tmp_path):
 
 # ── Contract with the installed LiteLLM (real proxy app, mocked upstream) ────────────────────
 
-PINNED_LITELLM_SERIES = "1.109."
+PINNED_LITELLM_SERIES = "1.116."
 
 
 def _free_port() -> int:

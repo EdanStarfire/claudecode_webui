@@ -40,11 +40,11 @@ _HAIKU_4_5 = "claude-haiku-4-5"
 # Short-name aliases -> the CURRENT model of that family. An alias is only used when no model ID
 # is stored with the usage (the stored ID is the model that ran).
 _MODEL_ALIASES: dict[str, str] = {
-    "sonnet": "claude-sonnet-5-5",
-    "opus": "claude-opus-5-5",
-    "opusplan": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-6",
+    "opus": "claude-opus-5-6",
+    "opusplan": "claude-opus-5-6",
     "haiku": "claude-haiku-5-5",
-    "fable": "claude-fable-5-1",
+    "fable": "claude-fable-5-2",
     "claude-opus-4-0": "claude-opus-4",
     "claude-sonnet-4-0": "claude-sonnet-4",
 }
@@ -257,7 +257,7 @@ class FeaturesConfig:
     resume_batch_size: int = 10  # Issue #1733 — default batch size for throttled "Resume Sessions"
     resume_batch_delay_seconds: int = 5  # Issue #1791 — default pause between resume batches
     block_cross_session_messaging: bool = True  # Issue #1901/#1899 — force crossSessionInbound="refuse" and deny outbound SendMessage/ListAgents to non-local targets
-    auto_mode_server_classifier: bool = True  # Issue #2009 — server-side Auto Mode classifier (free when eligible, silent fallback to local otherwise; default on per owner decision, may revisit after real-world observation)
+    auto_mode_server_classifier: bool = True  # Issue #2009 — server-side Auto Mode classifier (free when eligible, CLI >= 2.1.319: when the server check cannot answer (telemetry/feature flags off, gateway) the action is asked or denied, no fallback to the local classifier, and the turn ends with is_error; default on per owner decision, may revisit after real-world observation)
     cross_project_messages_per_hour: int = 30  # Issue #2745 — per agent, to agents in other projects
     compact_minion_tree_rows: bool = True  # Issue #2061 — opt-out compact single-line minion tree rows (default: on)
 

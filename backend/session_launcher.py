@@ -110,8 +110,13 @@ FOREIGN_THINKING_ENV = "CLAUDE_CODE_RUSTLING_PIXEL"
 FOREIGN_THINKING_DISABLED = "none"
 
 # Issue #2417: CLI env var that sets the context window of models the CLI does not recognise
-# (every LiteLLM "catalog--model" alias; unset it assumes 200k). Guarded by a bundled-CLI test.
+# (every LiteLLM "catalog--model" alias; unset the CLI assumes 1M since 2.1.323). Guarded by a
+# bundled-CLI test.
 MAX_CONTEXT_TOKENS_ENV = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
+# Issue #2763: since CLI 2.1.323 an unrecognised model without a known window is assumed to have
+# 1M tokens (it was 200k), so a small-window provider model would never auto-compact. With no
+# known window this flag restores the 200k assumption.
+DISABLE_1M_CONTEXT_ENV = "CLAUDE_CODE_DISABLE_1M_CONTEXT"
 
 
 async def _vet_classifier_model(config, proxy_mgr, litellm_routed: bool, session_id: str):
@@ -140,7 +145,8 @@ async def _resolve_max_context_tokens(proxy_mgr, aliases: list[str], session_id:
     """Issue #2417: CLAUDE_CODE_MAX_CONTEXT_TOKENS value for a LiteLLM-routed session.
 
     One CLI window covers every tier model, so the minimum known context window wins;
-    unknown windows are ignored (nothing is emitted when none is known).
+    unknown windows are ignored (None when none is known; the caller then emits
+    CLAUDE_CODE_DISABLE_1M_CONTEXT=1 so the CLI does not assume 1M).
     """
     windows = {a: await proxy_mgr.get_model_context_window(a) for a in aliases}
     known = {a: w for a, w in windows.items() if w is not None}
@@ -1190,6 +1196,8 @@ class SessionLauncher:
                         )
                         if _win is not None:
                             _extra[MAX_CONTEXT_TOKENS_ENV] = str(_win)
+                        elif DISABLE_1M_CONTEXT_ENV not in (effective_config.extra_env or {}):
+                            _extra[DISABLE_1M_CONTEXT_ENV] = "1"
                         _launch_context_window = _win
                     docker_env_vars["CLAUDE_DOCKER_EXTRA_ENV"] = json.dumps(_extra)
                     routing_settings = build_routing_pins(docker=True)
@@ -1222,6 +1230,8 @@ class SessionLauncher:
                         )
                         if _win is not None:
                             litellm_env[MAX_CONTEXT_TOKENS_ENV] = str(_win)
+                        elif DISABLE_1M_CONTEXT_ENV not in (effective_config.extra_env or {}):
+                            litellm_env[DISABLE_1M_CONTEXT_ENV] = "1"
                         _launch_context_window = _win
 
             # Override fields computed earlier in this method:
