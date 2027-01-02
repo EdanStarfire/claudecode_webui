@@ -36,22 +36,48 @@
               <strong>Error:</strong> {{ reparentError }}
             </div>
             <div v-else>
-              <p class="text-muted small mb-2">Select a new parent for <strong>{{ session?.name }}</strong>:</p>
-              <div class="reparent-target-list">
+              <p class="text-muted small mb-2">Select a new parent for <strong>{{ session?.name }}</strong>. A parent may live in another project; deleting it never deletes children of another project.</p>
+              <div class="reparent-target-list" role="listbox" aria-label="New parent" data-testid="parent-picker">
                 <div
-                  v-for="target in reparentTargets"
-                  :key="target.id === null ? '__root__' : target.id"
                   class="reparent-target-item"
-                  :class="{ selected: selectedReparentTargetId === target.id }"
-                  :style="{ paddingLeft: `${target.depth * 16 + 8}px` }"
-                  @click="selectedReparentTargetId = target.id"
+                  role="option"
+                  tabindex="0"
+                  :aria-selected="selectedReparentTargetId === null"
+                  :class="{ selected: selectedReparentTargetId === null }"
+                  data-testid="parent-option-none"
+                  @click="selectedReparentTargetId = null"
+                  @keydown.enter.prevent="selectedReparentTargetId = null"
+                  @keydown.space.prevent="selectedReparentTargetId = null"
                 >
-                  <span class="target-type-icon">{{ target.id === null ? '⬆' : '•' }}</span>
-                  <span :class="target.id === null ? 'fw-semibold' : ''">{{ target.name }}</span>
+                  <span class="target-type-icon">⬆</span>
+                  <span class="fw-semibold">No parent (top level)</span>
                 </div>
-              </div>
-              <div v-if="reparentTargets.length === 0" class="text-muted small mt-2">
-                No valid targets available.
+                <template v-for="group in reparentGroups" :key="group.projectId">
+                  <div class="reparent-project-head" :data-testid="`parent-project-${group.projectId}`">
+                    {{ group.projectName }}<span v-if="group.own" class="text-muted"> (this project)</span>
+                  </div>
+                  <div
+                    v-for="target in group.items"
+                    :key="target.id"
+                    class="reparent-target-item"
+                    role="option"
+                    :tabindex="target.disabled ? -1 : 0"
+                    :aria-selected="selectedReparentTargetId === target.id"
+                    :aria-disabled="target.disabled"
+                    :class="{ selected: selectedReparentTargetId === target.id, disabled: target.disabled }"
+                    :style="{ paddingLeft: `${target.depth * 16 + 8}px` }"
+                    :data-testid="`parent-option-${target.id}`"
+                    :title="target.reason || ''"
+                    @click="!target.disabled && (selectedReparentTargetId = target.id)"
+                    @keydown.enter.prevent="!target.disabled && (selectedReparentTargetId = target.id)"
+                    @keydown.space.prevent="!target.disabled && (selectedReparentTargetId = target.id)"
+                  >
+                    <span class="target-type-icon">•</span>
+                    <span>{{ target.name }}</span>
+                    <span v-if="target.current" class="text-muted small"> (current parent)</span>
+                    <span v-if="target.reason" class="text-muted small d-block">{{ target.reason }}</span>
+                  </div>
+                </template>
               </div>
             </div>
           </div>
@@ -100,7 +126,16 @@
               </div>
               <span class="ms-2 text-muted small">Checking for child sessions...</span>
             </div>
-            <div v-else-if="descendants.length > 0" class="alert alert-warning mt-3">
+            <div v-if="!isLoadingDescendants && crossChildren.length > 0" class="alert alert-info mt-3" data-testid="cross-project-children">
+              <strong>Sessions in other projects keep running.</strong> Their parent is deleted, so they become top-level sessions:
+              <ul class="mb-0 mt-2">
+                <li v-for="child in crossChildren" :key="child.session_id" class="small">
+                  <strong>{{ child.name || child.session_id }}</strong>
+                  <span class="text-muted"> ({{ projectName(child.project_id) }})</span>
+                </li>
+              </ul>
+            </div>
+            <div v-if="!isLoadingDescendants && descendants.length > 0" class="alert alert-warning mt-3">
               <strong>Cascading Deletion:</strong> This session has <strong>{{ descendants.length }}</strong> child session{{ descendants.length === 1 ? '' : 's' }} that will also be deleted:
               <ul class="mb-0 mt-2">
                 <li v-for="child in descendants" :key="child.session_id" class="small">
@@ -334,10 +369,12 @@ import { useMessageStore } from '@/stores/message'
 import { useLegionStore } from '@/stores/legion'
 import { api } from '@/utils/api'
 import { goToStartPage } from '@/utils/startPage'
-import { walkHierarchy, flattenHierarchy, findInHierarchy } from '@/utils/hierarchyUtils'
+import { useProjectStore } from '@/stores/project'
+import { buildParentTargets } from '@/utils/parentTargets'
 
 const router = useRouter()
 const sessionStore = useSessionStore()
+const projectStore = useProjectStore()
 const uiStore = useUIStore()
 const wsStore = usePollingStore()
 const messageStore = useMessageStore()
@@ -358,6 +395,8 @@ let modalInstance = null
 
 // Descendant tracking for cascading deletion warning
 const descendants = ref([])
+const crossChildren = ref([])
+const projectName = (id) => projectStore.projects.get(id)?.name || 'another project'
 const isLoadingDescendants = ref(false)
 
 // Fixture export (issue #1998)
@@ -370,7 +409,7 @@ const historyArchivesStatus = ref({ has_history: false, has_archives: false })
 const isLoadingStatus = ref(false)
 
 // Reparent state
-const reparentTargets = ref([])
+const reparentGroups = ref([])
 const isLoadingReparentTargets = ref(false)
 const reparentError = ref('')
 const selectedReparentTargetId = ref(undefined)
@@ -417,6 +456,7 @@ function showResetConfirmation() {
 async function showDeleteConfirmation() {
   confirmationView.value = 'delete'
   descendants.value = []
+  crossChildren.value = []
   if (session.value?.session_id) sessionStore.fetchSessionDetails(session.value.session_id)
 
   if (!session.value) return
@@ -426,51 +466,28 @@ async function showDeleteConfirmation() {
   try {
     const response = await api.get(`/api/sessions/${session.value.session_id}/descendants`)
     descendants.value = response.descendants || []
+    crossChildren.value = response.cross_project_children || []
   } catch (error) {
     console.error('Failed to fetch descendants:', error)
     // Continue without descendants - not critical for deletion
     descendants.value = []
+    crossChildren.value = []
   } finally {
     isLoadingDescendants.value = false
   }
 }
 
-// Show reparent view and load hierarchy targets
-async function showReparentView() {
+// Show the parent picker (issue #2746: every project, the session's own first)
+function showReparentView() {
   confirmationView.value = 'reparent'
-  reparentTargets.value = []
   reparentError.value = ''
   selectedReparentTargetId.value = undefined
-
-  if (!session.value?.project_id) return
-
-  isLoadingReparentTargets.value = true
-  try {
-    const hierarchy = await api.get(`/api/legions/${session.value.project_id}/hierarchy`)
-    const subjectId = session.value.session_id
-
-    // Build exclusion set: subject node + all its descendants
-    const excluded = new Set()
-    const subject = findInHierarchy(hierarchy, n => n.id === subjectId)
-    if (subject) {
-      walkHierarchy(subject, (node) => { excluded.add(node.id) })
-    }
-
-    // Flatten into selectable targets; map user-root to "no parent" sentinel
-    const targets = []
-    for (const { node, depth } of flattenHierarchy(hierarchy, { exclude: excluded })) {
-      if (node.type === 'user') {
-        targets.push({ id: null, name: 'Root level (no parent)', depth: 0 })
-      } else {
-        targets.push({ id: node.id, name: node.name, depth })
-      }
-    }
-    reparentTargets.value = targets
-  } catch (err) {
-    reparentError.value = err.data?.detail || err.message || 'Failed to load hierarchy'
-  } finally {
-    isLoadingReparentTargets.value = false
-  }
+  if (!session.value) return
+  reparentGroups.value = buildParentTargets({
+    subject: session.value,
+    sessions: Array.from(sessionStore.sessions.values()),
+    projects: projectStore.orderedProjects,
+  }).groups
 }
 
 // Execute the reparent operation
@@ -770,7 +787,7 @@ function resetState() {
   isLoadingDescendants.value = false
   historyArchivesStatus.value = { has_history: false, has_archives: false }
   isLoadingStatus.value = false
-  reparentTargets.value = []
+  reparentGroups.value = []
   isLoadingReparentTargets.value = false
   reparentError.value = ''
   selectedReparentTargetId.value = undefined
@@ -864,6 +881,28 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: 0.9rem;
   border-bottom: 1px solid var(--bs-border-color);
+}
+
+.reparent-project-head {
+  padding: 8px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.reparent-target-item {
+  min-height: 44px;
+}
+
+.reparent-target-item.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.reparent-target-item:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
 }
 
 .reparent-target-item:last-child {

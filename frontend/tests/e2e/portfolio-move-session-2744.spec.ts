@@ -114,14 +114,14 @@ test.describe('Move sessions to another project (#2744)', () => {
     await context.close();
   });
 
-  test('children move along by default; unticked they stay as top-level sessions', async ({ browser }) => {
+  test('children move along by default; unticked they stay behind and remain its children', async ({ browser }) => {
     await resetData();
     const { context, page } = await open(browser, 'light');
     await openMove(page, ids.boss);
     await pickTarget(page, ids.Gamma);
     await expect(page.getByTestId('move-will-move')).toContainText('3 sessions');
     await page.getByTestId('move-include-children').uncheck();
-    await expect(page.getByTestId('move-children-stay')).toContainText('top-level');
+    await expect(page.getByTestId('move-children-kept')).toContainText('remain');
     await page.getByTestId('move-include-children').check();
     await page.getByTestId('move-confirm').click();
     await expect(page.getByTestId('move-report')).toContainText('Moved');
@@ -167,7 +167,7 @@ test.describe('Move sessions to another project (#2744)', () => {
         await expect(page.getByTestId('move-include-children')).toBeChecked(); // the default
         await shot(page, theme, sz.name, '3a-dialog-children-default');
         await page.getByTestId('move-include-children').uncheck();
-        await expect(page.getByTestId('move-children-stay')).toBeVisible();
+        await expect(page.getByTestId('move-children-kept')).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); // no horizontal scroll
         await shot(page, theme, sz.name, '3-dialog-children-option');
         await page.getByTestId('move-include-children').check();

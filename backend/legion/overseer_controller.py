@@ -12,6 +12,7 @@ import asyncio
 import uuid
 from typing import TYPE_CHECKING
 
+from backend import hierarchy_links
 from backend.models.permission_mode import PermissionMode
 from backend.session_config import SessionConfig
 from backend.slug_utils import slugify_name
@@ -337,6 +338,17 @@ class OverseerController:
                 f"Your children: {child_slugs if child_slugs else 'none'}"
             )
 
+        # Issue #2746: disposing never crosses a project edge; an agent cannot manage a session of another project
+        if child_session.project_id != parent_session.project_id:
+            raise PermissionError(
+                f"'{child_session.name}' is in another project. Reach gives no right to manage it, "
+                f"and no setting allows that."
+            )
+        # ... and its children in other projects keep running as top-level sessions
+        await hierarchy_links.detach_cross_project_children(
+            self.system.session_port.session_manager, child_minion_id
+        )
+
         # 3. Recursively dispose descendants first (depth-first disposal)
         # Propagate delete_after_archive to ensure consistent behavior for entire subtree
         descendants_disposed = 0
@@ -491,11 +503,16 @@ class OverseerController:
                 "descendants_moved": 0,
             }
 
+        if is_system(subject) or subject.is_ephemeral:
+            raise ValueError("Cannot change the parent of an ephemeral or system session")
         if new_parent_id is not None:
             new_parent = await self.system.session_port.session_manager.get_session_info(new_parent_id)
             if not new_parent:
                 raise ValueError(f"New parent minion {new_parent_id} not found")
-            if new_parent.project_id != legion_id:
+            if is_system(new_parent) or new_parent.is_ephemeral:
+                raise ValueError("An ephemeral or system session cannot be a parent")
+            # Issue #2746: only the owner may set a parent in another project
+            if new_parent.project_id != legion_id and caller_id is not None:
                 raise ValueError("Cannot reparent to a minion in a different legion")
 
         subject_descendant_ids = {
@@ -512,6 +529,8 @@ class OverseerController:
             if not caller:
                 raise ValueError(f"Caller {caller_id} not found")
 
+            if subject.project_id != caller.project_id:
+                raise ValueError("Authority violation: re-parenting stays within your own project.")
             caller_descendant_ids = {
                 d["session_id"]
                 for d in await self.system.session_port.get_all_descendants(caller_id)
@@ -592,12 +611,18 @@ class OverseerController:
             if caller_session:
                 caller_name = caller_session.name
 
-        project = await self.system.session_port.project_manager.get_project(legion_id)
-        if project:
-            self.system.broadcast_ui_event({
-                "type": "project_updated",
-                "data": {"project": project.to_dict()}
-            })
+        touched = {legion_id}
+        for pid in (old_parent_id, new_parent_id):
+            linked = self.system.session_port.session_manager.peek_session(pid) if pid else None
+            if linked is not None and linked.project_id:
+                touched.add(linked.project_id)
+        for project_id in touched:
+            project = await self.system.session_port.project_manager.get_project(project_id)
+            if project:
+                self.system.broadcast_ui_event({
+                    "type": "project_updated",
+                    "data": {"project": project.to_dict()}
+                })
 
         legion_logger.info(
             f"Reparented {subject.name} ({subject_id}) from {old_parent_id} to {new_parent_id} "

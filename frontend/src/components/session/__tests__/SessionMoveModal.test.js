@@ -12,7 +12,7 @@ vi.mock('@/utils/api', () => ({ api: apiMock, getAuthToken: vi.fn() }))
 vi.mock('bootstrap/js/dist/modal', () => ({ default: class { show() {} hide() {} dispose() {} } }))
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
-const entry = (extra = {}) => ({ session_id: 's1', name: 'Boss', status: 'ok', reasons: [], moves: [{ session_id: 's1', name: 'Boss' }, { session_id: 's2', name: 'Ann' }], detached_from_parent: null, children_detached: [], summaries_warning: false, schedule_count: 2, ...extra })
+const entry = (extra = {}) => ({ session_id: 's1', name: 'Boss', status: 'ok', reasons: [], moves: [{ session_id: 's1', name: 'Boss' }, { session_id: 's2', name: 'Ann' }], parent_kept: null, children_kept: [], summaries_warning: false, schedule_count: 2, ...extra })
 
 async function open(ids = ['s1']) {
   const { pinia } = renderWithStores(SessionMoveModal)
@@ -76,11 +76,11 @@ describe('SessionMoveModal (#2744)', () => {
   })
 
   it('warns about summaries and about a parent staying behind', async () => {
-    apiMock.post.mockResolvedValue({ results: [entry({ summaries_warning: true, detached_from_parent: { session_id: 'x', name: 'Lead' } })] })
+    apiMock.post.mockResolvedValue({ results: [entry({ summaries_warning: true, parent_kept: { session_id: 'x', name: 'Lead', project_name: 'Ops' } })] })
     await open()
     await pick('p3')
     expect(screen.getByTestId('move-summary-warning').textContent).toContain('will be summarized from now on')
-    expect(screen.getByTestId('move-detached').textContent).toContain('Lead')
+    expect(screen.getByTestId('move-parent-kept').textContent).toContain('Lead in Ops')
   })
 
   it('shows a request error instead of a list', async () => {

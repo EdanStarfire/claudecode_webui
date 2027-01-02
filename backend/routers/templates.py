@@ -12,7 +12,6 @@ from shared.exception_handlers import handle_exceptions
 from ..template_manager import TemplateConflictError, TemplateInUseError
 from ._models import TemplateCreateRequest, TemplateUpdateRequest
 
-
 def build_router(webui) -> APIRouter:
     router = APIRouter()
 

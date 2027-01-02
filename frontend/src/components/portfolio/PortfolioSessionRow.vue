@@ -57,6 +57,29 @@
       <span v-if="row.projectName" class="pf-chip pf-chip-project" :title="`Project: ${row.projectName}`" data-testid="portfolio-project-chip">{{ row.projectName }}</span>
       <span v-if="row.globalGroupName" class="pf-chip pf-chip-global" :title="`Global group: ${row.globalGroupName}`" data-testid="portfolio-global-chip">{{ row.globalGroupName }}</span>
       <span v-if="role" class="pf-role" :title="role">— {{ role }}</span>
+      <button
+        v-if="row.crossParent"
+        type="button"
+        class="pf-chip pf-chip-parent"
+        data-pf-name
+        data-tip-icon
+        data-pf-no-open
+        data-testid="portfolio-cross-parent"
+        :data-name-tip="`Parent: ${row.crossParent.address}`"
+        :aria-label="`Parent: ${row.crossParent.address}. Open its turn panel`"
+        @click.stop="openCrossParent"
+      ><span class="pf-chip-icon" aria-hidden="true">&#8593;</span><span class="pf-chip-text">Parent: {{ row.crossParent.address }}</span></button>
+      <span
+        v-if="row.crossChildren"
+        class="pf-chip pf-chip-children"
+        data-pf-name
+        data-tip-icon
+        data-tip-always
+        data-testid="portfolio-cross-children"
+        :data-name-tip="crossChildrenTip"
+        :aria-label="crossChildrenTip"
+        role="img"
+      ><span class="pf-chip-icon" aria-hidden="true">&#8595; {{ row.crossChildren.length }}</span><span class="pf-chip-text">{{ row.crossChildren.length }} in other projects</span></span>
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
       </span>
@@ -175,6 +198,11 @@ function parseMs(v) {
 // Issue #2460 (P11): a row click opens the turn panel (the session itself stays in the menu / panel header);
 // without an actions provider (standalone mounts) it still opens the session.
 const rowEl = ref(null)
+const crossChildNames = computed(() => (props.row.crossChildren || []).map((c) => c.address).join(', '))
+const crossChildrenTip = computed(() => `${(props.row.crossChildren || []).length} in other projects: ${crossChildNames.value}`)
+function openCrossParent() {
+  if (actions.enabled && props.row.crossParent) actions.turnPanel.open(props.row.crossParent.id, { opener: rowEl.value })
+}
 const turnOpen = computed(() => !!actions.turnPanel?.state.open && actions.turnPanel.state.sessionId === props.row.id)
 // Issue #2538 (AC3): a row that becomes the shown one without having been clicked (URL, the panel's own navigation) is scrolled into
 // view, vertically only: a horizontal scroll would move the track under the sticky columns.
@@ -230,7 +258,7 @@ function onClick(e) {
 .pf-session-row[data-select-mode] { user-select: none; }
 .pf-session-row .pf-cell-name,
 .pf-session-row .pf-cell-activity { background: var(--pf-row-bg); }
-.pf-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-name { min-width: 6ch; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-muted-row .pf-name { color: var(--pf-muted); }
 .pf-role,
 .pf-children {
@@ -258,6 +286,25 @@ function onClick(e) {
   color: var(--pf-muted);
 }
 .pf-chip-global { border-style: dashed; }
+.pf-session-row .pf-cell-name { container-type: inline-size; container-name: pfname; }
+.pf-chip-parent { flex: none; max-width: none; overflow: visible; background: transparent; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; position: relative; color: var(--pf-text); }
+.pf-chip-parent:hover,
+.pf-chip-parent:focus-visible { border-color: var(--pf-text); }
+.pf-chip-children { flex: none; max-width: none; overflow: visible; }
+.pf-chip-icon { display: none; }
+/* Too narrow for the full text (phones, a narrow Session column): icon only, the tip carries the text */
+@container pfname (max-width: 420px) {
+  .pf-chip-parent,
+  .pf-chip-children { min-width: 0; max-width: none; flex: none; overflow: visible; padding: 0 7px; }
+  .pf-chip-parent .pf-chip-text,
+  .pf-chip-children .pf-chip-text { display: none; }
+  .pf-chip-parent .pf-chip-icon,
+  .pf-chip-children .pf-chip-icon { display: inline; font-weight: 600; }
+}
+@media (pointer: coarse) {
+  .pf-chip-parent { min-width: 44px; text-align: center; }
+  .pf-chip-parent::before { content: ''; position: absolute; inset: -14px -2px; }
+}
 .pf-children { flex: none; }
 .pf-crown { flex: none; font-size: 13px; color: var(--pf-muted); }
 .pf-label { font-size: 12px; color: var(--pf-muted); white-space: nowrap; }

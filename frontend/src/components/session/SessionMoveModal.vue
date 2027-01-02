@@ -43,7 +43,7 @@
                 />
                 <label class="form-check-label" for="moveIncludeChildren">{{ sessionIds.length === 1 ? 'Move the sessions below it too' : 'Move the sessions below them too' }}</label>
                 <div class="form-text">
-                  {{ includeChildren ? 'A session moves together with everything below it.' : 'Only the selected sessions move; their children stay and become top-level sessions.' }}
+                  {{ includeChildren ? 'A session moves together with everything below it.' : 'Only the selected sessions move; their children stay where they are and remain their children, across the project edge.' }}
                 </div>
               </div>
 
@@ -61,11 +61,11 @@
                       <span class="move-name">{{ r.name }}</span>
                       <span v-if="r.moves.length > 1" class="move-sub">with {{ nameList(r.moves.filter((m) => m.session_id !== r.session_id)) }} ({{ r.moves.length }} sessions)</span>
                       <span v-if="r.schedule_count" class="move-sub">{{ r.schedule_count === 1 ? '1 schedule moves' : `${r.schedule_count} schedules move` }} with it, with state, next run and history</span>
-                      <span v-if="r.detached_from_parent" class="move-sub move-note" data-testid="move-detached">
-                        Becomes a top-level session: its parent {{ r.detached_from_parent.name || 'session' }} stays behind.
+                      <span v-if="r.parent_kept" class="move-sub move-note" data-testid="move-parent-kept">
+                        Keeps its parent {{ r.parent_kept.name || 'session' }}<template v-if="r.parent_kept.project_name"> in {{ r.parent_kept.project_name }}</template>.
                       </span>
-                      <span v-if="r.children_detached.length" class="move-sub move-note" data-testid="move-children-stay">
-                        {{ nameList(r.children_detached) }} stay{{ r.children_detached.length === 1 ? 's' : '' }} and become{{ r.children_detached.length === 1 ? 's' : '' }} top-level.
+                      <span v-if="r.children_kept.length" class="move-sub move-note" data-testid="move-children-kept">
+                        {{ nameList(r.children_kept) }} stay{{ r.children_kept.length === 1 ? 's' : '' }} behind and remain{{ r.children_kept.length === 1 ? 's' : '' }} its child{{ r.children_kept.length === 1 ? '' : 'ren' }}.
                       </span>
                     </li>
                   </ul>

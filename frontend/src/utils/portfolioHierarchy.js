@@ -1,6 +1,7 @@
 // Portfolio row model (issue #2429, P2). Pure: stores in, a flat DFS row list out.
 // The same function yields the footer counts, so footer == visible rows (AC22).
 import { NO_PROJECT_ID, assignSessions, isProcessing } from '@/utils/portfolioScope'
+import { agentAddress } from '@/utils/reachAddress'
 import { displayStatus } from '@/utils/portfolioStatus'
 import { activityMs } from '@/utils/portfolioLabels'
 import { NO_PROJECT_NAME, groupByGlobal, groupByProject, groupByStatus, isHierarchical, sessionGlobalGroup } from '@/utils/portfolioGrouping'
@@ -107,6 +108,17 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
     }
     return {}
   }
+  // Issue #2746: a parent in another project is no hierarchy here; the row names it, a parent names its cross-project children.
+  const sessionById = new Map(sessions.map((s) => [s.session_id, s]))
+  const asLink = (s) => ({ id: s.session_id, name: s.name || s.session_id, address: agentAddress(s, projects) })
+  const crossLinks = (s) => {
+    const parent = s.parent_overseer_id ? sessionById.get(s.parent_overseer_id) : null
+    const kids = (s.child_minion_ids || []).map((c) => sessionById.get(c)).filter((c) => c && c.project_id !== s.project_id)
+    return {
+      ...(parent && parent.project_id !== s.project_id ? { crossParent: asLink(parent) } : {}),
+      ...(kids.length ? { crossChildren: kids.map(asLink) } : {}),
+    }
+  }
   let groups
   if (grouping === 'status') groups = groupByStatus(projGroups.flatMap((g) => g.list), isUnread)
   else if (grouping === 'global') groups = groupByGlobal(globalGroups, assigned, projGroups.flatMap((g) => g.list))
@@ -127,7 +139,7 @@ export function buildPortfolioRows({ projects, sessions, scope, collapsed, compa
         ...(g ? {} : { level: depth }),
         hasChildren: children.length > 0, childCount: children.length,
         descendantCount: children.length ? descendants(s.session_id) : 0,
-        expanded: open, unread: !!isUnread(s.session_id), ...chips(s),
+        expanded: open, unread: !!isUnread(s.session_id), ...chips(s), ...crossLinks(s),
       })
       if (open) for (const c of children) walk(c, depth + 1)
     }

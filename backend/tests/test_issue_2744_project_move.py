@@ -260,29 +260,38 @@ async def test_working_descendant_refuses_the_whole_group(world):
     assert world.snapshot() == before and world.moved_events == []
 
 
-async def test_without_children_the_children_become_top_level(world):
+async def test_without_children_the_children_keep_their_parent_in_the_old_project(world):
+    """Issue #2746: a move never drops a parent link; the children left behind are now cross-project."""
     f = await build_fleet(world)
     report = await world.mover.move([f.a], f.dst.project_id, include_children=False)
     assert report["moved"] == 1
-    assert report["results"][0]["children_detached"] == [{"session_id": f.c, "name": "Cy"}]
+    assert report["results"][0]["children_kept"] == [{"session_id": f.c, "name": "Cy"}]
     a, c, boss = (world.sm.peek_session(s) for s in (f.a, f.c, f.boss))
-    assert a.project_id == f.dst.project_id and a.parent_overseer_id is None
-    assert a.child_minion_ids == [] and a.is_overseer is False and a.overseer_level == 0
-    assert c.project_id == f.src.project_id and c.parent_overseer_id is None and c.overseer_level == 0
-    assert boss.child_minion_ids == [f.b]  # the old parent forgot it
+    assert a.project_id == f.dst.project_id and a.parent_overseer_id == f.boss
+    assert a.child_minion_ids == [f.c] and a.is_overseer is True and a.overseer_level == 1
+    assert c.project_id == f.src.project_id and c.parent_overseer_id == f.a and c.overseer_level == 2
+    assert boss.child_minion_ids == [f.a, f.b]
 
 
-async def test_parent_staying_behind_makes_the_session_top_level(world):
+async def test_parent_staying_behind_stays_the_parent_across_projects(world):
     f = await build_fleet(world)
     report = await world.mover.move([f.a], f.dst.project_id)  # Ann with Cy
-    assert report["results"][0]["detached_from_parent"] == {"session_id": f.boss, "name": "Boss"}
+    kept = report["results"][0]["parent_kept"]
+    assert (kept["session_id"], kept["name"], kept["project_id"]) == (f.boss, "Boss", f.src.project_id)
     a, c = world.sm.peek_session(f.a), world.sm.peek_session(f.c)
-    assert a.parent_overseer_id is None and a.overseer_level == 0 and c.overseer_level == 1
+    assert a.parent_overseer_id == f.boss and a.overseer_level == 1 and c.overseer_level == 2
     assert c.parent_overseer_id == f.a and c.project_id == f.dst.project_id
-    # last child leaving: the parent is no overseer any more
-    await world.mover.move([f.b], f.dst.project_id)
     boss = world.sm.peek_session(f.boss)
-    assert boss.child_minion_ids == [] and boss.is_overseer is False
+    assert f.a in boss.child_minion_ids and boss.is_overseer is True
+
+
+async def test_a_group_moves_without_the_children_that_live_in_other_projects(world):
+    f = await build_fleet(world)
+    # Cy lives in another project already: moving Ann must not drag or refuse on it
+    world.sm.peek_session(f.c).project_id = f.dst.project_id
+    report = await world.mover.move([f.a], f.dst.project_id)
+    assert report["moved"] == 1 and report["results"][0]["moves"] == [{"session_id": f.a, "name": "Ann"}]
+    assert world.sm.peek_session(f.c).parent_overseer_id == f.a
 
 
 # ---------------------------------------------------------------- refusals

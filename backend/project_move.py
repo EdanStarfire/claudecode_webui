@@ -308,6 +308,10 @@ class ProjectMoveService:
             sid, depth = stack.pop(0)
             info = self.sessions.peek_session(sid)
             for child in (info.child_minion_ids or []) if info else []:
+                kid = self.sessions.peek_session(child)
+                # Issue #2746: a child in another project is not part of the group; its link stays
+                if kid is not None and info is not None and kid.project_id != info.project_id:
+                    continue
                 if child not in seen:
                     seen.add(child)
                     out.append((child, depth + 1))
@@ -318,7 +322,7 @@ class ProjectMoveService:
         root = self.sessions.peek_session(root_id)
         entry: dict[str, Any] = {
             "session_id": root_id, "name": root.name if root else None, "status": "refused",
-            "reasons": [], "moves": [], "detached_from_parent": None, "children_detached": [],
+            "reasons": [], "moves": [], "parent_kept": None, "children_kept": [],
             "summaries_warning": False, "schedule_count": 0,
         }
         reasons: list[dict] = entry["reasons"]
@@ -390,8 +394,7 @@ class ProjectMoveService:
             return {k: getattr(info, k) for k in PLAN_FIELDS}
 
         parent = self.sessions.peek_session(root.parent_overseer_id) if root.parent_overseer_id else None
-        detached = root.parent_overseer_id is not None
-        base_level = 0 if detached else (root.overseer_level or 0)
+        base_level = root.overseer_level or 0  # issue #2746: the parent link is never dropped by a move
         for sid, _ in members:
             info = infos[sid]
             new = snap(info)
@@ -399,37 +402,20 @@ class ProjectMoveService:
             if sid in renames and new_name(sid) != info.name:
                 new["name"], new["slug"] = new_name(sid), slugify_name(new_name(sid))
             new["overseer_level"] = base_level + depth[sid]
-            if sid == root_id:
-                if detached:
-                    new["parent_overseer_id"] = None
-                if not include_children:
-                    new["child_minion_ids"], new["is_overseer"] = [], False
             sessions.append({"session_id": sid, "prev": snap(info), "new": new})
         entry["moves"] = [{"session_id": s, "name": infos[s].name} for s, _ in members]
 
-        if detached:
-            entry["detached_from_parent"] = {
-                "session_id": root.parent_overseer_id, "name": parent.name if parent else None,
+        if parent is not None:
+            home = self.projects._active_projects.get(parent.project_id)
+            entry["parent_kept"] = {
+                "session_id": parent.session_id, "name": parent.name,
+                "project_id": parent.project_id, "project_name": home.name if home else None,
             }
-            if parent is not None:
-                sessions.append({
-                    "session_id": parent.session_id,
-                    "prev": {"add_children": [root_id]}, "new": {"remove_children": [root_id]},
-                })
         if not include_children:
             for child_id in root.child_minion_ids or []:
                 child = self.sessions.peek_session(child_id)
-                if child is None:
-                    continue
-                entry["children_detached"].append({"session_id": child_id, "name": child.name})
-                sub = [(child_id, 0)] + self._descendants(child_id)
-                for sid, d in sub:
-                    info = self.sessions.peek_session(sid)
-                    prev = {"overseer_level": info.overseer_level}
-                    new = {"overseer_level": d}
-                    if sid == child_id:
-                        prev["parent_overseer_id"], new["parent_overseer_id"] = info.parent_overseer_id, None
-                    sessions.append({"session_id": sid, "prev": prev, "new": new})
+                if child is not None:
+                    entry["children_kept"].append({"session_id": child_id, "name": child.name})
 
         ids = self._schedule_ids_of(src_id, moved_ids)
         entry["schedule_count"] = len(ids)

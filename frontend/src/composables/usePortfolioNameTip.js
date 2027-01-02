@@ -15,6 +15,9 @@ const INTERACTIVE = 'button, a, input, label, [data-pf-no-open]'
 
 export function isNameTruncated(el) {
   if (!el) return false
+  // Issue #2746: an icon-only chip (its text hidden by the narrow-column rule) always has a tip
+  if (el.hasAttribute('data-tip-always')) return true // the names of cross-project children
+  if (el.hasAttribute('data-tip-icon')) return getComputedStyle(el.querySelector('.pf-chip-text') || el).display === 'none'
   if (el.scrollWidth > el.clientWidth + 1) return true
   for (const part of el.querySelectorAll('.pf-group-qual, .pf-group-leaf')) {
     if (part.scrollWidth > part.clientWidth + 1) return true
@@ -89,6 +92,12 @@ export function usePortfolioNameTip(gridEl, tipComp) {
   }
   function onFocusIn(e) {
     const row = e.target
+    if (row?.matches?.('[data-tip-icon]')) {
+      let shown = true
+      try { shown = row.matches(':focus-visible') } catch { /* no :focus-visible support */ }
+      if (shown) arm(row, 0)
+      return
+    }
     if (!row?.matches?.('[data-pf-row]')) return
     let visible = true
     try { visible = row.matches(':focus-visible') } catch { /* no :focus-visible support */ }
@@ -97,7 +106,7 @@ export function usePortfolioNameTip(gridEl, tipComp) {
     if (n) arm(n, 0)
   }
   function onFocusOut(e) {
-    if (e.target?.matches?.('[data-pf-row]')) hide()
+    if (e.target?.matches?.('[data-pf-row], [data-tip-icon]')) hide()
   }
 
   // ---- touch long-press ----
@@ -111,7 +120,7 @@ export function usePortfolioNameTip(gridEl, tipComp) {
     hide()
     cancelPress()
     const n = e.target?.closest?.(NAME_SEL)
-    if (!n || e.target.closest(INTERACTIVE)) return
+    if (!n || (e.target.closest(INTERACTIVE) && !n.hasAttribute('data-tip-icon'))) return
     press = { id: e.pointerId, x: e.clientX, y: e.clientY }
     pressTimer = setTimeout(() => {
       pressTimer = 0

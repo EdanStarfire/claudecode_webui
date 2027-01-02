@@ -27,6 +27,7 @@ from backend.mcp.links_mcp_tools import LinksMCPTools
 from backend.mcp.resource_mcp_tools import ResourceMCPTools
 from shared.logging_config import get_logger
 
+from . import hierarchy_links
 from .archive_coordinator import ArchiveCoordinator
 from .claude_sdk import ClaudeSDK, ResultError
 from .config_manager import default_config_file
@@ -1230,6 +1231,7 @@ class SessionCoordinator:
     ) -> list[str]:
         """Step 0: recursively delete all children first (cascading). Checks
         child_minion_ids regardless of is_minion/is_overseer flags."""
+        await hierarchy_links.detach_cross_project_children(self.session_manager, session_id)  # #2746
         if not (session_info and session_info.child_minion_ids):
             return []
         child_ids = list(session_info.child_minion_ids)  # Make a copy
@@ -2707,13 +2709,13 @@ class SessionCoordinator:
                             coord_logger.warning(f"Found orphaned child minion reference '{child_id}' in overseer {session.session_id} - will be removed")
                             child_cleanup_count += 1
 
-                    # Update if we found orphaned children
                     if len(valid_children) != len(children_before):
                         session.child_minion_ids = valid_children
                         session.updated_at = datetime.now(UTC)
                         await self.session_manager._persist_session_state(session.session_id)
                         coord_logger.info(f"Removed {len(children_before) - len(valid_children)} orphaned child(ren) from overseer {session.session_id}")
 
+            child_cleanup_count += await hierarchy_links.repair_links(self.session_manager)  # #2746
             if cleanup_count > 0 or child_cleanup_count > 0:
                 coord_logger.info(f"Startup cleanup complete: removed {cleanup_count} orphaned project session(s), {child_cleanup_count} orphaned child minion(s)")
             else:

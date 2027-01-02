@@ -21,6 +21,7 @@ from typing import Any
 
 from shared.logging_config import get_logger
 
+from .hierarchy_links import cross_project_children
 from .models.messages import CURRENT_MESSAGE_SCHEMA_VERSION, LegacyMessageFormatError
 from .models.permission_mode import PermissionMode
 from .reach_config import validate_reach_config
@@ -1272,12 +1273,13 @@ class SessionManager:
 
         return sorted(sessions, key=sort_key)
 
-    async def get_all_descendants(self, session_id: str) -> list[dict]:
+    async def get_all_descendants(self, session_id: str, same_project: bool = False) -> list[dict]:
         """
         Get all descendant sessions (children, grandchildren, etc.) of a session.
 
         Returns a list of session info dicts for all descendants, or empty list
-        if the session has no children or doesn't exist.
+        if the session has no children or doesn't exist. ``same_project`` stops at a project edge
+        (issue #2746): a child in another project, and everything below it, is left out.
         """
         descendants = []
 
@@ -1293,16 +1295,19 @@ class SessionManager:
         # Process each child
         for child_id in session_info.child_minion_ids:
             child_info = await self.get_session_info(child_id)
+            if child_info and same_project and child_info.project_id != session_info.project_id:
+                continue
             if child_info:
                 descendants.append({
                     "session_id": child_id,
                     "name": child_info.name,
+                    "project_id": child_info.project_id,
                     "role": child_info.role,
                     "state": child_info.state.value if hasattr(child_info.state, 'value') else str(child_info.state),
                     "parent_id": session_id
                 })
                 # Recursively get grandchildren
-                grandchildren = await self.get_all_descendants(child_id)
+                grandchildren = await self.get_all_descendants(child_id, same_project)
                 descendants.extend(grandchildren)
 
         return descendants
@@ -1313,10 +1318,19 @@ class SessionManager:
 
         Returns paginated dict with descendants, total, limit, offset, has_more.
         """
-        all_descendants = await self.get_all_descendants(session_id)
+        all_descendants = await self.get_all_descendants(session_id, same_project=True)
         total = len(all_descendants)
         sliced = all_descendants[offset : offset + limit]
+        # Issue #2746: children in other projects survive a delete and become top-level
+        owners = [session_id, *(d["session_id"] for d in all_descendants)]
+        survivors = []
+        for oid in owners:
+            owner = self._active_sessions.get(oid)
+            for kid in cross_project_children(self, owner) if owner else []:
+                survivors.append({"session_id": kid.session_id, "name": kid.name, "project_id": kid.project_id,
+                                  "parent_id": oid})
         return {
+            "cross_project_children": survivors,
             "descendants": sliced,
             "total": total,
             "limit": limit,
@@ -1330,7 +1344,7 @@ class SessionManager:
 
         Returns count of all descendant sessions.
         """
-        descendants = await self.get_all_descendants(session_id)
+        descendants = await self.get_all_descendants(session_id, same_project=True)
         return len(descendants)
 
     async def get_sessions_by_ids(self, session_ids: list[str]) -> list[SessionInfo]:
