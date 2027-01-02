@@ -47,16 +47,27 @@ def _lines(addon):
     return [json.loads(x) for x in addon._log_file.getvalue().splitlines()]
 
 
+_TRANSPARENT = SimpleNamespace(proxy_mode=SimpleNamespace(type_name="transparent"))
+_SOCKS = SimpleNamespace(proxy_mode=SimpleNamespace(type_name="socks5"))
+
+
 def _tcp(host, port=22):
-    return SimpleNamespace(server_conn=SimpleNamespace(address=(host, port)), kill=MagicMock())
+    return SimpleNamespace(server_conn=SimpleNamespace(address=(host, port)), kill=MagicMock(),
+                           client_conn=_TRANSPARENT, metadata={})
+
+
+def _connect(host, port=22, client=_SOCKS):
+    return SimpleNamespace(client=client, server=SimpleNamespace(address=(host, port), error=None))
 
 
 def test_socks5_allow_and_every_deny_reason(addon):
     addon.tcp_start(_tcp("github.com"))
     addon.tcp_start(_tcp("evil.test"))
     addon.tcp_start(_tcp("10.0.0.1"))
-    addon.tcp_start(SimpleNamespace(server_conn=SimpleNamespace(address=None), kill=MagicMock()))
-    addon.tcp_start(SimpleNamespace(server_conn=SimpleNamespace(), kill=MagicMock()))
+    addon.tcp_start(SimpleNamespace(server_conn=SimpleNamespace(address=None), kill=MagicMock(),
+                                    client_conn=_TRANSPARENT, metadata={}))
+    addon.tcp_start(SimpleNamespace(server_conn=SimpleNamespace(), kill=MagicMock(),
+                                    client_conn=_TRANSPARENT, metadata={}))
     lines = _lines(addon)
     assert [x["event"] for x in lines] == ["allow", "deny", "deny", "deny", "deny"]
     assert [x["deny_reason"] for x in lines] == [
@@ -69,6 +80,30 @@ def test_socks5_allow_and_every_deny_reason(addon):
     legacy = [json.loads(x) for x in addon._socks5_log_file.getvalue().splitlines()]
     assert [x["reason"] for x in legacy] == ["ok", "not_allowlisted", "ip_literal",
                                              "empty_address", "no_address"]
+
+
+def test_socks5_server_connect_blocks_denies_once_each(addon):
+    """Issue #2764: SOCKS5 is decided in server_connect (one line per attempt, error set on deny)."""
+    results = {h: _connect(h) for h in ("github.com", "evil.test", "10.0.0.1")}
+    for data in results.values():
+        addon.server_connect(data)
+        addon.tcp_start(_tcp_socks(data))  # the tcp_start that follows must not log again
+    assert results["github.com"].server.error is None
+    assert "not_allowlisted" in results["evil.test"].server.error
+    assert "ip_literal" in results["10.0.0.1"].server.error
+    assert [(x["event"], x["deny_reason"]) for x in _lines(addon)] == [
+        ("allow", None), ("deny", "not_allowlisted"), ("deny", "ip_literal")]
+
+
+def test_server_connect_ignores_non_socks5_modes(addon):
+    data = _connect("evil.test", client=_TRANSPARENT)
+    addon.server_connect(data)
+    assert data.server.error is None and _lines(addon) == []
+
+
+def _tcp_socks(data):
+    return SimpleNamespace(server_conn=SimpleNamespace(address=data.server.address),
+                           kill=MagicMock(), client_conn=_SOCKS, metadata={})
 
 
 def test_socks5_unified_stream_appends_and_legacy_failure_is_survivable(addon):

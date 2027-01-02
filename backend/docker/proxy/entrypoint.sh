@@ -279,8 +279,8 @@ fi
 # END capture-args
 # Issue #1052: --mode socks5@127.0.0.1:1080 adds a SOCKS5 listener alongside
 # the existing transparent HTTP/HTTPS listener. SSH uses SOCKS5; HTTP/HTTPS
-# continues through transparent DNAT. The addon.py tcp_start hook enforces the
-# allowlist for SOCKS5 connections (IP literals rejected; hostnames checked).
+# continues through transparent DNAT. The addon.py server_connect hook enforces the
+# allowlist for SOCKS5 connections (IP literals rejected; hostnames checked; issue #2764).
 # Issues #2405/#2409: stream_large_bodies is the routed cap (same variable addon.py uses, default
 # 64 MiB), so every request body up to the cap is buffered and a LiteLLM-routed one always reaches
 # the addon's model rewrite whole. mitmproxy's late size check (after each received chunk) cannot be

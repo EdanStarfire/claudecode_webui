@@ -133,6 +133,7 @@ slow = true
 tests = [
     "backend/tests/test_proxy_mitmproxy_outcome_2409.py",
     "backend/tests/test_proxy_capture_outcome_2416.py",
+    "backend/tests/test_proxy_socks5_deny_outcome_2764.py",
 ]
 triggers = [
     "backend/docker/proxy/**",
