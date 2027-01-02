@@ -25,7 +25,7 @@ _VARIABLE_RE = re.compile(r"\{([^{}]*)\}")
 
 @functools.cache
 def resolve_claude_code_version() -> str:
-    """Bare version of the SDK-bundled Claude Code CLI (e.g. `2.1.309`), else `unknown`."""
+    """Bare version of the SDK-bundled Claude Code CLI (e.g. `2.1.358`), else `unknown`."""
     try:
         from claude_agent_sdk._cli_version import __cli_version__
 

@@ -1,7 +1,7 @@
 {
-  "sdk_version": "0.2.173",
+  "sdk_version": "0.2.205",
   "cli_version": null,
   "model": "synthetic",
-  "git_sha": "48f606c129e4fb9a60e6c84e0c01c187b2bbfe2a",
-  "capture_date": "2026-10-23T00:31:17.647599+00:00"
+  "git_sha": "2175475eedfaf8219fb28a2852e234d10fdb7d0c",
+  "capture_date": "2027-01-02T15:52:41.404942+00:00"
 }

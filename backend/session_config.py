@@ -191,7 +191,7 @@ class SessionConfig(BaseModel):
     # CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS (CLI clamps to >= 100000)
     idle_compact_min_tokens: int | None = Field(default=None, ge=1)
     # Issue #2287 (stage B): unattended-run retry options. Bounds mirror the CLI's accepted
-    # ranges (CLI 2.1.309). None/False = nothing emitted.
+    # ranges (CLI 2.1.358). None/False = nothing emitted.
     retry_watchdog: bool | None = None  # CLAUDE_CODE_RETRY_WATCHDOG=1 (master switch)
     retry_watchdog_max_wait_ms: int | None = Field(default=None, ge=1)
     retry_watchdog_max_usage_limit_wait_ms: int | None = Field(default=None, ge=1)
