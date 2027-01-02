@@ -27,6 +27,7 @@ from backend.message_history_reader import (
     read_history_payload,
 )
 from backend.models.archive_models import ArchiveResult, DisposalMetadata
+from backend.proxy_events_reader import MAX_LIMIT, read_events
 from backend.task_utils import task_done_log_exception
 from shared.logging_config import get_logger
 
@@ -67,6 +68,8 @@ def scrub_state_for_archive(state: dict) -> dict:
     return out
 
 
+# Issue #1464: virtual archive log name for the merged access/litellm event stream.
+EVENTS_LOG_NAME = "events"
 _PROXY_LOG_NAMES = ("access.log", "dns.log", "socks5.log", "dropped.log", "litellm.log")
 
 
@@ -924,20 +927,25 @@ class ArchiveManager:
         Returns {"lines": [...], "total_lines": N, "start_line": N, "end_line": N}.
         An uncaptured/missing log file returns an empty-but-valid result, not None.
         """
-        if log_name not in _PROXY_LOG_NAMES:
+        if log_name != EVENTS_LOG_NAME and log_name not in _PROXY_LOG_NAMES:
             raise ValueError(f"Invalid proxy log name: {log_name!r}")
 
         archive_dir = self.archives_dir / session_id / archive_id
-        log_file = archive_dir / "proxy" / log_name
         empty = {"lines": [], "total_lines": 0, "start_line": 0, "end_line": 0}
-        if not log_file.exists():
-            return empty
-
-        try:
-            lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError as e:
-            archive_logger.error(f"Failed to read proxy log {log_name}: {e}")
-            return empty
+        if log_name == EVENTS_LOG_NAME:
+            # Issue #1464: the merged v2 stream (access.log + litellm.log), at most the
+            # newest MAX_LIMIT normalized entries, one JSON object per line.
+            merged = read_events(archive_dir / "proxy", MAX_LIMIT, count_total=False)
+            lines = [json.dumps(entry, separators=(",", ":")) for entry in merged["entries"]]
+        else:
+            log_file = archive_dir / "proxy" / log_name
+            if not log_file.exists():
+                return empty
+            try:
+                lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError as e:
+                archive_logger.error(f"Failed to read proxy log {log_name}: {e}")
+                return empty
 
         total_lines = len(lines)
         if from_end:
