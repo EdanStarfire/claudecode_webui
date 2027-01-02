@@ -1,4 +1,6 @@
-FROM debian:bookworm-slim
+# Pinned to a dated tag for reproducible rebuilds (bump deliberately).
+ARG DEBIAN_TAG=trixie-20261218-slim
+FROM debian:${DEBIAN_TAG}
 
 # Install only what's needed: curl for downloading, git for claude operations,
 # ca-certificates for HTTPS, and basic tools claude might want to use
@@ -26,7 +28,7 @@ USER claude
 # Install Claude Code using the official native installer
 # This downloads the correct platform binary, verifies checksum, and installs it
 # Bump in lockstep with claude-agent-sdk in pyproject.toml/uv.lock.
-ARG CLAUDE_CODE_VERSION=2.1.309
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN curl -fsSL https://claude.ai/install.sh | bash -s ${CLAUDE_CODE_VERSION}
 
 # Ensure the binary is on PATH

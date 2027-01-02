@@ -1945,6 +1945,7 @@ class SchedulerService:
                 data = json.load(f)
             migrated = 0
             missed = 0
+            invalid = 0
             started = datetime.now(UTC).timestamp()
             for item in data:
                 had_cancelled = item.get("status") == "cancelled"
@@ -1966,7 +1967,22 @@ class SchedulerService:
                 # inert placeholder cron_expression would silently discard the real
                 # fire time across every backend restart.
                 if schedule.status == ScheduleStatus.ACTIVE and schedule.schedule_type != "auto_resume":
-                    schedule.next_run = get_next_run(schedule.cron_expression)
+                    try:
+                        schedule.next_run = get_next_run(schedule.cron_expression)
+                    except Exception as e:
+                        # Issue #2763: a stored expression the cron library rejects pauses
+                        # this schedule only; it must not abort the load (the rest would be
+                        # dropped at the next persist).
+                        legion_logger.warning(
+                            f"Schedule {schedule.schedule_id} has an invalid cron expression "
+                            f"{schedule.cron_expression!r}; pausing it: {e}"
+                        )
+                        schedule.status = ScheduleStatus.PAUSED
+                        schedule.next_run = None
+                        schedule.paused_reason = f"Invalid cron expression: {e}"
+                        schedule.paused_at = datetime.now(UTC).timestamp()
+                        due_before_start = None
+                        invalid += 1
 
                 # Issue #2638: a run that came due while the server was down is recorded
                 # (one entry with the count); it is not caught up.
@@ -1977,7 +1993,7 @@ class SchedulerService:
                     )
                     missed += 1
 
-            if migrated or missed:
+            if migrated or missed or invalid:
                 legion_logger.info(
                     f"Migrated {migrated} cancelled schedules to paused for legion {legion_id}"
                 )

@@ -1,4 +1,6 @@
-FROM debian:bookworm-slim
+# Pinned to a dated tag for reproducible rebuilds (bump deliberately).
+ARG DEBIAN_TAG=trixie-20261218-slim
+FROM debian:${DEBIAN_TAG}
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -22,10 +24,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # httpx is required by addon.py for REST-fetch secret resolution (issue #1134)
 ENV PIPX_HOME=/opt/pipx
 ENV PIPX_BIN_DIR=/usr/local/bin
-# Issue #2409: pinned to 11.0.2, the last release supporting bookworm's system Python 3.11
-# (mitmproxy >= 11.1 needs Python >= 3.12). Moving to a newer mitmproxy means a base-image bump.
+# Pinned to 12.3.2 (needs Python >= 3.12: trixie ships 3.13).
 # backend/tests/test_proxy_mitmproxy_outcome_2409.py parses this pin and runs the addon on it.
-RUN pipx install mitmproxy==11.0.2 && pipx inject mitmproxy httpx
+RUN pipx install mitmproxy==12.3.2 && pipx inject mitmproxy httpx==0.29.0
 
 # Dedicated non-root user for mitmdump; UID 9999 used in iptables owner match
 # to exclude mitmdump's upstream connections from TPROXY re-interception loop.
@@ -38,7 +39,7 @@ RUN useradd -r -u 9999 -s /bin/false mitmproxy
 RUN useradd -r -u 9998 -s /bin/false coredns
 
 # Install CoreDNS
-ARG COREDNS_VERSION=1.12.1
+ARG COREDNS_VERSION=1.15.0
 RUN curl -fsSL "https://github.com/coredns/coredns/releases/download/v${COREDNS_VERSION}/coredns_${COREDNS_VERSION}_linux_amd64.tgz" \
     | tar -xz -C /usr/local/bin/ \
     && chmod +x /usr/local/bin/coredns \

@@ -2,9 +2,9 @@
   "messages": [
     {
       "type": "assistant",
-      "timestamp": 1792715477.64233,
+      "timestamp": 1798905161.3973484,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "5a03d3c8-9af4-454b-85ab-78d625c40778",
+      "message_id": "14e39bdb-53cc-4662-9dfd-a4f8be6a8daa",
       "content": "I'll read that file for you.",
       "sdk_uuid": "synthetic-am-1",
       "metadata": {
@@ -15,7 +15,7 @@
             "input": {
               "file_path": "/tmp/example.txt"
             },
-            "timestamp": 1792715477.64233
+            "timestamp": 1798905161.3973484
           }
         ],
         "tool_results": [],
@@ -32,9 +32,9 @@
     },
     {
       "type": "user",
-      "timestamp": 1792715477.6429138,
+      "timestamp": 1798905161.3976712,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "0477c872-3eee-41bc-985d-60c06f5cf3d7",
+      "message_id": "82524f7d-9e31-4db9-8017-0f256180faf4",
       "content": "Tool results: 1 results",
       "sdk_uuid": "synthetic-um-1",
       "metadata": {
@@ -44,7 +44,7 @@
             "tool_use_id": "synthetic-tu-1",
             "content": "Line 1: hello\nLine 2: world\n",
             "is_error": false,
-            "timestamp": 1792715477.6429138
+            "timestamp": 1798905161.3976712
           }
         ],
         "has_tool_uses": false,
@@ -58,9 +58,9 @@
     },
     {
       "type": "assistant",
-      "timestamp": 1792715477.643088,
+      "timestamp": 1798905161.3978703,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "580a86e8-f290-4d6a-937d-aa5e1e35fffd",
+      "message_id": "ee67784b-31f1-4da9-90d5-aeb876bddb01",
       "content": "I'll update that config file for you.",
       "sdk_uuid": "synthetic-am-deny-1",
       "metadata": {
@@ -72,7 +72,7 @@
               "file_path": "/etc/synthetic-example.conf",
               "content": "updated"
             },
-            "timestamp": 1792715477.643088
+            "timestamp": 1798905161.3978703
           }
         ],
         "tool_results": [],
@@ -89,9 +89,9 @@
     },
     {
       "type": "user",
-      "timestamp": 1792715477.6432524,
+      "timestamp": 1798905161.3980634,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "0efebdba-8fe1-4bc1-9472-4611ca7b3614",
+      "message_id": "ea56ac8b-d1dd-4721-9404-0daf9746d619",
       "content": "Tool results: 1 results",
       "sdk_uuid": "synthetic-um-deny-1",
       "metadata": {
@@ -101,7 +101,7 @@
             "tool_use_id": "synthetic-tu-deny-1",
             "content": "Permission to use Write was denied by the user.",
             "is_error": true,
-            "timestamp": 1792715477.6432524
+            "timestamp": 1798905161.3980634
           }
         ],
         "has_tool_uses": false,
@@ -115,9 +115,9 @@
     },
     {
       "type": "assistant",
-      "timestamp": 1792715477.6433752,
+      "timestamp": 1798905161.398229,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "2130752f-c047-41c5-a134-0b427dbfc459",
+      "message_id": "9927d345-ebec-4677-8b27-0d950011d513",
       "content": "I need clarification before proceeding.",
       "sdk_uuid": "synthetic-am-ask-1",
       "metadata": {
@@ -144,7 +144,7 @@
                 }
               ]
             },
-            "timestamp": 1792715477.6433752
+            "timestamp": 1798905161.398229
           }
         ],
         "tool_results": [],
@@ -161,9 +161,9 @@
     },
     {
       "type": "user",
-      "timestamp": 1792715477.6435301,
+      "timestamp": 1798905161.398425,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "13db1fd9-90e0-45d2-be52-ff33e413c99e",
+      "message_id": "b057b80d-110c-4c00-a508-01dbcfa11982",
       "content": "Tool results: 1 results",
       "sdk_uuid": "synthetic-um-ask-1",
       "metadata": {
@@ -173,7 +173,7 @@
             "tool_use_id": "synthetic-tu-ask-1",
             "content": "staging",
             "is_error": false,
-            "timestamp": 1792715477.6435301
+            "timestamp": 1798905161.398425
           }
         ],
         "has_tool_uses": false,
@@ -187,9 +187,9 @@
     },
     {
       "type": "assistant",
-      "timestamp": 1792715477.6436472,
+      "timestamp": 1798905161.3985605,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "9e17df23-7e34-4509-a1d7-18b6cd58930f",
+      "message_id": "3d8bb119-5070-4867-b8d1-0dfb06a93ac0",
       "content": "Running a long-lived command.",
       "sdk_uuid": "synthetic-am-interrupt-1",
       "metadata": {
@@ -200,7 +200,7 @@
             "input": {
               "command": "sleep 100"
             },
-            "timestamp": 1792715477.6436472
+            "timestamp": 1798905161.3985605
           }
         ],
         "tool_results": [],
@@ -217,9 +217,9 @@
     },
     {
       "type": "user",
-      "timestamp": 1792715477.6437676,
+      "timestamp": 1798905161.3987098,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "d2edceab-d3a0-46dc-9b03-8a363a1ec8c3",
+      "message_id": "15a9841c-b7a1-402e-b95e-88e8601f7bc5",
       "content": "Tool results: 1 results",
       "sdk_uuid": "synthetic-um-interrupt-1",
       "metadata": {
@@ -229,7 +229,7 @@
             "tool_use_id": "synthetic-tu-interrupt-1",
             "content": "Tool execution interrupted by user.",
             "is_error": true,
-            "timestamp": 1792715477.6437676
+            "timestamp": 1798905161.3987098
           }
         ],
         "has_tool_uses": false,
@@ -243,9 +243,9 @@
     },
     {
       "type": "system",
-      "timestamp": 1792715477.6438668,
+      "timestamp": 1798905161.3988338,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "84423d87-0645-446e-9bbd-72fc563339f2",
+      "message_id": "dc52e98c-e503-4a1d-a922-c4582000f322",
       "content": "System message",
       "subtype": "compact_boundary",
       "metadata": {
@@ -272,9 +272,9 @@
     },
     {
       "type": "user",
-      "timestamp": 1792715477.6439555,
+      "timestamp": 1798905161.398954,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "ccbcee59-8a03-4ea2-8e78-4ee9383942d2",
+      "message_id": "91a6196b-d80c-479f-bd1d-ab7c080d20e9",
       "content": "Please proceed with the next step.\n\n---\nAlways send messages to Minion #Planner using the `send_comm` tool.",
       "metadata": {
         "comm": {
@@ -290,9 +290,9 @@
     },
     {
       "type": "system",
-      "timestamp": 1792715477.644034,
+      "timestamp": 1798905161.3990557,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "31485953-5b84-4050-92b3-c2dc2e4c5947",
+      "message_id": "1d52b0dd-7e0a-41a2-88d8-9fc6743d5eac",
       "content": "Agent spawned: Explore the repository structure",
       "turn_id": "synthetic-ts-1",
       "sdk_uuid": "synthetic-ts-1",
@@ -310,9 +310,9 @@
     },
     {
       "type": "system",
-      "timestamp": 1792715477.6441314,
+      "timestamp": 1798905161.3992016,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "c890de0f-9b61-480b-98f0-6fde8448a4be",
+      "message_id": "797bc0c9-a1a5-413f-8ec8-03ee60dd0d79",
       "content": "Agent progress: Reading files in src/ [Read]",
       "turn_id": "synthetic-tp-1",
       "sdk_uuid": "synthetic-tp-1",
@@ -335,9 +335,9 @@
     },
     {
       "type": "system",
-      "timestamp": 1792715477.644243,
+      "timestamp": 1798905161.3993437,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "090a873b-509a-4efd-83d6-d19294119420",
+      "message_id": "00a0b558-6b15-4179-a6d4-86c192e38ee3",
       "content": "Agent completed: Explored the repository structure and summarized key directories.",
       "turn_id": "synthetic-tn-1",
       "sdk_uuid": "synthetic-tn-1",
@@ -361,9 +361,9 @@
     },
     {
       "type": "assistant",
-      "timestamp": 1792715477.6443968,
+      "timestamp": 1798905161.399539,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "d3afac2f-c1c2-46b1-a23a-9229637b9a76",
+      "message_id": "7b33f7e6-7381-4360-8ddf-f6615e7d5ca2",
       "content": "Welcome back \u2014 resuming where we left off.",
       "sdk_uuid": "synthetic-am-2",
       "metadata": {
@@ -382,9 +382,9 @@
     },
     {
       "type": "result",
-      "timestamp": 1792715477.6445,
+      "timestamp": 1798905161.3996809,
       "session_id": "mock-sdk-synthetic-session",
-      "message_id": "185e48a8-ff66-4a67-aeaf-307c1d411e8a",
+      "message_id": "0e122486-db6b-49d5-9b58-2e5433cbc616",
       "content": "Conversation success",
       "metadata": {
         "subtype": "success",

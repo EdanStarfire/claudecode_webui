@@ -6,7 +6,7 @@ install cannot interfere) on the version pinned in `backend/docker/proxy/Dockerf
 `--set` options parsed from the shipped `entrypoint.sh`, loads the shipped `addon.py`, and drives
 HTTP requests through it against stub upstreams (a "LiteLLM" and a non-routed server).
 
-Needs `uv`, network access to PyPI (first run only) and a Python 3.11 that uv can provide. When
+Needs `uv`, network access to PyPI (first run only) and a Python 3.13 that uv can provide. When
 they are unavailable the module skips with a reason, unless `PROXY_E2E_REQUIRED=1` (then it fails).
 
 Points the test at other files (used to prove it fails on the PR #2407 code):
@@ -196,7 +196,7 @@ class Stack:
         child_env = dict(os.environ, PYTHONUNBUFFERED="1",
                          PROXY_ROUTED_MAX_BODY_BYTES=str(CAP), **(env or {}))
         self.proc = subprocess.Popen(
-            [uv, "run", "--no-project", "--python", "3.11",
+            [uv, "run", "--no-project", "--python", "3.13",
              "--with", f"mitmproxy=={pinned_mitmproxy_version()}", "--with", "httpx",
              "mitmdump", "--listen-host", "127.0.0.1", "--listen-port", str(self.port),
              "--set", f"confdir={workdir / 'conf'}", "-s", str(workdir / "wrap.py"),
@@ -310,11 +310,11 @@ def uv_bin():
     else:
         try:
             probe = subprocess.run(
-                [uv, "run", "--no-project", "--python", "3.11",
+                [uv, "run", "--no-project", "--python", "3.13",
                  "--with", f"mitmproxy=={pinned_mitmproxy_version()}", "--with", "httpx",
                  "mitmdump", "--version"], capture_output=True, text=True, timeout=280)
             if probe.returncode != 0:
-                reason = f"mitmproxy {pinned_mitmproxy_version()} on Python 3.11 unavailable: " \
+                reason = f"mitmproxy {pinned_mitmproxy_version()} on Python 3.13 unavailable: " \
                          f"{probe.stderr[-300:]}"
         except subprocess.TimeoutExpired:
             reason = "uv timed out preparing mitmproxy (network?)"

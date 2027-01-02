@@ -5806,3 +5806,57 @@ class TestIssue2353RelayHookWiring:
         coordinator.set_sdk_factory(self._factory(captured))
         await coordinator.start_session(session_id)
         assert "pre_tool_hooks" not in captured
+
+
+class TestIssue2763AutoModeUncheckedResult:
+    """CLI >= 2.1.337 ends an auto-mode turn with `is_error: true` when an action could not
+    be checked. The session stays as it is: warning logged, no state transition."""
+
+    @pytest.mark.asyncio
+    async def test_auto_mode_unchecked_result_is_logged_without_transition(
+        self, temp_coordinator, sample_session_config
+    ):
+        coordinator = temp_coordinator
+        session_id = await coordinator.create_session(**sample_session_config)
+        await coordinator.session_manager._update_session_state(session_id, SessionState.ACTIVE)
+        callback = coordinator._create_message_callback(session_id)
+        errors = [
+            "Auto mode could not check some actions Claude tried, so they did not run: Bash. "
+            "[auto_mode_unchecked]"
+        ]
+
+        with patch("backend.message_pipeline.coord_logger") as log:
+            await callback({
+                "type": "result",
+                "content": "",
+                "session_id": session_id,
+                "timestamp": 1234567890.0,
+                "metadata": {
+                    "subtype": "success", "is_error": True, "errors": errors,
+                    "terminal_reason": "completed", "api_error_status": None,
+                },
+            })
+        warnings = [c.args[0] for c in log.warning.call_args_list]
+
+        info = await coordinator.session_manager.get_session_info(session_id)
+        assert info.state == SessionState.ACTIVE
+        assert info.is_processing is False
+        assert any("not a recognized rate-limit signal" in w for w in warnings)
+
+
+def test_issue_2763_permission_update_shapes_serialize():
+    """The updates built in PermissionService from CLI suggestions must pass the SDK's stricter
+    `PermissionUpdate.to_dict` (a ValueError there drops ALL updates of the answer)."""
+    from claude_agent_sdk.types import PermissionRuleValue, PermissionUpdate
+
+    updates = [
+        PermissionUpdate(
+            type="addRules", behavior="allow", destination="session",
+            rules=[PermissionRuleValue(tool_name="Bash", rule_content="")],
+        ),
+        PermissionUpdate(type="setMode", mode="acceptEdits", destination="session"),
+        PermissionUpdate(type="addDirectories", directories=["/tmp/x"], destination="session"),
+    ]
+    dicts = [u.to_dict() for u in updates]
+    assert [d["type"] for d in dicts] == ["addRules", "setMode", "addDirectories"]
+    assert all(d["destination"] == "session" for d in dicts)

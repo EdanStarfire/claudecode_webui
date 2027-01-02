@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [vue()],
   test: {
     globals: true,
+    execArgv: ['--no-experimental-webstorage'],
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.js'],
     include: ['src/**/__tests__/**/*.test.js'],

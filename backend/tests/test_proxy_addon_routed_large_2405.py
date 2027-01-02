@@ -635,9 +635,15 @@ def test_issue_2409_entrypoint_stream_threshold_is_the_cap_and_no_body_size_limi
     assert "PROXY_ROUTED_MAX_BODY_BYTES" in text
 
 
-def test_issue_2409_dockerfile_pins_mitmproxy_for_python_311():
+def test_issue_2409_dockerfile_pins_mitmproxy_for_python_313():
     text = (Path(__file__).parents[1] / "docker" / "proxy" / "Dockerfile").read_text()
-    assert "pipx install mitmproxy==11.0.2" in text
+    assert "pipx install mitmproxy==12.3.2" in text
+    assert "pipx inject mitmproxy httpx==0.29.0" in text
+
+
+def test_issue_2763_entrypoint_does_not_store_streamed_bodies():
+    text = (Path(__file__).parents[1] / "docker" / "proxy" / "entrypoint.sh").read_text()
+    assert "--set store_streamed_bodies" not in text
 
 
 def test_issue_2405_launcher_passes_env_through_to_sidecar():

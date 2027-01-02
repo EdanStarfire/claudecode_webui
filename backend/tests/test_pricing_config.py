@@ -162,11 +162,11 @@ def test_compute_cost_partial_tokens():
 # ---------------------------------------------------------------------------
 
 def test_normalize_alias_sonnet():
-    assert normalize_model_id("sonnet") == "claude-sonnet-5-5"
+    assert normalize_model_id("sonnet") == "claude-sonnet-5-6"
 
 
 def test_normalize_alias_opus():
-    assert normalize_model_id("opus") == "claude-opus-5-5"
+    assert normalize_model_id("opus") == "claude-opus-5-6"
 
 
 def test_normalize_alias_haiku():
@@ -174,7 +174,7 @@ def test_normalize_alias_haiku():
 
 
 def test_normalize_opusplan_alias():
-    assert normalize_model_id("opusplan") == "claude-opus-5-5"
+    assert normalize_model_id("opusplan") == "claude-opus-5-6"
 
 
 def test_normalize_unknown_returns_as_is():
@@ -207,7 +207,8 @@ def test_issue_2725_stored_ids_resolve(stored, canonical):
 
 def test_issue_2725_current_family_priced():
     p = PricingConfig()
-    for model in ("claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
+    for model in ("claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5",
+                  "claude-sonnet-5-5", "claude-haiku-5-5"):
         assert p.get_rates(model)[1] is True
     haiku = p.rates["claude-haiku-5-5"]
     assert (haiku.input, haiku.output, haiku.cache_write, haiku.cache_read) == (0.10, 0.50, 0.125, 0.01)

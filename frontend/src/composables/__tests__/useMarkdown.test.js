@@ -58,3 +58,12 @@ describe('useMarkdownPlugins — task list checkbox integration', () => {
     expect(spans).toEqual([])
   })
 })
+
+describe('useMarkdownPlugins — mermaid fence', () => {
+  it('turns a mermaid fence into a mermaid element carrying the diagram source', async () => {
+    const tree = await parse('```mermaid\ngraph TD\n  A-->B\n```\n', { plugins: useMarkdownPlugins() })
+    const nodes = findNodes(tree.nodes, (n) => n[0] === 'mermaid')
+    expect(nodes).toHaveLength(1)
+    expect(String(nodes[0][1].content)).toContain('A-->B')
+  })
+})

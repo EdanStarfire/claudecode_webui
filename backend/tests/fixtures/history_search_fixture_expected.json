@@ -218,15 +218,15 @@
   "mock-sdk-synthetic": {
    "the": {
     "count": 4,
-    "sha1": "7cf12897df0772868722d4a6af6a7037118515a4"
+    "sha1": "027750806ee23343c7814b34b17ff9a4d19c69c4"
    },
    "tool": {
     "count": 5,
-    "sha1": "a53a1daa9ef633b8174edbe8dbd733be63394821"
+    "sha1": "ef884ce6b01d17012f7213c77987b2cf0d6e1043"
    },
    "read": {
     "count": 3,
-    "sha1": "6e627bb23480538341299b032ab5e943cddc275a"
+    "sha1": "5987bbef3befcb31aefb9232443c40d6394618b8"
    },
    "error": {
     "count": 0,
@@ -234,7 +234,7 @@
    },
    "file": {
     "count": 3,
-    "sha1": "c5bdb5108ffb94963fd1be42731ae3344e26cd3e"
+    "sha1": "97ff9389062b1e0b0018c4bb6ef5abc02f37ce5d"
    },
    "ab": {
     "count": 0,
@@ -254,7 +254,7 @@
    },
    "in": {
     "count": 7,
-    "sha1": "af076975c09332aa1af449c40f5692aca9841c5f"
+    "sha1": "95593f7ec4d84df2477cae22c649b26a9cb2b4b6"
    },
    "hello": {
     "count": 0,
@@ -282,7 +282,7 @@
    },
    "complete": {
     "count": 1,
-    "sha1": "afc42616018ef1849aa52acd5709e6d563cd544d"
+    "sha1": "ac198c5374a18d362539f8bb7328c1f01280c8fc"
    },
    "toolu": {
     "count": 0,
@@ -306,7 +306,7 @@
    },
    "er": {
     "count": 3,
-    "sha1": "43005e7ad830d23ad28571316da6316cc04f5090"
+    "sha1": "6143390c1916cb6ad9bfc1e8cb9d65cde008a593"
    }
   },
   "multi_turn": {

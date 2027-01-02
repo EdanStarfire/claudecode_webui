@@ -14,13 +14,19 @@ dependencies = [
     "uvicorn>=0.24.0",
     "websockets>=12.0",
     "pydantic>=2.5.0",
-    "claude-agent-sdk>=0.2.173",
-    "croniter>=6.0.0",
+    "claude-agent-sdk>=0.2.205",
+    # Issue #2763: croniter 7/8 change the fire times of some valid expressions (for example
+    # `0 0 */5 * 0-6`, `59/15`); re-run the schedule golden tests before raising the cap.
+    "croniter>=8.0.1,<9",
     "keyring>=24.3.0",
     "keyrings.cryptfile>=1.3.9",
-    "litellm[proxy]>=1.50.0,<2.0.0",
+    # Floor = the series the access-log contract test is pinned to. Cap: majors are breaking and
+    # backend/litellm_proxy_manager.py uses private proxy internals (`proxy_server.*`).
+    "litellm[proxy]>=1.116.0,<2.0.0",
     "httpx>=0.27.0",
+    # Cap: mcp 3 is unknown; we use the private `mcp.shared._httpx_utils`.
     "mcp>=2.2.0,<3.0.0",
+    # Cap: slack-sdk 4 is unknown.
     "slack-sdk>=3.33,<4",
     "aiohttp>=3.9",
 ]
@@ -33,7 +39,20 @@ dev = [
 ]
 
 [tool.uv]
-override-dependencies = ["restrictedpython>=8.3"]
+# Issue #2763: litellm[proxy] pulls in the Rust gateway binary (64 MB, opt-in), never used by the
+# embedded proxy. Plus unused optional litellm extras: LDAP SSO, casbin RBAC, SQL/migrations (no DB
+# is configured), OTLP exporters and gRPC (no exporter callback is configured).
+exclude-dependencies = [
+    "litellm-proxy",
+    "ldap3",
+    "casbin",
+    "sqlalchemy",
+    "alembic",
+    "grpcio",
+    "opentelemetry-exporter-otlp",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "opentelemetry-exporter-otlp-proto-http",
+]
 
 [build-system]
 requires = ["hatchling"]
