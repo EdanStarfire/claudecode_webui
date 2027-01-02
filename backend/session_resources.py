@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.mcp.resource_mcp_tools import ResourceMCPTools
+from backend.proxy_events_reader import read_events
 from shared.logging_config import get_logger
 
 from .data_storage import DataStorageManager
@@ -303,13 +304,18 @@ class SessionResources:
 
         Args:
             session_id: Session ID
-            log_type: "http", "dns", or "socks5"
+            log_type: "http", "dns", "socks5" or "events" (issue #1464: access.log and
+                litellm.log merged by time, see ``backend.proxy_events_reader``)
             limit: Maximum number of entries to return (tail-read)
 
         Returns:
             dict with entries, total_lines, and log_type
         """
         session_dir = self.data_dir / "sessions" / session_id
+        if log_type == "events":
+            proxy_dir = session_dir / "docker_claude_data" / "proxy"
+            merged = await asyncio.to_thread(read_events, proxy_dir, limit)
+            return {**merged, "log_type": "events"}
         if log_type == "http":
             log_path = session_dir / "docker_claude_data" / "proxy" / "access.log"
         elif log_type == "socks5":
@@ -332,6 +338,10 @@ class SessionResources:
                     continue
                 try:
                     raw = json.loads(line)
+                    # Issue #1464: access.log also carries socks5/routing events and the cap
+                    # marker; this (legacy) view lists http lines only.
+                    if raw.get("source", "http") != "http" or raw.get("event") == "log_capped":
+                        continue
                     entries.append({
                         "ts": raw.get("ts"),
                         "host": raw.get("host"),

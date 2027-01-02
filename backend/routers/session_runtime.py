@@ -89,9 +89,11 @@ def build_router(webui) -> APIRouter:
         log_type: str = "http",
         limit: int = 200,
     ):
-        """Get proxy log entries for a session (HTTP access log, DNS query log, or SOCKS5 connection log)"""
-        if log_type not in ("http", "dns", "socks5"):
-            raise HTTPException(status_code=400, detail="log_type must be 'http', 'dns', or 'socks5'")
+        """Get proxy log entries for a session (HTTP access log, DNS query log, SOCKS5 connection log, or the merged v2 event stream)"""
+        if log_type not in ("http", "dns", "socks5", "events"):
+            raise HTTPException(
+                status_code=400, detail="log_type must be 'http', 'dns', 'socks5', or 'events'"
+            )
         if not await webui.service.get_session_exists(session_id):
             raise HTTPException(status_code=404, detail="Session not found")
         return await webui.service.get_proxy_logs(session_id, log_type=log_type, limit=limit)
