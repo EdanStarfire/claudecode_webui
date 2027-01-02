@@ -61,17 +61,25 @@
         v-if="row.crossParent"
         type="button"
         class="pf-chip pf-chip-parent"
+        data-pf-name
+        data-tip-icon
         data-pf-no-open
         data-testid="portfolio-cross-parent"
-        :title="`Parent in another project: ${row.crossParent.address}. Open its turn panel`"
+        :data-name-tip="`Parent: ${row.crossParent.address}`"
+        :aria-label="`Parent: ${row.crossParent.address}. Open its turn panel`"
         @click.stop="openCrossParent"
-      >Parent: {{ row.crossParent.address }}</button>
+      ><span class="pf-chip-icon" aria-hidden="true">&#8593;</span><span class="pf-chip-text">Parent: {{ row.crossParent.address }}</span></button>
       <span
         v-if="row.crossChildren"
         class="pf-chip pf-chip-children"
+        data-pf-name
+        data-tip-icon
+        data-tip-always
         data-testid="portfolio-cross-children"
-        :title="`Children in other projects: ${row.crossChildren.map((c) => c.address).join(', ')}`"
-      >{{ row.crossChildren.length }} in other projects<span class="pf-cross-names">: {{ crossChildNames }}</span></span>
+        :data-name-tip="crossChildrenTip"
+        :aria-label="crossChildrenTip"
+        role="img"
+      ><span class="pf-chip-icon" aria-hidden="true">&#8595; {{ row.crossChildren.length }}</span><span class="pf-chip-text">{{ row.crossChildren.length }} in other projects</span></span>
       <span v-if="row.hasChildren" class="pf-children" :title="`${row.childCount} direct, ${row.descendantCount} total descendants`">
         {{ row.childCount }}<span class="pf-children-word">{{ row.childCount === 1 ? ' child' : ' children' }}</span>
       </span>
@@ -191,6 +199,7 @@ function parseMs(v) {
 // without an actions provider (standalone mounts) it still opens the session.
 const rowEl = ref(null)
 const crossChildNames = computed(() => (props.row.crossChildren || []).map((c) => c.address).join(', '))
+const crossChildrenTip = computed(() => `${(props.row.crossChildren || []).length} in other projects: ${crossChildNames.value}`)
 function openCrossParent() {
   if (actions.enabled && props.row.crossParent) actions.turnPanel.open(props.row.crossParent.id, { opener: rowEl.value })
 }
@@ -277,12 +286,24 @@ function onClick(e) {
   color: var(--pf-muted);
 }
 .pf-chip-global { border-style: dashed; }
-.pf-chip-parent { flex: 0 1 auto; min-width: 8ch; max-width: 24ch; background: transparent; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; position: relative; color: var(--pf-text); }
+.pf-session-row .pf-cell-name { container-type: inline-size; container-name: pfname; }
+.pf-chip-parent { flex: none; max-width: none; overflow: visible; background: transparent; font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; position: relative; color: var(--pf-text); }
 .pf-chip-parent:hover,
 .pf-chip-parent:focus-visible { border-color: var(--pf-text); }
-.pf-chip-children { flex: 0 1 auto; min-width: 8ch; max-width: 40ch; }
+.pf-chip-children { flex: none; max-width: none; overflow: visible; }
+.pf-chip-icon { display: none; }
+/* Too narrow for the full text (phones, a narrow Session column): icon only, the tip carries the text */
+@container pfname (max-width: 420px) {
+  .pf-chip-parent,
+  .pf-chip-children { min-width: 0; max-width: none; flex: none; overflow: visible; padding: 0 7px; }
+  .pf-chip-parent .pf-chip-text,
+  .pf-chip-children .pf-chip-text { display: none; }
+  .pf-chip-parent .pf-chip-icon,
+  .pf-chip-children .pf-chip-icon { display: inline; font-weight: 600; }
+}
 @media (pointer: coarse) {
-  .pf-chip-parent::before { content: ''; position: absolute; inset: -14px -4px; }
+  .pf-chip-parent { min-width: 44px; text-align: center; }
+  .pf-chip-parent::before { content: ''; position: absolute; inset: -14px -2px; }
 }
 .pf-children { flex: none; }
 .pf-crown { flex: none; font-size: 13px; color: var(--pf-muted); }
@@ -292,8 +313,7 @@ function onClick(e) {
   .pf-role,
   .pf-crown,
   .pf-children-word,
-  .pf-chip-global,
-  .pf-cross-names { display: none; }
+  .pf-chip-global { display: none; }
   .pf-chip-project { max-width: 9ch; }
 }
 </style>

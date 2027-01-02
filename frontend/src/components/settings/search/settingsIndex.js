@@ -15,7 +15,6 @@ export const settingsIndex = [
   { section: 'summarizer', fieldKey: 'session_count', label: 'Summarizer sessions' },
   { section: 'summarizer', fieldKey: 'show_project', label: 'Show summarizer project' },
   { section: 'summarizer', fieldKey: 'daily_limit', label: 'Summarizer daily job limit' },
-  { section: 'reach-guide', fieldKey: 'guide', label: 'Triage setup guide: one triage agent for several projects' },
   { section: 'summarizer-comparison', fieldKey: 'comparison', label: 'Summary comparison: jobs, totals, Good and Bad marks' },
 
   // Notifications section (NotificationsTab)

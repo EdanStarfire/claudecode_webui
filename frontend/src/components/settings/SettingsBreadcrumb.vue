@@ -20,7 +20,6 @@ const LABELS = {
   '/settings/read-aloud':    'Read Aloud',
   '/settings/summarizer':    'Summarizer',
   '/settings/summarizer-comparison': 'Summary comparison',
-  '/settings/reach-guide': 'Triage setup guide',
   '/settings/mcp-servers':   'MCP Servers',
   '/settings/templates':     'Templates',
   '/settings/profiles':      'Profiles',

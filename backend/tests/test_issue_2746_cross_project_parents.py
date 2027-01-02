@@ -312,22 +312,3 @@ class TestRepair:
 async def test_reach_actions_enum_unchanged():
     assert {a.value for a in Action} == {"view", "info", "message"}
 
-
-class TestExampleTemplates:
-    async def test_created_only_on_request_never_changing_existing_templates(self, world):
-        tm = world.system.template_manager
-        assert not [t for t in await tm.list_templates() if "(example)" in t.name]  # never on its own
-        mine = await tm.create_template("Overseer (example)", {"reach": "project"}, role="mine")
-        async with await client(world) as c:
-            out = (await c.post("/api/templates/examples")).json()
-            assert out == {"created": ["Triage (example)"], "skipped": ["Overseer (example)"]}
-            assert (await c.post("/api/templates/examples")).json()["created"] == []
-        assert (await tm.get_template(mine.template_id)).config["reach"] == "project"  # untouched
-        triage = await tm.get_template_by_name("Triage (example)")
-        assert triage.config["reach"] == "global_tree" and triage.config["reachable_by"] == "anyone"
-
-    async def test_overseer_example_settings(self, world):
-        async with await client(world) as c:
-            await c.post("/api/templates/examples")
-        overseer = await world.system.template_manager.get_template_by_name("Overseer (example)")
-        assert overseer.config["reach"] == "global_tree"

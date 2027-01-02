@@ -106,7 +106,7 @@ Code: `components/portfolio/`, `composables/usePortfolio*.js`, `utils/portfolio*
 
 **Agent reach** (#2745, area `reach`: `ReachSection`, `OptionListWidget`, `ReachPickerWidget`, `ReachPanel`; project `Reachable by` in `ProjectEditModal`): one line per option, the prompt-injection warning in the `reach` field description; `ReachPanel` reads `GET /api/sessions/{id}/reach`; `CommCard` shows an origin badge.
 
-**Parents across projects** (#2746): the parent picker is `utils/parentTargets.js` (every project, refused entries stay visible with the reason); Portfolio rows stay top-level with `crossParent` / `crossChildren` (`agentAddress` labels, `portfolioHierarchy.js`); the delete dialog lists `cross_project_children`; guide page `/settings/reach-guide`.
+**Parents across projects** (#2746): the parent picker is `utils/parentTargets.js` (every project, refused entries stay visible with the reason); Portfolio rows stay top-level with `crossParent` / `crossChildren` (`agentAddress` labels, `portfolioHierarchy.js`); the chips go icon-only by a container query on the name cell (tip via `data-tip-icon`, `usePortfolioNameTip`); the delete dialog lists `cross_project_children`.
 
 **Summary comparison** (#2724, `/settings/summarizer-comparison`, `SummarizerComparison.vue`, store `summarizer`): text interpolated only; row and ask marks optimistic; hosts the turn panel (`routeName:'settings-summarizer-comparison'`), Open turn if `link`; Unmarked is server-side, a newly marked row stays until refresh; input/output only with `debug`.
 

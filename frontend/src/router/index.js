@@ -183,11 +183,6 @@ const routes = [
     component: SettingsLayout
   },
   {
-    path: '/settings/reach-guide',
-    name: 'settings-reach-guide',
-    component: SettingsLayout
-  },
-  {
     path: '/settings/providers',
     name: 'settings-providers',
     component: SettingsLayout

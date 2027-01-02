@@ -11,7 +11,9 @@ import { applyThemeOnLoad, currentTheme, type Theme } from './helpers/contrast';
 const SHOTS_DIR = process.env.E2E_SHOTS_DIR;
 const VIEWPORTS = [
   { name: '1440x900', size: { width: 1440, height: 900 } },
+  { name: '768x1024', size: { width: 768, height: 1024 } },
   { name: '390x844', size: { width: 390, height: 844 } },
+  { name: '360x740', size: { width: 360, height: 740 } },
 ];
 const THEME_SET: readonly Theme[] = SHOTS_DIR ? ['light', 'dark'] : ['light'];
 const VP_SET = SHOTS_DIR ? VIEWPORTS : [VIEWPORTS[0]];
@@ -101,19 +103,82 @@ test('the owner sets, changes and clears a parent in another project through the
   await context.close();
 });
 
-test('the Portfolio keeps the session a top-level row with a Parent label that opens the parent, and the parent names its children', async ({ browser }) => {
+test('the Portfolio keeps the session a top-level row with a Parent chip that opens the parent, and the parent names its children', async ({ browser }) => {
   await seed();
   await setParent('Alerts/Overseer', 'Ops/Triage');
   await setParent('Reviews/Overseer', 'Ops/Triage');
   const { context, page } = await open(browser, 'light', VIEWPORTS[0].size, '/portfolio');
   const child = rowOf(page, ids['Alerts/Overseer']);
-  await expect(child.getByTestId('portfolio-cross-parent')).toContainText('Parent: ops/triage', { timeout: 20_000 });
+  const chip = child.getByTestId('portfolio-cross-parent');
+  await expect(chip).toHaveAttribute('aria-label', /Parent: ops\/triage/, { timeout: 20_000 });
   const parent = rowOf(page, ids['Ops/Triage']);
-  await expect(parent.getByTestId('portfolio-cross-children')).toContainText('2 in other projects');
-  await expect(parent.getByTestId('portfolio-cross-children')).toContainText('alerts/overseer');
-  await child.getByTestId('portfolio-cross-parent').click();
+  const kids = parent.getByTestId('portfolio-cross-children');
+  await expect(kids).toHaveAttribute('aria-label', /2 in other projects: .*alerts\/overseer.*reviews\/overseer/);
+  await chip.click();
   await expect(page.getByTestId('turn-panel')).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`panel=${ids['Ops/Triage']}`));
+  await context.close();
+});
+
+test('narrow Session column: icon only with a tooltip on hover and on keyboard focus, never a truncated label', async ({ browser }) => {
+  await seed();
+  await setParent('Alerts/Overseer', 'Ops/Triage');
+  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size, '/portfolio');
+  const chip = rowOf(page, ids['Alerts/Overseer']).getByTestId('portfolio-cross-parent');
+  await expect(chip).toBeVisible({ timeout: 20_000 });
+  await expect(chip.locator('.pf-chip-icon')).toBeVisible();
+  await expect(chip.locator('.pf-chip-text')).toBeHidden();
+  await chip.hover();
+  await expect(page.getByTestId('portfolio-name-tip-name')).toHaveText('Parent: ops/triage');
+  await page.mouse.move(700, 600);
+  await expect(page.getByTestId('portfolio-name-tip')).toBeHidden();
+  await chip.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('portfolio-name-tip-name')).toHaveText('Parent: ops/triage');
+  // the chip does not overlap the row menu
+  const menu = rowOf(page, ids['Alerts/Overseer']).getByTestId('portfolio-menu-button');
+  const [a, b] = [await chip.boundingBox(), await menu.boundingBox()];
+  expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + 0.5);
+  await context.close();
+});
+
+test('wide Session column: the full label shows untruncated', async ({ browser }) => {
+  await seed();
+  await setParent('Alerts/Overseer', 'Ops/Triage');
+  const context = await browser.newContext({ viewport: VIEWPORTS[0].size });
+  await context.addInitScript(() => localStorage.setItem('webui-portfolio-name-w-desktop', '560'));
+  const page = await context.newPage();
+  await page.goto('/#/portfolio');
+  const chip = rowOf(page, ids['Alerts/Overseer']).getByTestId('portfolio-cross-parent');
+  await expect(chip.locator('.pf-chip-text')).toBeVisible({ timeout: 20_000 });
+  await expect(chip.locator('.pf-chip-text')).toHaveText('Parent: ops/triage');
+  expect(await chip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(chip.locator('.pf-chip-icon')).toBeHidden();
+  await context.close();
+});
+
+test('touch: the chip is a 44 px target that opens the parent and does not overlap the row menu', async ({ browser }) => {
+  await seed();
+  await setParent('Alerts/Overseer', 'Ops/Triage');
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.goto('/#/portfolio');
+  const row = rowOf(page, ids['Alerts/Overseer']);
+  const chip = row.getByTestId('portfolio-cross-parent');
+  await expect(chip).toBeVisible({ timeout: 20_000 });
+  await expect(chip.locator('.pf-chip-text')).toBeHidden();
+  const target = await chip.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const pseudo = getComputedStyle(el, '::before');
+    const top = parseFloat(pseudo.top) || 0, bottom = parseFloat(pseudo.bottom) || 0;
+    return { h: r.height - top - bottom, w: r.width };
+  });
+  expect(target.h).toBeGreaterThanOrEqual(44);
+  const [a, b] = [await chip.boundingBox(), await row.getByTestId('portfolio-menu-button').boundingBox()];
+  expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + 0.5);
+  await chip.tap();
+  await expect(page.getByTestId('turn-panel')).toBeVisible();
   await context.close();
 });
 
@@ -135,33 +200,11 @@ test('the delete dialog names the children of other projects and deleting the pa
   expect((await session('Alerts/Ticket 1')).parent_overseer_id).toBe(ids['Alerts/Overseer']);  // own-project children untouched
 });
 
-test('the guide explains the setup and creates the example templates only on request', async ({ browser }) => {
-  const api = await getApi();
-  for (const t of (await (await api.get('/api/templates')).json()).templates ?? []) {
-    if (String(t.name).endsWith('(example)')) await api.delete(`/api/templates/${t.template_id}`);
-  }
-  const { context, page } = await open(browser, 'light', VIEWPORTS[0].size, '/settings/reach-guide');
-  await expect(page.getByTestId('reach-guide')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('reach-guide-table')).toContainText('Global tree');
-  expect(((await (await api.get('/api/templates')).json()).templates as any[]).some((t) => String(t.name).endsWith('(example)'))).toBe(false);
-  await page.getByTestId('reach-guide-create').click();
-  await expect(page.getByTestId('reach-guide-result')).toContainText('Triage (example)');
-  await page.getByTestId('reach-guide-create').click();
-  await expect(page.getByTestId('reach-guide-result')).toContainText('Already there');
-  await context.close();
-  for (const t of (await (await api.get('/api/templates')).json()).templates ?? []) {
-    if (String(t.name).endsWith('(example)')) await api.delete(`/api/templates/${t.template_id}`);
-  }
-});
-
-test('360 px: the Portfolio row label and the guide do not scroll sideways', async ({ browser }) => {
+test('360 px: the Portfolio row label does not scroll sideways', async ({ browser }) => {
   await seed();
   await setParent('Alerts/Overseer', 'Ops/Triage');
   const { context, page } = await open(browser, 'light', { width: 360, height: 740 }, '/portfolio');
   await expect(rowOf(page, ids['Alerts/Overseer']).getByTestId('portfolio-cross-parent')).toBeVisible({ timeout: 20_000 });
-  expect(await noHScroll(page)).toBe(true);
-  await page.goto('/#/settings/reach-guide');
-  await expect(page.getByTestId('reach-guide')).toBeVisible();
   expect(await noHScroll(page)).toBe(true);
   await context.close();
 });
@@ -177,6 +220,12 @@ for (const theme of THEME_SET) {
       await expect(rowOf(pf.page, ids['Alerts/Overseer']).getByTestId('portfolio-cross-parent')).toBeVisible({ timeout: 20_000 });
       await pf.page.waitForTimeout(400);
       await shot(pf.page, theme, vp.name, '01-portfolio-parent-label-and-children');
+      // the tooltip of the icon-only chip (hover; a keyboard focus shows the same tip)
+      await rowOf(pf.page, ids['Alerts/Overseer']).getByTestId('portfolio-cross-parent').hover();
+      await expect(pf.page.getByTestId('portfolio-name-tip')).toBeVisible();
+      await pf.page.waitForTimeout(200);
+      await shot(pf.page, theme, vp.name, '05-chip-tooltip');
+      await pf.page.mouse.move(5, 5);
       // 2. the parent picker
       const m = await openManage(pf.page, 'Reviews/Overseer');
       await m.getByText('Move to new parent…').click();
@@ -192,12 +241,6 @@ for (const theme of THEME_SET) {
       await pf.page.waitForTimeout(300);
       await shot(pf.page, theme, vp.name, '03-delete-dialog-cross-project-children');
       await pf.context.close();
-      // 4. the help page
-      const g = await open(browser, theme, vp.size, '/settings/reach-guide');
-      await expect(g.page.getByTestId('reach-guide')).toBeVisible({ timeout: 20_000 });
-      await g.page.waitForTimeout(300);
-      await shot(g.page, theme, vp.name, '04-help-page');
-      await g.context.close();
     });
   }
 }
