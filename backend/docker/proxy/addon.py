@@ -66,6 +66,22 @@ from pathlib import Path
 import httpx
 from mitmproxy import ctx, http, tcp
 
+
+def _load_access_events():
+    """Issue #1464: the unified event schema sits next to this file (the image copies both).
+
+    The script directory goes on sys.path so it imports however the addon was loaded.
+    """
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import access_events as module
+
+    return module
+
+
+access_events = _load_access_events()
+
 # ---------------------------------------------------------------------------
 # Configuration constants
 # ---------------------------------------------------------------------------
@@ -689,6 +705,38 @@ def _path_no_query(flow) -> str:
     return flow.request.path.split("?", 1)[0].split("#", 1)[0]
 
 
+def _file_size(fh) -> int:
+    try:
+        return os.fstat(fh.fileno()).st_size
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def _response_bytes(response) -> int | None:
+    """Response size in bytes, or None when unknown (a streamed body has no buffered content)."""
+    if response is None:
+        return None
+    try:
+        content = response.content
+    except ValueError:
+        content = None
+    if content is not None:
+        return len(content)
+    return _content_length(response.headers)
+
+
+def _latency_ms(flow) -> int | None:
+    """Request start to response end in ms (now, for a synthetic response), else None."""
+    start = getattr(flow.request, "timestamp_start", None)
+    response = flow.response
+    end = getattr(response, "timestamp_end", None) if response else None
+    if not isinstance(end, (int, float)):
+        end = time.time() if response else None
+    if not isinstance(start, (int, float)) or end is None:
+        return None
+    return max(0, round((end - start) * 1000))
+
+
 def _open_log(path: Path, **kwargs):
     """Open a sidecar log for append; a permission problem degrades to no log, never a crash."""
     try:
@@ -718,6 +766,8 @@ class ProxyAddon:
     _routing_refresh_warned: bool = False
     _routing_refresh_lock: asyncio.Lock | None = None
     _diag_log_file = None
+    _log_cap: access_events.LogCap | None = None  # issue #1464 size cap of access.log
+    _log_errors = 0
     _buffer_slots: asyncio.Semaphore | None = None  # issue #2405 (created lazily on the loop)
 
     def __init__(self):
@@ -840,7 +890,9 @@ class ProxyAddon:
                 {"Content-Type": "application/json"},
             )
             flow.metadata["denied"] = True
-            self._write_access_log(flow, allowed=False)
+            self._write_access_log(
+                flow, allowed=False, event="deny", deny_reason="not_allowlisted"
+            )
             return
 
         credential_used = None
@@ -988,6 +1040,9 @@ class ProxyAddon:
     def error(self, flow: http.HTTPFlow) -> None:
         """Flow error (e.g. client disconnected mid-upload): never leak a buffer slot."""
         self._release_buffer_slot(flow)
+        if not flow.metadata.get("access_logged"):
+            # Upstream error / timeout / client disconnect: the error text is never logged.
+            self._write_access_log(flow, allowed=True, event="error", error_code="flow_error")
         self._capture_flow(flow)
 
     def _fail_rewrite(self, flow: http.HTTPFlow, status: int, code: str, message: str) -> None:
@@ -1012,7 +1067,7 @@ class ProxyAddon:
         )
         self._write_diag(f"routed request refused: {status} {code}: {message}")
         ctx.log.warn(f"[proxy] routed request refused: {status} {code}")
-        self._write_access_log(flow, allowed=True)
+        self._write_access_log(flow, allowed=True, event="error", error_code=code)
 
     def _rewrite_routed_request(self, flow: http.HTTPFlow) -> tuple[int, str, str] | None:
         """Mandatory model rewrite for routed flows. Returns (status, code, message) on failure."""
@@ -1452,26 +1507,74 @@ class ProxyAddon:
         flow: http.HTTPFlow,
         allowed: bool,
         credential_used: str | None = None,
+        event: str | None = None,
+        deny_reason: str | None = None,
+        error_code: str | None = None,
     ) -> None:
+        """One unified v2 ``http`` event (issue #1464) carrying the legacy v1 fields as well."""
         if not self._log_file:
             return
-        entry = {
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "session_id": self._session_id,
-            "scheme": flow.request.scheme,
-            "host": flow.request.pretty_host,
-            "port": flow.request.port,
-            "method": flow.request.method,
-            "path": self._scrub_text(_path_no_query(flow)),
-            "status": flow.response.status_code if flow.response else 0,
-            "bytes": len(flow.response.content) if flow.response and flow.response.content else 0,
-            "allowed": allowed,
-            "credential_used": credential_used,
-            "routed_via_litellm": flow.metadata.get("routed_via_litellm", False),
-            "original_host": flow.metadata.get("original_host", flow.request.pretty_host),
-            "rewrite_failed": flow.metadata.get("rewrite_failed"),
-        }
-        self._log_file.write(json.dumps(entry) + "\n")
+        try:
+            flow.metadata["access_logged"] = True
+            routed = bool(flow.metadata.get("routed_via_litellm", False))
+            rewrite = flow.metadata.get("model_rewrite")
+            alias = rewrite[1] if routed and rewrite else None
+            response = flow.response
+            self._emit(
+                source="http",
+                event=event or ("allow" if allowed else "deny"),
+                original_host=flow.metadata.get("original_host", flow.request.pretty_host),
+                rewritten_host=f"{flow.request.host}:{flow.request.port}" if routed else None,
+                routed_via_litellm=routed,
+                scheme=flow.request.scheme,
+                port=flow.request.port,
+                method=flow.request.method,
+                path=self._scrub_text(_path_no_query(flow)),
+                status=response.status_code if response else None,
+                bytes=_response_bytes(response),
+                latency_ms=_latency_ms(flow),
+                credential_used=credential_used,
+                litellm_model=alias,
+                catalog_entry=access_events.catalog_entry_of(alias),
+                deny_reason=deny_reason,
+                error_code=error_code,
+                host=flow.request.pretty_host,
+                allowed=allowed,
+                rewrite_failed=flow.metadata.get("rewrite_failed"),
+            )
+        except Exception as exc:  # logging never breaks a proxied request
+            self._note_log_failure(exc)
+
+    def _emit(self, **fields) -> None:
+        """Append one event to access.log: capped, single write, failures never propagate."""
+        fh = self._log_file
+        if not fh:
+            return
+        try:
+            fields.setdefault("session_id", self._session_id)
+            line = access_events.serialize_event(access_events.build_event(**fields))
+            cap = self._log_cap
+            if cap is None:
+                cap = self._log_cap = access_events.LogCap(initial_size=_file_size(fh))
+            verdict = cap.admit(len(line.encode("utf-8")))
+            if verdict == "drop":
+                return
+            if verdict == "cap":
+                line = access_events.serialize_event(access_events.build_event(
+                    source=fields["source"], event="log_capped", session_id=self._session_id,
+                    allowed=True,  # legacy readers must not show the marker as a block
+                ))
+                cap.account(len(line.encode("utf-8")))
+            fh.write(line)
+        except Exception as exc:  # OSError (disk full, permissions) and anything unexpected
+            self._note_log_failure(exc)
+
+    def _note_log_failure(self, exc: Exception) -> None:
+        """Count the failure; warn once on stderr with the exception class only."""
+        self._log_errors += 1
+        if self._log_errors == 1:
+            print(f"[proxy] access.log write failed: {exc.__class__.__name__}; "
+                  "further failures are not reported", file=sys.stderr)
 
     def _write_socks5_log(
         self,

@@ -48,6 +48,7 @@ RUN curl -fsSL "https://github.com/coredns/coredns/releases/download/v${COREDNS_
 COPY allowlist.json /etc/proxy/allowlist.json
 COPY Corefile /etc/coredns/Corefile
 COPY addon.py /etc/proxy/addon.py
+COPY access_events.py /etc/proxy/access_events.py
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

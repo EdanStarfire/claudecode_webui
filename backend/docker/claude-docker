@@ -309,7 +309,7 @@ if [ -n "$PROXY_IMAGE" ]; then
     # Issue #2405: pass the routed-body tuning knobs through to the sidecar when set in the
     # launcher environment (unset = addon/entrypoint defaults). Values are validated there.
     PROXY_ROUTED_FLAGS=""
-    for _v in PROXY_ROUTED_MAX_BODY_BYTES PROXY_ROUTED_BUFFER_CONCURRENCY PROXY_ROUTED_BUFFER_WAIT_SECONDS; do
+    for _v in PROXY_ROUTED_MAX_BODY_BYTES PROXY_ROUTED_BUFFER_CONCURRENCY PROXY_ROUTED_BUFFER_WAIT_SECONDS PROXY_ACCESS_LOG_MAX_BYTES; do
         if [ -n "${!_v:-}" ]; then
             PROXY_ROUTED_FLAGS="$PROXY_ROUTED_FLAGS -e $_v=${!_v}"
         fi
