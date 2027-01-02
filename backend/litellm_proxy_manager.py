@@ -69,12 +69,15 @@ class LiteLLMProxyManager:
         *,
         config_file: Path | None = None,
         backend_id: str = DEFAULT_BACKEND_ID,
+        sessions_dir: Path | None = None,
     ):
         self._catalog_manager = catalog_manager
         self._vault = vault
         self._port = port
         self._config_file = config_file
         self._backend_id = backend_id
+        self._sessions_dir = sessions_dir  # issue #1464: where litellm.log lands (None = no log)
+        self._access_writer = None
         # Issue #2268 AC8: composite-keyed so a future multi-backend-per-process
         # model (#1818) wouldn't need to touch this file's internals — the
         # backend_id component is always self._backend_id, never passed per-call.
@@ -137,6 +140,7 @@ class LiteLLMProxyManager:
         self._server = None
         self._server_task = None
         self._running = False
+        await self._stop_access_log()
         legion_logger.info("LiteLLM proxy stopped")
 
     async def rebuild(self) -> None:
@@ -281,6 +285,43 @@ class LiteLLMProxyManager:
 
     # ── Internal ───────────────────────────────────────────────────────────
 
+    def _start_access_log(self, litellm) -> None:
+        """Issue #1464: per-session ``litellm.log``. Best effort: never stops the proxy starting."""
+        sessions_dir = getattr(self, "_sessions_dir", None)
+        if sessions_dir is None:
+            return
+        try:
+            from backend.litellm_access_log import (
+                AccessLogCallback,
+                AccessLogWriter,
+                set_active_writer,
+            )
+
+            writer = getattr(self, "_access_writer", None)
+            if writer is None:
+                writer = self._access_writer = AccessLogWriter(sessions_dir)
+            writer.start()
+            set_active_writer(writer)
+            # litellm.callbacks is process-global and survives rebuild(): register once. The
+            # callback reads the active writer, so a later manager instance is picked up too.
+            if not any(isinstance(cb, AccessLogCallback) for cb in litellm.callbacks):
+                litellm.callbacks.append(AccessLogCallback())
+        except Exception as exc:
+            legion_logger.warning(f"LiteLLM access log disabled: {exc.__class__.__name__}")
+
+    async def _stop_access_log(self) -> None:
+        writer = getattr(self, "_access_writer", None)
+        if writer is None:
+            return
+        try:
+            from backend.litellm_access_log import get_active_writer, set_active_writer
+
+            if get_active_writer() is writer:
+                set_active_writer(None)
+            await writer.stop()
+        except Exception as exc:
+            legion_logger.warning(f"LiteLLM access log stop failed: {exc.__class__.__name__}")
+
     def _disable_openai_responses_ct_api(self) -> bool:
         """Read the feature flag from disk on every call.
 
@@ -360,6 +401,7 @@ class LiteLLMProxyManager:
         _ps.llm_model_list = model_list
         _ps.user_custom_auth = self.auth_callback
         litellm.telemetry = False
+        self._start_access_log(litellm)
 
         # Ensure the /v1/messages route is always registered. LiteLLM uses a
         # lazy-loading middleware (LazyFeatureMiddleware) that imports and

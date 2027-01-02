@@ -67,7 +67,7 @@ def scrub_state_for_archive(state: dict) -> dict:
     return out
 
 
-_PROXY_LOG_NAMES = ("access.log", "dns.log", "socks5.log", "dropped.log")
+_PROXY_LOG_NAMES = ("access.log", "dns.log", "socks5.log", "dropped.log", "litellm.log")
 
 
 def _safe_child_path(parent_dir: Path, filename: str) -> Path | None:
