@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { listRawFixtureNames, loadRawFixture, normalizeForComparison, assertGeneratedFixturesFresh } from './helpers/fixtureEquivalence'
 import { scaleRestHistoryMessages } from './helpers/scaleFixture'
@@ -19,6 +19,10 @@ import { resolveMessageId } from '@/search/messageSearch'
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn() }))
 vi.mock('@/utils/api', () => ({ api: apiMock, getAuthToken: vi.fn().mockReturnValue(null) }))
 vi.mock('@/composables/useNotifications', () => ({ notify: vi.fn() }))
+
+// The first import of the message store transforms its whole module graph (seconds when cold);
+// do it once here so no test's 5 s timeout pays for it.
+beforeAll(async () => { await import('@/stores/message') }, 60000)
 
 const SID = 'sess-island-eq'
 const sig = () => new AbortController().signal
