@@ -1,7 +1,7 @@
 # Development environment for Claude WebUI
 #
 # Extends the base claude-code image concept with development tooling:
-# UV (Python package manager), Node.js 22 LTS, Chromium for headless testing,
+# UV (Python package manager), Node.js 26 LTS, Chromium for headless testing,
 # and GitHub CLI (gh) for GitHub operations.
 #
 # Build:
@@ -47,8 +47,8 @@
 #     and the entrypoint warns at container start.
 #   - System apt chromium (/usr/bin/chromium): used by @playwright/cli via
 #     ~/.playwright/cli.config.json executablePath (Layer 5b).
-#   apt packages are deliberately left unpinned (bookworm security updates;
-#   version pins break rebuilds). Node (nodesource 22.x) follows the major.
+#   apt packages are deliberately left unpinned (trixie security updates;
+#   version pins break rebuilds). Node (nodesource 26.x) follows the major.
 #
 # Rollback (owner step): before rebuilding, keep the previous image with
 #   docker tag claudecode-webui-dev:local claudecode-webui-dev:previous
@@ -67,7 +67,7 @@
 
 # Pinned to a dated tag for reproducible rebuilds (bump deliberately; a digest
 # pin would be stricter but cannot be verified without docker).
-ARG DEBIAN_TAG=bookworm-20261104-slim
+ARG DEBIAN_TAG=trixie-20261218-slim
 FROM debian:${DEBIAN_TAG}
 
 # ---------- Layer 1: System packages (rarely changes) ----------
@@ -85,11 +85,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     bubblewrap \
     netcat-openbsd
 
-# ---------- Layer 2: Node.js 22 LTS via nodesource (rarely changes) ----------
+# ---------- Layer 2: Node.js 26 LTS via nodesource (rarely changes) ----------
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean && \
-    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    curl -fsSL https://deb.nodesource.com/setup_26.x | bash - \
     && apt-get install -y --no-install-recommends nodejs
 
 # ---------- Layer 3: Chromium for headless browser testing (rarely changes) ----------
@@ -114,7 +114,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get update && apt-get install -y --no-install-recommends gh
 
 # ---------- Layer 4b: Playwright CLI (global, run as root before user switch) ----------
-ARG PLAYWRIGHT_CLI_VERSION=0.1.24
+ARG PLAYWRIGHT_CLI_VERSION=0.1.27
 RUN --mount=type=cache,target=/root/.npm,sharing=locked \
     npm install -g @playwright/cli@${PLAYWRIGHT_CLI_VERSION}
 
@@ -139,7 +139,7 @@ RUN mkdir -p /home/claude/.playwright && \
     > /home/claude/.playwright/cli.config.json
 
 # ---------- Layer 6: UV Python package manager ----------
-ARG UV_VERSION=0.13.8
+ARG UV_VERSION=0.14.0
 RUN curl -fsSL https://astral.sh/uv/${UV_VERSION}/install.sh | bash
 ENV PATH="/home/claude/.local/bin:${PATH}"
 
@@ -168,7 +168,7 @@ ENV PATH="/home/claude/.local/bin:${PATH}"
 # Drift caveat: when pyproject.toml/uv.lock change, the runtime `uv sync`
 # will pull/build the delta online; rebuild the image to refresh the
 # baseline.
-ENV UV_NATIVE_TLS=1
+ENV UV_TLS_CA_STORE=system
 ENV UV_CACHE_DIR=/home/claude/.cache/uv
 ENV UV_LINK_MODE=copy
 ENV UV_PROJECT_ENVIRONMENT=/home/claude/.venvs/project

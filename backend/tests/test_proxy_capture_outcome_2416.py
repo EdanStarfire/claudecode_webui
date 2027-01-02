@@ -1,7 +1,7 @@
 """Issue #2416: outcome tests for the Docker proxy's traffic capture and output, on a REAL mitmproxy.
 
 Same harness idea as ``test_proxy_mitmproxy_outcome_2409.py``: ``mitmdump`` runs as a subprocess on
-the version pinned in ``backend/docker/proxy/Dockerfile`` (via ``uv run --python 3.11``), with the
+the version pinned in ``backend/docker/proxy/Dockerfile`` (via ``uv run --python 3.13``), with the
 ``--set`` options parsed from the shipped ``entrypoint.sh`` and the shipped ``addon.py`` loaded.
 Stub upstream and WebUI servers serve known secrets. Asserts:
 
@@ -71,7 +71,7 @@ def pinned_mitmproxy_version() -> str:
 
 
 def _uv_cmd(uv: str, *tail: str) -> list[str]:
-    return [uv, "run", "--no-project", "--python", "3.11",
+    return [uv, "run", "--no-project", "--python", "3.13",
             "--with", f"mitmproxy=={pinned_mitmproxy_version()}", "--with", "httpx", *tail]
 
 
@@ -306,7 +306,7 @@ def uv_bin():
             probe = subprocess.run(_uv_cmd(uv, "mitmdump", "--version"), capture_output=True,
                                    text=True, timeout=280)
             if probe.returncode != 0:
-                reason = f"mitmproxy {pinned_mitmproxy_version()} on Python 3.11 unavailable: " \
+                reason = f"mitmproxy {pinned_mitmproxy_version()} on Python 3.13 unavailable: " \
                          f"{probe.stderr[-300:]}"
         except subprocess.TimeoutExpired:
             reason = "uv timed out preparing mitmproxy (network?)"

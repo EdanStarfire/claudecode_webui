@@ -240,6 +240,10 @@ describe('Completed section collapsed (issue #2698)', () => {
   })
 
   it('DOM order is Blocking, Your next actions, Unread, Waiting, Schedule health, Completed with one column', async () => {
+    // jsdom >= 27 implements matchMedia (innerWidth 1024 matches the two-column query): force the narrow layout
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }))
     const r = await setup({})
     const kinds = [...r.container.querySelectorAll('[data-testid^="aag-section-"]')].map((n) => n.getAttribute('data-testid').slice(12))
     expect(kinds).toEqual(['blocking', 'next-actions', 'unread', 'waiting', 'schedule-health', 'completed'])

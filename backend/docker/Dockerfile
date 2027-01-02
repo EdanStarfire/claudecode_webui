@@ -1,4 +1,6 @@
-FROM debian:bookworm-slim
+# Pinned to a dated tag for reproducible rebuilds (bump deliberately).
+ARG DEBIAN_TAG=trixie-20261218-slim
+FROM debian:${DEBIAN_TAG}
 
 # Install only what's needed: curl for downloading, git for claude operations,
 # ca-certificates for HTTPS, and basic tools claude might want to use

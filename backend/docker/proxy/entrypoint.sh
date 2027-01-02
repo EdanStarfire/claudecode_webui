@@ -287,8 +287,8 @@ fi
 # overridden from a hook, which is why a per-request override failed. addon.py streams NON-routed
 # bodies over 1 MiB itself (requestheaders / responseheaders). There is deliberately NO
 # body_size_limit: it also rejects large non-routed downloads/uploads. A Content-Length above the cap
-# is answered 413 by the addon. store_streamed_bodies is a no-op on mitmproxy 11.0.2 (option added
-# in 12.x; the unknown --set is accepted silently), kept for a later bump.
+# is answered 413 by the addon. store_streamed_bodies stays at its default
+# (false) so streamed bodies are not retained in memory.
 ROUTED_MAX_BODY_BYTES="${PROXY_ROUTED_MAX_BODY_BYTES:-67108864}"
 case "$ROUTED_MAX_BODY_BYTES" in
     ''|*[!0-9]*|0) ROUTED_MAX_BODY_BYTES=67108864 ;;
@@ -303,7 +303,6 @@ PYTHONUNBUFFERED=1 setpriv --reuid=9999 --regid=9999 --clear-groups \
     -s /etc/proxy/addon.py \
     --set block_global=false \
     --set stream_large_bodies="$ROUTED_MAX_BODY_BYTES" \
-    --set store_streamed_bodies=true \
     --set connection_strategy=lazy \
     $MITM_EXTRA_ARGS &
 MITM_PID=$!
