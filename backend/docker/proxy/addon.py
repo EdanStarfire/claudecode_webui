@@ -1374,52 +1374,71 @@ class ProxyAddon:
         )
         self._capture_flow(flow)
 
-    def tcp_start(self, flow: tcp.TCPFlow) -> None:
-        """SOCKS5 allowlist enforcement for non-HTTP TCP connections (issue #1052).
+    def _tcp_decision(self, addr, missing: bool = False) -> tuple[bool, str, int, str]:
+        """The one allowlist decision for non-HTTP TCP: (allowed, host, port, reason).
 
-        Called by mitmproxy after the SOCKS5 CONNECT handshake, before connecting
-        to the upstream server. Enforces the same allowlist as HTTP/HTTPS:
-          - IP-literal destinations are always rejected (fail-closed).
-          - Hostname destinations must match the in-memory allowed_domains set.
-        All decisions are logged to socks5.log.
+        IP-literal destinations are always rejected (fail-closed); hostnames must match the
+        in-memory allowed_domains set.
         """
-        try:
-            addr = flow.server_conn.address
-        except AttributeError:
-            # Destination metadata unavailable — fail-closed.
-            ctx.log.warn("[proxy:socks5] Missing server_conn.address — killing flow")
-            self._write_socks5_log(host="unknown", port=0, allowed=False, reason="no_address")
-            flow.kill()
-            return
-
+        if missing:
+            return False, "unknown", 0, "no_address"
         if not addr:
-            ctx.log.warn("[proxy:socks5] Empty server address — killing flow")
-            self._write_socks5_log(host="unknown", port=0, allowed=False, reason="empty_address")
-            flow.kill()
-            return
-
+            return False, "unknown", 0, "empty_address"
         host = addr[0] if isinstance(addr, (tuple, list)) else str(addr)
         port = addr[1] if isinstance(addr, (tuple, list)) and len(addr) > 1 else 0
-
-        # Reject IP literals unconditionally — SOCKS5 should only be used for
-        # named hosts (SSH via git/ssh, not raw IP connections).
         try:
             ipaddress.ip_address(host)
-            ctx.log.warn(f"[proxy:socks5] DENY IP literal {host}:{port}")
-            self._write_socks5_log(host=host, port=port, allowed=False, reason="ip_literal")
-            flow.kill()
-            return
+            return False, host, port, "ip_literal"
         except ValueError:
-            pass  # not an IP — continue to hostname check
-
+            pass
         if not self._is_allowed(host):
-            ctx.log.warn(f"[proxy:socks5] DENY {host}:{port} (not in allowlist)")
-            self._write_socks5_log(host=host, port=port, allowed=False, reason="not_allowlisted")
+            return False, host, port, "not_allowlisted"
+        return True, host, port, "ok"
+
+    def server_connect(self, data) -> None:
+        """SOCKS5 allowlist enforcement (issue #2764).
+
+        ``flow.kill()`` in ``tcp_start`` does not stop a SOCKS5 connection; setting
+        ``data.server.error`` before mitmproxy connects does. Only SOCKS5 connections are decided
+        here (the destination is the name the client asked for); HTTP(S) is enforced in
+        ``requestheaders``. One socks5.log line and one unified event per attempt.
+        """
+        if getattr(data.client.proxy_mode, "type_name", None) != "socks5":
+            return
+        allowed, host, port, reason = self._tcp_decision(data.server.address)
+        self._write_socks5_log(host=host, port=port, allowed=allowed, reason=reason)
+        if allowed:
+            ctx.log.info(f"[proxy:socks5] ALLOW {host}:{port}")
+            return
+        ctx.log.warn(f"[proxy:socks5] DENY {host}:{port} ({reason})")
+        data.server.error = f"blocked by the proxy allowlist ({reason})"
+
+    def tcp_start(self, flow: tcp.TCPFlow) -> None:
+        """Allowlist decision for non-HTTP TCP flows outside SOCKS5 (transparent mode).
+
+        SOCKS5 flows were already decided (and blocked) in ``server_connect``. Here the decision
+        is logged and ``flow.kill()`` requested; the flow's data is also dropped in
+        ``tcp_message`` (``kill()`` alone is not reliable, issue #2764).
+        """
+        if getattr(flow.client_conn.proxy_mode, "type_name", None) == "socks5":
+            return
+        try:
+            addr, missing = flow.server_conn.address, False
+        except AttributeError:
+            addr, missing = None, True
+        allowed, host, port, reason = self._tcp_decision(addr, missing)
+        self._write_socks5_log(host=host, port=port, allowed=allowed, reason=reason)
+        if not allowed:
+            ctx.log.warn(f"[proxy:socks5] DENY {host}:{port} ({reason})")
+            flow.metadata["tcp_denied"] = True
             flow.kill()
             return
-
         ctx.log.info(f"[proxy:socks5] ALLOW {host}:{port}")
-        self._write_socks5_log(host=host, port=port, allowed=True, reason="ok")
+
+    def tcp_message(self, flow: tcp.TCPFlow) -> None:
+        """Drop the payload of a denied non-SOCKS5 TCP flow (see ``tcp_start``)."""
+        if flow.metadata.get("tcp_denied") and flow.messages:
+            flow.messages[-1].content = b""
 
     # ------------------------------------------------------------------
     # Internal helpers
