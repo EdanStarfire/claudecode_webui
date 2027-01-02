@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import {
   listRawFixtureNames,
@@ -30,6 +30,10 @@ const apiMock = vi.hoisted(() => ({
 }))
 vi.mock('@/utils/api', () => ({ api: apiMock, getAuthToken: vi.fn().mockReturnValue(null) }))
 vi.mock('@/composables/useNotifications', () => ({ notify: vi.fn() }))
+
+// The first import of the message store transforms its whole module graph (seconds when cold);
+// do it once here so no test's 5 s timeout pays for it.
+beforeAll(async () => { await import('@/stores/message') }, 60000)
 
 function flush() {
   return new Promise(resolve => setTimeout(resolve, 0))
