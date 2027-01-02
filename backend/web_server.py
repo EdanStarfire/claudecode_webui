@@ -269,6 +269,7 @@ class BackendApp:
             port=_litellm_port,
             config_file=self.config_file,
             backend_id=self.tenant_context.backend_id,
+            sessions_dir=self.tenant_context.data_dir / "sessions",
         )
         self.coordinator.litellm_proxy_manager = self.litellm_proxy_manager
 
